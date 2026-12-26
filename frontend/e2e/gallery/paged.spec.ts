@@ -4,8 +4,10 @@
 // Keyboard only: End reaches the last loaded row and the next page loads; pages leave at the top and come back, and
 // the focused row stays where it is on screen within one row height; a failed next page shows "Could not load more."
 // with Try again, reached by Tab; a stale cursor restarts with nothing shown; the footer draws the server's totals digit
-// for digit, waits ("Totals · computing…") while they read and never holds the rows back (P10). Must not pass: an
-// error recorded for the app's toasts (`#recorded`), the stale strip for a failed next page, a jump of the view.
+// for digit, waits ("Totals · computing…") while they read and never holds the rows back (P10); with a server that
+// answers in milliseconds (the desktop app's), a page that arrives within a key's scroll keeps the focused row in view
+// (S1032). Must not pass: an error recorded for the app's toasts (`#recorded`), the stale strip for a failed next page,
+// a jump of the view, the focused row off screen.
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
@@ -216,5 +218,81 @@ test.describe('[BL-1067] a page coming back is no news (S1027)', () => {
     await expect(loading).toBeHidden()
     await settled(page)
     await expect(page.getByRole('button', { name: /new transactions? ↑/ })).toHaveCount(0)
+  })
+})
+
+// S1032 fix round 1 (verifier F1; BL-1076): the desktop app's local server answers a page in milliseconds, so a page
+// arrives, and another leaves at the top, while a key's scroll command is still under way. The command named its block
+// by index, and every index shifted: the focused row ended a page or more off screen, and End ran on into more pages.
+// Must not pass: the focused row out of view after End or while ↓ is held across a page boundary; more pages read than
+// End asked for.
+const focusedPlace = (page: Page) =>
+  page.evaluate(() => {
+    const body = document.activeElement?.closest('tbody')
+    const region = document.querySelector('[role="region"][aria-label="Transactions"]')
+    const box = region?.getBoundingClientRect()
+    const r = body?.getBoundingClientRect()
+    return {
+      n: body?.querySelector('tr td')?.textContent.trim() ?? null,
+      inView: r !== undefined && box !== undefined && r.bottom > box.top && r.top < box.bottom,
+      top: r === undefined || box === undefined ? null : Math.round(r.top - box.top),
+    }
+  })
+/** Home focuses the first loaded row: 101 when pages 2-4 are held (page 1 left when page 4 came, and no page beyond). */
+async function firstLoadedIs101(page: Page): Promise<void> {
+  await page.keyboard.press('Home')
+  await expect.poll(() => focusedNumber(page)).toBe('101')
+}
+
+test.describe('[BL-1076] a page arrives within a key’s scroll (a fast server, S1032)', () => {
+  for (const delay of [0, 30])
+    test(`P7 at ${String(delay)} ms: End past the third page keeps the focused row in view and reads one page`, async ({
+      page,
+    }) => {
+      await openPaged(page, { delay })
+      await enterGrid(page)
+      for (const shown of ['200', '300']) {
+        await page.keyboard.press('End')
+        await expect(page.getByText(`Showing ${shown} of 1,000`)).toBeVisible()
+      }
+      await settled(page)
+      await page.keyboard.press('End')
+      await expect.poll(() => focusedNumber(page)).toBe('300')
+      // page 4 comes and page 1 leaves at the top
+      await settled(page)
+      await page.waitForTimeout(500)
+      await settled(page)
+      const at = await focusedPlace(page)
+      expect(at.n).toBe('300')
+      expect(at.inView, `the focused row is ${String(at.top)} px from the region's top`).toBe(true)
+      // End asked for one page: pages 2-4 are held, no further page was read
+      await expect(page.getByText('Showing 300 of 1,000')).toBeVisible()
+      await firstLoadedIs101(page)
+    })
+
+  test('holding ↓ across a page boundary at 30 ms: the focused row stays in view', async ({ page }) => {
+    await openPaged(page, { delay: 30 })
+    await enterGrid(page)
+    for (const shown of ['200', '300']) {
+      await page.keyboard.press('End')
+      await expect(page.getByText(`Showing ${shown} of 1,000`)).toBeVisible()
+    }
+    await settled(page)
+    expect(await focusedNumber(page)).toBe('200')
+    const out: string[] = []
+    // past row 300, where page 4 is read and page 1 leaves at the top
+    for (let i = 0; i < 110; i++) {
+      await page.keyboard.press('ArrowDown')
+      const at = await focusedPlace(page)
+      if (!at.inView) out.push(`press ${String(i + 1)}: row ${String(at.n)} at ${String(at.top)} px`)
+    }
+    await settled(page)
+    await page.waitForTimeout(500)
+    await settled(page)
+    const end = await focusedPlace(page)
+    expect(out, 'the focused row out of view').toEqual([])
+    expect(end.inView, `the focused row is ${String(end.top)} px from the region's top`).toBe(true)
+    // the boundary was crossed: page 4 came and page 1 left (and nothing beyond)
+    await firstLoadedIs101(page)
   })
 })

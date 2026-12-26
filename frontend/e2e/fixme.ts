@@ -25,8 +25,8 @@ export function fixme(meta: FixmeMeta): TestDetails {
  *   fixmeOnLinuxWebkit({ id, due, until, reason }, browserName)
  * `scripts/check_invariants.py` accepts exactly that form: `id` an open row whose milestone is `due`, `until` a date
  * no later than 7 days ahead and not past (IMP-0123), and never in a file tagged with an invariant. */
-// Used by BL-1075's place check again since S1030's landing CI (62ffeb8d) failed on Linux WebKit; `@public` stays so
-// knip accepts it when no test uses it.
+// No test uses it since S1032 removed BL-1075's last marker; `@public` keeps it for the next Linux-WebKit-only failure
+// (knip accepts it unused).
 /** @public */
 export interface PlatformFixmeMeta extends FixmeMeta {
   until: string

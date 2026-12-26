@@ -26,6 +26,13 @@ enough that the work, not the call, is what is timed.
 
 `--reader quadratic` is the guard's own must-not-pass: a pass whose cost grows with the square of the tags it meets
 (`_quadratic`), which the rule must fail.
+
+**The guard catches a quadratic pass in most runs, not in every run** (owner, 2026-12-26, question dialog: "Test states
+odds (Rec.)"). Since one try under the bound is enough to call a shape linear (the rule above, which keeps the linear
+shapes from false alarms), a single noisy try lets a quadratic pass through. Seen on CI at 640c5da4: the quadratic
+measured 7.58 against a bound of 10.74 on one try, and 11.8-16.2 on every other try of every other run (9 runs). So
+the must-not-pass measures the quadratic in three fresh processes and requires at least two of them to fail it; a real
+quadratic regression in the reader is caught on nearly every push, and certainly over a few.
 """
 
 from __future__ import annotations

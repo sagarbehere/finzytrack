@@ -2,12 +2,11 @@
 // owner, 2026-12-19, in session: "C"), in real Chromium and WebKit over the invented Activity server: the row at the
 // top of the view stays within a pixel, the view never moves up, and nothing in the table's scroll region may be a
 // browser scroll anchor (the table keeps the place itself); also when the rows grew just before a script scrolled, as
-// on CI's Linux WebKit (S1030, BL-1075). Apart from `newRows.spec.ts` (S1029; owner, 2026-12-20: "B now"), which keeps
+// on CI's Linux WebKit (S1030, BL-1075), and when every size report reaches the page late (S1032, BL-1076). Apart from `newRows.spec.ts` (S1029; owner, 2026-12-20: "B now"), which keeps
 // the keyboard proof. Must not pass: the view moved when scrolled, after rows grew just before a scroll, or when rows
 // arrived; an element in the region a browser may anchor to.
 import type { Page } from '@playwright/test'
 
-import { fixmeOnLinuxWebkit } from '../fixme'
 import { expect, test } from '../harness/fixtures'
 import { settled } from '../keys'
 import { quietDevClient } from './devClient'
@@ -65,19 +64,7 @@ const scrollRange = (page: Page, frames: number) =>
 test.describe('[CAP-ACT-PAGE] the view keeps its place when rows arrive in front (S1027, BL-1067)', () => {
   test.use({ viewport: { width: 1400, height: 900 } })
 
-  test('scrolled down: the row at the top of the view stays where it was when two changes arrive', async ({
-    page,
-    browserName,
-  }) => {
-    fixmeOnLinuxWebkit(
-      {
-        id: 'BL-1075',
-        due: 'Platform',
-        until: '2027-01-01',
-        reason: 'late size reports on the Linux runner (CI on 62ffeb8d: 900 → 1044 → 1235); BL-1076 fixes it',
-      },
-      browserName,
-    )
+  test('scrolled down: the row at the top of the view stays where it was when two changes arrive', async ({ page }) => {
     await openActivity(page, 'count=40&delay=20')
     await expect(firstRow(page)).toHaveAttribute('id', /-b-c0$/)
     await settled(page)
@@ -203,6 +190,58 @@ test.describe('[CAP-ACT-PAGE] the view keeps its place when rows arrive in front
     const arrived = await place()
     expect(arrived.shift, `rows arrived: ${arrived.message}`).toBeLessThanOrEqual(1)
   })
+
+  // S1032 (BL-1076): the verifier's model of CI's Linux WebKit from S1030 (Diagnosis 4(a)): every ResizeObserver report
+  // reaches its listener late (here 1.5 s and 300 ms), so the virtualizer learns the rows' sizes after the script has
+  // scrolled. On the base the view moved by the rows' growth (900 → 1044 → 1235, as CI on 62ffeb8d). The table keeps its
+  // place by what the page shows, whenever the reports come. Must not pass: the row at the top of the view moved after
+  // the scroll, after the late reports landed, or when two rows arrived in front.
+  for (const late of [1500, 300])
+    test(`size reports ${String(late)} ms late: the row at the top of the view stays where it was`, async ({
+      page,
+    }) => {
+      await page.addInitScript((delay) => {
+        const Native = window.ResizeObserver
+        window.ResizeObserver = class extends Native {
+          constructor(callback: ResizeObserverCallback) {
+            super((entries, observer) => {
+              setTimeout(() => {
+                callback(entries, observer)
+              }, delay)
+            })
+          }
+        }
+      }, late)
+      await openActivity(page, 'count=40&delay=20')
+      await expect(firstRow(page)).toHaveAttribute('id', /-b-c0$/)
+      // scrolled before the first reports reach the table
+      await region(page).evaluate((e) => {
+        e.scrollTop = 900
+      })
+      await settled(page)
+      const anchor = await topOfView(page)
+      expect(anchor?.inView).toBe(true)
+      const place = async (when: string) => {
+        const now = await page.evaluate(
+          (id) => document.getElementById(id)?.getBoundingClientRect().top ?? null,
+          anchor?.id ?? '',
+        )
+        const top = await region(page).evaluate((e) => e.scrollTop)
+        expect(
+          Math.abs((now ?? Number.NaN) - (anchor?.top ?? 0)),
+          `${when}: the row at the top moved ${String(anchor?.top)} → ${String(now)}; scrollTop 900 → ${String(top)}`,
+        ).toBeLessThanOrEqual(1)
+      }
+      // the late reports land (twice the delay: a report can bring a redraw whose own report is late again)
+      await page.waitForTimeout(2 * late + 200)
+      await settled(page)
+      await place('after the late reports')
+      await arrive(page, 2)
+      await expect(page.getByRole('button', { name: /^2 new changes ↑/ })).toBeVisible()
+      await page.waitForTimeout(2 * late + 200)
+      await settled(page)
+      await place('rows arrived')
+    })
 
   // S1029: CI's Linux WebKit ran its own scroll anchoring on top of the table's ("scrollTop 900 → 1277", the row at
   // the top moved 270 px) though the region computes `overflow-anchor: none`; the table's contents opt out too, so no
