@@ -655,7 +655,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `price.write`
 
-- **Capabilities:** CAP-PRICE-UPDATE; CAP-PRICE-ADD; CAP-PRICE-SIDECAR; CAP-DASH-ACTION-PRICES; CAP-DASH-SEED-OVERVIEW; CAP-INV-HOLDINGS-VIEW; CAP-INV-COMPARE-BROKER
+- **Capabilities:** CAP-PRICE-UPDATE; CAP-PRICE-ADD; CAP-PRICE-SIDECAR; CAP-PRICE-FX; CAP-DASH-ACTION-PRICES; CAP-DASH-SEED-OVERVIEW; CAP-INV-HOLDINGS-VIEW; CAP-INV-COMPARE-BROKER
 - **Kind of edit:** many
 - **Old endpoint:** POST /api/prices/update (fetch); PUT /api/prices (add)
 - **Edits:** insert; replace

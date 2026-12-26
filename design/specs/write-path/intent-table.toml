@@ -537,6 +537,8 @@ adrs = ["ADR-0028", "ADR-0027", "ADR-0026"]
 
 # ---------------------------------------------------------------- budgets (M7)
 
+# meta: this row writes `goal` and `counts` (S1034); they join ADR-0026's metadata list with B-core's BC24a
+# (B-dashboards-core.md B.15, its `budget.facts` row), and `meta` lists them then (BL-0629: the copy rule).
 [[mutator]]
 id = "budget.set"
 caps = ["CAP-BUD-VIEW", "CAP-BUD-HISTORY"]
@@ -553,6 +555,8 @@ status = "draft"
 milestone = "M7"
 adrs = ["ADR-0009", "ADR-0029"]
 
+# meta: this row writes `goal` and `counts` (S1034); they join ADR-0026's metadata list with B-core's BC24a
+# (B-dashboards-core.md B.15, its `budget.facts` row), and `meta` lists them then (BL-0629: the copy rule).
 [[mutator]]
 id = "budget.end"
 caps = ["CAP-BUD-HISTORY"]
@@ -617,6 +621,8 @@ status = "draft"
 milestone = "M7"
 adrs = ["ADR-0009"]
 
+# meta: this row writes `goal` and `counts` (S1034); they join ADR-0026's metadata list with B-core's BC24a
+# (B-dashboards-core.md B.15, its `budget.facts` row), and `meta` lists them then (BL-0629: the copy rule).
 [[mutator]]
 id = "budget.merge-carry"
 caps = ["CAP-BUD-HISTORY", "CAP-ACCT-MERGE"]
@@ -685,7 +691,7 @@ adrs = ["ADR-0031"]
 
 [[mutator]]
 id = "price.write"
-caps = ["CAP-PRICE-UPDATE", "CAP-PRICE-ADD", "CAP-PRICE-SIDECAR", "CAP-DASH-ACTION-PRICES", "CAP-DASH-SEED-OVERVIEW", "CAP-INV-HOLDINGS-VIEW", "CAP-INV-COMPARE-BROKER"]
+caps = ["CAP-PRICE-UPDATE", "CAP-PRICE-ADD", "CAP-PRICE-SIDECAR", "CAP-PRICE-FX", "CAP-DASH-ACTION-PRICES", "CAP-DASH-SEED-OVERVIEW", "CAP-INV-HOLDINGS-VIEW", "CAP-INV-COMPARE-BROKER"]
 kind = "many"
 old = "POST /api/prices/update (fetch); PUT /api/prices (add)"
 edits = ["insert", "replace"]
