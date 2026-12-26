@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Coroutine, Sequence
-from typing import Annotated, Any, override
+from typing import Annotated, Any, cast, override
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -108,8 +108,8 @@ def endpoint_op(endpoint: Callable[..., Any]) -> Op[Any, Any] | None:
         return None
     cells: tuple[Any, ...] = getattr(endpoint, "__closure__", None) or ()
     names: tuple[str, ...] = getattr(code, "co_freevars", ())
-    held = dict(zip(names, (cell.cell_contents for cell in cells), strict=True)).get("op")
-    return held if isinstance(held, Op) else None
+    held: object = dict(zip(names, (cell.cell_contents for cell in cells), strict=True)).get("op")
+    return cast("Op[Any, Any]", held) if isinstance(held, Op) else None
 
 
 def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint:
