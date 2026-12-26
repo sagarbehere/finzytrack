@@ -117,8 +117,8 @@
   days); the session store's page read (earlier sources of the same account only); no new thread, loop or wait.
   `import.drafts.list` answers the new fields unchanged in shape for the window and an AI caller (ledger payees are
   `Untrusted`, as every ledger text).
-- **Must stay silent:** a line with no candidate keeps exactly the S1509 draft (needs a category only, no `match`
-  key); a ledger posting on another account (a sub-account included), in another currency, or of a pad (no file holds
+- **Must stay silent:** a line with no candidate keeps exactly the S1509 draft (needs a category only, `status.match`
+  null; V-7); a ledger posting on another account (a sub-account included), in another currency, or of a pad (no file holds
   it) never matches; the legacy content hash never matches (backlog I5).
 
 ### Expected doc impact
@@ -159,12 +159,12 @@
 - **Legacy keys belong to the `source_account`'s leg** (agent; inventory `keys.toml`: v0.2.x wrote `external_id` on
   the transaction with `source_account`): attributing them to every posting would make a v0.2.x-imported savings
   statement's FITID a "different id" on the checking leg of the same transfer and hide the transfer counterpart.
-- **Exact by key needs no equal amount** (design B.2 as written; v0.3 also required the amount for `external_id`). A
+- **Exact by key needs no equal amount** (superseded in fix round 1 by the owner's "Same amount, else review (Rec.)") (design B.2 as written; v0.3 also required the amount for `external_id`). A
   FITID re-sent with another amount is a bank correction, which the OFX reader already refuses (`CORRECTACTION`).
-- **One to one across the import's files at parse**: a ledger transaction an earlier file's line matched is not offered
+- **One to one across the import's files at parse** (superseded in fix round 1: one assignment over the import, V-3): a ledger transaction an earlier file's line matched is not offered
   to a later file's line, which then finds that earlier line ("already in this import"), so two overlapping files never
   leave the same line twice as a mere possible duplicate the user could keep both of.
-- **A maximum matching for possible pairs** (agent): greedy by the design's order, then augmenting paths, since greedy
+- **A maximum matching for possible pairs** (agent; superseded in fix round 1 by the rank-maximal matching, V-2): greedy by the design's order, then augmenting paths, since greedy
   alone can leave a line unmarked that has a candidate (rule 5's example); the exact tier is greedy only (its pairs
   share a key, so conflicts are only repeats of one key).
 - **`payee_alike` default 80, at least** (agent; the rubric leaves thresholds to agents): v0.3's fuzzy threshold
@@ -220,3 +220,110 @@
   `app.domain.match`; `test_rule_model.py`'s 14 new cases and `test_parse_file.py`'s changed first test fail; the rest
   pass there.
 - **Dependency added:** `rapidfuzz==3.14.6` (MIT, uploaded 2026-08-30; `THIRD_PARTY_NOTICES` regenerated).
+
+## Verifier round 1 (at 6962278e)
+
+Verifier: FAIL (three High, one Medium, three Low); the orchestrator reproduced V-1 and V-2. V-1 went to the owner
+(2026-12-26, in session): asked "when an imported bank line carries the same bank transaction ID (OFX FITID or legacy
+external_id) as a ledger entry within 30 days, but a DIFFERENT amount, what should happen?", the owner picked **"Same
+amount, else review (Rec.)"**: "\"Already in your ledger\" only when the ID AND the amount match (v0.3's rule). Same ID
+with a different amount becomes a possible duplicate, flagged for you to review, never silently dropped or silently
+added. B.2 is amended." (Rejected: "Same amount, else new" and "Keep the design".)
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | High | a | Fixed (owner's pick): a shared key is exact only with the same amount, else possible within 30 days (ledger, legacy keys, the import's lines); a FITID repeated in one file is `~dup2`, `~dup3` on its later lines. `test_a_shared_key_with_another_amount_is_only_a_possible_duplicate`, `test_a_reused_id_with_another_amount_is_a_possible_duplicate`, `test_an_id_repeated_in_one_file_gives_each_line_its_own_key`, `test_an_id_a_file_repeats_is_numbered_so_each_line_has_its_own`. |
+| V-2 | High | a | Fixed: the assignment is a rank-maximal matching (most exact, then transfer, then all pairs; Hopcroft-Karp per tier). `test_transfer_counterparts_are_a_maximum_matching_too`, `test_exact_pairs_are_a_maximum_matching_too`, the property `test_the_assignment_keeps_the_tiers_order_and_matches_the_most` (against a brute-force lexicographic best, keyed exact and transfer pairs included), `test_transfer_counterparts_are_matched_the_most_at_parse`. |
+| V-3 | Medium | a | Fixed: every parse matches all the import's lines of the account together and edits earlier drafts whose status changes. `test_a_later_files_closer_line_takes_the_posting_from_an_earlier_files_line`, `test_a_later_files_closer_line_takes_the_hand_typed_posting` (reads the earlier draft back). |
+| V-4 | High | e | Fixed at the root: indexes by key and by amount, at most `MAX_PAIRS` (16) nearest candidates per list, likeness on 64 characters and only where it orders pairs, earlier drafts kept as their matched fields; a crowded unmatched line is a possible duplicate. `tests/importing/test_match_cost.py` (relative to a plain twin), `test_a_crowded_line_left_unmatched_is_a_possible_duplicate_never_new`. |
+| V-5 | Low | e | Fixed with V-4's indexes (bisection, no per-line scan); the `ledger_*` shapes of the cost test. |
+| V-6 | Low | b | Fixed: `amount_text` normalises under `exact_context()`. `test_the_amount_text_keeps_every_digit_whatever_the_threads_context`. |
+| V-7 | Low | d | Fixed: the brief's "Must stay silent" line says `status.match` null. |
+| notes | – | c | `test_likeness_is_rounded_down` pins 95 (floor of 95.65) from the spec; the threshold test uses 95/96; the old wide-window test now asserts the owner's rule. |
+
+## Decisions, fix round 1
+- **The within-file `~dup` number** (agent; the brief's item 1, ADR-0026 and its amendment of 2026-12-17, item 2):
+  the k-th line of one file with a given FITID (k ≥ 2, file order) is `v1:ofx:<ref>~dup<k>` (the hashed form too). The
+  ADR's "lowest n no element with that base holds in the ledger or in the import" is the rule for a line kept beside
+  its match (⌥K, I8), where n must avoid the ledger; a key made at parse must be a function of the file alone, or a
+  second download of the file would get other keys (T19). `~` is outside `[A-Za-z0-9._/-]`, so no raw FITID ends in
+  `~dup<n>`. Rule 4 reads an id and its `~dup` as one id, so next month's file holding only the second line (as
+  `v1:ofx:X`) is a possible duplicate of the saved `X~dup2` (`test_an_id_and_its_dup_are_one_id_so_the_amount_may_make_them_possible`).
+- **The same id with another amount** follows the owner's pick everywhere a shared non-reference element is found:
+  inside the wide window it is a possible duplicate (basis `key` or `legacy`); in reconcile mode a pair to check, as a
+  reference alone failing the amount (JA-16's mapping, the nearest existing kind; no new kind for A-accounts).
+- **Tier priority is a rank-maximal matching** (agent; V-2: "a maximum matching across tiers, keeping tier priority"):
+  Irving, Kavitha, Mehlhorn, Michail and Paluch (2006): the most exact pairs, then the most transfer pairs among
+  those, then the most pairs. A possible pair never takes an exact pair's place even when that would mark more lines
+  (`test_a_possible_pair_never_takes_an_exact_pairs_place`): a shared id with the same amount is stronger evidence.
+- **One assignment over the import, twins first** (agent; V-3): every parse reads the earlier files' lines of the
+  account (kept as `Earlier`, a page at a time) and matches them with the new file's: (1) a line with the same key and
+  amount as an earlier file's line is "already in this import"; (2) the rest against the ledger, one rank-maximal
+  assignment over every file's lines; (3) the lines left against earlier files' lines by amount. Twins come before the
+  ledger because otherwise a re-sent line dated closer to the saved posting takes it from the earlier file's line,
+  which then has nothing (it may point only at earlier files) and is written twice
+  (`test_a_later_files_twin_is_already_in_this_import_whatever_its_date`). Lines point only at earlier files'
+  lines, so no two lines are ever each other's. An earlier line whose status changes gets an edit
+  `{set: {status}}` in the parse's own stage (the store's fold), `needs` recomputed (`review` for a possible only).
+  B.2's "drafts are matched against drafts, after the ledger" is amended for the twins.
+- **The bound and the crowded line** (agent; V-4: "state the bound and what a line past it gets"): `MAX_PAIRS = 16`
+  nearest candidates per list (a line's keys' lists and its amount's lists; a daily 3.00 coffee has 7 within ±3 days).
+  A line with more that ends unmatched is a possible duplicate of its best candidate (`Found.crowded`; the ledger's
+  first), which another line may hold: truthful and reviewable, never silently new. Rule 4 is applied by index (the
+  amount lists are split by the kinds that tell lines apart), so a crowd of other ids is never scanned.
+- **The likeness reads 64 characters** (agent; measured with rapidfuzz 3.14.6: the four scores cost about 7 µs per
+  pair at 64 characters, 186 µs at 256 and 19 ms at 1,024; payees are at most 1,024 characters): real payees differ in
+  their first words; stated in B.2.
+- **The ledger read covers every line matched** (agent): the window is the earliest to the latest date of the
+  import's lines of the account ± 30 days, not only the new file's, or the earlier lines would lose their matches
+  (`test_an_earlier_files_matches_stay_when_a_later_file_is_far_away`).
+- **The matcher's API** (agent): `match(lines, ledger, *, files=…)` replaces `session=`: the import's lines are one list
+  with each line's file order. No caller outside Import exists yet (Reconcile and Investments call it from their own
+  slices).
+- **The cost test's bounds** (agent): relative, as `tests/recipes/test_bounds.py` on lane/dashboards: each shape and its
+  plain twin in a child process; memory at most 1.5 times, time at most 5 times (measured 1.03-1.12 and 1.6-2.3 on an
+  idle machine).
+
+## Hand-off, fix round 1
+- **Checks changed, each with its must-not-pass test** (`backend/tests/domain/test_match.py` unless named):
+  - exact needs the same amount → `test_a_shared_key_with_another_amount_is_only_a_possible_duplicate` (ledger, legacy,
+    sign, reconcile, session), `test_a_shared_key_with_another_amount_past_the_wide_window_is_no_match`,
+    `tests/importing/test_parse_match.py::test_a_reused_id_with_another_amount_is_a_possible_duplicate`;
+  - the within-file `~dup` number → `tests/domain/test_match_keys.py::test_an_id_a_file_repeats_is_numbered_so_each_line_has_its_own`,
+    `test_parse_match.py::test_an_id_repeated_in_one_file_gives_each_line_its_own_key`;
+  - rule 4 with bases → `test_an_id_and_its_dup_are_one_id_so_the_amount_may_make_them_possible`,
+    `test_a_crowd_of_other_ids_never_hides_a_line_with_none`;
+  - the rank-maximal assignment → `test_transfer_counterparts_are_a_maximum_matching_too`,
+    `test_exact_pairs_are_a_maximum_matching_too`, `test_a_possible_pair_never_takes_an_exact_pairs_place`,
+    `test_more_possible_pairs_never_cost_an_exact_one` (three fuzz-found cases, one per Irving step), the property
+    `test_the_assignment_keeps_the_tiers_order_and_matches_the_most` (against a brute-force lexicographic best);
+  - one assignment over the import → `test_a_later_files_closer_line_takes_the_posting_from_an_earlier_files_line`,
+    `test_a_later_files_twin_is_already_in_this_import_whatever_its_date`,
+    `test_a_twin_of_a_possible_line_is_in_this_import_and_the_earlier_line_is_reviewed`,
+    `test_unmatched_lines_point_only_at_earlier_files`, `test_two_lines_of_one_file_are_never_matched_with_each_other`,
+    `test_a_line_an_earlier_files_twin_took_is_offered_to_no_other_line`, `test_a_crowded_line_reads_only_earlier_files`;
+    at parse `test_a_later_files_closer_line_takes_the_hand_typed_posting` (the earlier draft read back),
+    `test_an_earlier_files_matches_stay_when_a_later_file_is_far_away`;
+  - the bound and the crowded line → `test_a_crowded_line_left_unmatched_is_a_possible_duplicate_never_new`,
+    `test_a_crowded_line_still_reads_its_nearest_candidates`, `test_a_line_with_few_candidates_is_never_crowded`;
+    the cost: `tests/importing/test_match_cost.py` (four shapes against their plain twins);
+  - the likeness → `test_likeness_is_rounded_down` (95, pinned), `test_likeness_reads_only_the_first_characters`,
+    `test_the_alike_threshold_is_a_rule_key` (95 and 96);
+  - the amount text → `tests/domain/test_match_keys.py::test_the_amount_text_keeps_every_digit_whatever_the_threads_context`.
+- **Self-mutation** (`scripts/mutants.py`, plan `s1510-fix1/mutants.toml` in the session scratchpad, under the heavy
+  gate, each run on its copy's own `backend/src`, asserted by the command): 22 mutants on the lines this round changed
+  (the amount rule, the wide window, the `~dup` number, the exact context, the likeness cut, augmenting, Irving's
+  closing of lines and of candidates and its dropped pairs, rule 4's bases and its index, the crowd count, the
+  fallback, the nearest pick, the earlier-files filter both ways, twins first, the taken twins, the likeness order,
+  the restatus, the new file's order, the ledger window). First run: 18 killed, 4 survived (Irving's three steps and
+  rule 4's index): each got a test (the three `test_more_possible_pairs_never_cost_an_exact_one` cases, found by a
+  brute-force fuzz of each mutant, and `test_a_crowd_of_other_ids_never_hides_a_line_with_none`). Second run: 22
+  tried, 22 killed, 0 survived.
+- **Base-commit runs** (`PYTHONPATH=<git archive of 11e1fc25>/backend/src`, `app.__file__` printed inside the tree):
+  every new test of `test_parse_match.py` and `test_match_keys.py` fails there (6); `test_match.py` fails to import
+  there (new names), and a copy with the two constants defined locally fails 20 of its tests there (the `files` API,
+  `crowded`, and every V-1/V-2/V-3/V-4 case). The cost test: at the base, `ledger_same` took 45.1 s and 2.47 GB against
+  its twin's 2.4 s and 126 MB (19 and 20 times), and `session_same` ran past the test's 600 s child timeout.
+- **Measured at the fix** (an idle machine, 3,000 lines): `session_same` 0.88 s / 153 MB against 0.56 s / 144 MB;
+  `session_long_same` 1.71 s / 167 MB against 0.78 s / 156 MB; `ledger_same` 1.20 s / 148 MB against 0.65 s /
+  136 MB; `ledger_long_same` 1.48 s / 167 MB against 0.74 s / 159 MB.

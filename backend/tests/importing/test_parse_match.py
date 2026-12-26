@@ -324,3 +324,87 @@ def test_padding_and_a_sub_accounts_posting_are_never_candidates(tmp_path: Path)
     assert drafts["F-42"]["status"]["match"] is None
     assert drafts["F-43"]["status"]["match"] is None
     assert drafts["F-44"]["status"]["match"]["matches"][0]["target"]["id"] == "own-1"  # the same shape on the account
+
+
+# --- fix round 1 (the verifier's V-1, V-2, V-3) ---------------------------------------------------------------------
+
+
+def late(*lines: str) -> bytes:
+    return v1(bank(*lines, acct="CHK-0042", end="20260330"))
+
+
+def test_a_reused_id_with_another_amount_is_a_possible_duplicate(rig: SessionRig, tmp_path: Path) -> None:
+    # V-1 (owner, 2026-12-26: "Same amount, else review (Rec.)"): the bank reused F-1 for the rent 18 days after the
+    # bakery's -12.50 saved with it: never "already in your ledger" (left out), flagged for review instead
+    drafts = by_ref(parse(rig, write(tmp_path, late(trn("-1450.00", "LANDLORD RENT", "20260320", "F-1")))))
+    status = drafts["F-1"]["status"]
+    assert status["needs"] == ["category", "review"]
+    assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "k:v1:ofx:F-1")
+    assert status["match"]["matches"][0]["days_apart"] == 18
+
+
+def test_an_id_repeated_in_one_file_gives_each_line_its_own_key(rig: SessionRig, tmp_path: Path) -> None:
+    items = parse(
+        rig, write(tmp_path, late(trn("-4.00", "A", "20260320", "F-9"), trn("-60.00", "B", "20260321", "F-9")))
+    )
+    assert [d["keys"] for d in items["drafts_page"]["items"]] == [["v1:ofx:F-9"], ["v1:ofx:F-9~dup2"]]
+
+
+def test_transfer_counterparts_are_matched_the_most_at_parse(tmp_path: Path) -> None:
+    # V-2: the closest pair first would leave the 03-20 line with nothing and the transfer written twice
+    sav = "Assets:Bank:Savings"
+    ledger = [
+        T(
+            "2026-03-22",
+            "To savings",
+            "",
+            (P(sav, "250.00", meta={"import-key": "v1:ofx:S-1"}), P(CHK, "-250.00")),
+            id="t1",
+        ),
+        T(
+            "2026-03-25",
+            "To savings",
+            "",
+            (P(sav, "250.00", meta={"import-key": "v1:ofx:S-2"}), P(CHK, "-250.00")),
+            id="t2",
+        ),
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    lines = (trn("-250.00", "TRANSFER", "20260320", "C-1"), trn("-250.00", "TRANSFER", "20260322", "C-2"))
+    drafts = by_ref(parse(rig, write(tmp_path, late(*lines))))
+    got = [(d["status"]["match"]["kind"], d["status"]["match"]["matches"][0]["target"]["id"]) for d in drafts.values()]
+    assert got == [("transfer_counterpart", "t1"), ("transfer_counterpart", "t2")]
+
+
+def test_a_later_files_closer_line_takes_the_hand_typed_posting(tmp_path: Path) -> None:
+    # V-3: one assignment over the import's lines: the second file's line, one day from the hand-typed -50.00, takes
+    # it from the first file's line (two days), whose draft is marked again (nothing now) in the same call
+    ledger = [T("2026-03-20", "Grocer", "", (P(CHK, "-50.00"), P("Expenses:Food", "50.00")), id="hand-1")]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    first = parse(rig, write(tmp_path, late(trn("-50.00", "GROCER", "20260318", "A-1")), "a.ofx"))
+    assert by_ref(first)["A-1"]["status"]["match"]["kind"] == "possible"
+    second = parse(
+        rig, write(tmp_path, late(trn("-50.00", "GROCER", "20260321", "B-1")), "b.ofx"), session_id=first["session_id"]
+    )
+    got = by_ref(second)["B-1"]["status"]
+    assert (got["match"]["kind"], got["match"]["matches"][0]["target"]["id"], got["needs"]) == (
+        "possible",
+        "hand-1",
+        ["category", "review"],
+    )
+    listed = rig.get("import.drafts.list", session_id=first["session_id"], source_id=first["source"]["source_id"])[
+        "data"
+    ]
+    assert listed["session_revision"] == second["session_revision"]
+    assert [d["status"] for d in listed["items"]] == [{"needs": ["category"], "match": None}]
+
+
+def test_an_earlier_files_matches_stay_when_a_later_file_is_far_away(rig: SessionRig, tmp_path: Path) -> None:
+    # every parse matches the import's lines again, the earlier file's too: their ledger postings are read for their
+    # own dates, so a later file two months away takes nothing from them
+    first = parse(rig, write(tmp_path, ofx(*LINES)))
+    later = v1(bank(trn("-5.00", "KIOSK", "20260520", "F-90"), acct="CHK-0042", end="20260531"))
+    second = parse(rig, write(tmp_path, later, "may.ofx"), session_id=first["session_id"])
+    assert by_ref(second)["F-90"]["status"]["match"] is None
+    listed = rig.get("import.drafts.list", session_id=first["session_id"], source_id=first["source"]["source_id"])
+    assert [d["status"] for d in listed["data"]["items"]] == [d["status"] for d in first["drafts_page"]["items"]]

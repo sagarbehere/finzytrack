@@ -9,21 +9,23 @@ the rules are `app.domain.match`'s.
 - **A ledger candidate** (`candidates`): a posting of `listing.match_candidates`, its elements its own `import-key`'s.
   The transaction's legacy exact keys (`ofx_id`, `external_id` with its type; INV-21) are this posting's when the
   transaction's `source_account` names this account or is not stated (a pre-v0.1 `ofx_id`), and another leg's when it
-  names another account: then the posting is a transfer's other leg (rule 3), never matched by that leg's id. A posting
-  whose transaction a line of this import already matched (`taken`, by `{id, content_hash}`) is not offered again, so
-  the assignment is one to one across the import's files (B.2: "Assignment is one to one").
-- **An earlier line** (`session_items`): a draft of an earlier source of the same account and currency, by its date,
-  anchor amount, payee and keys.
-- **The draft's status** (`status_fields`): `keys`, and `status.match` `{kind, against, matches: [{target?, draft_id?,
-  date, payee, amount, account, days_apart, payee_likeness}]}`; a possible duplicate adds `review` to `needs`. An exact
-  match and a transfer counterpart are left out by default (their `decision` is I6's), and keep `category` in `needs`:
-  `needs` says what the line lacks, not what the user decided.
+  names another account: then the posting is a transfer's other leg (rule 3), never matched by that leg's id.
+- **An earlier line** (`earlier_line`): a draft of an earlier source of the same account and currency, kept only as
+  what the matcher and the answer read of it (its id, date, anchor amount, payee, keys and status), never the draft.
+  Every parse matches the import's lines of that account again, all together (B.2: "Assignment is one to one"; the
+  verifier's V-3, S1510 fix round 1): an earlier line whose match changes is given its new `status` by an edit in
+  the same call (`restatus`).
+- **The draft's status** (`status_fields`, `restatus`): `keys`, and `status.match` `{kind, against, matches:
+  [{target?, draft_id?, date, payee, amount, account, days_apart, payee_likeness}]}`; a possible duplicate adds
+  `review` to `needs`. An exact match and a transfer counterpart are left out by default (their `decision` is I6's),
+  and keep `category` in `needs`: `needs` says what the line lacks, not what the user decided.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -33,10 +35,7 @@ from app.domain.match import line_keys as domain_line_keys
 from app.importing.core.buckets import Line
 from app.mirror.listing import MatchRow
 
-__all__ = ["candidates", "line_items", "line_keys", "session_items", "status_fields", "taken_targets"]
-
-type Target = tuple[str, str]
-"""A ledger transaction as a draft names it: its id and content hash (B-J25)."""
+__all__ = ["Earlier", "candidates", "earlier_line", "line_items", "line_keys", "restatus", "status_fields"]
 
 
 def _text(value: Any) -> str:
@@ -78,14 +77,10 @@ def _meta(text: str | None) -> Mapping[str, object]:
     return value if isinstance(value, dict) else {}  # pyright: ignore[reportUnknownVariableType]
 
 
-def candidates(
-    rows: Iterable[MatchRow], anchor: str, currency: str, taken: frozenset[Target]
-) -> list[tuple[MatchRow, Candidate]]:
+def candidates(rows: Iterable[MatchRow], anchor: str, currency: str) -> list[tuple[MatchRow, Candidate]]:
     """The ledger side (the module's docstring), each with the row it came from."""
     out: list[tuple[MatchRow, Candidate]] = []
     for row in rows:
-        if (row.transaction_id, row.content_hash) in taken:
-            continue
         own = elements(_meta(row.posting_meta).get("import-key"))
         tmeta = _meta(row.transaction_meta)
         legacy = frozenset(legacy_elements(tmeta))
@@ -106,40 +101,39 @@ def candidates(
     return out
 
 
-def session_items(drafts: Iterable[Mapping[str, Any]]) -> tuple[list[Mapping[str, Any]], list[Item]]:
-    """The earlier lines of the same account (the operation chose the sources), with the drafts they came from."""
-    kept: list[Mapping[str, Any]] = []
-    items: list[Item] = []
-    for d in drafts:
-        anchor = d["anchor"]
-        keys = d.get("keys") or ()
-        items.append(
-            Item(
-                date.fromisoformat(d["date"]),
-                Decimal(anchor["amount"]),  # exact: the draft's amount text (`plain`)
-                anchor["currency"],
-                _payee(d.get("payee") or "", d.get("narration") or ""),
-                tuple(keys),
-            )
-        )
-        kept.append(d)
-    return kept, items
+@dataclass(frozen=True, slots=True)
+class Earlier:
+    """An earlier line of the import (the module's docstring): its draft's id, its anchor amount as written, its
+    status as held, and the matcher's view of it."""
+
+    draft_id: str
+    amount: str
+    status: Mapping[str, Any]
+    item: Item
 
 
-def taken_targets(drafts: Iterable[Mapping[str, Any]]) -> frozenset[Target]:
-    """The ledger transactions earlier drafts of this import matched (their `status.match`, `against: ledger`)."""
-    out: set[Target] = set()
-    for d in drafts:
-        status: Mapping[str, Any] = d.get("status") or {}
-        m: Mapping[str, Any] | None = status.get("match")
-        if not m or m.get("against") != "ledger":
-            continue
-        entries: Sequence[Mapping[str, Any]] = m.get("matches") or ()
-        for entry in entries:
-            target: Mapping[str, str] | None = entry.get("target")
-            if target:
-                out.add((target["id"], target["content_hash"]))
-    return frozenset(out)
+def earlier_line(draft: Mapping[str, Any]) -> Earlier:
+    """What is kept of an earlier source's draft (the operation chose the sources): drafts staged before S1510 carry
+    no `keys` and are compared by amount only."""
+    anchor = draft["anchor"]
+    item = Item(
+        date.fromisoformat(draft["date"]),
+        Decimal(anchor["amount"]),  # exact: the draft's amount text (`plain`)
+        anchor["currency"],
+        _payee(draft.get("payee") or "", draft.get("narration") or ""),
+        tuple(draft.get("keys") or ()),
+    )
+    return Earlier(draft["draft_id"], anchor["amount"], draft.get("status") or {}, item)
+
+
+def restatus(status: Mapping[str, Any], match: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """An earlier line's new `status` for its new `match`, or None when it is unchanged: `review` in `needs` for a
+    possible duplicate only, its other needs as held."""
+    needs = [n for n in status.get("needs") or () if n != "review"]
+    if match is not None and match["kind"] == "possible":
+        needs.append("review")
+    new = {**status, "needs": needs, "match": None if match is None else dict(match)}
+    return None if new == dict(status) else new
 
 
 def status_fields(
@@ -147,10 +141,10 @@ def status_fields(
     *,
     anchor: str,
     ledger: Sequence[tuple[MatchRow, Candidate]],
-    session: Sequence[Mapping[str, Any]],
-    items: Sequence[Item],
+    earlier: Sequence[Earlier],
 ) -> dict[str, Any] | None:
-    """A draft's `status.match` for `found` (the module's docstring), or None."""
+    """A draft's `status.match` for `found` (the module's docstring), or None. A line of the session matches only an
+    earlier file's line, so `found.target` of `against: session` indexes `earlier`."""
     if found is None:
         return None
     if found.against == "ledger":
@@ -164,14 +158,14 @@ def status_fields(
             "account": anchor,
         }
     else:
-        draft, item = session[found.target], items[found.target]
+        line = earlier[found.target]
         entry = {
             "target": None,
-            "draft_id": draft["draft_id"],
-            "date": item.day.isoformat(),
-            "payee": item.payee,
-            "amount": draft["anchor"]["amount"],
-            "account": draft["anchor"]["account"],
+            "draft_id": line.draft_id,
+            "date": line.item.day.isoformat(),
+            "payee": line.item.payee,
+            "amount": line.amount,
+            "account": anchor,
         }
     entry["days_apart"] = found.days_apart
     entry["payee_likeness"] = found.likeness

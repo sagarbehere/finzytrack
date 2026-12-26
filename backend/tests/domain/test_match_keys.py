@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
@@ -48,6 +48,20 @@ D = date(2026, 3, 4)
 )
 def test_the_amount_is_plain_digits_without_trailing_zeros_or_exponent(amount: str, text: str) -> None:
     assert amount_text(Decimal(amount)) == text
+
+
+def test_the_amount_text_keeps_every_digit_whatever_the_threads_context() -> None:
+    # V-6: past 28 significant digits the default context rounded, and a thread's own context changed frozen keys
+    a, b = "-1234567890123456789012345678.01", "-1234567890123456789012345678.02"
+    assert (amount_text(Decimal(a)), amount_text(Decimal(b))) == (a, b)
+    with localcontext() as ctx:
+        ctx.prec = 3
+        assert amount_text(Decimal("-1234.50")) == "-1234.5"
+        assert h_element(D, Decimal("-12.50"), "EUR", "x", 0) == h_element(D, Decimal("-12.5"), "EUR", "x", 0)
+    with localcontext() as ctx:
+        ctx.prec = 3
+        low = h_element(D, Decimal("-1234.50"), "EUR", "x", 0)
+    assert low == h_element(D, Decimal("-1234.5"), "EUR", "x", 0)
 
 
 @pytest.mark.parametrize(
@@ -156,6 +170,28 @@ def test_an_ofx_line_takes_its_id_and_counts_in_no_ordinal() -> None:
         KeyRow(D, Decimal("-3.00"), "EUR", "COFFEE"),
     ]
     assert line_keys(rows) == [("v1:ofx:F-1",), (h_element(D, Decimal("-3"), "EUR", "coffee", 0),)]
+
+
+def test_an_id_a_file_repeats_is_numbered_so_each_line_has_its_own() -> None:
+    # V-1: a bank that reuses a FITID inside one file: the second line is `~dup2`, the third `~dup3` (ADR-0026's
+    # suffix, numbered here by the line's place in its file alone, so a second download of the file gives the same
+    # keys); another source counts again from the first
+    hashed = "v1:ofx:" + hashlib.sha256(b"F 1").hexdigest()[:32]
+    rows = [
+        KeyRow(D, Decimal("-1.00"), "EUR", "A", ofx="X"),
+        KeyRow(D, Decimal("-300.00"), "EUR", "B", ofx="X"),
+        KeyRow(D, Decimal("-1.00"), "EUR", "C", ofx="F 1"),
+        KeyRow(D, Decimal("-2.00"), "EUR", "D", ofx="X"),
+        KeyRow(D, Decimal("-2.00"), "EUR", "E", ofx="F 1"),
+    ]
+    assert [k[0] for k in line_keys(rows)] == [
+        "v1:ofx:X",
+        "v1:ofx:X~dup2",
+        hashed,
+        "v1:ofx:X~dup3",
+        hashed + "~dup2",
+    ]
+    assert [k[0] for k in line_keys(rows[1:2])] == ["v1:ofx:X"]
 
 
 def test_a_bank_reference_follows_the_lines_own_element_never_first() -> None:

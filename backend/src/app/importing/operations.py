@@ -23,7 +23,9 @@
   generation for the whole call. **The source** (`app.importing.reading`): its facts (the file's name, never its path,
   INV-23), where the account's lines end in the ledger (`ledger_ends`, D3), every row in a bucket (INV-14) and its
   statement check (`app.importing.core.statement.check_ofx`: the closing at the end of the day before DTASOF only when
-  proven); each line a draft. It goes into **a new import of the caller's own** (a fresh session id, never derived from
+  proven); each line a draft, matched (`app.importing.matching`, I5) with the import's earlier lines of the account
+  against the ledger and each other, the earlier lines whose match changes given their new status in the same
+  stage. It goes into **a new import of the caller's own** (a fresh session id, never derived from
   the request id: S0307 RT-8), or into the caller's import named by `session_id` (J-D1: another caller's is
   `SESSION_UNKNOWN`); the window holds one import, an AI client four (`IMPORT_SESSIONS_FULL`). The answer: the session,
   its revision, the source and the first page of its drafts. **A repeat** of the request id answers the first answer
@@ -86,7 +88,15 @@ from app.importing.core.buckets import Line, UnreadableFile
 from app.importing.core.session import SOURCE_NAME
 from app.importing.core.statement import Statement, check_balance_column, check_ofx, no_balance
 from app.importing.core.tabular import ColumnsNotConfirmed
-from app.importing.matching import candidates, line_items, line_keys, session_items, status_fields, taken_targets
+from app.importing.matching import (
+    Earlier,
+    candidates,
+    earlier_line,
+    line_items,
+    line_keys,
+    restatus,
+    status_fields,
+)
 from app.importing.reading import AnchorFrom, SourceKind, SourceRows, draft_of, source_facts, source_rows
 from app.importing.rules.choice import Chosen, NamedInvalid, NamedUnknown, NoneFits, SeveralFit, choose
 from app.importing.rules.model import Sign, TabularRule, for_statement
@@ -143,6 +153,7 @@ from app.platform.sessions import (
     Unknown,
     Unreadable,
     View,
+    draft_target,
 )
 from app.platform.staged import count_key
 from app.workspaces.queues import creation_key, session_key
@@ -778,7 +789,7 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
         statement=read.statement,
     )
     keys = line_keys(lines, read.currency, payee_mapped=read.payee_mapped)
-    matches = _matches(ctx, reader, store, owner, inp.session_id, read, keys)
+    matches, edits = _matches(ctx, reader, store, owner, inp.session_id, read, keys)
     first_page: list[dict[str, Any]] = []
 
     def drafts() -> Iterator[dict[str, Any]]:  # made as the store writes them: never all held (S1509 RT-2)
@@ -807,7 +818,7 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
         "facts": facts,
         "reason": inp.reason,
     }
-    step = Step("source_added", answer, source=NewSource(source_id, meta, drafts()), body=body)
+    step = Step("source_added", answer, edits=edits, source=NewSource(source_id, meta, drafts()), body=body)
     try:
         if inp.session_id is None:
             out = store.create(owner, session_id, inp.request_id, step, stop=ctx.stopped)
@@ -826,50 +837,61 @@ def _matches(
     session_id: str | None,
     read: _Read,
     keys: Sequence[tuple[str, ...]],
-) -> list[dict[str, Any] | None]:
-    """Each line's `status.match` (A-import B.2 "Matching"; I5 part 1, S1510): against the ledger's postings on the
-    anchor account, read from the call's one generation, then against the earlier lines of this import on the same
-    account and currency (T1). Read and decided before the store writes anything, so a fault or a stop stages
-    nothing (`MIRROR_UNAVAILABLE {busy}` for a stop, as the reader's)."""
+) -> tuple[list[dict[str, Any] | None], tuple[tuple[str, Any], ...]]:
+    """Each line's `status.match` (A-import B.2 "Matching"; I5 part 1, S1510), and the edits that give the import's
+    earlier lines of this account their new `status` when it changed: the import's lines of the anchor account and
+    currency, the earlier files' and this one's, are matched together against the ledger's postings on the anchor
+    account, read from the call's one generation, and against each other (an earlier file's line first; T1), one to
+    one across the import (fix round 1, V-3). Read and decided before the store writes anything, so a fault or a stop
+    stages nothing (`MIRROR_UNAVAILABLE {busy}` for a stop, as the reader's)."""
     lines = read.rows.lines
     if not lines:
-        return []
+        return [], ()
     if ctx.stopped():
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
-    first = min(x.date for x in lines) - timedelta(days=WIDE_WINDOW_DAYS)
-    last = max(x.date for x in lines) + timedelta(days=WIDE_WINDOW_DAYS)
-    earlier = _earlier(store, owner, session_id, read.anchor, read.currency)
+    earlier, files = _earlier(store, owner, session_id, read.anchor, read.currency)
+    items = [*(x.item for x in earlier), *line_items(lines, keys, read.currency)]
+    files.extend([max(files, default=-1) + 1] * len(lines))
+    first = min(x.day for x in items) - timedelta(days=WIDE_WINDOW_DAYS)
+    last = max(x.day for x in items) + timedelta(days=WIDE_WINDOW_DAYS)
     rows = _mirror(reader.match_candidates(read.anchor, read.currency, first.isoformat(), last.isoformat()))
-    ledger = candidates(rows, read.anchor, read.currency, taken_targets(earlier))
-    session, items = session_items(earlier)
+    ledger = candidates(rows, read.anchor, read.currency)
     try:
         found = match(
-            line_items(lines, keys, read.currency),
+            items,
             [c for _row, c in ledger],
-            session=items,
+            files=files,
             thresholds=read.thresholds,
             mode="import",
             stopped=ctx.stopped,
         )
     except MatchStopped:
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
-    return [status_fields(f, anchor=read.anchor, ledger=ledger, session=session, items=items) for f in found]
+    statuses = [status_fields(f, anchor=read.anchor, ledger=ledger, earlier=earlier) for f in found]
+    edits: list[tuple[str, Any]] = []
+    for line, status in zip(earlier, statuses, strict=False):
+        new = restatus(line.status, status)
+        if new is not None:
+            edits.append((draft_target(line.draft_id), {"set": {"status": new}}))
+    return statuses[len(earlier) :], tuple(edits)
 
 
 def _earlier(
     store: SessionStore, owner: PlanCaller, session_id: str | None, anchor: str, currency: str
-) -> list[dict[str, Any]]:
-    """The drafts of the import's earlier sources on `anchor` in `currency`, in the order they were added (T1)."""
+) -> tuple[list[Earlier], list[int]]:
+    """The lines of the import's earlier sources on `anchor` in `currency`, in the order they were added (T1), each
+    kept as `Earlier` (never the drafts: read a page at a time), and the order of the source each came from."""
     if session_id is None:
-        return []
+        return [], []
     try:
         held = store.view(owner, session_id)
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
     if isinstance(held, Unknown):  # pragma: no cover (`_room` refused it before the file was read)
         raise error(ErrorCode.SESSION_UNKNOWN)
-    out: list[dict[str, Any]] = []
-    for src in held.sources:
+    out: list[Earlier] = []
+    files: list[int] = []
+    for order, src in enumerate(held.sources):
         facts: Any = src.meta.get("facts")
         if not isinstance(facts, dict):  # pragma: no cover (every source a parse adds states its facts)
             continue
@@ -884,9 +906,10 @@ def _earlier(
                 raise error(ErrorCode.SESSION_UNREADABLE) from None
             if not got:  # pragma: no cover (the store answered short of the count it holds)
                 raise error(ErrorCode.SESSION_UNREADABLE)
-            out.extend(got)
+            out.extend(earlier_line(d) for d in got)
+            files.extend([order] * len(got))
             start += len(got)
-    return out
+    return out, files
 
 
 def _room(store: SessionStore, owner: PlanCaller, session_id: str | None) -> None:
