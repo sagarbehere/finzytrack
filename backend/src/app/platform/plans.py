@@ -44,6 +44,7 @@ from datetime import datetime, timedelta
 from typing import Final, Literal, NewType
 
 from app.domain.accounts import AccountKind
+from app.platform.callers import WINDOW, Caller
 from app.platform.clock import Clock
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewOld, PreviewSplice
 
@@ -63,32 +64,7 @@ type Released = Literal["released", "gone", "claimed", "taken", "unknown"]
 type Fate = Literal["used", "gone", "unknown"]
 """What became of a plan the store no longer gives (`PlanStore.fate`; S0117 round 3)."""
 
-type CallerKind = Literal["window", "agent", "assistant"]
 type PlanClass = Literal["window", "ai"]
-
-
-@dataclass(frozen=True, slots=True)
-class PlanCaller:
-    """Who asked for a plan or its apply (shared-layer §2.1's `Caller`, as the platform keeps it): the window, an
-    outside AI app, or the built-in assistant; `conversation` its thread, if any (the caller's text, untrusted).
-
-    **Identity is by key id** (S1006, K1c; `design/specs/verticals/S-K-ai-app-keys.md` §10): an AI app is its key,
-    `key` (the key's id, set by the MCP route from the key the list admitted; never a secret), and `client` is only a
-    name shown: the key's name at the call (chosen by the user), or for a record or session written before keys the
-    name the app claimed. Whether two callers are the same is `same`, `(kind, key, conversation)`, never the name; the
-    dataclass's `==` still compares every field (so a record's round trip keeps its name: D1)."""
-
-    kind: CallerKind
-    client: str | None = None
-    conversation: str | None = None
-    key: str | None = None
-
-    def same(self, other: PlanCaller) -> bool:
-        """Whether `other` is this very caller: the same kind, key and conversation, whatever either's name (S1006)."""
-        return (self.kind, self.key, self.conversation) == (other.kind, other.key, other.conversation)
-
-
-WINDOW: Final = PlanCaller("window")
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,8 +116,8 @@ class UndoneFacts:
 
     change_id: str
     at: datetime
-    proposer: PlanCaller
-    applier: PlanCaller
+    proposer: Caller
+    applier: Caller
     summary: str
 
 
@@ -154,7 +130,7 @@ class Binding:
     reconciled balances it breaks (S0239), and for an undo the change it undoes and that change's facts (S0267)."""
 
     op: str = ""
-    proposer: PlanCaller = WINDOW
+    proposer: Caller = WINDOW
     reason: str | None = None
     summary: str = ""
     net_effect: tuple[PreviewDelta, ...] = ()
@@ -390,7 +366,7 @@ class Used:
     workspace: str
     change_id: str | None
     preview_hash: str
-    proposer: PlanCaller = WINDOW
+    proposer: Caller = WINDOW
 
 
 class PlanStore:
@@ -525,7 +501,7 @@ class PlanStore:
                 return u.change_id, u.preview_hash
             return None
 
-    def proposer_of(self, workspace: str, plan_id: str) -> PlanCaller | None:
+    def proposer_of(self, workspace: str, plan_id: str) -> Caller | None:
         """Who proposed this workspace's plan of that id, while the store holds it (claimed or not, expired ones let
         go first) or remembers it taken (S0286, BL-0476: `changes.apply`'s proposer rule); None otherwise (let go
         unconfirmed, another workspace's, or an id it does not know). An id is used once, so its proposer never

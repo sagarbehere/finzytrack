@@ -202,7 +202,7 @@ def _propose_undo(ctx: OpContext, inp: ProposeUndo) -> UndoProposal:
     facts = UndoneFacts(target.change_id, summary.at, summary.proposer, summary.applier, summary.summary)
     binding = Binding(
         op=f"{NAME}@{VERSION}",
-        proposer=ctx.caller.as_plan(),
+        proposer=ctx.caller,
         reason=inp.reason,
         summary=SUMMARY,
         undoes=(target.change_id,),

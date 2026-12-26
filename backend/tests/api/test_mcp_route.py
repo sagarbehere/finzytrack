@@ -34,8 +34,9 @@ from app.mcp.signing import (
     open_answer,
 )
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller, NoInput, Op, query
+from app.ops.op import NoInput, Op, query
 from app.ops.registry import Registry
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode, QueryRefusedDetails, error
 from app.workspaces.access import Open, Unknown, WorkspaceKey
 from tests.api.support import (

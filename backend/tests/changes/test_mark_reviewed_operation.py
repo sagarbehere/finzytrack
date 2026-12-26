@@ -29,12 +29,11 @@ from anyio import to_thread
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles, marker_name
+from app.platform.callers import Caller
 from app.platform.change_limit import ChangesPerHour
 from app.platform.errors import ErrorCode, error
-from app.platform.plans import PlanCaller
 from app.platform.trail import OutcomeRecord, ReviewMarks, TrailUnavailableError
 from app.workspaces.applies import ChangeMemory, Listed, Summary, WorkspaceApplies
 from app.workspaces.containers import WorkspaceContainer
@@ -255,7 +254,7 @@ def test_the_declaration_is_a_stage_the_agents_are_not_offered() -> None:
 # -- end to end over the real trail files -----------------------------------------------------------------------------
 
 
-AGENT = PlanCaller("agent", "Claude Desktop", "conv-1")
+AGENT = Caller("agent", "Claude Desktop", "conv-1")
 
 
 def real_trail(
@@ -347,7 +346,7 @@ def test_an_agents_change_marked_by_the_window_is_reviewed_in_the_list(rig: List
     (tmp_path / "app-local-data").mkdir()
     app = AppFolder.of(tmp_path / "app-local-data")
     files = TrailFiles(app)
-    agent = PlanCaller("agent", "Claude Desktop", "conv-1")
+    agent = Caller("agent", "Claude Desktop", "conv-1")
     for n in (1, 2):
         files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=agent, breaks_reconciled=()))
         files.write_outcome(K, OutcomeRecord(cid(n), AT, "applied", None))
@@ -396,7 +395,7 @@ def test_s0301_mark_all_marks_an_undone_flagged_change_and_leaves_one_whose_undo
     assert rig.applies.marks_asked == [(cid(1),)]
 
 
-def undo(n: int, target: int, status: str = "applied", applier: PlanCaller | None = None) -> Listed:
+def undo(n: int, target: int, status: str = "applied", applier: Caller | None = None) -> Listed:
     """Change `n`, an undo of `target`, saved in the window (a person's undo) unless `applier` is given."""
     c = dataclasses.replace(listed(n, pre=n - 1, post=n, applier=applier or WINDOW), status=status)
     assert isinstance(c.summary, Summary)

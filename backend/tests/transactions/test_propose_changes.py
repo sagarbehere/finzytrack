@@ -27,10 +27,11 @@ from typing import Any, cast, override
 import pytest
 
 from app.domain.errors import DomainError
+from app.platform.callers import Caller
 from app.platform.clock import FrozenClock
 from app.platform.engine import PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
 from app.platform.errors import ErrorCode, TargetsDetails, error
-from app.platform.plans import PlanCaller, PlanId, PlannedFile, PreviewHash
+from app.platform.plans import PlanId, PlannedFile, PreviewHash
 from app.platform.sessions import SessionStore
 from app.transactions.drafts import FAMILY, FOLDER
 from app.workspaces.applies import PlanHeld
@@ -433,7 +434,7 @@ def test_the_windows_draft_is_proposed_whole_and_records_its_plan(rig: ProposeRi
     answer = rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
     assert answer["plan_id"] == "plan-b"
     assert rig.sent() == [{"edits": [{"target": base(1), "narration": "dinner"}]}]
-    view = rig.store.view(PlanCaller("window"), draft_id)
+    view = rig.store.view(Caller("window"), draft_id)
     assert not isinstance(view, type(None))
     assert (getattr(view, "state", None), getattr(view, "plan_id", None)) == ("proposed", "plan-b")
     assert (

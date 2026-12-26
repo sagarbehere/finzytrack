@@ -247,13 +247,14 @@ def test_a_plan_holds_texts_and_hashes_never_entries() -> None:
 
 
 def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
+    from app.platform.callers import Caller
     from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
-    from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile, UndoneFacts
+    from app.platform.plans import Binding, BrokenBalance, SourceFile, UndoneFacts
 
     plain = {"str", "int", "str | None", "tuple[str, ...]", "tuple[str, ...] | None", "tuple[tuple[str, int], ...]"}
     records = (
         Binding,
-        PlanCaller,
+        Caller,
         SourceFile,
         PreviewDelta,
         PreviewEntry,
@@ -266,7 +267,7 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
     for record in records:
         for f in dataclasses.fields(record):
             assert f.type in plain | {
-                "PlanCaller",
+                "Caller",
                 "CallerKind",
                 "tuple[PreviewDelta, ...]",
                 "tuple[PreviewEntry, ...] | None",
@@ -464,8 +465,9 @@ def test_a_file_is_large_when_its_bytes_now_or_its_new_text_pass_15_mb(pre_size:
 
 # -- S0238: the binding, the quotas per caller class, the claim ------------------------------------------------------
 
+from app.platform.callers import Caller  # noqa: E402
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice  # noqa: E402
-from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile, UndoneFacts  # noqa: E402
+from app.platform.plans import Binding, BrokenBalance, SourceFile, UndoneFacts  # noqa: E402
 
 SPLICE = PreviewSplice(5, 5, "", "x\n", 5)
 ENTRY = PreviewEntry(
@@ -485,7 +487,7 @@ CHANGED = dataclasses.replace(ENTRY, change="changed", old=PreviewOld(("payee",)
 BROKE = BrokenBalance("b" * 64, "A:C", "2026-11-30", "EUR", "4210.00", "4150.00", "-60.00")
 BOUND = Binding(
     op="transactions.add@1",
-    proposer=PlanCaller("agent", "Claude", "c1"),
+    proposer=Caller("agent", "Claude", "c1"),
     reason="lunch",
     summary="Add 1 transaction.",
     net_effect=(PreviewDelta("E:F", "USD", "1"),),
@@ -503,10 +505,10 @@ def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
     "over",
     [
         pytest.param({"op": "transactions.add@2"}, id="the operation"),
-        pytest.param({"proposer": PlanCaller("window")}, id="the proposer's kind"),
-        pytest.param({"proposer": PlanCaller("agent", "Other", "c1")}, id="the proposer's client"),
-        pytest.param({"proposer": PlanCaller("agent", "Claude", "c2")}, id="the proposer's conversation"),
-        pytest.param({"proposer": PlanCaller("agent", "Claude", "c1", "AbCdEfGh-_1")}, id="the proposer's key (S1006)"),
+        pytest.param({"proposer": Caller("window")}, id="the proposer's kind"),
+        pytest.param({"proposer": Caller("agent", "Other", "c1")}, id="the proposer's client"),
+        pytest.param({"proposer": Caller("agent", "Claude", "c2")}, id="the proposer's conversation"),
+        pytest.param({"proposer": Caller("agent", "Claude", "c1", "AbCdEfGh-_1")}, id="the proposer's key (S1006)"),
         pytest.param({"reason": "dinner"}, id="the reason"),
         pytest.param({"reason": None}, id="no reason"),
         pytest.param({"reason": ""}, id="an empty reason"),
@@ -567,7 +569,7 @@ def test_the_preview_hash_binds_everything_the_propose_showed(over: dict[str, An
     assert bound(2).preview_hash == bound().preview_hash  # must pass: the id is not part of it
 
 
-UNDONE_BY = PlanCaller("agent", "Tallyfox", None, "AbCdEfGh-_1")
+UNDONE_BY = Caller("agent", "Tallyfox", None, "AbCdEfGh-_1")
 
 
 @pytest.mark.parametrize("party", ["proposer", "applier"])
@@ -614,7 +616,7 @@ def test_the_preview_hash_binds_each_files_splices() -> None:
 
 
 def ai(n: int, workspace: str = "ws-1", **kw: Any) -> WritePlan:
-    return plan(n, workspace, binding=Binding(proposer=PlanCaller("agent")), **kw)
+    return plan(n, workspace, binding=Binding(proposer=Caller("agent")), **kw)
 
 
 def test_an_agents_plans_never_let_a_window_plan_go() -> None:
@@ -639,7 +641,7 @@ def test_the_windows_plans_never_let_an_agents_plan_go() -> None:
 def test_the_assistant_counts_with_the_agents() -> None:
     s = store(ai_max_plans=1)
     s.add(ai(1))
-    s.add(plan(2, binding=Binding(proposer=PlanCaller("assistant"))))
+    s.add(plan(2, binding=Binding(proposer=Caller("assistant"))))
     assert s.find("ws-1", "p1") is None
     assert s.find("ws-1", "p2") is not None
 
@@ -738,7 +740,7 @@ def test_a_plan_an_apply_has_claimed_is_never_let_go_for_room() -> None:
     """S0238 round 1 (SF3): the window applies an agent's plan (claimed, its save job queued), then an agent proposes
     more: the claimed plan stays, and the oldest unclaimed one goes instead."""
     s = store()
-    agent = Binding(proposer=PlanCaller("agent", "a", None))
+    agent = Binding(proposer=Caller("agent", "a", None))
     s.add(plan(1, binding=agent))
     assert s.claim("ws-1", "p1", "change-1") == "change-1"
     for n in range(2, 7):
@@ -790,11 +792,11 @@ def test_the_store_tells_a_plans_proposer_while_held_claimed_and_after_it_is_tak
     another workspace's plan, one let go unconfirmed, or an id it never had. Must not pass: a taken plan with no
     proposer (an agent then told the window's change by the repeat)."""
     s = store()
-    agent = PlanCaller("agent", "Claude", "c1")
+    agent = Caller("agent", "Claude", "c1")
     s.add(bound(1))
     s.add(plan(2))
     assert s.proposer_of("ws-1", "p1") == agent
-    assert s.proposer_of("ws-1", "p2") == PlanCaller("window")
+    assert s.proposer_of("ws-1", "p2") == Caller("window")
     assert s.proposer_of("ws-2", "p1") is None
     assert s.claim("ws-1", "p1", "c-1") == "c-1"
     assert s.proposer_of("ws-1", "p1") == agent
@@ -819,7 +821,7 @@ def test_s0317_turning_agents_off_lets_go_every_agents_plan_no_apply_has_claimed
     s.add(bound(1))  # an agent's
     s.add(bound(2))  # an agent's, claimed below
     s.add(plan(3))  # the window's
-    s.add(bound(4, proposer=PlanCaller("assistant", None, "c9")))
+    s.add(bound(4, proposer=Caller("assistant", None, "c9")))
     assert s.claim("ws-1", "p2", "c-2") == "c-2"
     s.drop_agent_plans()
     assert s.find("ws-1", "p1") is None

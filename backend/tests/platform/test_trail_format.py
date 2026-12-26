@@ -23,8 +23,9 @@ import pytest
 
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
+from app.platform.callers import Caller
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
-from app.platform.plans import BrokenBalance, PlanCaller
+from app.platform.plans import BrokenBalance
 from app.platform.trail import (
     MAX_RECORD_BYTES,
     PENDING_FORMAT,
@@ -95,8 +96,8 @@ FORMAT_2 = PendingRecord(
     at=datetime(2026, 11, 3, 8, 0, tzinfo=UTC),
     workspace="0123456789abcdef",
     lineage="lin-fixture",
-    proposer=PlanCaller("window"),
-    applier=PlanCaller("window"),
+    proposer=Caller("window"),
+    applier=Caller("window"),
     reason=None,
     summary="Undo 1 change.",
     op="data.undo@1",
@@ -190,10 +191,10 @@ def test_a_format_2_record_with_a_named_agent_reads_its_name_and_no_key() -> Non
     value["proposer"] = {"kind": "agent", "client": "Claude Desktop", "conversation": "c1"}
     r = decode_pending(json.dumps(value).encode(), F2)
     assert isinstance(r, PendingRecord)
-    assert r.proposer == PlanCaller("agent", "Claude Desktop", "c1", None)
+    assert r.proposer == Caller("agent", "Claude Desktop", "c1", None)
 
 
-TALLYFOX = PlanCaller("agent", "Tallyfox", None, "AbCdEfGh-_1")
+TALLYFOX = Caller("agent", "Tallyfox", None, "AbCdEfGh-_1")
 FORMAT_3 = PendingRecord(
     change_id=F3,
     at=datetime(2026, 11, 5, 10, 0, tzinfo=UTC),
@@ -351,12 +352,12 @@ def test_a_format_3_agent_with_no_key_reads() -> None:
     agent has a key; read, never guessed)."""
     r = decode_pending(_edited(fixture("format-3", F3, "pending"), _caller_member("proposer", "key", None)), F3)
     assert isinstance(r, PendingRecord)
-    assert r.proposer == PlanCaller("agent", "Tallyfox", None, None)
+    assert r.proposer == Caller("agent", "Tallyfox", None, None)
 
 
 def test_a_record_whose_caller_the_reader_refuses_is_never_written() -> None:
     """The writer's read-back (S0238 F4) holds for the new member: a window caller with a key cannot be written."""
-    bad = dataclasses.replace(FORMAT_3, applier=PlanCaller("window", None, None, "AbCdEfGh-_1"))
+    bad = dataclasses.replace(FORMAT_3, applier=Caller("window", None, None, "AbCdEfGh-_1"))
     assert decode_pending(encode_pending(bad), F3) == Unreadable()
 
 

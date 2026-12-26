@@ -30,8 +30,8 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel
 
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode
-from app.platform.plans import PlanCaller
 
 if TYPE_CHECKING:
     from app.ops.context import OpContext
@@ -39,8 +39,6 @@ if TYPE_CHECKING:
 __all__ = [
     "APP_ERRORS",
     "WORKSPACE_ERRORS",
-    "Caller",
-    "CallerKind",
     "Kind",
     "NoInput",
     "Op",
@@ -56,7 +54,6 @@ __all__ = [
 type Kind = Literal["query", "propose", "stage", "apply"]
 type Scope = Literal["ledger", "config", "app"]
 type Transport = Literal["get", "post"]
-type CallerKind = Literal["window", "agent", "assistant"]
 
 APP_ERRORS: Final = frozenset({ErrorCode.VALIDATION_FAILED, ErrorCode.INTERNAL})
 """What every operation may answer: its input refused, or a fault of ours."""
@@ -77,28 +74,6 @@ def implied_errors(scope: Scope) -> frozenset[str]:
     """The codes the dispatcher itself may answer for an operation of `scope`, declared for it (shared-layer §2.1:
     `errors` are the operation's own)."""
     return APP_ERRORS if scope == "app" else WORKSPACE_ERRORS
-
-
-@dataclass(frozen=True, slots=True)
-class Caller:
-    """Who calls (shared-layer §2.1): the window, an outside AI app over MCP, or the built-in assistant;
-    `conversation` the assistant's or app's thread, if any. An AI app is its key (S1006, K1c): `key` the id of the key
-    the list admitted at the MCP route (`app.api.mcp_route`; the dispatcher checks it again, `check_caller`), `client`
-    the key's name at the call (chosen by the user; what the app calls itself is only its "last seen as"). Identity is
-    `same` (`PlanCaller.same`), never the name."""
-
-    kind: CallerKind
-    client: str | None = None
-    conversation: str | None = None
-    key: str | None = None
-
-    def as_plan(self) -> PlanCaller:
-        """The caller as a plan and the activity trail keep it (S0238)."""
-        return PlanCaller(self.kind, self.client, self.conversation, self.key)
-
-    def same(self, other: Caller) -> bool:
-        """Whether `other` is this very caller (`PlanCaller.same`)."""
-        return self.as_plan().same(other.as_plan())
 
 
 class NoInput(BaseModel, frozen=True, extra="forbid"):

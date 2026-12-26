@@ -1228,14 +1228,13 @@ def test_the_kept_plan_keeps_every_field_the_propose_bound(
     (S0268's `keeps_list`; the lane/engine merge's trap: `Binding`'s defaults let a rebuild drop `undoes` silently)."""
     from datetime import UTC, datetime
 
-    from app.platform.plans import Binding, PlanCaller, SourceFile, UndoneFacts
+    from app.platform.callers import Caller
+    from app.platform.plans import Binding, SourceFile, UndoneFacts
 
-    facts = UndoneFacts(
-        "c-1", datetime(2026, 12, 8, tzinfo=UTC), PlanCaller("agent", "a", None), PlanCaller("window"), "s"
-    )
+    facts = UndoneFacts("c-1", datetime(2026, 12, 8, tzinfo=UTC), Caller("agent", "a", None), Caller("window"), "s")
     given = Binding(
         op="changes.propose_undo@1",
-        proposer=PlanCaller("agent", "a", "t"),
+        proposer=Caller("agent", "a", "t"),
         reason="why",
         summary="Undo 1 change.",
         source_files=(SourceFile("/S/x.csv", "f" * 64),),

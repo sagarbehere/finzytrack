@@ -100,6 +100,7 @@ from app.platform.adapters.app_files import (
     replace_app_file,
 )
 from app.platform.adapters.app_folder import AppFolder
+from app.platform.callers import ID_PATTERN, KEY_ID_PATTERN
 from app.platform.clock import Clock
 
 __all__ = [
@@ -155,10 +156,6 @@ ID_BYTES: Final = 8
 SECRET_BYTES: Final = 32
 KEY_PATTERN: Final = re.compile(r"ftk_([A-Za-z0-9_-]{11})_([A-Za-z0-9_-]{43})")
 """A key, read only with `fullmatch` (the design's `^ftk_[A-Za-z0-9_-]{11}_[A-Za-z0-9_-]{43}$`)."""
-KEY_ID_PATTERN: Final = r"^[A-Za-z0-9_-]{11}$"
-"""A key's id as an input's pattern (S1006: `changes.list`'s `key`); `ID_PATTERN` reads it with `fullmatch`."""
-ID_PATTERN: Final = re.compile(r"[A-Za-z0-9_-]{11}")
-"""A key's id (not secret: it finds the entry), read only with `fullmatch` (the trail's callers too, S1006)."""
 HASH_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 OBJECT_START: Final = re.compile(rb"\A[ \t\n\r]*\{")
 SIGNIFICANT: Final = re.compile(rb'["{}\[\]]')

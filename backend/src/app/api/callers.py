@@ -128,7 +128,6 @@ def valid_token(text: str) -> bool:
     return _TOKEN.fullmatch(text) is not None
 
 
-type Admitted = Literal["window", "agent"]
 type Seen = Literal["window", "hello", "call"]
 
 
