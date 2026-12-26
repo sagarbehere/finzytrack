@@ -244,7 +244,14 @@ type NewContext = Browser['newContext']
 
 export const test = base.extend<
   { demo: Demo; llm: Llm; problems: string[]; guard: undefined },
-  { run: Run; launched: Launched; plantUnfinishedSave: boolean; secondWorkspace: boolean; realClock: boolean }
+  {
+    run: Run
+    launched: Launched
+    plantUnfinishedSave: boolean
+    secondWorkspace: boolean
+    realClock: boolean
+    ownRun: boolean
+  }
 >({
   // S0184: a run whose demo holds an interrupted save the boot's recover-all undoes (scripts/acceptance/launcher.py)
   plantUnfinishedSave: [false, { scope: 'worker', option: true }],
@@ -252,6 +259,10 @@ export const test = base.extend<
   secondWorkspace: [false, { scope: 'worker', option: true }],
   // S0242: the browser's own clock, for the perf project only (see `arm`)
   realClock: [false, { scope: 'worker', option: true }],
+  // S1023: a spec that saves changes to the demo (its ledger and its activity trail) sets this, so it runs in a worker
+  // of its own and no other spec's run sees them (Playwright gives each set of worker options its own workers); the
+  // run itself is like any other, so nothing reads it
+  ownRun: [false, { scope: 'worker', option: true }],
   launched: [
     async ({ plantUnfinishedSave, secondWorkspace }, use, workerInfo) => {
       const tz = workerInfo.project.use.timezoneId ?? 'America/Los_Angeles'

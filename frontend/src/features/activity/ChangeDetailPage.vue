@@ -12,7 +12,7 @@
 // - **Buttons**: Looks right (⌥R; only while the change's record reads and `changes.get` does not say it is reviewed:
 //   fix round 1, verifier V2, V3; S0257's `useMarkReviewed`, the same words),
 //   Next not reviewed (⌥J: opens the next change not reviewed, in the list's order, wrapping; ⌥N until S0294, BL-0507,
-//   conventions §5), Show transactions (the change's dates; D5), Copy link. ⌥J is refused while the list read failed
+//   conventions §5), Show Transactions (the change's dates; D5), Copy link. ⌥J is refused while the list read failed
 //   ("Try again first: the list may be out of date.") or has not answered ("Still reading …"), and when it finds none
 //   in a list that holds only the newest changes it says so. The keys work anywhere on the page but in a field, and
 //   are listed under "This page" in `?`.
@@ -46,7 +46,7 @@ import { localMinute } from '../../domain/dates'
 import { nowMs } from '../../platform/clock'
 import { systemTimeZone } from '../../platform/timeZone'
 import { changeRoute } from './changeRoute'
-import { requestUndo, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
+import { requestUndo, tellUndoBlocked, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
 import { detailStatus, NOT_FOUND, undoneStatus, whoLines } from './detail'
 import { WhoText } from './WhoText'
 import { reviewMark } from './rows'
@@ -94,6 +94,13 @@ const when = computed(() => (change.value === null ? null : (localMinute(change.
 const who = computed(() => (change.value === null ? null : whoLines(change.value)))
 const agent = computed(() => change.value?.proposer.kind === 'agent')
 const undoneLine = computed(() => (answer.value === null ? null : undoneStatus(answer.value)))
+/** ChangeView's outcome (S1027, UX-5: a saved change since undone, or that cannot tell whether it is, speaks in the
+ * past of the balance it broke). */
+const viewOutcome = computed(() => {
+  const a = answer.value
+  if (a === null || a.status !== 'applied') return a?.status === 'not_applied' ? 'not-saved' : 'unknown'
+  return a.undone === true ? 'undone' : a.undone === null ? 'undo-unknown' : 'saved'
+})
 
 // --- Undo (S0280) ----------------------------------------------------------------------------------------------------
 /** Why Undo is not offered now (null: it is). */
@@ -107,7 +114,7 @@ function undo(): void {
   if (answer.value === null) return
   const why = undoBlocked.value
   if (why !== null) {
-    showToast({ tone: 'info', title: why })
+    tellUndoBlocked(ws, why)
     return
   }
   requestUndo(ws, changeId.value)
@@ -185,7 +192,7 @@ function nextOne(): void {
   void router.push(changeRoute(ws, id))
 }
 
-// --- Show transactions, Copy link, Back -----------------------------------------------------------------------------
+// --- Show Transactions, Copy link, Back -----------------------------------------------------------------------------
 const drill = useDrillLink()
 const shownTransactions = computed(() => {
   const c = change.value
@@ -410,12 +417,7 @@ watch(changeId, () => {
       </dl>
       <p v-if="agent" class="text-muted-foreground text-sm">{{ AI_LINE }}</p>
 
-      <ChangeView
-        v-if="change !== null"
-        :change="change"
-        :outcome="answer.status === 'applied' ? 'saved' : answer.status === 'not_applied' ? 'not-saved' : 'unknown'"
-        :read-key="changeId"
-      />
+      <ChangeView v-if="change !== null" :change="change" :outcome="viewOutcome" :read-key="changeId" />
       <p
         v-if="change !== null && change.files.length > 0"
         class="text-muted-foreground text-sm [overflow-wrap:anywhere]"

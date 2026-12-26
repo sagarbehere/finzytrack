@@ -23,8 +23,8 @@ from typing import Final, Protocol
 
 from ledger_engine.fs.port import FileSystem
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel.ledger_set import UndecodableError, decode, encode
 from ledger_engine.ledger import publishing, rebuild
-from ledger_engine.ledger.core.ledger_set import UndecodableError, decode, encode
 from ledger_engine.mirror import publish as pb
 from ledger_engine.protocol.messages import Message, Publish, RebuildParams, RebuildRefusal, RebuildResult
 from ledger_engine.protocol.recovery import BadParamsError, Decider, app_local_data_of

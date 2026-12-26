@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 from beancount.loader import LoadError
 
+from ledger_engine.kernel.values import meta_json
 from ledger_engine.mirror.core import schema
-from ledger_engine.mirror.core.rows import error_rows, meta_json
+from ledger_engine.mirror.core.rows import error_rows
 
 from .support import STAMP, TODAY, build_text, one, rows
 
@@ -423,16 +424,20 @@ def test_metadata_json_conversion(tmp_path: Path) -> None:
     con = build_text(
         tmp_path,
         OPEN + '2021-01-01 * "x"\n  rate: 10.50\n  when: 2020-12-31\n  limit: 1.25 USD\n  ok: TRUE\n'
-        '  city: "Café"\n  Expenses:Food  1 USD\n  Assets:Bank\n',
+        '  city: "Café"\n  tiny: 0.00000001\n  dust: 0.00000001 BTC\n  code: "1E-8"\n'
+        "  Expenses:Food  1 USD\n  Assets:Bank\n",
     )
     text = one(con, "SELECT DISTINCT transaction_metadata_json FROM postings")[0]
     meta = json.loads(text)
-    assert {k: meta[k] for k in ("rate", "when", "limit", "ok", "city")} == {
+    assert {k: meta[k] for k in ("rate", "when", "limit", "ok", "city", "tiny", "dust", "code")} == {
         "rate": "10.50",
         "when": "2020-12-31",
         "limit": ["1.25", "USD"],
         "ok": True,
         "city": "Café",
+        "tiny": "0.00000001",  # plain notation, never v0.2.2's `1E-8` (S1024)
+        "dust": ["0.00000001", "BTC"],
+        "code": "1E-8",  # a text stays as written
     }
     assert "\\u00e9" in text  # json.dumps defaults: non-ASCII escaped
     # Beancount's own keys are kept; an interpolated leg carries `__automatic__`.
@@ -475,7 +480,7 @@ def test_ledger_errors(tmp_path: Path) -> None:
 
 def test_an_error_with_a_file_but_no_line_has_a_null_line() -> None:
     # A plugin's error may name a file and no line; v0.2.2 wrote NULL (surface.toml `line_number`, change "same").
-    (row,) = error_rows([LoadError({"filename": "plugins/check.py"}, "plugin failed", None)])
+    (row,) = error_rows([LoadError({"filename": "plugins/check.py"}, "plugin failed", None)]).errors
     assert row[1:3] == ("plugins/check.py", None)
 
 

@@ -1,5 +1,6 @@
 """Import's stage family: its statechart and how an edit applies to a draft (A-import B.2 "The session", "Import's
-statechart", JB-3, JB-20; S0307). Pure: the store (`app.platform.sessions`) keeps the files.
+statechart", JB-3, JB-20; S0307). Pure: the store (`app.platform.sessions`) keeps the files; the family over it is
+declared in the slice's shell (`app.importing.session_family`; S1018: a core imports no store).
 
 **The states** kept on disk: `created` (no line read yet), `reviewing`, `proposed` (a plan is held), `held` (an apply
 named the plan and its outcome is not known), and the two ends, `committed` and `discarded`, whose session is then
@@ -22,10 +23,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Final
 
-from app.platform.sessions import Family
 from app.platform.staged import Chart, Row
 
-__all__ = ["CHART", "FAMILY", "FOLDER", "SOURCE_NAME", "fold_draft", "set_fields"]
+__all__ = ["CHART", "FOLDER", "SOURCE_NAME", "fold_draft", "set_fields"]
 
 FOLDER: Final = "import-sessions"
 SOURCE_NAME: Final = "name"
@@ -73,6 +73,3 @@ def fold_draft(draft: dict[str, Any], ops: Any) -> dict[str, Any]:
     if not isinstance(fields, dict):
         return draft
     return {**draft, **{k: v for k, v in fields.items() if k != "draft_id"}}  # pyright: ignore[reportUnknownVariableType]
-
-
-FAMILY: Final = Family(name="import", folder=FOLDER, chart=CHART, fold=fold_draft)

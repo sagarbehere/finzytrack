@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from beancount.core import account as beancount_account
 
-from ledger_engine.ledger import grammar
+from ledger_engine.kernel import grammar
 
 pytestmark = pytest.mark.inv("INV-02")
 

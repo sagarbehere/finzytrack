@@ -5,7 +5,7 @@
 // tests drive the real API layer, the paging adapter and the page with no backend. The list holds `count` changes,
 // newest first, cycling through the kinds of row board 1 shows (an agent's change that broke a reconciled balance and is
 // not reviewed, a window change, a change that cannot be told, one not saved, an assistant's with a review mark that
-// cannot be read), with an outside row below every fifth change. Filters it honours: `kind`, `client`, `reviewed`,
+// cannot be read), with an outside row below every fifth change. Filters it honours: `kind`, `client`, `key`, `reviewed`,
 // `flagged` and (S0263) `entry` (and any of them drops the outside rows, as the server does); `since`, `until` and
 // `account` are recorded, not applied. It computes no amount (EP-23): each line's delta is a fixed string.
 // S0257: it also answers `changes.mark_reviewed` as the sidecar does (S0254: by ids, or by the list's filters at or
@@ -25,6 +25,13 @@
 // `CHANGE_TOUCHED_LATER`) and `changes.apply` of such a plan (default `applied`: the change then reads undone and the
 // ledger moves on; a test queues refusals and statuses with `applyUndo`; an undo whose outcome is unknown leaves the
 // change "cannot tell whether undone", `undone: null` naming the undo, as the sidecar's rule does: S0302, BL-0515).
+// S1015: `undoneByAgent` makes a change read undone by an AI's undo, which keeps its flag (S0310, BL-0525: only a
+// person's undo clears it); every other undo here is the window's.
+// S1027 (the UX red team's UX-18): its records follow the server's shapes: a change that was not saved keeps its plan's
+// net effect (the trail records the plan's lines whatever the outcome), a broken balance carries the key of its own
+// new error (as `app.ops.proposal` keys it), and every error it answers is the registry's words and the contract's
+// class (`tests/unit/app/activityServer.test.ts` holds them to the backend's registry and the generated classes). `addChanges(n)` puts `n` new
+// changes in front of the list (the ledger moves on); `version()` is the ledger version its answers name now.
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface ActivityRead {
@@ -50,97 +57,147 @@ const json = (status: number, body: unknown) =>
 /** The registry's words (backend `app.platform.errors.registry`), as the sidecar answers them. */
 const ERRORS = {
   CHANGE_NOT_APPLIED: {
+    klass: 'conflict',
     message: 'Nothing to undo: this change was not saved.',
     next_step: 'Choose a change that was saved.',
     retryable: false,
   },
   CHANGE_NOT_SETTLED: {
+    klass: 'conflict',
     message: 'Finzytrack cannot tell yet whether this change, or a change after it, was saved.',
     next_step: 'Try again in a moment. If it keeps happening, undo the change by hand.',
     retryable: true,
   },
   CHANGE_IS_AN_UNDO: {
+    klass: 'conflict',
     message: 'An undo cannot be undone.',
     next_step: 'To get the change back, apply it again.',
     retryable: false,
   },
   CHANGE_ALREADY_UNDONE: {
+    klass: 'conflict',
     message: 'Already undone.',
     next_step: 'Nothing more to do. To see the undo, open it in Activity.',
     retryable: false,
   },
   CHANGE_TOUCHED_LATER: {
-    message: 'A later change edited these entries.',
+    klass: 'conflict',
+    message: 'A later change edited these transactions.',
     next_step: 'Undo it first.',
     retryable: false,
   },
+  CHANGE_TOUCHED_LATER_UNDONE: {
+    klass: 'conflict',
+    message: 'A later change edited these transactions and was undone since.',
+    next_step: 'Undo this change by hand.',
+    retryable: false,
+  },
   CHANGE_CHANGED_OUTSIDE: {
+    klass: 'conflict',
     message: 'This file was changed outside Finzytrack since.',
     next_step: 'Undo it by hand.',
     retryable: false,
   },
   PREVIEW_STALE: {
+    klass: 'conflict',
     message: 'This preview is out of date, so Finzytrack did not save the change.',
     next_step: 'Preview the change again.',
     retryable: false,
   },
+  // the stale codes an apply of an undo's plan may answer (S1027, UX-18; `applyOutcome`'s STALE)
+  LEDGER_EXTERNALLY_CHANGED: {
+    klass: 'conflict',
+    message: 'Your ledger changed after this preview, so Finzytrack did not save your change.',
+    next_step: 'Review it again.',
+    retryable: false,
+  },
+  PLAN_EXPIRED: {
+    klass: 'not_found',
+    message: 'This preview is no longer available, so Finzytrack did not save the change this time.',
+    next_step: 'Preview the change again.',
+    retryable: false,
+  },
+  PLAN_UNKNOWN: {
+    klass: 'not_found',
+    message: 'Finzytrack does not know this preview, so it did not save the change this time.',
+    next_step: 'Check your ledger first: an earlier confirm may have saved this change.',
+    retryable: false,
+  },
   CHANGE_OUTCOME_UNKNOWN: {
+    klass: 'unavailable',
     message: 'The ledger engine stopped before it finished, so Finzytrack does not know yet whether it was done.',
     next_step: 'Check your files before you try again: trying again could do it twice.',
     retryable: false,
   },
   INTERNAL: {
+    klass: 'internal',
     message: 'Something went wrong inside Finzytrack.',
     next_step: 'Copy the diagnostics and report a problem.',
     retryable: false,
   },
   TRAIL_UNAVAILABLE: {
+    klass: 'unavailable',
     message: 'Finzytrack could not record this change in its activity list, so it did not save it.',
     next_step:
       'Preview the change again. If it keeps happening, check that your disk has free space, or copy the diagnostics and report a problem.',
     retryable: false,
   },
   TRAIL_UNREADABLE: {
+    klass: 'unavailable',
     message: 'Finzytrack could not read its activity list.',
     next_step: 'Try again in a moment. If it keeps happening, copy the diagnostics and report a problem.',
     retryable: true,
   },
   TRAIL_RECORDS_DAMAGED: {
+    klass: 'unavailable',
     message: 'Finzytrack cannot show its activity list: a change record in it is damaged.',
     next_step: 'Set aside the damaged change records, then show the list again.',
     retryable: false,
   },
   TRAIL_SET_ASIDE_FAILED: {
+    klass: 'unavailable',
     message: 'Finzytrack could not set aside every damaged change record.',
     next_step: 'Try again. If it keeps happening, restart Finzytrack and try again.',
     retryable: true,
   },
   CHANGE_NOT_FOUND: {
+    klass: 'not_found',
     message: 'This workspace has no record of that change.',
-    next_step: 'Open Activity to see the changes it keeps.',
+    next_step: "Check the change's id and the workspace it was made in.",
     retryable: false,
   },
 } as const
 
 type ActivityErrorCode = keyof typeof ERRORS
+/** The errors this server answers, with the registry's words (S1027: a test holds them to the backend's registry). */
+export const ACTIVITY_ERRORS: Readonly<
+  Record<
+    ActivityErrorCode,
+    { readonly klass: string; readonly message: string; readonly next_step: string; readonly retryable: boolean }
+  >
+> = ERRORS
 
 /** The registry's words for the codes this server records (S0300; the backend's registry is the source). */
 const REASONS: Readonly<Record<string, string>> = {
   LEDGER_EXTERNALLY_CHANGED: 'Your ledger changed after this preview, so Finzytrack did not save your change.',
 }
 
+/** The HTTP status of each error class (ARCHITECTURE.md §6.1, as the sidecar answers them). */
+const STATUS: Readonly<Record<string, number>> = {
+  contract_refused: 422,
+  validation: 422,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+  unavailable: 503,
+  internal: 500,
+}
+
 function failure(code: ActivityErrorCode, details: unknown = null): Response {
   const e = ERRORS[code]
-  const conflict = code.startsWith('CHANGE_') && code !== 'CHANGE_NOT_FOUND' && code !== 'CHANGE_OUTCOME_UNKNOWN'
-  const klass =
-    code === 'INTERNAL'
-      ? 'internal'
-      : code === 'CHANGE_NOT_FOUND'
-        ? 'not_found'
-        : conflict || code === 'PREVIEW_STALE'
-          ? 'conflict'
-          : 'unavailable'
-  const status = { internal: 500, not_found: 404, conflict: 409, unavailable: 503 }[klass]
+  // the contract's class of the code (S1027, UX-18; the test holds it to the generated classes)
+  const klass: string = e.klass
+  const status = STATUS[klass] ?? 500
   return json(status, {
     error: {
       code,
@@ -166,6 +223,11 @@ const SUMMARIES = [
   'Change the narration of 1 transaction dated 2026-11-27, a long summary that wraps onto a second line on a card.',
 ]
 
+/** S1027 (UX-18): the plan's lines of the add that was not saved (the trail keeps them whatever the outcome). */
+const ADD_LINES = [
+  { account: 'Liabilities:Card', commodity: 'EUR', delta: '-70.00', account_kind: null },
+  { account: 'Expenses:Food:Groceries', commodity: 'EUR', delta: '70.00', account_kind: null },
+]
 const LINES = [
   { account: 'Liabilities:Card', commodity: 'EUR', delta: '-100.35', account_kind: null },
   { account: 'Expenses:Food:Groceries', commodity: 'EUR', delta: '96.15', account_kind: null },
@@ -271,7 +333,18 @@ function recordEntries(i: number, format1: boolean) {
   return [base(0, { date: '2026-12-02' })]
 }
 
-const party = (kind: 'window' | 'agent' | 'assistant', client: string | null) => ({ kind, client, conversation: null })
+/** An invented AI app's key id (S1006: an app is its key; the gallery gives each name one, 11 base64url characters). */
+export function agentKey(name: string): string {
+  let h = 7
+  for (const ch of name) h = (h * 31 + (ch.codePointAt(0) ?? 0)) % 2147483647
+  return `k${h.toString(36)}`.padEnd(11, '0').slice(0, 11)
+}
+const party = (kind: 'window' | 'agent' | 'assistant', client: string | null, keyless = false) => ({
+  kind,
+  client,
+  conversation: null,
+  key: kind === 'agent' && !keyless ? agentKey(client ?? '') : null,
+})
 const two = (n: number) => String(n).padStart(2, '0')
 
 type Refused = 'not_applied' | 'not_settled' | 'newer' | 'an_undo' | 'undone' | 'cannot_tell'
@@ -297,11 +370,16 @@ function undoFields(
 }
 
 /** The server's "breaks a reconciled balance" (`activity.flagged_of`, S0288): the plan breaks one and the change
- * was saved or cannot be told; a change not saved broke nothing; an undone one breaks none now (S0301, BL-0505: its
- * undo put the balance back), while one that cannot tell whether it is undone keeps its flag. The server unflags only
- * for a person's undo (S0310, BL-0525); every undo here is the window's (a person's), so `undone` alone tells it. */
-function flaggedOf(c: { status: string; breaks_reconciled: number | null; undone: boolean | null }): boolean {
-  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied' && c.undone !== true
+ * was saved or cannot be told; a change not saved broke nothing; one a person undid is not flagged (S0301, BL-0505:
+ * its undo put the balance back), while one that cannot tell whether it is undone keeps its flag, and so does one an
+ * AI undid (S0310, BL-0525, owner: "Only a person's undo"; S1015: `undoneByAgent`, the undos in `byAgent`). Every
+ * other undo here is the window's (a person's). */
+function flaggedOf(
+  c: { status: string; breaks_reconciled: number | null; undone: boolean | null; undone_by: string | null },
+  byAgent: ReadonlySet<string>,
+): boolean {
+  const byPerson = c.undone === true && !(c.undone_by !== null && byAgent.has(c.undone_by))
+  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied' && !byPerson
 }
 
 /** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`; only every
@@ -312,10 +390,11 @@ function changeRow(
   flaggedEvery = 1,
   undone: ReadonlyMap<string, string> = new Map(),
   maybe: ReadonlyMap<string, string> = new Map(),
+  keyless = false,
 ) {
   const k = i % 5
   const agent = agents[Math.floor(i / 5) % agents.length] ?? 'Claude Desktop'
-  const proposer = k === 0 ? party('agent', agent) : k === 4 ? party('assistant', null) : party('window', null)
+  const proposer = k === 0 ? party('agent', agent, keyless) : k === 4 ? party('assistant', null) : party('window', null)
   const applier = k === 0 && i % 10 === 5 ? party('window', null) : proposer
   const status = k === 2 ? 'unknown' : k === 3 ? 'not_applied' : 'applied'
   const minute = 59 - (i % 60)
@@ -334,7 +413,7 @@ function changeRow(
       applier,
       reason: k === 0 ? 'Import my November card statement' : null,
       summary: SUMMARIES[i % SUMMARIES.length] ?? '',
-      net_effect: k === 3 ? [] : k === 0 ? LINES : LINES.slice(1, 3),
+      net_effect: k === 3 ? ADD_LINES : k === 0 ? LINES : LINES.slice(1, 3),
       net_effect_more: k === 0 ? 2 : 0,
       breaks_reconciled: k === 0 && Math.floor(i / 5) % flaggedEvery === 0 ? 1 : 0,
       entries: 1,
@@ -379,6 +458,8 @@ export interface ActivityServerOptions {
   format1?: boolean
   /** S0263: the list holds a record by a newer Finzytrack, second from the top. */
   newer?: boolean
+  /** S1006: the agents' changes were recorded before keys (format 1-2): their parties hold no key. */
+  keyless?: boolean
 }
 
 /** S0280: an answer of `changes.propose_undo` a test queues: a plan (`warn`: it breaks the card's reconciled balance)
@@ -420,14 +501,25 @@ export function createActivityServer(options: ActivityServerOptions) {
   const undone = new Map<string, string>()
   /** S0302 (BL-0515): the undos whose outcome is unknown (change id → undo id): the change cannot tell. */
   const maybeUndone = new Map<string, string>()
+  /** S1015: the undos an AI applied (undo ids): the change they undid keeps its flag. */
+  const agentUndos = new Set<string>()
   const undoPlans = new Map<string, { target: string; hash: string; status: string | null; undoId: string }>()
   const undoProposes: UndoProposeAnswer[] = []
   const undoApplies: UndoApplyAnswer[] = []
   let undoSerial = 0
   /** S0280 fix round 1: changes whose own outcome a test makes unknown (`not_settled`). */
   const unsettled = new Set<string>()
+  /** S1027 (BL-1067): how many new changes `addChanges` put in front: `n1` (the oldest of them) to `n<added>`. */
+  let added = 0
+  /** New change `j`: a window's saved add (change 16's shape), a minute after the one before it, newer than every
+   * change the list held at first. Its record is not served (`changes.get` answers `CHANGE_NOT_FOUND`). */
+  const newRow = (j: number) => {
+    const made = changeRow(16, options.agents, options.flaggedEvery, undone, maybeUndone, options.keyless === true)
+    const id = `n${String(j)}`
+    return { ...made, id, at: `2026-11-29T00:${two(j % 60)}:00Z`, change: { ...made.change, change_id: id } }
+  }
   const rowOf = (i: number) => {
-    const made = changeRow(i, options.agents, options.flaggedEvery, undone, maybeUndone)
+    const made = changeRow(i, options.agents, options.flaggedEvery, undone, maybeUndone, options.keyless === true)
     const r = unsettled.has(made.change.change_id)
       ? {
           ...made,
@@ -450,8 +542,20 @@ export function createActivityServer(options: ActivityServerOptions) {
   })
 
   function rows(query: Readonly<Record<string, string>>): Row[] {
-    const narrowed = ['kind', 'client', 'reviewed', 'flagged', 'account', 'entry'].some((n) => query[n] !== undefined)
+    const narrowed = ['kind', 'client', 'key', 'reviewed', 'flagged', 'account', 'entry'].some(
+      (n) => query[n] !== undefined,
+    )
     const out: Row[] = []
+    for (let j = added; j >= 1; j--) {
+      const r = newRow(j)
+      const c = r.change
+      const kinds = [c.proposer.kind, c.applier.kind]
+      if (query['kind'] !== undefined && !kinds.includes(query['kind'] as never)) continue
+      if (query['reviewed'] !== undefined && (c.reviewed === true) !== (query['reviewed'] === 'true')) continue
+      if (['client', 'key', 'entry'].some((n) => query[n] !== undefined)) continue
+      if (query['flagged'] === 'true') continue
+      out.push(r)
+    }
     for (let i = 0; i < options.count; i++) {
       const r = rowOf(i)
       const c = r.change
@@ -459,8 +563,9 @@ export function createActivityServer(options: ActivityServerOptions) {
       const names = [c.proposer.client, c.applier.client]
       if (query['kind'] !== undefined && !kinds.includes(query['kind'] as never)) continue
       if (query['client'] !== undefined && !names.includes(query['client'])) continue
+      if (query['key'] !== undefined && ![c.proposer.key, c.applier.key].includes(query['key'])) continue
       if (query['reviewed'] !== undefined && (c.reviewed === true) !== (query['reviewed'] === 'true')) continue
-      if (query['flagged'] !== undefined && flaggedOf(c) !== (query['flagged'] === 'true')) continue
+      if (query['flagged'] !== undefined && flaggedOf(c, agentUndos) !== (query['flagged'] === 'true')) continue
       // S0263: the entry filter matches the changes whose entries hold that key digest
       const entry = query['entry']
       if (entry !== undefined && !recordEntries(i, options.format1 === true).some((e) => e.key_digest === entry))
@@ -539,7 +644,7 @@ export function createActivityServer(options: ActivityServerOptions) {
       chosen = all.filter((r, i) => i >= through && selected.has(r.change.change_id))
       chosen = chosen.filter((r) => {
         const c = r.change
-        const left1 = skip && flaggedOf(c) && c.reviewed !== true && c.applier.kind !== 'window'
+        const left1 = skip && flaggedOf(c, agentUndos) && c.reviewed !== true && c.applier.kind !== 'window'
         if (left1) left += 1
         return !left1
       })
@@ -705,7 +810,8 @@ export function createActivityServer(options: ActivityServerOptions) {
       c.breaks_reconciled > 0
         ? [
             {
-              key: 'balance-1',
+              // the key of the break's own new error (`app.ops.proposal`), the accepted warning below
+              key: 'warning-1',
               account: 'Liabilities:Card',
               account_kind: null,
               date: '2026-12-01',
@@ -744,7 +850,7 @@ export function createActivityServer(options: ActivityServerOptions) {
           entries_next: null,
           entries_truncated: null,
           accounts: [],
-          net_effect: k === 0 ? [...LINES, ...MORE_LINES] : k === 3 || k === 4 ? [] : LINES.slice(1, 3),
+          net_effect: k === 0 ? [...LINES, ...MORE_LINES] : k === 3 ? ADD_LINES : k === 4 ? [] : LINES.slice(1, 3),
           acknowledged_error_keys: k === 0 ? ['warning-1'] : [],
           acknowledged_errors: f1
             ? null
@@ -845,6 +951,13 @@ export function createActivityServer(options: ActivityServerOptions) {
     changeLedger(): void {
       generation += 1
     },
+    /** S1027 (BL-1067): `n` new changes are saved, newest first in front of the list; the ledger moves on. */
+    addChanges(n = 1): void {
+      added += n
+      generation += 1
+    },
+    /** S1027: the ledger version this server's answers name now. */
+    version: (): string => meta().ledger_version,
     /** The trail's state from now on. */
     setState(next: TrailState): void {
       state = next
@@ -877,6 +990,13 @@ export function createActivityServer(options: ActivityServerOptions) {
     /** S0280 fix round 1: change `id`'s own outcome reads unknown from now on (Undo `not_settled`). */
     unsettle(id: string): void {
       unsettled.add(id)
+    },
+    /** S1015: change `id` reads undone by an AI's undo from now on (its flag stays: only a person's undo clears it). */
+    undoneByAgent(id: string): void {
+      undoSerial += 1
+      const undoId = `u${String(undoSerial)}`
+      undone.set(id, undoId)
+      agentUndos.add(undoId)
     },
     /** S0280: the changes undone so far (change id → undo id). */
     undone: (): ReadonlyMap<string, string> => new Map(undone),

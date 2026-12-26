@@ -1,12 +1,12 @@
 """`canonical_path(fs, p)` and `path_key(fs, p)` over the file-system port (`design/specs/engine-jobs.md` §6.3; S0060).
-The values and the folding are `ledger.core.paths`; here they are resolved on a file system."""
+The values and the folding are `kernel.paths`; here they are resolved on a file system."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from ledger_engine.fs.port import FileSystem
-from ledger_engine.ledger.core import paths as core
+from ledger_engine.kernel import paths as core
 
 
 @dataclass(frozen=True, slots=True)

@@ -36,11 +36,11 @@ is refused `target_not_editable` (`find`).
   line goes with the last id. An id is 1 to 64 visible characters without whitespace, `"`, `\\` or `;`;
 - a removed key must be on the entry; a key the edit touches written twice in the entry, a bank id written as other
   than text, and an entry whose line endings are mixed are refused `target_not_editable` (refuse first);
-- **values are typed** (ADR-0026): `text` (a Beancount string, the invisible-character rule of `txn_add.safe_text`,
-  at most `txn_add.MAX_TEXT` characters), `date`, `number` (`txn_add.plain_number`, written as given; `-0`, which
+- **values are typed** (ADR-0026): `text` (a Beancount string, the invisible-character rule of `text_rules.safe_text`,
+  at most `MAX_TEXT` characters), `date`, `number` (`text_rules.plain_number`, written as given; `-0`, which
   Beancount reads as `0`, fails the read-back below), `bool` (`TRUE` or `FALSE`), `account` (bare, an account under
   the ledger's own root names, `grammar.parse_account` with the root file's options) and `commodity` (bare, a currency,
-  `grammar.parse_currency`); both `txn_add.name_safe`;
+  `grammar.parse_currency`); both `text_rules.name_safe`;
 - **Beancount reads the new text back as exactly the request** (INV-02): one entry of the same kind and account, no
   parser error, the date, currencies (`[]`: any), booking method and every metadata value, by type, as asked, and
   every other key as before. A text Beancount reads otherwise (an unknown booking method, a currency its grammar
@@ -84,11 +84,12 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, cast
 
+from ledger_engine.kernel import grammar
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import grammar
-from ledger_engine.ledger.core import entry_keys, txn_add
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.ledger.core import text_rules as tr
 
 MUTATOR: Final = "account.edit"
 REQUIRED: Final = frozenset({"account", "open"})
@@ -114,6 +115,7 @@ IDENTITY_KEYS: Final = frozenset(
 """INV-21 (a): the keys that carry a transaction's identity or an import's exact match; never set or removed here."""
 BANK_IDS: Final = "ofx-bank-id"
 MAX_ITEMS: Final = 100
+MAX_TEXT: Final = 1000  # txn_add's old MAX_TEXT, kept at the merge of next; S1021 D3 (BL-2004)
 _DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 _KEY: Final = re.compile(r"[a-z][a-zA-Z0-9\-_]{1,199}")  # Beancount's lexer's KEY: two characters or more
 _NAME: Final = re.compile(r"[^\s\"\\;,]{1,200}")
@@ -171,29 +173,29 @@ def _date(value: object, what: str) -> datetime.date | se.Refusal:
 
 
 def _name_ok(value: object) -> bool:
-    return isinstance(value, str) and _NAME.fullmatch(value) is not None and txn_add.name_safe(value)
+    return isinstance(value, str) and _NAME.fullmatch(value) is not None and tr.name_safe(value)
 
 
 def _value(kind: object, value: object) -> Value | se.Refusal:
     if kind not in KINDS or not isinstance(value, str):
         return _bad(f"a value's kind is one of {', '.join(sorted(KINDS))}, and its value text")
     if kind == "text":
-        if len(value) > txn_add.MAX_TEXT or not txn_add.safe_text(value):
-            return _bad(f"a text value is at most {txn_add.MAX_TEXT} characters, without invisible characters")
-        return Value(txn_add.quoted(value), value)
+        if len(value) > MAX_TEXT or not tr.safe_text(value):
+            return _bad(f"a text value is at most {MAX_TEXT} characters, without invisible characters")
+        return Value(tr.quoted(value), value)
     if kind == "date":
         day = _date(value, "a date value")
         return day if isinstance(day, se.Refusal) else Value(value, day)
     if kind == "number":
-        if not txn_add.plain_number(value) or sum(c.isdigit() for c in value) > txn_add.MAX_DIGITS:
-            return _bad(txn_add.PLAIN)
+        if not tr.plain_number(value) or sum(c.isdigit() for c in value) > tr.MAX_DIGITS:
+            return _bad(tr.PLAIN)
         return Value(value, Decimal(value))  # exact: the written text, a plain number
     if kind == "bool":
         if value not in ("TRUE", "FALSE"):
             return _bad("a true/false value is TRUE or FALSE")
         return Value(value, value == "TRUE")
     if not _name_ok(value):
-        return _bad(txn_add.NAME_RULE.format(what=f"an {kind} value must be one name"))
+        return _bad(tr.NAME_RULE.format(what=f"an {kind} value must be one name"))
     if kind == "commodity" and isinstance(grammar.parse_currency(value), grammar.Invalid):
         return _bad("a commodity value is a currency as Beancount reads one")  # EP-23: the currency grammar
     return Value(value, value)  # an account: `_accounts` checks it under the ledger's roots
@@ -206,7 +208,7 @@ def _strings(value: object, what: str, pattern: re.Pattern[str]) -> tuple[str, .
     if len(items) > MAX_ITEMS or not all(isinstance(i, str) and pattern.fullmatch(i) for i in items):
         return _bad(f"{what}: at most {MAX_ITEMS} items, each of the allowed characters")
     texts = cast("list[str]", items)
-    if len(set(texts)) != len(texts) or not all(txn_add.name_safe(t) for t in texts):
+    if len(set(texts)) != len(texts) or not all(tr.name_safe(t) for t in texts):
         return _bad(f"each of {what} once, without invisible characters")
     return tuple(texts)
 
@@ -266,7 +268,7 @@ def request_of(value: Mapping[str, object]) -> Request | se.Refusal:
         return _bad("the request has account and open, and only the documented optional keys")
     account = value["account"]
     if not _name_ok(account):
-        return _bad(txn_add.NAME_RULE.format(what="account must be one account name"))
+        return _bad(tr.NAME_RULE.format(what="account must be one account name"))
     digests = [value["open"], *([value["close"]] if "close" in value else [])]
     if not all(isinstance(d, str) and _DIGEST.fullmatch(d) for d in digests):
         return _bad("open and close are key digests (64 lower-case hex digits)")
@@ -302,7 +304,7 @@ def request_of(value: Mapping[str, object]) -> Request | se.Refusal:
         currencies = got
     booking = value.get("booking")
     if booking is not None and (
-        not isinstance(booking, str) or not 1 <= len(booking) <= MAX_BOOKING or not txn_add.name_safe(booking)
+        not isinstance(booking, str) or not 1 <= len(booking) <= MAX_BOOKING or not tr.name_safe(booking)
     ):
         return _bad("booking is a Beancount booking method or null")  # Beancount's parser decides which (read-back)
     days: list[datetime.date | None] = []
@@ -560,9 +562,9 @@ def _bank_ids(r: Request, entry: Entry, old: Mapping[str, object], plan: _Plan) 
     if text == written:
         return None
     if item is None:
-        plan.added.append(f"{BANK_IDS}: {txn_add.quoted(text)}")
+        plan.added.append(f"{BANK_IDS}: {tr.quoted(text)}")
     elif text:
-        plan.pieces.append(_value_piece(item, txn_add.quoted(text)))
+        plan.pieces.append(_value_piece(item, tr.quoted(text)))
     else:
         plan.pieces.append(Piece(item.line_start, item.line_end, ""))
     if text:
@@ -601,9 +603,9 @@ def _open_head(r: Request, entry: Entry, opened: datetime.date, text: str, plan:
         if booking is not None:
             plan.pieces.append(Piece(last, booking.end, ""))
     elif booking is None:
-        plan.pieces.append(Piece(last, last, " " + txn_add.quoted(r.booking)))
+        plan.pieces.append(Piece(last, last, " " + tr.quoted(r.booking)))
     else:
-        plan.pieces.append(Piece(booking.start, booking.end, txn_add.quoted(r.booking)))
+        plan.pieces.append(Piece(booking.start, booking.end, tr.quoted(r.booking)))
 
 
 def _spliced(text: str, pieces: Sequence[Piece]) -> str:

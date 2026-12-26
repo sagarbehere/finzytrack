@@ -15,8 +15,8 @@ from dataclasses import replace
 import pytest
 
 from ledger_engine.fs.port import AclEntry, Resolved
+from ledger_engine.kernel.ledger_set import Absent, Content, Fingerprint, Unreadable
 from ledger_engine.ledger import save as sv
-from ledger_engine.ledger.core.ledger_set import Absent, Content, Fingerprint, Unreadable
 from ledger_engine.ledger.writer import Change, NotSaved, Reason, sha256
 from tests.fakes.memfs import Crash, MemFS
 from tests.mirror.fake_store import FakeStore, outside_publish

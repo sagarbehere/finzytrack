@@ -25,12 +25,12 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from ledger_engine.fs.port import AclEntry, Kind
+from ledger_engine.kernel.ledger_set import Content, Fingerprint
 from ledger_engine.ledger import history
 from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.core import history as core
 from ledger_engine.ledger.core import journal
 from ledger_engine.ledger.core.journal import FileEntry
-from ledger_engine.ledger.core.ledger_set import Content, Fingerprint
 from ledger_engine.ledger.writer import Change, sha256
 from tests.fakes.memfs import Crash, MemFS
 from tests.ledger.worlds import with_folders

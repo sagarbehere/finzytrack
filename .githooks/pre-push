@@ -87,16 +87,32 @@ run "cargo 14-day rule (new entries verified)" --size-dependent python3 scripts/
 # inventory), or one of the closed list of root documents (check_push.ROOT_DOCS). Then the doc checks run and the
 # package checks do not. Anything but exactly `docs` runs the package checks.
 if ! mode="$(printf '%s\n' "$refs" | python3 scripts/check_push.py --mode)"; then mode="full"; fi
+# S1005 (IMP-0132): the frontend's types run in the mid-slice mode too, since a backend change reaches them through the
+# generated API files (S1500's landing escape, the second of IMP-0053's class). About 5 s and one process, not a heavy
+# run, so outside the slot; the docs mode runs no package check.
+if [[ "$mode" != "docs" && -f frontend/package.json ]]; then
+  run "vue-tsc" bash -c "cd frontend && node_modules/.bin/vue-tsc --noEmit"
+fi
 if [[ "$mode" != "mid-slice" ]]; then
-  # S1000 (BL-0626): the heavy part holds one of the machine's two heavy-run slots (scripts/heavy_gate.py), taken when
-  # the load rule holds and outside `run`, whose hang detector would read a long wait as a hang. The lease names this
-  # shell ($$); it is released below, or freed by the next claimer once this shell is gone. A push run inside a gated
-  # command shares that command's slot (FT_HEAVY_SLOT), so it never waits for itself.
+  # S1000 (BL-0626): the heavy part holds one of the machine's heavy-run slots (three since S1033;
+  # scripts/heavy_gate.py), taken when the load rule holds and outside `run`, whose hang detector would read a long
+  # wait as a hang. The lease names this shell ($$); it is released below, or freed by the next claimer once this
+  # shell is gone. A push run inside a gated command shares that command's slot (FT_HEAVY_SLOT), so it never waits
+  # for itself. S1033: when memory runs short, the gate's watchdog may pause the checks (never this shell or the
+  # check timer, which does not count the pause against its hang limit); no new gated run starts meanwhile.
   if ! slot="$(python3 scripts/heavy_gate.py acquire --pid $$ --label "pre-push-$mode")"; then
     echo "pre-push: refused: no heavy-run slot (scripts/heavy_gate.py)" >&2
     exit 1
   fi
   export FT_HEAVY_SLOT="$slot"
+  # S1002 (BL-1002): the slot's worker count, in our variable and in each runner's own (pytest-xdist's `-n auto`,
+  # vitest's cap), as `heavy_gate.py run` gives its command; the meta-tests read ours. The slots together then start
+  # at most the machine's cores in test workers.
+  if ! workers="$(python3 scripts/heavy_gate.py workers)"; then
+    echo "pre-push: refused: no heavy-run worker count (scripts/heavy_gate.py)" >&2
+    exit 1
+  fi
+  export FT_HEAVY_WORKERS="$workers" PYTEST_XDIST_AUTO_NUM_WORKERS="$workers" VITEST_MAX_WORKERS="$workers"
   # In parallel, one process per test class; the same tests as `unittest discover -s scripts/tests` (S0034).
   run "check-script meta-tests" python3 scripts/run_meta_tests.py --junit "$reports/scripts.xml"
   run "capability map" python3 scripts/check_capabilities.py
@@ -120,9 +136,9 @@ if [[ "$mode" != "mid-slice" ]]; then
       run "import contracts" bash -c "cd backend && .venv/bin/lint-imports"
       run "declared dependencies" bash -c "cd backend && .venv/bin/deptry src"
       # S0147 (BL-0309): the process tests must run here; a refused process probe fails the run instead of skipping.
-      # S0172 (BL-0317): in parallel, one worker per CPU; `-x` stops every worker at the first failure. `--dist
-      # loadgroup` keeps a test with an `xdist_group` mark on one worker; a mark is set only on a failure seen in
-      # parallel runs (none needed so far).
+      # S0172 (BL-0317): in parallel, one worker per CPU (since S1002 the slot's share, from the variable above); `-x`
+      # stops every worker at the first failure. `--dist loadgroup` keeps a test with an `xdist_group` mark on one
+      # worker; a mark is set only on a failure seen in parallel runs (none needed so far).
       run "backend tests" bash -c "cd backend && FT_REQUIRE_PROCESS_TESTS=1 .venv/bin/pytest -q -x -n auto --dist loadgroup --junitxml='$reports/backend.xml'"
     fi
     # The ledger engine, its own environment (S0035, ADR-0054): format, lint, strict types and tests, incl. its
@@ -131,6 +147,8 @@ if [[ "$mode" != "mid-slice" ]]; then
       run "ruff format (engine)" bash -c "cd engine && .venv/bin/ruff format --check --config ruff.toml ."
       run "ruff lint (engine)" bash -c "cd engine && .venv/bin/ruff check --config ruff.toml ."
       run "pyright (engine)" python3 scripts/pyright_platforms.py engine
+      # S1018 (BL-1033): the engine's layers, its port at the bottom and its pure cores (`engine/.importlinter`).
+      run "import contracts (engine)" bash -c "cd engine && .venv/bin/lint-imports"
       run "engine tests" bash -c "cd engine && .venv/bin/python -m pytest -q -x -n auto --dist loadgroup --junitxml='$reports/engine.xml'"
     fi
     if [[ -f shell/src-tauri/Cargo.toml ]]; then
@@ -142,7 +160,6 @@ if [[ "$mode" != "mid-slice" ]]; then
     if [[ -f frontend/package.json ]]; then
       run "prettier (frontend)" bash -c "cd frontend && node_modules/.bin/prettier --check ."
       run "eslint (frontend)" bash -c "cd frontend && node_modules/.bin/eslint --max-warnings 0 ."
-      run "vue-tsc" bash -c "cd frontend && node_modules/.bin/vue-tsc --noEmit"
       # --allowOnly=false: a `.only` in any spelling (`it.only`, `{ only: true }`, aliases) fails the run instead of
       # skipping the file's other tests (S0031 verifier R2-2).
       run "frontend unit tests" bash -c "cd frontend && node_modules/.bin/vitest run --allowOnly=false --reporter=default --reporter=junit --outputFile.junit='$reports/frontend.xml'"

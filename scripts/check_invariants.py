@@ -61,6 +61,7 @@ import re
 import sys
 import tomllib
 import xml.etree.ElementTree as ET
+from datetime import date, timedelta
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -351,6 +352,17 @@ TS_HELPER_CALL = re.compile(r"(?<![\w$.])fixme\s*\(\s*\{\s*id:\s*'([^'\n]*)',\s*
 # Playwright's test.fixme is allowed only as test.fixme(<string title>, fixme({...}), ...): the helper call is then
 # validated on its own.
 TS_TEST_FIXME = re.compile(r"\.\s*fixme\(\s*(?:'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`)\s*,\s*(?=fixme\s*\()")
+# S1029 (owner, 2026-12-20: "B now"; IMP-0144): the one conditional marker, a Playwright test known to fail only in
+# WebKit on Linux: `fixmeOnLinuxWebkit({ id: '…', due: '…', until: 'YYYY-MM-DD', reason: '…' }, browserName)`, the
+# condition fixed in the helper (`frontend/e2e/fixme.ts`), the engine passed as the `browserName` fixture, never
+# another value. `until` is no later than 7 days ahead and not past (IMP-0123); never in a file that names an
+# invariant (INV-tagged tests are never quarantined, PROCESS.md §3 step 7). Stated limit: that it is the test body's
+# first statement is not checked.
+TS_PLATFORM_USE = re.compile(r"(?<![\w$.])fixmeOnLinuxWebkit\b")
+TS_PLATFORM_CALL = re.compile(r"fixmeOnLinuxWebkit\(\s*\{\s*id:\s*'([^'\n]*)',\s*due:\s*'([^'\n]*)',"
+                              r"\s*until:\s*'([^'\n]*)',\s*reason:\s*'([^'\n]*)',?\s*\},\s*browserName,?\s*\)")
+INVARIANT_NAMED = re.compile(r"(?<![\w-])INV-\d+(?!\w)")
+PLATFORM_FIXME_DAYS = 7
 TS_IMPORT = re.compile(r"^\s*import\s+\{[^}]*\}\s+from\s+'[^'\n]*'", re.M)
 # Switching a frontend test off: a member or indexed skip/todo/skipIf/runIf, or a runner marker taken by
 # destructuring (`const { fails: later } = it`).
@@ -421,6 +433,22 @@ def _ts_markers(rel: str, text: str) -> tuple[list[dict[str, str]], list[str]]:
                           f"yet: {snippet!r}")
             continue
         markers.append({"where": where, "id": call.group(1), "due": call.group(2), "reason": call.group(3)})
+    for use in TS_PLATFORM_USE.finditer(text):
+        where = f"{rel}:{text.count(chr(10), 0, use.start()) + 1}"
+        if any(a <= use.start() < b for a, b in imports):
+            continue
+        call = TS_PLATFORM_CALL.match(text, use.start())
+        if call is None or not all(call.groups()):
+            snippet = text[use.start():use.start() + 60].split("\n")[0]
+            errors.append(f"{where}: a test known to fail only in WebKit on Linux is marked only as fixmeOnLinuxWebkit("
+                          f"{{ id: '…', due: '…', until: 'YYYY-MM-DD', reason: '…' }}, browserName): {snippet!r}")
+            continue
+        if INVARIANT_NAMED.search(text):
+            errors.append(f"{where}: fixmeOnLinuxWebkit in a file that names an invariant: an INV-tagged test is "
+                          "never quarantined; move the platform-bound check to a file of its own")
+            continue
+        markers.append({"where": where, "id": call.group(1), "due": call.group(2), "until": call.group(3),
+                        "reason": call.group(4)})
     return markers, errors
 
 
@@ -520,7 +548,7 @@ def _has_fixme(rel: str, text: str) -> bool:
         markers, errors = _py_markers(rel, text)
         return bool(markers) or any("fixme" in e for e in errors)
     if rel.endswith(TS_SOURCES):
-        return bool(TS_MARKER_USE.search(text))
+        return bool(TS_MARKER_USE.search(text) or TS_PLATFORM_USE.search(text))
     return False
 
 
@@ -544,8 +572,9 @@ def fixme_markers(root: Path) -> tuple[list[dict[str, str]], list[str]]:
     return markers, errors
 
 
-def check_fixme(root: Path, backlog: str, milestone_exit: str | None) -> list[str]:
+def check_fixme(root: Path, backlog: str, milestone_exit: str | None, today: date | None = None) -> list[str]:
     markers, errors = fixme_markers(root)
+    today = today or date.today()
     rows = {r.get("ID", ""): r for r in table_rows(backlog)}
     for m in markers:
         where, bid, due = m["where"], m["id"], m["due"]
@@ -558,6 +587,17 @@ def check_fixme(root: Path, backlog: str, milestone_exit: str | None) -> list[st
             errors.append(f"{where}: fixme names {bid}, which is {status!r}: a closed item cannot keep a test fixme")
         elif due != row_due:
             errors.append(f"{where}: fixme {bid} says due {due!r}, the backlog row says {row_due}")
+        if "until" in m:  # S1029: a Linux WebKit fixme holds at most 7 days (IMP-0123)
+            try:
+                until = date.fromisoformat(m["until"])
+            except ValueError:
+                errors.append(f"{where}: fixmeOnLinuxWebkit until {m['until']!r} is no date (YYYY-MM-DD)")
+            else:
+                if until < today:
+                    errors.append(f"{where}: fixmeOnLinuxWebkit {bid} ran out on {until}: fix the test or ask again")
+                elif until > today + timedelta(days=PLATFORM_FIXME_DAYS):
+                    errors.append(f"{where}: fixmeOnLinuxWebkit {bid} until {until} is more than "
+                                  f"{PLATFORM_FIXME_DAYS} days ahead (IMP-0123)")
         if due_by(due, milestone_exit):
             errors.append(f"{where}: fixme {bid} is still fixme at the exit of {milestone_exit} (due by {due})")
     return errors

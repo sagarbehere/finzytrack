@@ -8,10 +8,12 @@
 //   was removed from Activity meanwhile (the trail's trim; S0254).
 // - **Mark all's body** is the list's own filter input (the very object the list read, so it selects what the list
 //   shows), `through` the newest change on screen when pressed (a change applied after is never marked unseen), and
-//   `skip_flagged: true` (D2), never the page's cursor or limit (the operation refuses them).
+//   `skip_flagged: true` (D2), never the page's cursor or limit (the operation refuses them). Which filters: every
+//   field the generated `changes.list` query and `MarkReviewed` body share, less the paging (S1015, the broad review's
+//   C-5: a hand list once left out `key`), held equal to them by the compiler (`satisfies`) and a contract test.
 // - **⌥J** (S0294; ⌥N before) takes the next loaded change not reviewed after the active row, wrapping to the top;
 //   a mark made here counts until a read newer than it says otherwise (`shownReviewed`).
-import type { ActivityRow, ListedChange, MarkedReviewed } from '../../api/schemas'
+import type { ActivityRow, ChangesListQuery, ListedChange, MarkedReviewed, MarkReviewedBody } from '../../api/schemas'
 import { formatCount } from '../../domain/format'
 
 export interface MarkToast {
@@ -48,16 +50,46 @@ export function markAllOutcome(a: MarkedReviewed): MarkToast {
   return parts.length === 0 ? { tone, title } : { tone, title, body: parts.join(' ') }
 }
 
-/** The button's words: "Mark all reviewed (37)", the list's count of the changes it shows. */
-export function markAllLabel(total: number | null): string {
-  return total === null ? 'Mark all reviewed' : `Mark all reviewed (${formatCount(total)})`
+/** The button's words (S1027, the UX red team's UX-11): the changes it will mark, the list's count less the ones it
+ * leaves (`flagged`: the server's count of the listed changes that broke a reconciled balance, which Mark all leaves,
+ * D2): "Mark all reviewed (37)" when it leaves none, "Mark 35 reviewed (2 need a look)" when it leaves some; no number
+ * while either count is unknown (never the list's total, which counts the ones it leaves). */
+export function markAllLabel(total: number | null, flagged: number | null): string {
+  if (total === null || flagged === null) return 'Mark all reviewed'
+  if (flagged === 0) return `Mark all reviewed (${formatCount(total)})`
+  const left = `${formatCount(flagged)} ${flagged === 1 ? 'needs' : 'need'} a look`
+  return `Mark ${formatCount(Math.max(0, total - flagged))} reviewed (${left})`
 }
 
-/** The filters `changes.mark_reviewed` shares with the list (`ChangeFilters` and `account_match`). */
-const FILTERS = ['account', 'account_match', 'since', 'until', 'client', 'reviewed', 'entry', 'kind', 'flagged']
+/** The query that counts the changes Mark all leaves (UX-11): the list's own filters that Mark all carries, `flagged`,
+ * one row (the count is the answer's `total_changes`). */
+export function leftCountQuery(
+  input: Readonly<Record<string, unknown>>,
+): Partial<Pick<ChangesListQuery, Shared>> & { readonly flagged: true; readonly limit: 1 } {
+  const out: Record<string, unknown> = {}
+  for (const name of Object.keys(FILTERS)) if (input[name] !== undefined) out[name] = input[name]
+  // the values are the list's own input, which `useFilters` built for the same contract fields
+  return { ...(out as Partial<Pick<ChangesListQuery, Shared>>), flagged: true, limit: 1 }
+}
 
-export interface MarkAllBody {
-  readonly [field: string]: unknown
+/** The list's filters Mark all carries: every field of the list's query that `changes.mark_reviewed` takes too, less
+ * the page's cursor and limit (the operation refuses them). */
+type Shared = Exclude<keyof ChangesListQuery & keyof MarkReviewedBody, 'cursor' | 'limit'>
+/** `Shared` at run time: a key missing here, or one that is not shared, fails the type check (S1015, C-5). */
+const FILTERS = {
+  account: true,
+  account_match: true,
+  since: true,
+  until: true,
+  client: true,
+  reviewed: true,
+  entry: true,
+  kind: true,
+  flagged: true,
+  key: true,
+} as const satisfies Record<Shared, true>
+
+export type MarkAllBody = Partial<Pick<MarkReviewedBody, Shared>> & {
   readonly through: string
   readonly skip_flagged: true
 }
@@ -71,8 +103,9 @@ export function markAllBody(
   const newest = rows.find((r) => r.change !== null)?.change
   if (newest === undefined || newest === null) return null
   const filters: Record<string, unknown> = {}
-  for (const name of FILTERS) if (input[name] !== undefined) filters[name] = input[name]
-  return { ...filters, through: newest.change_id, skip_flagged: true }
+  for (const name of Object.keys(FILTERS)) if (input[name] !== undefined) filters[name] = input[name]
+  // the values are the list's own input, which `useFilters` built for the same contract fields
+  return { ...(filters as Partial<Pick<MarkReviewedBody, Shared>>), through: newest.change_id, skip_flagged: true }
 }
 
 /** Whether a change is reviewed as the page shows it: marked here (`marks`: change id → when its mark was answered)

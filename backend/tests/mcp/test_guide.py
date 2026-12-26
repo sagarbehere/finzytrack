@@ -63,7 +63,12 @@ def test_the_first_recipes_carry_the_steps_their_job_needs() -> None:
         "transactions_list",
         "reconcile_propose_check",  # S2000: record the check once the user asks
     ]
-    assert steps["change_transaction"] == ["workspaces_current", "transactions_list"]
+    assert steps["change_transaction"] == [  # S1013 (BL-0627): the edit tool, then the apply
+        "workspaces_current",
+        "transactions_list",
+        "transactions_propose_edit",
+        "changes_apply",
+    ]
     change = next(r for r in RECIPES if r.topic == "change_transaction")
     assert any("transactions_add" in p for p in change.pitfalls)  # never a corrected copy
 

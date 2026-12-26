@@ -18,9 +18,9 @@ written as
 planned:
 - the shape above: a real ISO date (with a pad, not the first day there is: the pad has a day before it); 1 to
   `MAX_AMOUNTS` amounts, each commodity once (two checks of one commodity on one day would contradict each other or
-  repeat); each number a plain number of at most 64 digits and never a negative zero (`txn_add`'s rules,
-  `plain_number`, reused); the account, each commodity and the pad's source a name by `txn_add`'s names' rule
-  (`name_safe`: no invisible or look-alike code point, in NFC);
+  repeat); each number a plain number of at most 64 digits and never a negative zero (`text_rules`' `plain_number`
+  and `amount_refusal`, reused); the account, each commodity and the pad's source a name by `text_rules`' names'
+  rule (`name_safe`: no invisible or look-alike code point, in NFC);
 - **Beancount reads each text back as exactly the request** (`reads_as`): the pad one `Pad` of the account from the
   source on the day before; each check one `Balance` of the account on the date, its number exactly the written one
   (digits and scale, `beancount_port.written_numbers`: one number its lexer reads alone, never an expression), the
@@ -50,12 +50,14 @@ from decimal import Decimal
 from typing import Final, cast
 
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core import entry_keys, txn_add
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.ledger.core import text_rules as tr
 
 MUTATOR: Final = "balance.add"
-MAX_AMOUNTS: Final = txn_add.MAX_POSTINGS
+MAX_AMOUNTS: Final = 100  # txn_add's old MAX_POSTINGS, kept at the merge of next; S1021 D3 (BL-2004)
+NAME: Final = re.compile(r"[^\s\"\\;]{1,200}")  # txn_add's old NAME, kept at the merge of next (BL-2004)
 KEYS: Final = frozenset({"account", "date", "amounts", "pad_from"})
 AMOUNT_KEYS: Final = frozenset({"number", "commodity"})
 _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -82,8 +84,8 @@ def _bad(detail: str) -> se.Refusal:
 
 
 def _name(value: object, what: str) -> str | se.Refusal:
-    if not isinstance(value, str) or txn_add.NAME.fullmatch(value) is None or not txn_add.name_safe(value):
-        return _bad(txn_add.NAME_RULE.format(what=what))
+    if not isinstance(value, str) or NAME.fullmatch(value) is None or not tr.name_safe(value):
+        return _bad(tr.NAME_RULE.format(what=what))
     return value
 
 
@@ -95,8 +97,8 @@ def _amount(value: object) -> Checked | se.Refusal:
         return _bad("an amount has exactly number and commodity")
     number = o["number"]
     if not isinstance(number, str):
-        return _bad(txn_add.PLAIN)
-    refused = txn_add.amount_refusal(number)
+        return _bad(tr.PLAIN)
+    refused = tr.amount_refusal(number)
     if refused is not None:
         return refused
     commodity = _name(o["commodity"], "a commodity must be one commodity code")
@@ -158,7 +160,7 @@ def texts_of(r: Request) -> tuple[str, ...]:
 
 
 def _only_location(meta: Mapping[str, object] | None) -> bool:
-    return meta is None or set(meta) <= txn_add.LOCATION
+    return meta is None or set(meta) <= entry_keys.LOCATION
 
 
 def reads_as(text: str, r: Request, checked: Checked | None) -> bool:

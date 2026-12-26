@@ -56,15 +56,15 @@ from typing import Any, Final, override
 import pytest
 
 from ledger_engine.fs.port import DirHandle, Kind
+from ledger_engine.kernel import paths as core_paths
+from ledger_engine.kernel.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet, decode
 from ledger_engine.ledger import opening as op
 from ledger_engine.ledger import publishing
 from ledger_engine.ledger import rebuild as rb
 from ledger_engine.ledger import restore as rs
 from ledger_engine.ledger.beancount_port import ParseResult
 from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.journal import FileEntry, FolderEntry, Record, State
-from ledger_engine.ledger.core.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet, decode
 from ledger_engine.ledger.handles import drive_of, known_birth
 from ledger_engine.ledger.overlay import Loaded
 from ledger_engine.ledger.writer import sha256

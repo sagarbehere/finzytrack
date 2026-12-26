@@ -24,7 +24,7 @@ from beancount.parser import parser
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from ledger_engine.ledger import grammar
+from ledger_engine.kernel import grammar
 from ledger_engine.ledger.core import source_edit as se
 
 pytestmark = pytest.mark.inv("INV-01")

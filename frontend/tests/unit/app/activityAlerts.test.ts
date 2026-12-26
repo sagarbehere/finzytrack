@@ -1,9 +1,11 @@
-// [CAP-ACT-REVIEWED] [CAP-NOTIFY-SERVER] [CAP-NOTIFY-PANEL] [INV-22] [INV-28] The band and the bell for agent changes
-// that broke a reconciled balance (S0257; S-U2 Part A "The band and the bell", board 1; B.5 row "Band and bell"): the
+// [CAP-ACT-REVIEWED] [CAP-NOTIFY-SERVER] [CAP-NOTIFY-PANEL] [INV-22] [INV-28] The band and the bell for AI changes
+// that broke a reconciled balance (S0257; S1015: what the server flags, R-1/C-1; S-U2 Part A "The band and the bell",
+// board 1; B.5 row "Band and bell"): the
 // shell's `ActivityAlerts` over the invented Activity server, the real API layer, version tracker and notices store,
 // with the Activity page beside it so a mark there reaches the band. Must not pass: a band line from a failed read; a
 // Dismiss on it; the line staying after the change is marked; a second bell entry (or an entry marked unread again) for
-// the same change at each read; anything left after the workspace's alerts end.
+// the same change at each read; anything left after the workspace's alerts end; (S1015) a flagged change whose save
+// cannot be told, or that an AI undid, left out of the band; the line staying after a person's undo.
 import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -23,6 +25,7 @@ import { TooltipProvider } from '../../../src/components/ui/tooltip'
 import { ActivityPage, ChangeDetailPage } from '../../../src/features/activity'
 
 const WS = HARNESS_WORKSPACE
+const CANNOT_CHECK = 'Couldn’t check for AI changes that need a look.'
 
 // happy-dom lays nothing out: the table's region is 600 px high and 1000 px wide, each block 44 px per row (as in the
 // Activity page's own tests), so the virtualized table draws its rows
@@ -128,7 +131,7 @@ async function shell(server: ActivityServer, path = `/w/${WS}/transactions`): Pr
   return { w, router, notices: () => need(store), client: () => need(qc), shown }
 }
 
-/** The band's reads (`kind: agent`) held until the test lets each go (S0278): each answers the trail as it was when
+/** The band's reads (`flagged: true`; the Activity page here sends no filter) held until the test lets each go (S0278): each answers the trail as it was when
  * the read was asked, and arrives when the test says, so a loaded run cannot change the order. */
 function holdBandReads(server: ActivityServer) {
   const respond = server.respond as unknown as (input: Request) => Promise<Response>
@@ -136,7 +139,7 @@ function holdBandReads(server: ActivityServer) {
   let holding = true
   const fetch = (async (input: Request) => {
     const res = await respond(input)
-    if (holding && new URL(input.url).searchParams.get('kind') === 'agent')
+    if (holding && new URL(input.url).searchParams.get('flagged') === 'true')
       await new Promise<void>((r) => {
         held.push(r)
       })
@@ -175,25 +178,27 @@ describe('the band (board 1)', () => {
     const server = createActivityServer({ count: 3 })
     await shell(server)
     expect(bandText()).toHaveLength(1)
-    expect(bandText()[0]).toContain('An agent’s change broke a reconciled balance.')
+    expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
     expect(bandText()[0]).toContain('Claude Desktop (agent), ')
     // S0306 (BL-0520, UX-D8; JA-7): the change the ledger would need, signed, the check named by the end of its day
-    expect(bandText()[0]).toContain(
-      ': Liabilities:Card at the end of 2026-11-30: to agree, your ledger would need +100.35 EUR.',
+    // S1027 (UX-12): one colon in the balance's part: who and when end with a full stop
+    expect(bandText()[0]).toMatch(
+      /Claude Desktop \(agent\), 2026-11-\d\d \d\d:\d\d\. Liabilities:Card at the end of 2026-11-30: after this change your ledger would need \+100\.35 EUR to agree\./,
     )
     const buttons = [...(bandLines()[0]?.querySelectorAll('button') ?? [])].map(
       (b) => b.getAttribute('aria-label') ?? b.textContent.trim(),
     )
     expect(buttons).toEqual(['Review'])
-    // the band reads the list of flagged agent changes not reviewed, one bounded page
+    // the band reads what the server flags and no person reviewed, one bounded page: the bell's Review target, with no
+    // `kind` (S1015, C-16: an AI app's and the AI Assistant's changes alike; the window's are reviewed by rule)
     const read = server.reads.find((r) => r.path === 'changes.list')
-    expect(read?.query).toMatchObject({ kind: 'agent', flagged: 'true', reviewed: 'false', limit: '1000' })
+    expect(read?.query).toEqual({ flagged: 'true', reviewed: 'false', limit: '1000' })
   })
 
   it('two or more are counted; Review opens Activity filtered to them', async () => {
     const server = createActivityServer({ count: 12, flaggedEvery: 2 })
     const { router } = await shell(server)
-    expect(bandText()[0]).toContain('2 agent changes broke reconciled balances.')
+    expect(bandText()[0]).toContain('2 AI changes broke reconciled balances.')
     ;(bandLines()[0]?.querySelector('button') as HTMLElement).click()
     await settle()
     expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity`)
@@ -246,7 +251,7 @@ describe('the band (board 1)', () => {
     expect(client().isFetching()).toBe(0)
     // c10 is still flagged and not reviewed
     expect(bandText()).toHaveLength(1)
-    expect(bandText()[0]).toContain('An agent’s change broke a reconciled balance.')
+    expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
   })
 
   it('Q1 (fix round 3): ⌥R answered while the band’s first read runs: that read is not kept; the band leaves', async () => {
@@ -270,17 +275,97 @@ describe('the band (board 1)', () => {
     expect(bandText()).toEqual([])
   })
 
-  it('must not pass: a line from a failed read (the band leaves; nothing from the older read)', async () => {
+  it('S1015 (R-1, INV-22): must not pass: a flagged change whose save cannot be told left out of the band', async () => {
+    const server = createActivityServer({ count: 3 })
+    server.unsettle('c0')
+    await shell(server)
+    expect(bandText()).toHaveLength(1)
+    // fix round 1 (V-1): conditional, as the change's page says
+    expect(bandText()[0]).toContain('If an AI’s change was saved, it broke a reconciled balance.')
+    expect(bandText()[0]).toContain('Claude Desktop (agent), ')
+    expect(bandText()[0]).toContain('(Cannot tell whether it was saved). ')
+  })
+
+  it('S1015 (R-1, BL-0525): must not pass: a change an AI undid leaves the band; a person’s undo clears it', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const { client } = await shell(server)
+    expect(bandText()[0]).toContain('2 AI changes broke reconciled balances.')
+    // an AI app undoes its own c0: only a person's undo clears the flag, so both are still told
+    server.undoneByAgent('c0')
+    server.changeLedger()
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    expect(bandText()[0]).toContain('2 AI changes broke reconciled balances.')
+    // the person undoes c10 in the window (its propose, then its apply): c10 is no longer told
+    const post = (op: string, body: unknown) =>
+      server.respond(
+        new Request(`http://127.0.0.1:9/api/w/${WS}/ops/${op}`, { method: 'POST', body: JSON.stringify(body) }),
+      )
+    const plan = (await (await post('changes.propose_undo', { change_id: 'c10' })).json()) as {
+      data: { plan_id: string; preview_hash: string }
+    }
+    await post('changes.apply', { plan_id: plan.data.plan_id, preview_hash: plan.data.preview_hash })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    expect(bandText()).toHaveLength(1)
+    expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
+    expect(bandText()[0]).toContain(' (Undone). ')
+    // fix round 1 (V-1): the AI's undo may have put the balance back, so no gap is told
+    expect(bandText()[0]).toContain(' (Undone). Liabilities:Card at the end of 2026-11-30.')
+    expect(bandText()[0]).not.toContain('would need')
+    expect(server.undone().get('c10')).toBeDefined()
+  })
+
+  it('must not pass: a line from a failed read (nothing from the older read; S1027: the neutral line instead)', async () => {
     const server = createActivityServer({ count: 3 })
     const { client } = await shell(server)
     expect(bandText()).toHaveLength(1)
     server.failReads(3)
     await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
     await settle()
-    expect(bandText()).toEqual([])
+    expect(bandText()).toEqual([`${CANNOT_CHECK} Retry`])
   })
 
-  it('nothing for window or assistant changes, and nothing when no agent change broke a balance', async () => {
+  // S1027 (UX-2; owner, 2026-12-19: "Neutral line"): a failed check never reads as "nothing wrong"
+  it('UX-2: a failed read shows the neutral line with Retry; it leaves once a read answers', async () => {
+    const server = createActivityServer({ count: 3 })
+    const { client, notices } = await shell(server)
+    server.failReads(1)
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    expect(bandText()).toEqual([`${CANNOT_CHECK} Retry`])
+    // its own notice, no Dismiss, neutral, with the data notices
+    const line = notices().band.value.find((n) => n.title === CANNOT_CHECK)
+    expect(line).toMatchObject({ tone: 'info', rank: 'data', dismissible: false })
+    // the bell is told once for the failure
+    const told = () => notices().items.value.filter((n) => n.title === CANNOT_CHECK)
+    expect(told()).toHaveLength(1)
+    const retry = [...(bandLines()[0]?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Retry')
+    expect(retry).toBeDefined()
+    retry?.click()
+    await settle()
+    // the read answered: the failure line leaves and the alert is told again from the new read
+    expect(bandText()).toHaveLength(1)
+    expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
+    expect(bandText()[0]).not.toContain(CANNOT_CHECK)
+    expect(told()).toHaveLength(1)
+  })
+
+  it('UX-2: the line stays while the read keeps failing on Retry, and the bell is not told again', async () => {
+    const server = createActivityServer({ count: 3 })
+    const { client, notices } = await shell(server)
+    server.failReads(5)
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    const retry = () =>
+      [...(bandLines()[0]?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Retry')
+    retry()?.click()
+    await settle()
+    expect(bandText()).toEqual([`${CANNOT_CHECK} Retry`])
+    expect(notices().items.value.filter((n) => n.title === CANNOT_CHECK)).toHaveLength(1)
+  })
+
+  it('nothing for window changes, and nothing when no AI change broke a balance', async () => {
     const server = createActivityServer({ count: 12, flaggedEvery: 1000 })
     await shell(server)
     // only c0 is flagged (every 1000th agent change): one line, never a count of other kinds
@@ -308,7 +393,7 @@ describe('the bell', () => {
   it('one entry per change, kept as read across reads (never notified again)', async () => {
     const server = createActivityServer({ count: 12, flaggedEvery: 2 })
     const { notices, client } = await shell(server)
-    const items = () => notices().items.value.filter((n) => n.title === 'An agent’s change broke a reconciled balance.')
+    const items = () => notices().items.value.filter((n) => n.title === 'An AI’s change broke a reconciled balance.')
     expect(items()).toHaveLength(2)
     expect(items().some((n) => n.body?.startsWith('Claude Desktop (agent), ') === true)).toBe(true)
     notices().markAllRead()
@@ -323,7 +408,7 @@ describe('the bell', () => {
     server.changeLedger()
     await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
     await settle()
-    expect(bandText()[0]).toContain('An agent’s change broke a reconciled balance.')
+    expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
     expect(items()).toHaveLength(2)
     expect(items().every((n) => n.read)).toBe(true)
   })

@@ -38,9 +38,9 @@ from typing import Any
 
 from ledger_engine.fs.port import DirHandle, FileSystem, Resolved
 from ledger_engine.fs.this_os import for_this_os, pin_placeholder_mode, pin_refused
+from ledger_engine.kernel.ledger_set import Fingerprint, as_before
 from ledger_engine.ledger import opening, overlay, publishing, rebuild, restore
 from ledger_engine.ledger import save as sv
-from ledger_engine.ledger.core.ledger_set import Fingerprint, as_before
 from ledger_engine.ledger.policy import DesktopPolicy
 from ledger_engine.ledger.writer import Change, sha256
 from ledger_engine.mirror import publish as pb

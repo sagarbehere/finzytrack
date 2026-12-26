@@ -71,3 +71,8 @@ Owner, 2026-10-31, in session, answering `design/inbox/answered/20261030-legacy-
 ## Note (2026-11-01): superseded in part by ADR-0068
 
 - Decision 2's try of the legacy lock before a save is removed; Copy keeps it (D4, built in S0071); INV-26 is narrowed to match (owner, 2026-11-01, in session: "I agree with 3,4,5,6, and 7." and "Yes, go ahead with all of those"; ADR-0068).
+
+## Amendment of 2026-12-18: Copy does not try the legacy lock (L-Workspaces, Q2)
+Owner, 2026-12-17, in session: Q2 "Doc only" (the doc says quit the old app first; the built copy refuses a source that changes; INV-26 narrowed). Recorded by S1026 with the L-Workspaces design.
+- **Replaces** in decision 2 "Before Copy reads a legacy ledger set … v0.4 tries the `data/.write.lock` …" and in decision 6 "a held legacy lock refuses the copy": Copy tries no lock. The person quits the old app first (the migration page, step 1); a source whose fingerprint after the read differs from the one before refuses the copy (`source_changed`, "Your ledger changed while Finzytrack was copying it. If the old Finzytrack app is open, quit it, then try again."), and nothing is kept.
+- **Unchanged:** decision 1 (no ledger shared; Copy only), decisions 3 and 4 (one instance). Decision 5's pin serves the dev script `backend/scripts/copy_in.py` only.

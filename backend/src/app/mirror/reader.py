@@ -62,7 +62,7 @@ __all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
 ERROR_COUNT_SQL: Final[LiteralString] = "SELECT COUNT(*) FROM m_ledger_errors"
 ERRORS_SQL: Final[LiteralString] = (
-    "SELECT id, source_file, line_number, message, error_type, entry_json FROM m_ledger_errors ORDER BY id LIMIT ?"
+    "SELECT id, source_file, line_number, message, error_type FROM m_ledger_errors ORDER BY id LIMIT ?"
 )
 MAX_LIMIT: Final = 2**63 - 1  # SQLite's largest integer: a larger limit cannot be bound
 BOOKING_OPTION_SQL: Final[LiteralString] = "SELECT value_json FROM m_ledger_options WHERE key = 'booking_method'"
@@ -75,14 +75,14 @@ BOOKING_ENUM: Final = "Booking."
 class LedgerError:
     """One error of the load (`ledger_errors`): a parser, booking, validation or plugin error. `line_number` and
     `source_file` are None when Beancount gives none. `source_file` is the path the build wrote (an include's name
-    is ledger text, so it is `UntrustedText` too)."""
+    is ledger text, so it is `UntrustedText` too). The entry the error is about is not read (S1022): no caller shows
+    it, and one entry with an error on each of its k postings would be read k times."""
 
     id: int
     source_file: UntrustedText | None
     line_number: int | None
     message: UntrustedText
     error_type: str
-    entry_json: UntrustedText | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,6 +200,13 @@ class Reader:
         """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
         return self._read(lambda m: listing.currency_marks(m.con, codes))
 
+    def referenced(
+        self, refs: Sequence[tuple[str, str]]
+    ) -> dict[tuple[str, str], tuple[listing.TransactionRow, ...]] | MirrorUnavailable:
+        """The transactions each `(id, content_hash)` reference names, with their metadata (`listing.referenced`;
+        S1013)."""
+        return self._read(lambda m: listing.referenced(m.con, refs))
+
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))
@@ -253,14 +260,13 @@ def _errors(con: sqlite3.Connection, limit: int) -> LedgerErrors:
     require_table(con, "m_ledger_errors")
     (total,) = con.execute(ERROR_COUNT_SQL).fetchone()
     errors: list[LedgerError] = []
-    for id_, source, line, message, error_type, entry in con.execute(ERRORS_SQL, (limit,)):
+    for id_, source, line, message, error_type in con.execute(ERRORS_SQL, (limit,)):
         if not (
             _int(id_)
             and (source is None or _text(source))
             and (line is None or _int(line))
             and _text(message)
             and _text(error_type)
-            and (entry is None or _text(entry))
         ):
             msg = f"ledger_errors has a row whose values are not of their columns' kinds (id {id_!r})"
             raise NotAMirrorError(msg)
@@ -271,7 +277,6 @@ def _errors(con: sqlite3.Connection, limit: int) -> LedgerErrors:
                 line_number=line,
                 message=UntrustedText(message),
                 error_type=error_type,
-                entry_json=None if entry is None else UntrustedText(entry),
             )
         )
     return LedgerErrors(int(total), tuple(errors))

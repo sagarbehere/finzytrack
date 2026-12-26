@@ -2,11 +2,15 @@
 server, no socket, no real MCP client configured anywhere, INV-24). Since S0248 round 1 it speaks the signed exchange
 the bridge speaks (`app.mcp.signing`): a signed hello, then the call signed with both nonces; the answer it hands a test
 is the one whose signature held (`SignedResponse.content`), or the refusal as it came.
+
+Each call runs on a loop of its own that ends as the served app's loop does not (S1001): what the app leaves running
+when the answer is complete (a key's use write, a run whose client left) runs on to its end, on a thread of its own,
+and is never cancelled at the call's end as `asyncio.run` would (`tests.served_loop.run_as_served`; the backend's
+`tests/conftest.py` waits for it after each test and fails the test on its exception or a hang).
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -26,6 +30,7 @@ from app.mcp.signing import (
     open_answer,
 )
 from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT
+from tests.served_loop import run_as_served
 
 MCP = "/mcp"
 
@@ -69,7 +74,7 @@ class Agent:
             async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
                 return await exchange(c, token, body, self.client, headers, self.key)
 
-        return asyncio.run(go())
+        return run_as_served(go())
 
     def rpc(self, method: str, params: Any = None) -> dict[str, Any]:
         """One request; the whole JSON-RPC answer (its `id` checked)."""

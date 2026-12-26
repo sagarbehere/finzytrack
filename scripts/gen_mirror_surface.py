@@ -72,7 +72,11 @@ def render(spec: dict) -> str:
         out.append("| Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |")
         out.append("|---|---|---|---|---|---|---|---|---|")
         for c in t["column"]:
-            out.append(f"| `{c['name']}` | {c['type']} / {c['format']} | {cell(c['meaning'])} | {cell(c['source'])} | "
+            source = cell(c["source"])
+            if "stored_in" in c:  # S1022: the public view reads it from another internal table
+                stored = c["stored_in"]
+                source += f" Stored in `m_{stored['table']}`, by `{stored['key']}`."
+            out.append(f"| `{c['name']}` | {c['type']} / {c['format']} | {cell(c['meaning'])} | {source} | "
                        f"{cell(c['sign'])} | {c['origin']} | {cell(change(c))} | {cell(c['user_sql'])} | "
                        f"{cell(c['status'])} |")
     out.append("")

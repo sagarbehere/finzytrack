@@ -251,7 +251,7 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
     from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
     from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile, UndoneFacts
 
-    plain = {"str", "int", "str | None", "tuple[str, ...]", "tuple[str, ...] | None"}
+    plain = {"str", "int", "str | None", "tuple[str, ...]", "tuple[str, ...] | None", "tuple[tuple[str, int], ...]"}
     records = (
         Binding,
         PlanCaller,
@@ -466,7 +466,7 @@ def test_a_file_is_large_when_its_bytes_now_or_its_new_text_pass_15_mb(pre_size:
 # -- S0238: the binding, the quotas per caller class, the claim ------------------------------------------------------
 
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice  # noqa: E402
-from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile  # noqa: E402
+from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile, UndoneFacts  # noqa: E402
 
 SPLICE = PreviewSplice(5, 5, "", "x\n", 5)
 ENTRY = PreviewEntry(
@@ -507,6 +507,7 @@ def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
         pytest.param({"proposer": PlanCaller("window")}, id="the proposer's kind"),
         pytest.param({"proposer": PlanCaller("agent", "Other", "c1")}, id="the proposer's client"),
         pytest.param({"proposer": PlanCaller("agent", "Claude", "c2")}, id="the proposer's conversation"),
+        pytest.param({"proposer": PlanCaller("agent", "Claude", "c1", "AbCdEfGh-_1")}, id="the proposer's key (S1006)"),
         pytest.param({"reason": "dinner"}, id="the reason"),
         pytest.param({"reason": None}, id="no reason"),
         pytest.param({"reason": ""}, id="an empty reason"),
@@ -556,12 +557,27 @@ def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
                 ("off_by", "-59.99"),
             )
         ),
+        # S1013: the review reasons the server set, each kind and count
+        pytest.param({"review_reasons": (("drops_import_key", 1),)}, id="a review reason"),
+        pytest.param({"review_reasons": (("drops_import_key", 2),)}, id="a review reason's count"),
     ],
 )
 def test_the_preview_hash_binds_everything_the_propose_showed(over: dict[str, Any]) -> None:
     """Shared-layer §2.4 item 2; ADR-0033: what was seen is what is bound, the reason included."""
     assert bound(**over).preview_hash != bound().preview_hash
     assert bound(2).preview_hash == bound().preview_hash  # must pass: the id is not part of it
+
+
+UNDONE_BY = PlanCaller("agent", "Tallyfox", None, "AbCdEfGh-_1")
+
+
+@pytest.mark.parametrize("party", ["proposer", "applier"])
+def test_the_preview_hash_binds_the_undone_changes_parties_by_key(party: str) -> None:
+    """S1006 verifier V1-F3: an undo's plan shows who proposed and applied the change it undoes; two such parties that
+    differ only by key are bound apart (the key is who the app is)."""
+    undone = UndoneFacts("c-1", datetime(2026, 12, 8, tzinfo=UTC), UNDONE_BY, UNDONE_BY, "Add 1 transaction.")
+    other = dataclasses.replace(undone, **{party: dataclasses.replace(UNDONE_BY, key="ZyXwVuTs012")})
+    assert bound(undoing=other).preview_hash != bound(undoing=undone).preview_hash
 
 
 @pytest.mark.parametrize(
@@ -812,3 +828,44 @@ def test_s0317_turning_agents_off_lets_go_every_agents_plan_no_apply_has_claimed
     assert s.find("ws-1", "p2") is not None
     assert s.find("ws-1", "p3") is not None
     assert s.find("ws-1", "p4") is not None
+
+
+# -- a draft's plan given up (S1013) -----------------------------------------------------------------------------------
+
+
+def test_a_held_unclaimed_plan_is_released_and_never_taken_after() -> None:
+    plans = store()
+    plans.add(plan(1))
+    assert plans.release("ws-1", "p1") == "released"
+    assert plans.take("ws-1", "p1") is None
+    assert plans.fate("ws-1", "p1") == "gone"
+    assert plans.release("ws-1", "p1") == "gone"  # round 2: let go unconfirmed in this run, never saved
+
+
+def test_a_claimed_plan_is_not_released_and_its_apply_still_takes_it() -> None:
+    plans = store()
+    plans.add(plan(1))
+    assert plans.claim("ws-1", "p1", "c-1") == "c-1"
+    assert plans.release("ws-1", "p1") == "claimed"
+    assert plans.take("ws-1", "p1", "c-1") is not None
+    assert plans.release("ws-1", "p1") == "taken"
+
+
+def test_another_workspaces_plan_and_an_id_never_known_are_unknown_and_kept() -> None:
+    plans = store()
+    plans.add(plan(1, workspace="ws-2"))
+    assert plans.release("ws-1", "p1") == "unknown"
+    assert plans.find("ws-2", "p1") is not None
+    assert plans.release("ws-1", "p9") == "unknown"
+
+
+def test_a_plan_let_go_unconfirmed_is_gone_until_the_store_forgets_it() -> None:
+    """S1013 round 2 (owner's policy A): `gone` only while the store remembers it let go; then `unknown`."""
+    plans = store(max_used=1)
+    plans.add(plan(1))
+    plans.workspace_closed()
+    assert plans.release("ws-1", "p1") == "gone"
+    plans.add(plan(2))
+    plans.workspace_closed()
+    assert plans.release("ws-1", "p1") == "unknown"
+    assert plans.release("ws-2", "p2") == "unknown"  # another workspace's

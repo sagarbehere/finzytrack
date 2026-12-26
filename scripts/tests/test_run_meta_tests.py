@@ -116,6 +116,22 @@ class Fixtures(unittest.TestCase):
         self.assertIn("15 tests in 3 modules (6 processes", r.stderr)
         self.assertIn("skipped=3", r.stderr)
 
+    def test_a_gated_run_takes_the_slots_worker_count_and_an_ungated_one_the_cpu_count(self) -> None:
+        """S1002 (BL-1002): under the heavy-run gate (FT_HEAVY_WORKERS set) the default is the slot's count; without
+        it, the CPU count; an explicit -j is the caller's."""
+        self.put("test_fx_a.py", PASSING)
+        self.put("test_fx_b.py", PASSING.replace("class B", "class C"))
+        ungated = {k: v for k, v in os.environ.items() if k != "FT_HEAVY_WORKERS"}
+        for env, extra, at_once in ((ungated, (), min(os.cpu_count() or 1, 4)),
+                                    ({**ungated, "FT_HEAVY_WORKERS": "1"}, (), 1),
+                                    ({**ungated, "FT_HEAVY_WORKERS": "3"}, (), 3),
+                                    ({**ungated, "FT_HEAVY_WORKERS": "1"}, ("-j", "2"), 2)):
+            with self.subTest(workers=env.get("FT_HEAVY_WORKERS"), extra=extra):
+                r = subprocess.run([PY, str(RUNNER), "--start", str(self.start), *extra], cwd=REPO, env=env,
+                                   capture_output=True, text=True, timeout=300)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(f"(4 processes, {at_once} at once)", r.stderr)
+
     def junit(self, *extra: str) -> tuple[subprocess.CompletedProcess[str], dict[tuple[str, str], bool]]:
         """The runner with --junit, run from the fixture's parent; {(classname, name): skipped} of its report."""
         out = Path(self.tmp.name) / "report.xml"

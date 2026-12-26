@@ -21,7 +21,8 @@ from typing import Any
 
 import pytest
 
-from app.importing.core.session import CHART, FAMILY, set_fields
+from app.importing.core.session import CHART, set_fields
+from app.importing.session_family import FAMILY
 from app.platform.plans import PlanCaller
 from app.platform.sessions import (
     EDITS,
@@ -47,9 +48,13 @@ from app.platform.staged import Chart, Row
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
 
 WINDOW = PlanCaller("window")
-AGENT = PlanCaller("agent", "Claude Desktop", "conv-1")
-AGENT_OTHER_THREAD = PlanCaller("agent", "Claude Desktop", "conv-2")
-OTHER = PlanCaller("agent", "Other Agent", None)
+KEY_A = "AbCdEfGh-_1"  # S1006: an AI app is known by its key's id
+KEY_B = "ZyXwVuTs012"
+AGENT = PlanCaller("agent", "Claude Desktop", "conv-1", KEY_A)
+AGENT_OTHER_THREAD = PlanCaller("agent", "Claude Desktop", "conv-2", KEY_A)
+OTHER = PlanCaller("agent", "Other Agent", None, KEY_B)
+RENAMED = PlanCaller("agent", "Ledger helper", "conv-1", KEY_A)  # AGENT's key, renamed by the user
+SAME_NAME = PlanCaller("agent", "Claude Desktop", "conv-1", KEY_B)  # another key that claims AGENT's name
 T0 = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
 
 
@@ -227,6 +232,109 @@ def test_another_callers_session_is_unknown_to_it_and_unchanged(store: SessionSt
     assert (root(tmp_path) / session_id / EDITS).read_bytes() == lines
 
 
+def test_a_session_is_its_keys_whatever_the_keys_name(store: SessionStore, tmp_path: Path) -> None:
+    """S1006 (K1c, T4's rename test for the session owner): the key renamed still owns, reads and repeats in its
+    session; another key under the same name is another caller (`Unknown`, nothing changed). Must not pass: owners
+    compared by name."""
+    session_id, _ = created(store, owner=AGENT)
+    lines = (root(tmp_path) / session_id / EDITS).read_bytes()
+    assert edit(store, session_id, "d0", owner=SAME_NAME, payee="X") == Unknown()
+    assert store.view(SAME_NAME, session_id) == Unknown()
+    assert store.views(SAME_NAME) == []
+    assert (root(tmp_path) / session_id / EDITS).read_bytes() == lines
+    assert isinstance(edit(store, session_id, "d0", owner=RENAMED, payee="Y"), Answered)
+    assert isinstance(store.view(RENAMED, session_id), View)
+    assert [v.session_id for v in store.views(RENAMED) if isinstance(v, View)] == [session_id]
+    rid = uid()
+    assert isinstance(edit_with(store, session_id, rid, owner=AGENT), Answered)
+    again = edit_with(store, session_id, rid, owner=RENAMED)
+    assert isinstance(again, Answered)
+    assert again.repeated
+
+
+@pytest.mark.parametrize("folder_kept", [False, True], ids=["folder gone, the ended file", "folder kept"])
+def test_a_renamed_keys_repeat_of_the_call_that_ended_its_session_answers_it(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder_kept: bool
+) -> None:
+    """S1006 verifier V1-F4 (T4's rename test at `_after_end`): the key discards its own session, is renamed, and
+    retries the discard with the same request id: the first answer, repeated (from the ended file, or from the last
+    line while the folder's removal failed). Another key under the same name is told `Unknown`. Must not pass: the
+    ender compared by `==` (the retry answered `Unknown`)."""
+    from app.platform import sessions
+
+    if folder_kept:
+
+        def fails(parent: Path, name: str) -> None:
+            raise OSError(errno.EIO, "remove")
+
+        monkeypatch.setattr(sessions.files, "retire_folder", fails)
+    session_id, _ = created(store, owner=AGENT)
+    rid = uid()
+    first = store.discard(AGENT, session_id, rid, Step("discarded", echo))
+    assert isinstance(first, Answered)
+    assert (root(tmp_path) / session_id).exists() is folder_kept
+    again = store.discard(RENAMED, session_id, rid, Step("discarded", echo))
+    assert isinstance(again, Answered)
+    assert (again.answer, again.repeated) == (first.answer, True)
+    assert store.discard(SAME_NAME, session_id, rid, Step("discarded", echo)) == Unknown()
+
+
+def test_a_renamed_keys_own_stage_is_recorded_as_its_own(store: SessionStore, tmp_path: Path) -> None:
+    """S1006 verifier V1-F4 (`by`): a stage by the renamed key in its own session writes no `by` (which names the
+    window ending another caller's session). Must not pass: `by` written for the owner's own call."""
+    session_id, _ = created(store, owner=AGENT)
+    assert isinstance(edit(store, session_id, "d0", owner=RENAMED, payee="Y"), Answered)
+    lines = [json.loads(line) for line in (root(tmp_path) / session_id / EDITS).read_bytes().splitlines()]
+    assert all("by" not in line for line in lines)
+
+
+def test_a_repeated_create_under_a_new_name_answers_the_session_it_made(store: SessionStore, tmp_path: Path) -> None:
+    rid = uid()
+    first = store.create(AGENT, uid(), rid, Step("source_added", echo, source=source()[1]))
+    again = store.create(RENAMED, uid(), rid, Step("source_added", echo, source=source()[1]))
+    assert isinstance(first, Answered)
+    assert isinstance(again, Answered)
+    assert again.repeated
+    theirs = store.create(SAME_NAME, uid(), rid, Step("source_added", echo, source=source()[1]))
+    assert isinstance(theirs, Answered)
+    assert not theirs.repeated
+
+
+def test_an_owner_written_before_keys_still_reads_and_is_no_keys(store: SessionStore, tmp_path: Path) -> None:
+    """INV-21 as the dispatch asks it (S1006, design S-K §11): a session written before this build holds its owner as
+    three items, with no key; it still reads (never damaged), the window still sees it, and no app with a key owns
+    it, whatever its name. Must not pass: an old owner read as damage, or as the keyed app of the same name."""
+    session_id, _ = created(store, owner=AGENT)
+    snapshot = root(tmp_path) / session_id / "session.json"
+    value = json.loads(snapshot.read_bytes())
+    assert value["owner"] == ["agent", "Claude Desktop", "conv-1", KEY_A]
+    value["owner"] = ["agent", "Claude Desktop", "conv-1"]
+    snapshot.write_bytes(json.dumps(value).encode())
+    seen = store.view(WINDOW, session_id)
+    assert isinstance(seen, View)
+    assert seen.owner == PlanCaller("agent", "Claude Desktop", "conv-1", None)
+    assert store.view(AGENT, session_id) == Unknown()
+
+
+@pytest.mark.parametrize(
+    "owner",
+    [
+        ["agent", "A", None, None, None],
+        ["agent", "A", None, 7],
+        ["window", None, None, KEY_A],
+        ["agent", "A", None, "not a key id"],
+    ],
+)
+def test_an_owner_of_another_shape_is_damaged(store: SessionStore, tmp_path: Path, owner: list[Any]) -> None:
+    session_id, _ = created(store, owner=AGENT)
+    snapshot = root(tmp_path) / session_id / "session.json"
+    value = json.loads(snapshot.read_bytes())
+    value["owner"] = owner
+    snapshot.write_bytes(json.dumps(value).encode())
+    with pytest.raises(Unreadable):
+        store.view(WINDOW, session_id)
+
+
 def test_the_window_reads_an_agents_session_but_an_agent_never_reads_the_windows(store: SessionStore) -> None:
     mine, _ = created(store, owner=WINDOW)
     theirs, _ = created(store, owner=AGENT)
@@ -304,6 +412,14 @@ def test_an_ai_client_holds_at_most_four_and_a_fifth_is_refused_without_evicting
     assert out == Full(4)
     assert all(isinstance(store.view(WINDOW, i), View) for i in ids)
     assert isinstance(store.create(OTHER, uid(), uid(), Step("source_added", echo, source=source()[1])), Answered)
+
+
+def test_the_count_is_the_keys_whatever_its_name(store: SessionStore) -> None:
+    """S1006: a renamed key's sessions count as one app's; another key with the same name has its own four."""
+    for i in range(4):
+        created(store, owner=AGENT if i % 2 else RENAMED)
+    assert store.create(AGENT, uid(), uid(), Step("source_added", echo, source=source()[1])) == Full(4)
+    assert isinstance(store.create(SAME_NAME, uid(), uid(), Step("source_added", echo, source=source()[1])), Answered)
 
 
 def test_the_window_holds_one_import(store: SessionStore) -> None:

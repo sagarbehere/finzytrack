@@ -32,6 +32,7 @@ from app.ops.dispatcher import Dispatcher
 from app.ops.op import Caller
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles, marker_name
+from app.platform.change_limit import ChangesPerHour
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import OutcomeRecord, ReviewMarks, TrailUnavailableError
@@ -39,13 +40,19 @@ from app.workspaces.applies import ChangeMemory, Listed, Summary, WorkspaceAppli
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import WriteServices
-from tests.api.support import body, client, create_app
+from tests.api.support import AGENT_KEY_ID, body, client, create_app
 from tests.changes.test_list_operation import CLAUDE, ROOT, WINDOW, ListRig, agent_of, cid, listed
 from tests.mcp.support import error_of
 from tests.mcp.test_tools import tools
 from tests.platform.test_trail import AT, pending
 from tests.platform.trail_faults import trail_with
 from tests.transactions.support import K
+
+
+def no_key(_key_id: str) -> None:
+    """S1008: no AI app key in force (these tests apply as the window only; an app's apply would be refused)."""
+    return None
+
 
 pytestmark = [
     pytest.mark.op("changes.mark_reviewed"),
@@ -186,6 +193,7 @@ def test_a_trail_the_list_cannot_read_refuses_as_the_list_does(rig: ListRig, cod
         pytest.param({}, id="neither"),
         pytest.param({"change_ids": [cid(1)], "through": cid(1)}, id="both"),
         pytest.param({"change_ids": [cid(1)], "reviewed": False}, id="a filter beside ids"),
+        pytest.param({"change_ids": [cid(1)], "key": "AbCdEfGh-_1"}, id="the key filter beside ids (S1006)"),
         pytest.param({"change_ids": [cid(1)], "account_match": "subtree"}, id="a match beside ids"),
         pytest.param({"change_ids": [cid(1)], "skip_flagged": True}, id="skip_flagged beside ids"),
         pytest.param({"change_ids": [cid(1)], "skip_flagged": False}, id="skip_flagged false beside ids"),
@@ -232,7 +240,7 @@ def test_an_agent_calling_it_is_told_it_does_not_exist_and_nothing_is_read(rig: 
 @pytest.mark.parametrize("kind", ["agent", "assistant"])
 def test_no_ai_caller_reaches_it_through_the_dispatcher(rig: ListRig, kind: str) -> None:
     dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
-    caller = Caller(kind, "Claude Desktop")  # pyright: ignore[reportArgumentType]
+    caller = Caller(kind, "Claude Desktop", key=AGENT_KEY_ID if kind == "agent" else None)  # pyright: ignore[reportArgumentType]
     with pytest.raises(DomainError) as e:
         asyncio.run(dispatcher.call(NAME, K, {"change_ids": [cid(1)]}, caller))
     assert e.value.code == ErrorCode.OPERATION_UNKNOWN
@@ -262,7 +270,9 @@ def real_trail(
         files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=AGENT, breaks_reconciled=()))
         files.write_outcome(K, OutcomeRecord(cid(n), AT, "applied", None))
     # the use case's list and marks need no write service (only `apply` does)
-    real = WorkspaceApplies(cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache")
+    real = WorkspaceApplies(
+        cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache", limit=ChangesPerHour(no_key)
+    )
 
     class Hooked(WorkspaceApplies):
         @override
@@ -271,7 +281,7 @@ def real_trail(
                 between(real)
             return super().mark_reviewed(key, change_ids, reviewed)
 
-    applies = Hooked(real.services, files, real.memory, app.path, tmp_path / "cache")
+    applies = Hooked(real.services, files, real.memory, app.path, tmp_path / "cache", limit=real.limit)
     rig.container.containers[K] = WorkspaceContainer(
         K, str(rig.folder), rig.floors, OpenedLedger(ROOT, "lineage-1"), applies=applies
     )
@@ -342,7 +352,9 @@ def test_an_agents_change_marked_by_the_window_is_reviewed_in_the_list(rig: List
         files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=agent, breaks_reconciled=()))
         files.write_outcome(K, OutcomeRecord(cid(n), AT, "applied", None))
     # the use case's list and marks need no write service (only `apply` does)
-    real = WorkspaceApplies(cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache")
+    real = WorkspaceApplies(
+        cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache", limit=ChangesPerHour(no_key)
+    )
     rig.container.containers[K] = WorkspaceContainer(
         K, str(rig.folder), rig.floors, OpenedLedger(ROOT, "lineage-1"), applies=real
     )

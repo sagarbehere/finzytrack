@@ -547,6 +547,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/transactions.drafts.discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard your draft of transaction changes and every step in it. The ledger is not changed. */
+        post: operations["transactions_drafts_discard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.drafts.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read your draft of transaction changes: its steps in order, a page at a time, and its revision. */
+        get: operations["transactions_drafts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.drafts.stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add transaction changes to your draft in Finzytrack, or start one, in parts as large as you need. Each change is a step on chosen transactions (or all matching a filter); steps can be removed by id. The ledger is not changed: a draft is only kept on this computer until it is proposed or discarded. */
+        post: operations["transactions_drafts_stage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one transaction by its id and content_hash (from transactions_list): its postings as written, its metadata and its documents, and its key_digest, which a change of it names. */
+        get: operations["transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/transactions.list": {
         parameters: {
             query?: never;
@@ -558,6 +626,57 @@ export interface paths {
         get: operations["transactions_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.propose_changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose changes to many transactions as one change: edits, deletes and new transactions, sent as steps or named by your staged draft. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash. */
+        post: operations["transactions_propose_changes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.propose_delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose deleting existing transactions, each as you read it. Nothing is written: the answer is a plan with its diff; changes_apply applies it by naming plan_id and preview_hash, and the change can be undone. */
+        post: operations["transactions_propose_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.propose_edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose changing one existing transaction: its date, flag, payee, narration, tags, links, metadata or postings, as you read it with transactions_list or transactions_get. Nothing is written: the answer is a plan with its diff; changes_apply applies it by naming plan_id and preview_hash. */
+        post: operations["transactions_propose_edit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1018,6 +1137,24 @@ export interface components {
             newer: boolean;
             outside: components["schemas"]["OutsideChange"] | null;
         };
+        /** AddAction */
+        AddAction: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "add";
+            transaction: components["schemas"]["NewTransaction"];
+        };
+        /** AddActionAnswer */
+        AddActionAnswer: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "add";
+            transaction: components["schemas"]["NewTransactionAnswer"];
+        };
         /**
          * AddTransaction
          * @description One transaction to add (the module's docstring, step 1). Example: a 45.00 USD dinner paid by card,
@@ -1064,6 +1201,48 @@ export interface components {
             data_safe: boolean;
             /** Details */
             details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AgentChangeLimitDetails
+         * @description An AI app's change past its changes per hour (S1008, BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md`
+         *     §6): `name` the key's name (the user's), `per_hour` its limit now, `minutes` until it may make one more (1 to 60,
+         *     rounded up).
+         */
+        AgentChangeLimitDetails: {
+            /** Minutes */
+            minutes: number;
+            /** Name */
+            name: string;
+            /** Per Hour */
+            per_hour: number;
+        };
+        /** AgentChangeLimitError */
+        AgentChangeLimitError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "forbidden";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_CHANGE_LIMIT";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AgentChangeLimitDetails"];
             /** Issues */
             issues: components["schemas"]["Issue"][];
             /** Message */
@@ -1417,6 +1596,48 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /**
+         * AgentReadOnlyDetails
+         * @description An AI app whose key may only read called a tool that is not a query (S1008, BL-0518 K2;
+         *     `design/specs/verticals/S-K-ai-app-keys.md` §5): `name` the key's name (the user's), `may` its level now.
+         */
+        AgentReadOnlyDetails: {
+            /**
+             * May
+             * @constant
+             */
+            may: "read";
+            /** Name */
+            name: string;
+        };
+        /** AgentReadOnlyError */
+        AgentReadOnlyError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "forbidden";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_READ_ONLY";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AgentReadOnlyDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** AgentSwitchNotSavedError */
         AgentSwitchNotSavedError: {
             /**
@@ -1463,6 +1684,33 @@ export interface components {
             allowed: boolean;
             /** Desktop Config */
             desktop_config: string;
+        };
+        /**
+         * AllScope
+         * @description Every transaction matching `filters` but the `excluded` ones (S.7, "Select all N matching").
+         */
+        AllScope: {
+            at_step: components["schemas"]["AtStep"];
+            /** Excluded */
+            excluded?: components["schemas"]["HeldTarget"][];
+            filters: components["schemas"]["TransactionFilters"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "all";
+        };
+        /** AllScopeAnswer */
+        AllScopeAnswer: {
+            at_step: components["schemas"]["AtStepAnswer"];
+            /** Excluded */
+            excluded: components["schemas"]["HeldTargetAnswer"][];
+            filters: components["schemas"]["FiltersAnswer"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "all";
         };
         /**
          * AppBoot
@@ -1597,6 +1845,36 @@ export interface components {
         };
         /** @enum {string} */
         AppPhase: "RECOVERING" | "APP_CONFIG_INVALID" | "NEWER_APP_STATE" | "APP_CONFIG_UNREADABLE" | "NO_WORKSPACE" | "APP_READY";
+        /** AppendText */
+        AppendText: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "payee" | "narration";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "append";
+            /** Text */
+            text: string;
+        };
+        /** AppendTextAnswer */
+        AppendTextAnswer: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "payee" | "narration";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "append";
+            /** Text */
+            text: string;
+        };
         /**
          * Applied
          * @description The apply's answer: the change's id (its address in the activity trail), its status, and its link in the window
@@ -1641,6 +1919,23 @@ export interface components {
             plan_id: string;
             /** Preview Hash */
             preview_hash: string;
+        };
+        /**
+         * AtStep
+         * @description The ledger version and the count of the selection when the step was made (R2-T5).
+         */
+        AtStep: {
+            /** Count */
+            count: number;
+            /** Ledger Version */
+            ledger_version: string;
+        };
+        /** AtStepAnswer */
+        AtStepAnswer: {
+            /** Count */
+            count: number;
+            /** Ledger Version */
+            ledger_version: string;
         };
         /**
          * BalanceAfter
@@ -1702,6 +1997,44 @@ export interface components {
             value: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+        };
+        /**
+         * BatchProposal
+         * @description A `txn.batch` plan's answer: the `Proposal` and `targets`, where each transaction it names goes (null when the
+         *     plan does not tell it exactly: `app.transactions.moves`).
+         */
+        BatchProposal: {
+            /** Ack Required */
+            ack_required: boolean;
+            /** Breaks Reconciled */
+            breaks_reconciled: components["schemas"]["BrokenBalanceItem"][];
+            /** Diff */
+            diff: components["schemas"]["FileDiff"][];
+            /** Entries */
+            entries: components["schemas"]["ProposalEntry"][] | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Net Effect */
+            net_effect: components["schemas"]["NetEffect"][];
+            /** New Errors */
+            new_errors: components["schemas"]["NewLedgerError"][];
+            /** Plan Id */
+            plan_id: string;
+            /** Preview Hash */
+            preview_hash: string;
+            /** Review Reasons */
+            review_reasons: components["schemas"]["DropsImportKey"][];
+            /** Summary */
+            summary: string;
+            /** Targets */
+            targets: components["schemas"]["TargetMove"][] | null;
+            /** Warnings */
+            warnings: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
         };
         /**
          * BlockedFile
@@ -2615,6 +2948,46 @@ export interface components {
             step: components["schemas"]["ContractStep"];
         };
         /**
+         * CostSpec
+         * @description The whole cost as it is to be written (`postings`' docstring): `{}` with a per-unit number, a total or both,
+         *     `{{}}` with a total; a date, a label; an empty `{}` or a lot spec alone for a reduction.
+         */
+        CostSpec: {
+            /** Currency */
+            currency?: string | null;
+            /** Date */
+            date?: string | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "{}" | "{{}}";
+            /** Label */
+            label?: string | null;
+            /** Per */
+            per?: string | null;
+            /** Total */
+            total?: string | null;
+        };
+        /** CostSpecAnswer */
+        CostSpecAnswer: {
+            /** Currency */
+            currency: string | null;
+            /** Date */
+            date: string | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "{}" | "{{}}";
+            /** Label */
+            label: string | null;
+            /** Per */
+            per: string | null;
+            /** Total */
+            total: string | null;
+        };
+        /**
          * CostWritten
          * @description A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.
          *     Example: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`.
@@ -2734,6 +3107,22 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** DeleteAction */
+        DeleteAction: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "delete";
+        };
+        /** DeleteActionAnswer */
+        DeleteActionAnswer: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "delete";
+        };
         /**
          * DirectiveRef
          * @description A reference to a directive that is not a transaction (conventions §4): what an edit or delete targets.
@@ -2755,11 +3144,364 @@ export interface components {
              */
             kind: "balance" | "note" | "document";
         };
+        /** DiscardDraft */
+        DiscardDraft: {
+            /** Draft Id */
+            draft_id: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+        };
         /**
          * Discarded
          * @description Nothing: the session is gone (or was never the caller's).
          */
         Discarded: Record<string, never>;
+        /**
+         * DraftAnswer
+         * @description The draft (null: the caller has none here) and, to the window only, the ids of drafts that do not read.
+         */
+        DraftAnswer: {
+            /** Damaged */
+            damaged: string[];
+            draft: components["schemas"]["DraftView"] | null;
+        };
+        /**
+         * DraftDetails
+         * @description The draft a refusal is about (S1012): its id, so the window can discard it.
+         */
+        DraftDetails: {
+            /** Draft Id */
+            draft_id: string;
+        };
+        /**
+         * DraftDiscarded
+         * @description The draft is gone; `last_save` says what its last save did, as this run knows it (`LastSave`).
+         */
+        DraftDiscarded: {
+            /**
+             * Last Save
+             * @enum {string}
+             */
+            last_save: "none" | "saved" | "not_saved" | "unknown";
+        };
+        /** DraftHeldError */
+        DraftHeldError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_HELD";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftNewerError */
+        DraftNewerError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_NEWER";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftProposedError */
+        DraftProposedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_PROPOSED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftSavedError */
+        DraftSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * DraftStaleDetails
+         * @description The draft's revision now (S1012, A-transactions B.2.2 `transactions.drafts.stage`): the call named an older one,
+         *     so another call changed the draft since the caller read it.
+         */
+        DraftStaleDetails: {
+            /** Revision */
+            revision: number;
+        };
+        /** DraftStaleError */
+        DraftStaleError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_STALE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftStaleDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * DraftTooLargeDetails
+         * @description A draft's byte bound (S1012; owner, 2026-12-18: "Fixed 64 MB cap is fine, go ahead."), in bytes.
+         */
+        DraftTooLargeDetails: {
+            /** Bound */
+            bound: number;
+        };
+        /** DraftTooLargeError */
+        DraftTooLargeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_TOO_LARGE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftTooLargeDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftUnknownError */
+        DraftUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftUnreadableError */
+        DraftUnreadableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_UNREADABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftUnsettledError */
+        DraftUnsettledError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_UNSETTLED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftView */
+        DraftView: {
+            /** Draft Id */
+            draft_id: string;
+            /** Revision */
+            revision: number;
+            steps: components["schemas"]["Page_StepAnswer_"];
+        };
+        /**
+         * DraftsFullDetails
+         * @description How many drafts the caller may keep in this workspace (S1012; shared-layer §2.8: the window one, an AI app
+         *     one).
+         */
+        DraftsFullDetails: {
+            /** Bound */
+            bound: number;
+        };
+        /** DraftsFullError */
+        DraftsFullError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFTS_FULL";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftsFullDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * DriveNotice
          * @description A notice the open of a workspace asks the band to show (S0212, BL-0166): `key` §11's key without `msg:`, `text`
@@ -2772,6 +3514,21 @@ export interface components {
         };
         /** @enum {string} */
         DriveNoticeKey: "save.best_effort_drive" | "save.best_effort_windows" | "save.best_effort_share";
+        /**
+         * DropsImportKey
+         * @description A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their
+         *     import keys go with them, so importing that statement again may bring them in again. Example: deleting a
+         *     transaction a bank statement brought in, to re-enter it by hand on another date.
+         */
+        DropsImportKey: {
+            /** Count */
+            count: number;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "drops_import_key";
+        };
         /**
          * EarlierPadFillsSecurityDetails
          * @description The older pad that would fill a new balance check with a security's units, with no cost (S2000 fix round 3,
@@ -3058,16 +3815,24 @@ export interface components {
         EngineUnavailableReason: "stopped_often" | "incompatible" | "cannot_start" | "closing" | "app_folder_missing";
         /**
          * EntryOld
-         * @description A changed entry's earlier values: only the fields that changed are set; the others are null (every field is
-         *     named: an answer's model carries no defaults, ADR-0038 amendment).
+         * @description A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`
+         *     names the fields that changed (never none), and only those hold their earlier value; the others are null (every
+         *     field is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`
+         *     with "payee" and `payee` null.
          */
         EntryOld: {
+            /** Changed */
+            changed: ("date" | "flag" | "payee" | "narration" | "tags" | "links" | "postings")[];
             /** Date */
             date: (string & {
                 readonly __ftBrand: 'CivilDate';
             }) | null;
             /** Flag */
             flag: string | null;
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[] | null;
             /** Narration */
             narration: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3078,6 +3843,10 @@ export interface components {
             }) | null;
             /** Postings */
             postings: components["schemas"]["EntryPosting"][] | null;
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[] | null;
         };
         /**
          * EntryPosting
@@ -3126,6 +3895,11 @@ export interface components {
             data: components["schemas"]["Applied"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[BatchProposal] */
+        Envelope_BatchProposal_: {
+            data: components["schemas"]["BatchProposal"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[BootData] */
         Envelope_BootData_: {
             data: components["schemas"]["BootData"];
@@ -3154,6 +3928,16 @@ export interface components {
         /** Envelope[Discarded] */
         Envelope_Discarded_: {
             data: components["schemas"]["Discarded"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[DraftAnswer] */
+        Envelope_DraftAnswer_: {
+            data: components["schemas"]["DraftAnswer"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[DraftDiscarded] */
+        Envelope_DraftDiscarded_: {
+            data: components["schemas"]["DraftDiscarded"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[Guide] */
@@ -3226,9 +4010,19 @@ export interface components {
             data: components["schemas"]["SqlRows"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Staged] */
+        Envelope_Staged_: {
+            data: components["schemas"]["Staged"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[SwitchData] */
         Envelope_SwitchData_: {
             data: components["schemas"]["SwitchData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[TransactionDetail] */
+        Envelope_TransactionDetail_: {
+            data: components["schemas"]["TransactionDetail"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[TransactionTotals] */
@@ -3259,7 +4053,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -3346,6 +4140,59 @@ export interface components {
             };
         };
         /**
+         * FiltersAnswer
+         * @description The list's filters as a scope step answers them (`TransactionFilters`): every field written.
+         */
+        FiltersAnswer: {
+            /** Account */
+            account: string | null;
+            /** Account Contains */
+            account_contains: string | null;
+            /** Account Kind */
+            account_kind: string | null;
+            /**
+             * Account Match
+             * @enum {string}
+             */
+            account_match: "exact" | "subtree";
+            /** Amount Max */
+            amount_max: string | null;
+            /** Amount Min */
+            amount_min: string | null;
+            /** Currency */
+            currency: string | null;
+            /** Date From */
+            date_from: string | null;
+            /** Date To */
+            date_to: string | null;
+            /** Docs */
+            docs: ("with" | "without" | "at_least" | "at_most") | null;
+            /** Docs Count */
+            docs_count: number | null;
+            /** Flag */
+            flag: string | null;
+            /** Link */
+            link: string | null;
+            /** Links Contain */
+            links_contain: string | null;
+            /** Meta Key */
+            meta_key: string | null;
+            /** Meta Value */
+            meta_value: string | null;
+            /** Narration Contains */
+            narration_contains: string | null;
+            /** Payee Contains */
+            payee_contains: string | null;
+            /** Tag */
+            tag: string | null;
+            /** Tags Contain */
+            tags_contain: string | null;
+            /** Text */
+            text: string | null;
+            /** Unbalanced */
+            unbalanced: boolean | null;
+        };
+        /**
          * Guide
          * @description Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).
          */
@@ -3382,6 +4229,57 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * HeldTarget
+         * @description A transaction as the caller read it: `id` and `content_hash` locate it (BL-0059), `key_digest` is the entry it
+         *     read (R2-T1: the save refuses `TARGET_CHANGED` when the entry is no longer that one).
+         */
+        HeldTarget: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string;
+            /** Key Digest */
+            key_digest: string;
+        };
+        /** HeldTargetAnswer */
+        HeldTargetAnswer: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string;
+            /** Key Digest */
+            key_digest: string;
+        };
+        /** IdentityKeyError */
+        IdentityKeyError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "IDENTITY_KEY";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * InClosedAccounts
@@ -3513,6 +4411,25 @@ export interface components {
             next_step: string;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * KeepAction
+         * @description Reverses a delete of the same rows (Keep, R2-D15).
+         */
+        KeepAction: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "keep";
+        };
+        /** KeepActionAnswer */
+        KeepActionAnswer: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "keep";
         };
         /** KeptCopy */
         KeptCopy: {
@@ -3735,6 +4652,30 @@ export interface components {
         };
         /** @enum {string} */
         LedgerUnavailableReason: "folder_missing" | "not_a_folder" | "not_a_workspace" | "ledger_missing" | "ledger_not_a_file" | "ledger_elsewhere" | "unreadable";
+        /** LinksEdit */
+        LinksEdit: {
+            /** Add */
+            add?: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "links";
+            /** Remove */
+            remove?: string[];
+        };
+        /** LinksEditAnswer */
+        LinksEditAnswer: {
+            /** Add */
+            add: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "links";
+            /** Remove */
+            remove: string[];
+        };
         /** @enum {string} */
         ListState: "ok" | "damaged" | "newer" | "unreadable" | "shared";
         /**
@@ -3833,6 +4774,11 @@ export interface components {
              */
             flagged?: boolean | null;
             /**
+             * Key
+             * @description An AI app's key id (a party's key): every change it proposed or applied, under any name.
+             */
+            key?: string | null;
+            /**
              * Kind
              * @description Who took part, as either party (who proposed it or who applied it).
              */
@@ -3888,19 +4834,81 @@ export interface components {
             }) | null;
         };
         /**
-         * MetaItem
-         * @description A metadata key and its value as the ledger writes it (an amount `10.50 USD`, a boolean `TRUE`, a date or a
-         *     number as its text; null: the key has no value).
+         * MetaEdit
+         * @description The transaction's own metadata, or with `source_index` that of its written posting at that place: `set` a key to
+         *     a typed value, `remove` it, `rename` it `to` another key.
          */
-        MetaItem: {
+        MetaEdit: {
             /** Key */
-            key: string & {
-                readonly __ftBrand: 'UntrustedText';
-            };
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "meta";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "set" | "remove" | "rename";
+            /** Source Index */
+            source_index?: number | null;
+            /** To */
+            to?: string | null;
+            /** Type */
+            type?: ("text" | "date" | "number" | "bool" | "account" | "commodity" | "amount") | null;
             /** Value */
-            value: (string & {
-                readonly __ftBrand: 'UntrustedText';
-            }) | null;
+            value?: string | null;
+        };
+        /** MetaEditAnswer */
+        MetaEditAnswer: {
+            /** Key */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "meta";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "set" | "remove" | "rename";
+            /** Source Index */
+            source_index: number | null;
+            /** To */
+            to: string | null;
+            /** Type */
+            type: ("text" | "date" | "number" | "bool" | "account" | "commodity" | "amount") | null;
+            /** Value */
+            value: string | null;
+        };
+        /**
+         * MetaValue
+         * @description One metadata value of a new transaction or posting, typed (ADR-0026).
+         */
+        MetaValue: {
+            /** Key */
+            key: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "date" | "number" | "bool" | "account" | "commodity" | "amount";
+            /** Value */
+            value: string;
+        };
+        /** MetaValueAnswer */
+        MetaValueAnswer: {
+            /** Key */
+            key: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "date" | "number" | "bool" | "account" | "commodity" | "amount";
+            /** Value */
+            value: string;
         };
         /**
          * MirrorNotUpdatedDetails
@@ -3988,6 +4996,21 @@ export interface components {
         /** @enum {string} */
         MirrorUnavailableReason: "busy" | "gone";
         /**
+         * Moved
+         * @description Where a transaction is after the plan is saved: its id (null when only the next read can tell it), content hash
+         *     (null when the engine could not tell it) and key digest.
+         */
+        Moved: {
+            /** Content Hash */
+            content_hash: string | null;
+            /** Id */
+            id: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Key Digest */
+            key_digest: string;
+        };
+        /**
          * NetEffect
          * @description How much one account's balance in one commodity changes if the plan is applied (computed in the engine with
          *     `Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and
@@ -4043,6 +5066,50 @@ export interface components {
             };
             /** Type */
             type: string;
+        };
+        /**
+         * NewTransaction
+         * @description A new transaction as the engine's one builder takes it (`txn_build`): metadata, costs and prices included.
+         */
+        NewTransaction: {
+            /** Date */
+            date: string;
+            /**
+             * Flag
+             * @default *
+             */
+            flag: string;
+            /** Links */
+            links?: string[];
+            /** Meta */
+            meta?: components["schemas"]["MetaValue"][];
+            /** Narration */
+            narration: string;
+            /** Payee */
+            payee?: string | null;
+            /** Postings */
+            postings: components["schemas"]["PostingSpec"][];
+            /** Tags */
+            tags?: string[];
+        };
+        /** NewTransactionAnswer */
+        NewTransactionAnswer: {
+            /** Date */
+            date: string;
+            /** Flag */
+            flag: string;
+            /** Links */
+            links: string[];
+            /** Meta */
+            meta: components["schemas"]["MetaValueAnswer"][];
+            /** Narration */
+            narration: string;
+            /** Payee */
+            payee: string | null;
+            /** Postings */
+            postings: components["schemas"]["PostingSpecAnswer"][];
+            /** Tags */
+            tags: string[];
         };
         /**
          * NewerAppStateDetails
@@ -4166,6 +5233,35 @@ export interface components {
         NotReadyPhase: "WARMING";
         /** @enum {string} */
         NotSavedReason: "hard_linked" | "locked" | "not_a_file" | "permission" | "io_error" | "in_use" | "cloud_unavailable" | "read_back" | "name_not_utf8" | "linked_folder" | "no_drive_id" | "no_folder_id" | "engine_stopped" | "case_twins" | "folder_appeared" | "app_folder_missing" | "outside_folder" | "link_in_copy" | "copy_folder_moved" | "copy_folder_missing" | "unsafe_app_folder";
+        /** NothingToChangeError */
+        NothingToChangeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "NOTHING_TO_CHANGE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * OpenLine
          * @description The account's `open` (its earliest): `currencies` null allows any; `booking` null: the ledger's default;
@@ -4183,7 +5279,7 @@ export interface components {
             /** Key Digest */
             key_digest: string | null;
             /** Meta */
-            meta: components["schemas"]["MetaItem"][];
+            meta: components["schemas"]["app__accounts__operations__MetaItem"][];
         };
         /**
          * OpenRequest
@@ -4398,6 +5494,17 @@ export interface components {
             /** Total */
             total: number | null;
         };
+        /** Page[StepAnswer] */
+        Page_StepAnswer_: {
+            /** Items */
+            items: components["schemas"]["StepAnswer"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
         /** Page[TransactionBlock] */
         Page_TransactionBlock_: {
             /** Items */
@@ -4411,8 +5518,9 @@ export interface components {
         };
         /**
          * Party
-         * @description Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it
-         *     and its conversation, if any.
+         * @description Who proposed or applied a change: the window, an outside AI app or the assistant, with its name and its
+         *     conversation, if any. An AI app's name is its key's at the change (S1006, K1c; before keys, the name it claimed),
+         *     and `key` the key's id: who it is, whatever its name (`changes.list`'s `key` filter finds its changes).
          */
         Party: {
             /** Client */
@@ -4423,6 +5531,11 @@ export interface components {
             conversation: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
+            /**
+             * Key
+             * @description An AI app's key id (who it is, whatever its name; changes.list's key filter). null: the window, the assistant, or a change recorded before keys.
+             */
+            key: string | null;
             /**
              * Kind
              * @enum {string}
@@ -4548,6 +5661,54 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** PostingAdd */
+        PostingAdd: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posting_add";
+            posting: components["schemas"]["PostingSpec"];
+        };
+        /** PostingAddAnswer */
+        PostingAddAnswer: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posting_add";
+            posting: components["schemas"]["PostingSpecAnswer"];
+        };
+        /**
+         * PostingEdit
+         * @description A written posting, by its place among the transaction's written postings (`source_index`), changed: the parts
+         *     in `set`, and the parts in `clear` left out.
+         */
+        PostingEdit: {
+            /** Clear */
+            clear?: ("units" | "commodity" | "cost" | "price")[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posting";
+            set?: components["schemas"]["PostingSet"];
+            /** Source Index */
+            source_index: number;
+        };
+        /** PostingEditAnswer */
+        PostingEditAnswer: {
+            /** Clear */
+            clear: ("units" | "commodity" | "cost" | "price")[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posting";
+            set: components["schemas"]["PostingSetAnswer"];
+            /** Source Index */
+            source_index: number;
+        };
         /**
          * PostingInput
          * @description One posting: the account, and the amount with its commodity, or neither (Beancount fills in the amount).
@@ -4615,6 +5776,78 @@ export interface components {
             /** Source Index */
             source_index: number | null;
         };
+        /** PostingRemove */
+        PostingRemove: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posting_remove";
+            /** Source Index */
+            source_index: number;
+        };
+        /** PostingRemoveAnswer */
+        PostingRemoveAnswer: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "posting_remove";
+            /** Source Index */
+            source_index: number;
+        };
+        /** PostingSet */
+        PostingSet: {
+            /** Account */
+            account?: string | null;
+            /** Commodity */
+            commodity?: string | null;
+            cost?: components["schemas"]["CostSpec"] | null;
+            price?: components["schemas"]["PriceSpec"] | null;
+            /** Units */
+            units?: string | null;
+        };
+        /** PostingSetAnswer */
+        PostingSetAnswer: {
+            /** Account */
+            account: string | null;
+            /** Commodity */
+            commodity: string | null;
+            cost: components["schemas"]["CostSpecAnswer"] | null;
+            price: components["schemas"]["PriceSpecAnswer"] | null;
+            /** Units */
+            units: string | null;
+        };
+        /**
+         * PostingSpec
+         * @description A new posting: its account, and its units, commodity, cost and price as written (each left out when not
+         *     given; Beancount fills in the units of at most one posting).
+         */
+        PostingSpec: {
+            /** Account */
+            account: string;
+            /** Commodity */
+            commodity?: string | null;
+            cost?: components["schemas"]["CostSpec"] | null;
+            /** Meta */
+            meta?: components["schemas"]["MetaValue"][];
+            price?: components["schemas"]["PriceSpec"] | null;
+            /** Units */
+            units?: string | null;
+        };
+        /** PostingSpecAnswer */
+        PostingSpecAnswer: {
+            /** Account */
+            account: string;
+            /** Commodity */
+            commodity: string | null;
+            cost: components["schemas"]["CostSpecAnswer"] | null;
+            /** Meta */
+            meta: components["schemas"]["MetaValueAnswer"][];
+            price: components["schemas"]["PriceSpecAnswer"] | null;
+            /** Units */
+            units: string | null;
+        };
         /** PreviewStaleError */
         PreviewStaleError: {
             /**
@@ -4643,6 +5876,30 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /** PriceSpec */
+        PriceSpec: {
+            /** Currency */
+            currency: string;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "@" | "@@";
+            /** Number */
+            number: string;
+        };
+        /** PriceSpecAnswer */
+        PriceSpecAnswer: {
+            /** Currency */
+            currency: string;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "@" | "@@";
+            /** Number */
+            number: string;
         };
         /**
          * PriceWritten
@@ -4689,6 +5946,8 @@ export interface components {
             plan_id: string;
             /** Preview Hash */
             preview_hash: string;
+            /** Review Reasons */
+            review_reasons: components["schemas"]["DropsImportKey"][];
             /** Summary */
             summary: string;
             /** Warnings */
@@ -4739,6 +5998,20 @@ export interface components {
             })[];
         };
         /**
+         * ProposeChanges
+         * @description Steps sent inline, or the caller's staged draft at the revision it read (B.2.2).
+         */
+        ProposeChanges: {
+            /** Draft Id */
+            draft_id?: string | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Reason */
+            reason?: string | null;
+            /** Steps */
+            steps?: components["schemas"]["StepInput"][] | null;
+        };
+        /**
          * ProposeCheck
          * @description A balance check to record (the module's docstring, step 1). Example: the end of 2026-11-30, the bank says
          *     6,992.50 EUR, any difference padded from Equity:Adjustments: `{account: "Assets:Bank:Checking", day_end:
@@ -4767,6 +6040,27 @@ export interface components {
             pad_from?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * ProposeDelete
+         * @description The transactions to delete, each as the caller read it.
+         */
+        ProposeDelete: {
+            /** Reason */
+            reason?: string | null;
+            /** Targets */
+            targets: components["schemas"]["HeldTarget"][];
+        };
+        /**
+         * ProposeEdit
+         * @description One transaction, as the caller read it, and its changes in order.
+         */
+        ProposeEdit: {
+            /** Actions */
+            actions: (components["schemas"]["SetField"] | components["schemas"]["AppendText"] | components["schemas"]["TagsEdit"] | components["schemas"]["LinksEdit"] | components["schemas"]["PostingEdit"] | components["schemas"]["PostingAdd"] | components["schemas"]["PostingRemove"] | components["schemas"]["ReplaceAccount"] | components["schemas"]["MetaEdit"])[];
+            /** Reason */
+            reason?: string | null;
+            target: components["schemas"]["HeldTarget"];
         };
         /**
          * ProposeUndo
@@ -5173,6 +6467,34 @@ export interface components {
         };
         /** @enum {string} */
         Refused: "not_applied" | "not_settled" | "newer" | "an_undo" | "undone" | "newer_after" | "cannot_tell";
+        /**
+         * ReplaceAccount
+         * @description The postings on `from_account` (or, without it, the one posting the window's action names) moved to
+         *     `to_account`.
+         */
+        ReplaceAccount: {
+            /** From Account */
+            from_account?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "replace_account";
+            /** To Account */
+            to_account: string;
+        };
+        /** ReplaceAccountAnswer */
+        ReplaceAccountAnswer: {
+            /** From Account */
+            from_account: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "replace_account";
+            /** To Account */
+            to_account: string;
+        };
         /** RequestIdReusedError */
         RequestIdReusedError: {
             /**
@@ -5465,6 +6787,42 @@ export interface components {
              */
             request_id: string;
         };
+        /**
+         * SetField
+         * @description A field of the transaction set to `value`: `date` a civil date, `flag` one character, `payee` text or null (no
+         *     payee; `""` is an empty payee, kept apart, as the engine's), `narration` text, `tags` and `links` lists of names
+         *     (the whole set). One model, its value checked by the field (a nested discriminated union does not export to the
+         *     OpenAPI contract).
+         */
+        SetField: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "date" | "flag" | "payee" | "narration" | "tags" | "links";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "set";
+            /** Value */
+            value: string | string[] | null;
+        };
+        /** SetFieldAnswer */
+        SetFieldAnswer: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "date" | "flag" | "payee" | "narration" | "tags" | "links";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "set";
+            /** Value */
+            value: string | string[] | null;
+        };
         /** SqlInput */
         SqlInput: {
             /** Params */
@@ -5487,6 +6845,73 @@ export interface components {
             rows: (number | string | null)[][];
             /** Truncated */
             truncated: ("rows" | "bytes") | null;
+        };
+        /**
+         * StageDraft
+         * @description A stage call: a new draft (no `draft_id`) or a change of the caller's draft.
+         */
+        StageDraft: {
+            /** Append */
+            append?: components["schemas"]["StepInput"][];
+            /** Draft Id */
+            draft_id?: string | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Remove */
+            remove?: string[];
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+        };
+        /**
+         * Staged
+         * @description The draft after the call: its id, its revision, and the ids of the steps this call added, in order.
+         */
+        Staged: {
+            /** Added */
+            added: string[];
+            /** Draft Id */
+            draft_id: string;
+            /** Revision */
+            revision: number;
+        };
+        /**
+         * StepAnswer
+         * @description A step as `transactions.drafts.get` answers it: every field written.
+         */
+        StepAnswer: {
+            /** Action */
+            action: components["schemas"]["SetFieldAnswer"] | components["schemas"]["AppendTextAnswer"] | components["schemas"]["TagsEditAnswer"] | components["schemas"]["LinksEditAnswer"] | components["schemas"]["PostingEditAnswer"] | components["schemas"]["PostingAddAnswer"] | components["schemas"]["PostingRemoveAnswer"] | components["schemas"]["ReplaceAccountAnswer"] | components["schemas"]["MetaEditAnswer"] | components["schemas"]["DeleteActionAnswer"] | components["schemas"]["KeepActionAnswer"] | components["schemas"]["AddActionAnswer"];
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Reached Off Screen */
+            reached_off_screen: boolean;
+            /** Scope */
+            scope: (components["schemas"]["TargetsScopeAnswer"] | components["schemas"]["AllScopeAnswer"]) | null;
+        };
+        /**
+         * StepInput
+         * @description A step as a stage call adds it (the module's docstring).
+         */
+        StepInput: {
+            /** Action */
+            action: components["schemas"]["SetField"] | components["schemas"]["AppendText"] | components["schemas"]["TagsEdit"] | components["schemas"]["LinksEdit"] | components["schemas"]["PostingEdit"] | components["schemas"]["PostingAdd"] | components["schemas"]["PostingRemove"] | components["schemas"]["ReplaceAccount"] | components["schemas"]["MetaEdit"] | components["schemas"]["DeleteAction"] | components["schemas"]["KeepAction"] | components["schemas"]["AddAction"];
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Reached Off Screen
+             * @default false
+             */
+            reached_off_screen: boolean;
+            /** Scope */
+            scope?: (components["schemas"]["TargetsScope"] | components["schemas"]["AllScope"]) | null;
         };
         /** @enum {string} */
         StopCause: "crashed" | "killed_by_system" | "protocol_violation" | "start_failed";
@@ -5580,6 +7005,176 @@ export interface components {
             name: string;
             /** Path */
             path: string;
+        };
+        /** TagsEdit */
+        TagsEdit: {
+            /** Add */
+            add?: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "tags";
+            /** Remove */
+            remove?: string[];
+        };
+        /** TagsEditAnswer */
+        TagsEditAnswer: {
+            /** Add */
+            add: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "tags";
+            /** Remove */
+            remove: string[];
+        };
+        /** TargetAmbiguousError */
+        TargetAmbiguousError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TARGET_AMBIGUOUS";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["TargetsDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** TargetChangedError */
+        TargetChangedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TARGET_CHANGED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["TargetsDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * TargetMove
+         * @description One transaction the plan names, before (`old`) and after (`new`; null: the plan deletes it).
+         */
+        TargetMove: {
+            new: components["schemas"]["Moved"] | null;
+            old: components["schemas"]["TargetNow"];
+        };
+        /** TargetNotEditableError */
+        TargetNotEditableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TARGET_NOT_EDITABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["TargetsDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * TargetNow
+         * @description A transaction as a change names it: `id` and `content_hash` locate it, `key_digest` is its entry.
+         */
+        TargetNow: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Key Digest */
+            key_digest: string;
+        };
+        /**
+         * TargetRef
+         * @description A transaction as a change named it (A-transactions B.2.2, R2-T1): its id and content hash, ledger text.
+         */
+        TargetRef: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string;
+        };
+        /**
+         * TargetsDetails
+         * @description The transactions a refusal is about (S1013, A-transactions TS6), each once, in the order the change named them:
+         *     found by Finzytrack's own check before planning; empty when the engine found it while planning, which does not say
+         *     which one (a stated limit, `app.transactions.propose`).
+         */
+        TargetsDetails: {
+            /** Targets */
+            targets: components["schemas"]["TargetRef"][];
+        };
+        /** TargetsScope */
+        TargetsScope: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "targets";
+            /** Targets */
+            targets: components["schemas"]["HeldTarget"][];
+        };
+        /** TargetsScopeAnswer */
+        TargetsScopeAnswer: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "targets";
+            /** Targets */
+            targets: components["schemas"]["HeldTargetAnswer"][];
         };
         /**
          * ThroughCheck
@@ -5785,6 +7380,109 @@ export interface components {
             unbalanced: components["schemas"]["Unbalanced"][] | null;
         };
         /**
+         * TransactionDetail
+         * @description One transaction as `transactions.list` answers it, with its metadata and its `document*` keys.
+         */
+        TransactionDetail: {
+            /** Content Hash */
+            content_hash: string;
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Document Count */
+            document_count: number;
+            /** Documents */
+            documents: components["schemas"]["app__transactions__propose__MetaItem"][];
+            /** Flag */
+            flag: string | null;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Key Digest */
+            key_digest: string | null;
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Metadata */
+            metadata: components["schemas"]["app__transactions__propose__MetaItem"][];
+            /** Narration */
+            narration: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Payee */
+            payee: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Postings */
+            postings: components["schemas"]["PostingItem"][];
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Unbalanced */
+            unbalanced: components["schemas"]["Unbalanced"][] | null;
+        };
+        /**
+         * TransactionFilters
+         * @description The filters of shared-layer §5; each selects whole transactions, and they combine with AND.
+         */
+        TransactionFilters: {
+            /** Account */
+            account?: string | null;
+            /** Account Contains */
+            account_contains?: string | null;
+            /** Account Kind */
+            account_kind?: string | null;
+            /**
+             * Account Match
+             * @default exact
+             * @enum {string}
+             */
+            account_match: "exact" | "subtree";
+            /** Amount Max */
+            amount_max?: string | null;
+            /** Amount Min */
+            amount_min?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Date From */
+            date_from?: string | null;
+            /** Date To */
+            date_to?: string | null;
+            /** Docs */
+            docs?: ("with" | "without" | "at_least" | "at_most") | null;
+            /** Docs Count */
+            docs_count?: number | null;
+            /** Flag */
+            flag?: string | null;
+            /** Link */
+            link?: string | null;
+            /** Links Contain */
+            links_contain?: string | null;
+            /** Meta Key */
+            meta_key?: string | null;
+            /** Meta Value */
+            meta_value?: string | null;
+            /** Narration Contains */
+            narration_contains?: string | null;
+            /** Payee Contains */
+            payee_contains?: string | null;
+            /** Tag */
+            tag?: string | null;
+            /** Tags Contain */
+            tags_contain?: string | null;
+            /** Text */
+            text?: string | null;
+            /**
+             * Unbalanced
+             * @description true: only the transactions Beancount reports as not balancing (true only).
+             */
+            unbalanced?: true | null;
+        };
+        /**
          * TransactionTotals
          * @description Exact sums for the whole filter (`app.transactions.totals`), how many transactions it selects, and how many of
          *     them Beancount reports as not balancing (`unbalanced`).
@@ -5880,6 +7578,8 @@ export interface components {
             plan_id: string;
             /** Preview Hash */
             preview_hash: string;
+            /** Review Reasons */
+            review_reasons: components["schemas"]["DropsImportKey"][];
             /** Summary */
             summary: string;
             undoing: components["schemas"]["Undoing"];
@@ -6372,6 +8072,35 @@ export interface components {
             next_step: string;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * MetaItem
+         * @description A metadata key and its value as the ledger writes it (an amount `10.50 USD`, a boolean `TRUE`, a date or a
+         *     number as its text; null: the key has no value).
+         */
+        app__accounts__operations__MetaItem: {
+            /** Key */
+            key: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Value */
+            value: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
+        /**
+         * MetaItem
+         * @description A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).
+         */
+        app__transactions__propose__MetaItem: {
+            /** Key */
+            key: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Value */
+            value: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
     };
     responses: never;
@@ -7097,6 +8826,8 @@ export interface operations {
                 kind?: ("window" | "agent" | "assistant") | null;
                 /** @description true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back. */
                 flagged?: boolean | null;
+                /** @description An AI app's key id (a party's key): every change it proposed or applied, under any name. */
+                key?: string | null;
                 /** @description subtree: the account and every account below it; exact: that account only. */
                 account_match?: "exact" | "subtree";
             };
@@ -7541,6 +9272,145 @@ export interface operations {
             };
         };
     };
+    transactions_drafts_discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscardDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftDiscarded_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_drafts_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                draft_id?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftAnswer_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_drafts_stage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StageDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Staged_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_get: {
+        parameters: {
+            query: {
+                id: string;
+                content_hash: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TransactionDetail_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     transactions_list: {
         parameters: {
             query?: {
@@ -7587,6 +9457,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Page_TransactionBlock__"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_propose_changes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BatchProposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_propose_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeDelete"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BatchProposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_propose_edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BatchProposal_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

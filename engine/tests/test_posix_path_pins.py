@@ -24,9 +24,9 @@ from pydantic import ValidationError
 
 from ledger_engine.fs.pathmodel import POSIX
 from ledger_engine.fs.port import FoldRule, Resolved, check_name, split_absolute
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger.core import copy_layout as cl
 from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.handles import join
 from ledger_engine.protocol import messages as m
 from tests.ledger.test_journal_record import RECORD, refit

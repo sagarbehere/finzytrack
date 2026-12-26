@@ -10,9 +10,12 @@ import decimal
 import sqlite3
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from ledger_engine.kernel import values
+from ledger_engine.ledger import beancount_port as port
 from ledger_engine.mirror.build import BuildFailed, Built, build
 from ledger_engine.mirror.core import rows as row_builders
 from ledger_engine.mirror.core import schema
@@ -275,3 +278,118 @@ def test_an_outside_reader_reads_every_view(tmp_path: Path) -> None:
     # Money is TEXT, so a v0.2.2 query compares text: '0.00' > 0 is true (README "Traps"), as in v0.2.2.
     assert con.execute("SELECT count(*) FROM postings WHERE amount > 0").fetchone() == (2,)
     assert con.execute("SELECT count(*) FROM postings WHERE CAST(amount AS REAL) > 0").fetchone() == (0,)
+
+
+# -- S1016 (broad review A-9, R-36): a result that needs more than 64 digits only for its trailing zeros ------------
+# `1E+59` written as 60 digits plus `0.00000` (scale 5) is exactly `1E+59` at scale 5: 65 digits, all of them needed
+# for the scale the ledger wrote. A context that traps only `Inexact` keeps the value and silently cuts it to 64 digits
+# (scale 4; decimal's `Rounded` signal); README "Exact numbers": it fails the build instead (INV-06).
+BIG60 = "1" + "0" * 59
+ZERO5 = "0.00000"
+
+
+def _zeros_ledger(tmp_path: Path) -> list[port.Transaction]:
+    loaded = load_root(
+        write_ledger(
+            tmp_path / "zeros",
+            "2020-01-01 open Assets:Bank\n2020-01-01 open Equity:Opening\n"
+            f'2020-04-01 * "big"\n  Assets:Bank  {BIG60} USD\n  Equity:Opening  -{BIG60} USD\n'
+            f'2020-04-02 * "zero"\n  Assets:Bank  {ZERO5} USD\n  Equity:Opening  -{ZERO5} USD\n',
+        )
+    )
+    return [e for e in loaded.entries if isinstance(e, port.Transaction)]
+
+
+@pytest.mark.parametrize(
+    ("builder", "table", "column"),
+    [
+        (row_builders.account_balance_rows, "account_balances", "balance"),
+        (row_builders.running_balance_rows, "running_balances", "units"),
+        (row_builders.usage_rows, "commodity_usage", "total_volume"),
+    ],
+)
+def test_S1016_a_sum_that_would_lose_its_trailing_zeros_refuses_naming_its_column(
+    tmp_path: Path, builder: Any, table: str, column: str
+) -> None:
+    """Must not pass: a row whose text has 64 digits where the ledger's scale needs 65, or `decimal.Rounded` escaping
+    the builder instead of the build's `inexact` refusal."""
+    txns = _zeros_ledger(tmp_path)
+    with pytest.raises(row_builders.InexactError) as refused:
+        builder(txns)
+    assert (refused.value.table, refused.value.column) == (table, column)
+    builder(txns[:1])  # the near miss: 60 digits fit
+
+
+def test_S1016_a_build_whose_sum_would_lose_its_trailing_zeros_fails_and_leaves_nothing(tmp_path: Path) -> None:
+    text = (
+        "2020-01-01 open Assets:Bank\n2020-01-01 open Equity:Opening\n"
+        f'2020-04-01 * "big"\n  Assets:Bank  {BIG60} USD\n  Equity:Opening  -{BIG60} USD\n'
+        f'2020-04-02 * "zero"\n  Assets:Bank  {ZERO5} USD\n  Equity:Opening  -{ZERO5} USD\n'
+    )
+    result = try_build(tmp_path, text)
+    assert isinstance(result, BuildFailed), result
+    assert result.reason == "inexact"
+    assert not (tmp_path / "mirror.db").exists()
+
+
+def test_S1016_a_book_value_that_would_lose_its_trailing_zeros_refuses(tmp_path: Path) -> None:
+    """`1E+40` (41 digits) units at a cost written with 24 decimals: the product is `1E+40` at scale 24, 65 digits."""
+    units, cost = "1" + "0" * 40, "1." + "0" * 24
+    loaded = load_root(
+        write_ledger(
+            tmp_path / "book",
+            "2020-01-01 open Assets:Broker\n2020-01-01 open Equity:Opening\n"
+            f'2021-01-01 * "a"\n  Assets:Broker  {units} VTI {{{cost} USD}}\n  Equity:Opening  -{units} USD\n',
+        )
+    )
+    txns = [e for e in loaded.entries if isinstance(e, port.Transaction)]
+    with pytest.raises(row_builders.InexactError) as refused:
+        row_builders.lot_rows(txns)
+    assert (refused.value.table, refused.value.column) == ("lots", "book_value")
+
+
+def test_S1016_a_lot_merge_that_would_lose_its_trailing_zeros_refuses(tmp_path: Path) -> None:
+    """Two buys at one cost on one date are one lot in Beancount's inventory: `1E+59` VTI and `0.00000` VTI merge into
+    65 digits, so the merge (in the exact context) refuses `lots.units_number`."""
+    loaded = load_root(
+        write_ledger(
+            tmp_path / "merge",
+            "2020-01-01 open Assets:Broker\n2020-01-01 open Equity:Opening\n"
+            f'2021-01-01 * "a"\n  Assets:Broker  {BIG60} VTI {{1 USD}}\n  Equity:Opening  -{BIG60} USD\n'
+            f'2021-01-01 * "b"\n  Assets:Broker  1.00000 VTI {{1 USD}}\n  Equity:Opening  -1.00000 USD\n',
+        )
+    )
+    txns = [e for e in loaded.entries if isinstance(e, port.Transaction)]
+    with pytest.raises(row_builders.InexactError) as refused:
+        row_builders.lot_rows(txns)
+    assert (refused.value.table, refused.value.column) == ("lots", "units_number")
+
+
+def test_S1016_the_exact_context_traps_every_rounding_signal() -> None:
+    """The context itself (`kernel.values`; the preview's `kernel.booked` sums use it too): `Inexact`, `Rounded` and
+    `Clamped`."""
+    assert all(values.EXACT.traps[s] for s in (decimal.Inexact, decimal.Rounded, decimal.Clamped))
+    with pytest.raises(decimal.Rounded):
+        values.EXACT.add(Decimal(BIG60), Decimal(ZERO5))
+
+
+def test_S1016_a_sum_of_exactly_64_digits_keeps_its_scale_and_65_refuses(tmp_path: Path) -> None:
+    """The edge the README states: 64 significant digits fit. `1E+58` (59 digits) plus `0.00000` needs exactly 64
+    digits and keeps scale 5 in every aggregate; one digit more (`1E+59`, 60 digits) needs 65 and refuses."""
+    big59 = "1" + "0" * 58
+    loaded = load_root(
+        write_ledger(
+            tmp_path / "edge",
+            "2020-01-01 open Assets:Bank\n2020-01-01 open Equity:Opening\n"
+            f'2020-04-01 * "big"\n  Assets:Bank  {big59} USD\n  Equity:Opening  -{big59} USD\n'
+            f'2020-04-02 * "zero"\n  Assets:Bank  {ZERO5} USD\n  Equity:Opening  -{ZERO5} USD\n',
+        )
+    )
+    txns = [e for e in loaded.entries if isinstance(e, port.Transaction)]
+    kept = f"{big59}.00000"
+    assert len(kept.replace(".", "")) == 64
+    balances = {(r[0], r[1]): r[2] for r in row_builders.account_balance_rows(txns)}
+    assert balances[("Assets:Bank", "USD")] == kept
+    assert [r[4] for r in row_builders.running_balance_rows(txns) if r[0] == "Assets:Bank"][-1] == kept
+    with pytest.raises(row_builders.InexactError):
+        row_builders.account_balance_rows(_zeros_ledger(tmp_path))

@@ -98,8 +98,9 @@ export const KEYS = {
     extend_down: act('table.extend_down', 'Extend the selection down', 'table', 'table', [shift('ArrowDown')]),
     select_all: act('table.select_all', 'Select all loaded rows', 'table', 'table', [mod('a')]),
     copy: act('table.copy', 'Copy rows as text for a spreadsheet', 'table', 'table', [mod('c')]),
-    filter: act('table.filter', 'Go to the filter bar', 'table', 'table', [plain('/')]),
-    menu: act('table.menu', 'Open the row’s menu', 'table', 'table', [plain('.'), shift('F10')]),
+    // S1027 (the UX red team's UX-13; JA-24, conventions §5): ⌘F, never `/`; Shift+F10, never `.`
+    filter: act('table.filter', 'Go to the filter bar', 'table', 'table', [mod('f')]),
+    menu: act('table.menu', 'Open the row’s menu', 'table', 'table', [shift('F10')]),
     clear: act('table.clear', 'Clear the selection', 'table', 'table', [plain('Escape')]),
     /** S0313: a tree's `*` (WAI-ARIA tree; A-accounts.md keyboard map, conventions §5 JA-37). */
     expand_siblings: act('table.expand_siblings', 'Open every row beside it', 'table', 'table', [plain('*')]),

@@ -595,3 +595,16 @@ def test_the_prefilter_never_changes_what_a_line_is_read_as(tmp_path: Path) -> N
                 asked += 1
     assert asked > 3000
     assert lexed.lexed < len(lines)  # the prefilter skipped lines the base lexed (every line asked about)
+
+
+def test_a_fill_whose_product_has_more_than_64_digits_only_in_zeros_is_exact(tmp_path: Path) -> None:
+    """S1019 V-1 (must not pass: a "rounded" warning): the fill's 64-digit context refuses a nonzero digit it would
+    cut, never trailing zeros (`Rounded` alone), so a cost and a number written with many zeros fill exactly."""
+    zeros = "0" * 33
+    body = (
+        "2020-01-01 open Assets:Broker\n2020-01-01 open Assets:Bank\n"
+        '2021-01-01 * "x"\n'
+        f"  Assets:Broker  2.{zeros} STK {{3.{zeros} EUR}}\n"
+        "  Assets:Bank\n"
+    )
+    assert warned(tmp_path, body) == []

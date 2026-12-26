@@ -12,8 +12,8 @@ from datetime import date
 from pathlib import Path
 
 from ledger_engine.fs.port import DirHandle, FileSystem
+from ledger_engine.kernel.ledger_set import Fingerprint, LedgerSet
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet
 from ledger_engine.ledger.fingerprint import observe
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.core.rows import ParseKeys

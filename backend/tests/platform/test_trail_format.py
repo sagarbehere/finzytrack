@@ -52,7 +52,8 @@ pytestmark = pytest.mark.inv("INV-13")
 CORPUS = Path(__file__).resolve().parents[3] / "corpora" / "trail"
 F1 = "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e4a"
 F2 = "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b"
-F3 = "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e6c"
+F3 = "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e7d"
+FN = "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e6c"  # the newer record (format 4)
 
 
 def fixture(folder: str, change_id: str, kind: str) -> bytes:
@@ -165,32 +166,116 @@ FORMAT_2 = PendingRecord(
 )
 
 
-def test_a_format_2_record_reads_exactly_and_is_written_as_those_bytes() -> None:
-    """The fixture, written by hand, reads as the record above, and this build writes that record as exactly those
-    bytes (the format is pinned both ways)."""
+def test_a_format_2_record_still_reads_exactly_with_no_key_and_is_written_again_as_format_3() -> None:
+    """INV-21 as the K1c dispatch asks it (S1006): a record already written is read forever. Must not pass: the
+    format-2 fixture told `Unreadable` (it would be told damaged and set aside), or read with a key it never held. Its
+    callers keep their recorded names; their `key` is None (design §11: "Undo recent changes" cannot find them)."""
     data = fixture("format-2", F2, "pending")
-    assert PENDING_FORMAT == 2
-    assert decode_pending(data, F2) == FORMAT_2
-    assert encode_pending(FORMAT_2) == data
+    r = decode_pending(data, F2)
+    assert r == FORMAT_2
+    assert isinstance(r, PendingRecord)
+    assert (r.proposer.key, r.applier.key) == (None, None)
     assert decode_outcome(fixture("format-2", F2, "outcome"), F2) == OutcomeRecord(
         F2, datetime(2026, 11, 3, 8, 0, 1, tzinfo=UTC), "applied", None
     )
+    again = encode_pending(FORMAT_2)  # this build writes format 3 only (INV-17): each caller with "key": null
+    assert json.loads(again)["format"] == 3
+    assert json.loads(again)["proposer"] == {"kind": "window", "client": None, "conversation": None, "key": None}
+    assert decode_pending(again, F2) == FORMAT_2
 
 
-def test_a_newer_record_reads_as_newer_with_its_time_and_place() -> None:
-    """Must not pass: a newer record answered `Unreadable` (it would be told damaged and set aside). Its envelope is
-    read; nothing else of it is."""
-    assert decode_pending(fixture("format-3-newer", F3, "pending"), F3) == Newer(
-        3, datetime(2026, 11, 4, 7, 15, tzinfo=UTC), 3
+def test_a_format_2_record_with_a_named_agent_reads_its_name_and_no_key() -> None:
+    """A format-2 agent's record (written before K1c, under the name the app claimed) reads its name, never a key."""
+    value = json.loads(fixture("format-2", F2, "pending"))
+    value["proposer"] = {"kind": "agent", "client": "Claude Desktop", "conversation": "c1"}
+    r = decode_pending(json.dumps(value).encode(), F2)
+    assert isinstance(r, PendingRecord)
+    assert r.proposer == PlanCaller("agent", "Claude Desktop", "c1", None)
+
+
+TALLYFOX = PlanCaller("agent", "Tallyfox", None, "AbCdEfGh-_1")
+FORMAT_3 = PendingRecord(
+    change_id=F3,
+    at=datetime(2026, 11, 5, 10, 0, tzinfo=UTC),
+    workspace="0123456789abcdef",
+    lineage="lin-fixture",
+    proposer=TALLYFOX,
+    applier=TALLYFOX,
+    reason="The receipt from the market.",
+    summary="Add 1 transaction.",
+    op="transactions.add@1",
+    mutator="txn.add",
+    files=(
+        RecordedFile(
+            "/L/main.beancount",
+            "d" * 64,
+            "e" * 64,
+            (
+                PreviewSplice(
+                    26, 26, "", '2026-11-05 * "Market" "Fruit"\n  Expenses:Food  8.40 EUR\n  Assets:Cash\n', 26
+                ),
+            ),
+        ),
+    ),
+    entries=(
+        TrailEntry(
+            "9" * 64,
+            "a" * 64,
+            "2026-11-05",
+            "*",
+            "Market",
+            "Fruit",
+            (),
+            (),
+            (PreviewPosting("Expenses:Food", "8.40", "EUR"), PreviewPosting("Assets:Cash", "-8.40", "EUR")),
+            "added",
+            None,
+        ),
+    ),
+    accounts=("Assets:Cash", "Expenses:Food"),
+    net_effect=(PreviewDelta("Assets:Cash", "EUR", "-8.40"), PreviewDelta("Expenses:Food", "EUR", "8.40")),
+    acknowledged=(),
+    source_files=(),
+    plan_id="plan-fixture-3",
+    preview_hash="f" * 64,
+    journal_tag="s3-job1",
+    seq=3,
+    breaks_reconciled=(),
+    undoes=(),
+    diff=(
+        RecordedDiff(
+            "/L/main.beancount",
+            (
+                '@@ -1 +1,4 @@\n option "title" "Example"\n+2026-11-05 * "Market" "Fruit"\n'
+                "+  Expenses:Food  8.40 EUR\n+  Assets:Cash\n",
+            ),
+        ),
+    ),
+    acknowledged_errors=(),
+    account_kinds=(("Assets:Cash", "Assets"), ("Expenses:Food", "Expenses")),
+)
+
+
+def test_a_format_3_record_reads_exactly_and_is_written_as_those_bytes() -> None:
+    """S1006 (K1c, design §10, T23): the format-3 fixture, written by hand, reads as the record above (an AI app's
+    change: its key's name and id), and this build writes that record as exactly those bytes (pinned both ways)."""
+    data = fixture("format-3", F3, "pending")
+    assert PENDING_FORMAT == 3
+    assert decode_pending(data, F3) == FORMAT_3
+    assert encode_pending(FORMAT_3) == data
+    assert decode_outcome(fixture("format-3", F3, "outcome"), F3) == OutcomeRecord(
+        F3, datetime(2026, 11, 5, 10, 0, 1, tzinfo=UTC), "applied", None
     )
-    assert decode_outcome(fixture("format-3-newer", F3, "outcome"), F3) == Newer(
-        3, datetime(2026, 11, 4, 7, 15, 2, tzinfo=UTC), None
-    )
 
 
-def test_an_outcome_of_format_2_is_newer_since_this_build_writes_outcomes_in_format_1() -> None:
-    data = json.dumps({"format": 2, "kind": "outcome", "change_id": F1, "at": "2026-11-02T09:30:01+00:00"}).encode()
-    assert decode_outcome(data, F1) == Newer(2, datetime(2026, 11, 2, 9, 30, 1, tzinfo=UTC), None)
+@pytest.mark.parametrize("later", [4, 7, 10**6])
+def test_a_format_3_record_under_a_later_format_number_reads_as_newer(later: int) -> None:
+    """The envelope is the contract every later format keeps (S0256): the format-3 fixture, as a later build would
+    label it, is `Newer` with its time and place. The base build (format 2) reads the format-3 fixture itself this way
+    (S1006 hand-off: run against the base's own code)."""
+    value = json.loads(fixture("format-3", F3, "pending"))
+    value["format"] = later
+    assert decode_pending(json.dumps(value).encode(), F3) == Newer(later, datetime(2026, 11, 5, 10, 0, tzinfo=UTC), 3)
 
 
 type Edit = Callable[[dict[str, Any]], None]
@@ -216,6 +301,81 @@ def _edited(data: bytes, edit: Edit) -> bytes:
     return json.dumps(value).encode()
 
 
+def _caller_member(party: str, key: str, value: object) -> Edit:
+    def edit(v: dict[str, Any]) -> None:
+        v[party][key] = value
+
+    return edit
+
+
+def _caller_drop(party: str, key: str) -> Edit:
+    def edit(v: dict[str, Any]) -> None:
+        v[party].pop(key)
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(_caller_drop("proposer", "key"), id="a proposer without its key member"),
+        pytest.param(_caller_drop("applier", "key"), id="an applier without its key member"),
+        pytest.param(_caller_member("proposer", "secret", "x"), id="a caller with a member added"),
+        pytest.param(_caller_member("proposer", "key", "AbCdEfGh-_"), id="a key id too short"),
+        pytest.param(_caller_member("proposer", "key", "AbCdEfGh-_12"), id="a key id too long"),
+        pytest.param(_caller_member("proposer", "key", "AbCdEfGh+/1"), id="a key id outside base64url"),
+        pytest.param(_caller_member("applier", "key", "AbCdEfGh-_\n"), id="a key id with a line break"),
+        pytest.param(_caller_member("proposer", "key", 7), id="a key id not text"),
+        pytest.param(_caller_member("proposer", "key", "ftk_AbCdEfGh-_1_" + "x" * 43), id="a whole key"),
+        pytest.param(
+            _set("proposer", {"kind": "window", "client": None, "conversation": None, "key": "AbCdEfGh-_1"}),
+            id="the window with a key",
+        ),
+        pytest.param(
+            _set("applier", {"kind": "assistant", "client": None, "conversation": "t1", "key": "AbCdEfGh-_1"}),
+            id="the assistant with a key",
+        ),
+    ],
+)
+def test_a_format_3_caller_of_another_shape_is_unreadable(edit: Edit) -> None:
+    """Must not pass: a format-3 caller missing its key member, holding another member, a key id of another shape (a
+    whole key included: the record never holds a secret), or a key on a caller that is not an AI app, read as a
+    record."""
+    good = fixture("format-3", F3, "pending")
+    assert decode_pending(good, F3) == FORMAT_3  # must pass
+    assert decode_pending(_edited(good, edit), F3) == Unreadable()
+
+
+def test_a_format_3_agent_with_no_key_reads() -> None:
+    """Beside the refusals: an AI app's caller with `key: null` reads (no build writes one, since every dispatched
+    agent has a key; read, never guessed)."""
+    r = decode_pending(_edited(fixture("format-3", F3, "pending"), _caller_member("proposer", "key", None)), F3)
+    assert isinstance(r, PendingRecord)
+    assert r.proposer == PlanCaller("agent", "Tallyfox", None, None)
+
+
+def test_a_record_whose_caller_the_reader_refuses_is_never_written() -> None:
+    """The writer's read-back (S0238 F4) holds for the new member: a window caller with a key cannot be written."""
+    bad = dataclasses.replace(FORMAT_3, applier=PlanCaller("window", None, None, "AbCdEfGh-_1"))
+    assert decode_pending(encode_pending(bad), F3) == Unreadable()
+
+
+def test_a_newer_record_reads_as_newer_with_its_time_and_place() -> None:
+    """Must not pass: a newer record answered `Unreadable` (it would be told damaged and set aside). Its envelope is
+    read; nothing else of it is."""
+    assert decode_pending(fixture("format-4-newer", FN, "pending"), FN) == Newer(
+        4, datetime(2026, 11, 4, 7, 15, tzinfo=UTC), 4
+    )
+    assert decode_outcome(fixture("format-4-newer", FN, "outcome"), FN) == Newer(
+        4, datetime(2026, 11, 4, 7, 15, 2, tzinfo=UTC), None
+    )
+
+
+def test_an_outcome_of_format_2_is_newer_since_this_build_writes_outcomes_in_format_1() -> None:
+    data = json.dumps({"format": 2, "kind": "outcome", "change_id": F1, "at": "2026-11-02T09:30:01+00:00"}).encode()
+    assert decode_outcome(data, F1) == Newer(2, datetime(2026, 11, 2, 9, 30, 1, tzinfo=UTC), None)
+
+
 @pytest.mark.parametrize(
     "edit",
     [
@@ -229,18 +389,18 @@ def _edited(data: bytes, edit: Edit) -> bytes:
         pytest.param(_set("change_id", F1), id="another change's id"),
         pytest.param(_set("kind", "outcome"), id="another kind"),
         pytest.param(_drop("kind"), id="no kind"),
-        pytest.param(_set("format", "3"), id="a format as text"),
+        pytest.param(_set("format", "4"), id="a format as text"),
         pytest.param(_set("format", True), id="a format a boolean"),
-        pytest.param(_set("format", 3.0), id="a format with a fraction"),
+        pytest.param(_set("format", 4.0), id="a format with a fraction"),
         pytest.param(_set("format", 0), id="a format below the first"),
         pytest.param(_drop("format"), id="no format"),
     ],
 )
 def test_a_newer_record_without_its_envelope_is_damaged(edit: Edit) -> None:
     """Must not pass: a record that claims a newer format but lacks the envelope every format keeps read as newer."""
-    good = fixture("format-3-newer", F3, "pending")
-    assert isinstance(decode_pending(good, F3), Newer)  # must pass
-    assert decode_pending(_edited(good, edit), F3) == Unreadable()
+    good = fixture("format-4-newer", FN, "pending")
+    assert isinstance(decode_pending(good, FN), Newer)  # must pass
+    assert decode_pending(_edited(good, edit), FN) == Unreadable()
 
 
 @pytest.mark.parametrize(
@@ -252,15 +412,15 @@ def test_a_newer_record_without_its_envelope_is_damaged(edit: Edit) -> None:
     ],
 )
 def test_a_newer_outcome_without_its_envelope_is_damaged(edit: Edit) -> None:
-    good = fixture("format-3-newer", F3, "outcome")
-    assert isinstance(decode_outcome(good, F3), Newer)  # must pass
-    assert decode_outcome(_edited(good, edit), F3) == Unreadable()
+    good = fixture("format-4-newer", FN, "outcome")
+    assert isinstance(decode_outcome(good, FN), Newer)  # must pass
+    assert decode_outcome(_edited(good, edit), FN) == Unreadable()
 
 
 def test_a_newer_record_over_the_size_bound_is_damaged() -> None:
     """The size bound is part of every format's envelope: a newer record over it is not read."""
-    big = fixture("format-3-newer", F3, "pending")[:-1] + b',"pad":"' + b"x" * MAX_RECORD_BYTES + b'"}'
-    assert decode_pending(big, F3) == Unreadable()
+    big = fixture("format-4-newer", FN, "pending")[:-1] + b',"pad":"' + b"x" * MAX_RECORD_BYTES + b'"}'
+    assert decode_pending(big, FN) == Unreadable()
 
 
 def _in_entry(i: int, key: str, value: object) -> Edit:
@@ -293,6 +453,7 @@ def _drop_in_entry(i: int, key: str) -> Edit:
         pytest.param(_set("account_kinds", {"Expenses:Food": None}), id="a kind null"),
         pytest.param(_set("account_kinds", [["Expenses:Food", "Expenses"]]), id="kinds not an object"),
         pytest.param(_set("undo_of", None), id="format 1's undo_of in format 2"),
+        pytest.param(_caller_member("proposer", "key", "AbCdEfGh-_1"), id="format 3's caller key in format 2"),
         pytest.param(_set("extra", 1), id="a key added"),
         pytest.param(_set("diff", [{"path": "/L/main.beancount", "hunks": [7]}]), id="a hunk not text"),
         pytest.param(_set("diff", [{"path": "/L/main.beancount"}]), id="a file's diff without hunks"),
@@ -349,11 +510,11 @@ def test_the_shapes_a_format_2_record_may_hold_read_back(edit: Edit) -> None:
 
 
 def test_a_format_1_record_is_never_written() -> None:
-    """INV-17's other side: this build writes only format 2; a record that holds no format-2 field cannot be
+    """INV-17's other side: this build writes only format 3 (S1006); a record that holds no format-2 field cannot be
     written (a bug of ours), never written as format 1 or with nulls."""
     r = decode_pending(fixture("format-1", F1, "pending"), F1)
     assert isinstance(r, PendingRecord)
-    with pytest.raises(ValueError, match="format 2"):
+    with pytest.raises(ValueError, match="format 3"):
         encode_pending(r)
 
 
@@ -419,7 +580,8 @@ def test_the_scan_reads_each_format_and_finds_nothing_damaged(tmp_path: Path) ->
     assert read == (
         (F1, "PendingRecord", "OutcomeRecord", False),
         (F2, "PendingRecord", "OutcomeRecord", False),
-        (F3, "Newer", "Newer", False),
+        (FN, "Newer", "Newer", False),
+        (F3, "PendingRecord", "OutcomeRecord", False),
     )
 
 
@@ -428,21 +590,21 @@ def test_the_set_aside_moves_none_of_the_fixtures(tmp_path: Path) -> None:
     """Must not pass: a newer record (or a format-1 one) moved out of the trail."""
     trail, folder = corpus_trail(tmp_path)
     before = sorted(p.name for p in folder.iterdir())
-    assert trail.set_aside(KEY, (F1, F2, F3)) == 0
+    assert trail.set_aside(KEY, (F1, F2, F3, FN)) == 0
     assert sorted(p.name for p in folder.iterdir()) == before
 
 
 @posix
 def test_the_trim_deletes_the_older_formats_past_the_bound_and_never_the_newer_change(tmp_path: Path) -> None:
-    """A bound of one change: the newer change (the newest, place 3) stays, and the trim is not stopped by it: the two
+    """A bound of one change: the newer change (the newest, place 4) stays, and the trim is not stopped by it: the three
     older changes go. Must not pass: nothing trimmed (a newer record taken as damage), or the newer change trimmed."""
     trail, folder = corpus_trail(tmp_path)
     facts = trail.scan(KEY, trim_facts)
     assert not isinstance(facts, Unreadable)
     gone = trimmed(facts, TrailPolicy(max_changes=1), "s9")
-    assert gone == (F1, F2)
+    assert gone == (F1, F2, F3)
     assert gone is not None
     trail.trim(KEY, gone)
-    assert sorted(p.name for p in folder.iterdir()) == [f"{F3}.outcome.json", f"{F3}.pending.json"]
-    newest_first = trimmed(facts, TrailPolicy(max_changes=3), "s9")
+    assert sorted(p.name for p in folder.iterdir()) == [f"{FN}.outcome.json", f"{FN}.pending.json"]
+    newest_first = trimmed(facts, TrailPolicy(max_changes=4), "s9")
     assert newest_first == ()

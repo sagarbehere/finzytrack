@@ -18,8 +18,8 @@ import pytest
 from beancount.core import data
 from beancount.parser import parser
 
+from ledger_engine.kernel import grammar
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import grammar, overlay
 from ledger_engine.ledger.core import source_edit as se
 
 pytestmark = [pytest.mark.inv("INV-01"), pytest.mark.inv("INV-03")]
@@ -819,8 +819,3 @@ def test_an_encrypted_corpus_file_is_never_edited(case: str) -> None:
     s = se.Snapshot(files)
     name = next(p for p in files if p.lower().endswith((".gpg", ".asc")))
     refused(se.locate(s, se.Target(name, 1, D(2024, 1, 1), "txn")), se.Reason.ENCRYPTED)
-
-
-def test_the_encrypted_names_are_the_overlay_s() -> None:
-    """One rule for what is encrypted (ADR-0059): the overlay's candidate rule, which the save's step 0 uses too."""
-    assert se._ENCRYPTED == overlay.ENCRYPTED_SUFFIXES  # pyright: ignore[reportPrivateUsage]

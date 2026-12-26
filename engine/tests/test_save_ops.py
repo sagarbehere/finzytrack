@@ -18,8 +18,8 @@ import pytest
 
 from ledger_engine.fs.port import FileSystem, FolderId
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel.ledger_set import encode
 from ledger_engine.ledger import overlay
-from ledger_engine.ledger.core.ledger_set import encode
 from ledger_engine.ledger.policy import DesktopPolicy
 from ledger_engine.mirror import publish as pb
 from ledger_engine.protocol.messages import OPS

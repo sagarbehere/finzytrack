@@ -37,6 +37,7 @@ import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
 
 import { confirmLeaveAll } from '../../components/app/useUnsavedGuard'
+import { parseLedgerVersion } from '../../domain/brands'
 import { installFoundations, type Foundations } from '../install'
 import { leaveAsks } from '../routes'
 import { installReturnFocus } from '../returnFocus'
@@ -189,11 +190,20 @@ export async function mountHarness(
       ...(q.getAll('agent').length === 0 ? {} : { agents: q.getAll('agent').slice(0, 10) }),
       // `flaggedEvery=n` (S0257): only every n-th agent change broke a reconciled balance
       flaggedEvery: Math.max(1, Math.min(1000, Number.parseInt(q.get('flaggedEvery') ?? '1', 10) || 1)),
+      // `newer=1` (S1029): a record by a newer Finzytrack after the first change, for its Status words
+      newer: q.get('newer') === '1',
     })
     ;(window as unknown as { __activityServer?: unknown }).__activityServer = server
     const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
     versions.setOpen(HARNESS_WORKSPACE)
     errors.setOpenWorkspace(HARNESS_WORKSPACE)
+    // S1027 (BL-1067): the news of the server's ledger version now, as an answer to any read would bring it (the
+    // window then reads its ledger queries again: the Activity list's first page after the 1 s pause)
+    ;(window as unknown as { __ledgerNews?: () => void }).__ledgerNews = () => {
+      const ticket = versions.begin(HARNESS_WORKSPACE)
+      const version = parseLedgerVersion(server.version())
+      if (ticket !== null && version !== null) versions.observe(ticket, version, null)
+    }
   } else if (mode === 'proposal') {
     const q = new URLSearchParams(window.location.search)
     const delay = Math.max(0, Math.min(10_000, Number.parseInt(q.get('delay') ?? '60', 10) || 0))

@@ -55,10 +55,28 @@
 //   of the last loaded block, the table asks for the next page (the first: the previous page), once that end is idle
 //   and nothing is being read. An end being read shows "Loading more…" at that end, outside the scroll region; a
 //   failed end shows "Could not load more." with Try again there, and the rows stay (no toast, no stale strip: that is
-//   the read's, B.1.3). **The view does not jump** when pages leave or come back above it: the virtualizer keeps the
-//   block at the top of the view where it was when the first or last block changes (`anchorTo: 'end'`, by block id),
-//   and a block that comes back keeps its measured height. The browser's own scroll anchoring is off on the region
-//   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height.
+//   the read's, B.1.3). **The view keeps its place (S1032, BL-1076; `anchor.ts`)**, by what the page shows, as one
+//   mechanism: the virtualizer never moves the view itself (no anchor, no size correction); the table notes the row at
+//   the top of the view at every scroll and, after each redraw and each change of the table's height, scrolls by
+//   however far that row moved in the region's content (pages leaving or coming back above, rows arriving in front, a
+//   block measured or re-estimated above the view, a row that grew in the web font, also when the virtualizer learns
+//   the sizes late: CI's Linux WebKit reported them late, S1030). A scroll the table has not heard of yet is a new place
+//   and is never undone; the noted row is always drawn. Two exceptions: while a key's scroll command runs, the command
+//   owns the view, and when blocks change meanwhile (a page arrives or leaves within it) it follows its block to its new
+//   index, so the focused row stays in view rather than the row at the top (fix round 1); and a row above the view that
+//   changes size with no redraw moves the view until the browser reports the table's new size, then the place is put
+//   back. It replaces S0226's virtualizer anchor, S1023's end rule and S1030's
+//   `placeKeeper`. The blocks are handed to the virtualizer for measuring once a redraw is whole (a measurement forced
+//   in the middle of one clamped the scroll position: End lost its place), and an end is asked for at the place the
+//   region is scrolled to, which the virtualizer may not have heard of yet. The browser's own scroll anchoring is off on
+//   the region and on everything in it (`overflow-anchor: none`; S0226: WebKit's moved the view a second time; S1029).
+//   **S1027 (BL-1067; owner, 2026-12-19: "C"):** a list at its very top (offset 0, no page left above) shows the rows
+//   that arrive in front (the table keeps nothing there), so the newest row is the first one seen; a list scrolled down
+//   keeps its place and draws one line "N new <noun> ↑" over the top of its rows (the table's noun: "3 new changes ↑",
+//   "1 new transaction ↑"), a button reached by Tab before the rows (never by hover), which goes to the top and
+//   focuses the first row (Enter or a press); it leaves at the top, by hand or by it, and at a new read.
+// - **S1027 (the UX red team's UX-9):** the header row's background spans the region's whole width (a strip behind it,
+//   above the rows), so no text of a row scrolled under it shows beside a table narrower than its region.
 // - **S0249, group header rows** (`groupOf`; S-U2 B.4, shared-layer §6 "the group header is a row, not a stop of its
 //   own"): a header ("Added · 3", read "Added, 3 transactions") is the first row of each run's first block
 //   (`DataTableBlock`), so it is measured with that block and no block index changes: the keys, the selection, the
@@ -82,7 +100,18 @@
 //   ancestor, after the page's `remapFocus` and before the neighbour rule. No row is pinned. A tree with cell mode,
 //   groups, cards or paging is refused as a misused `groupOf` is (no page needs them).
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onUpdated,
+  ref,
+  shallowRef,
+  toRaw,
+  useId,
+  useTemplateRef,
+  watch,
+} from 'vue'
 
 import { formatCount } from '../../../domain/format'
 import { KEYS } from '../keyActions'
@@ -105,6 +134,20 @@ import { showToast } from '../useToasts'
 import { cardProblems } from './cards'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
+import {
+  arrivedInFront,
+  atVeryTop,
+  commandOf,
+  commandUnderWay,
+  followCommand,
+  neverAdjust,
+  placeTarget,
+  rowAtTop,
+  STILL,
+  type Command,
+  type DrawnRow,
+  type Place,
+} from './anchor'
 import { restoreTarget } from './focusRestore'
 import { nextMatch, shownAncestor } from './tree'
 import { firstRowIndexes, groupHeads } from './groups'
@@ -623,6 +666,10 @@ onBeforeUnmount(() => {
   cancelHeadFrame()
 })
 
+/** The place the table keeps (S1032, BL-1076; `anchor.ts`): the row at the top of the view, noted at every scroll and
+ * after every check; null until rows are drawn there. Read by the range (the row is always drawn) and the checks. */
+let place: Place | null = null
+
 const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
   computed(() => {
     const blocks = shown.value
@@ -639,6 +686,7 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
     const pinned = tabStopId.value === null ? null : (indexById.value.get(tabStopId.value) ?? null)
     // the block being edited is always drawn too (B.1.4): it is the active one, pinned here by name as well
     const edited = editing.value === null ? null : (indexById.value.get(editing.value.blockId) ?? null)
+    // S1032: the row the table keeps at the top of the view is drawn too, so its move is measured on the page
     return {
       count: blocks.length,
       getScrollElement: () => scroller.value,
@@ -651,15 +699,16 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
       useAnimationFrameWithResizeObserver: true,
       paddingStart: headHeight.value,
       scrollPaddingStart: headHeight.value,
-      // S0226: when the first or last block changes (pages leaving or coming back at either end), the block at the top
-      // of the view keeps its place, found again by its id (B.1.15 "Pages leaving at the top"); no follow on append
-      anchorTo: 'end' as const,
+      // S1032 (BL-1076): the virtualizer never moves the view; the table keeps its place (`anchor.ts`, below)
+      ...STILL,
       rangeExtractor: (range: Range) => {
         const start = Math.max(0, range.startIndex - range.overscan)
         const end = Math.min(range.count - 1, range.endIndex + range.overscan)
         const out = new Set<number>()
         for (let i = start; i <= end; i++) out.add(i)
-        for (const p of [pinned, edited]) if (p !== null && p < range.count) out.add(p)
+        // read as the range is drawn (a plain variable: the range is worked out again whenever the blocks change)
+        const kept = place === null ? null : (indexById.value.get(place.id) ?? null)
+        for (const p of [pinned, edited, kept]) if (p !== null && p < range.count) out.add(p)
         return [...out].sort((a, b) => a - b)
       },
     }
@@ -685,15 +734,21 @@ const bottomGap = computed(() => {
 // --- Paging (S0226) ----------------------------------------------------------------------------------------------
 // Ask for the next (previous) page when the rows in view come within the overscan of the last (first) loaded block,
 // once that end is idle and nothing is read; a failed end waits for its Try again. The wish is checked again in the
-// next frame before it is acted on: when pages leave above the view, the virtualizer moves the view back to its block
-// (anchoring) as it lays out the new blocks, and a range read in between still describes the old place.
+// next frame before it is acted on, at the place the region is scrolled to then (S1032).
+// S1032: the blocks in view are found where the region is scrolled now, not from the virtualizer's range: when pages
+// leave or come back above, the table scrolls back to its row after the redraw, and the virtualizer hears of that
+// scroll only at its scroll event (seen in WebKit: the frame's check read the range at the old place, near the new end,
+// asked for another page, and a second page left at the top; P7's Home then found row 201 first).
 function wantedEnd(): 'next' | 'previous' | null {
   const p = props.paging
-  const range = virtualizer.value.range
+  const v = virtualizer.value
+  const el = scroller.value
   const count = shown.value.length
-  if (p === null || range === null || count === 0 || p.busy) return null
-  if (p.hasNext && p.next === 'idle' && range.endIndex >= count - 1 - OVERSCAN) return 'next'
-  if (p.hasPrevious && p.previous === 'idle' && range.startIndex <= OVERSCAN) return 'previous'
+  if (p === null || v.range === null || el === null || count === 0 || p.busy) return null
+  const first = v.getVirtualItemForOffset(el.scrollTop)?.index ?? 0
+  const last = v.getVirtualItemForOffset(el.scrollTop + el.clientHeight)?.index ?? count - 1
+  if (p.hasNext && p.next === 'idle' && last >= count - 1 - OVERSCAN) return 'next'
+  if (p.hasPrevious && p.previous === 'idle' && first <= OVERSCAN) return 'previous'
   return null
 }
 let endFrame: number | null = null
@@ -742,9 +797,116 @@ watch(
 // `measure` while it is drawn, inside that block's render, so reading the ref there would make every drawn block
 // redraw on every scroll or key (P3); the instance is read once.
 const instance = virtualizer.value
+// S1032 (BL-1076): the virtualizer never moves the view for a block's size change (`anchor.ts` `neverAdjust`)
+instance.shouldAdjustScrollPositionOnItemSizeChange = neverAdjust
+// S1032: the virtualizer measures a drawn block when the block hands it its `<tbody>`, and while one of its scroll commands
+// is under way it measures at once. Vue hands a block's element over in the middle of a redraw (a function ref), where
+// some blocks are already gone and the spacers not yet resized: the layout that measurement forces is briefly short,
+// and the browser clamps the region's scroll position to it (seen: End wrote 9236, the next redraw left 0, and the
+// virtualizer took the clamp for the user's scroll and dropped End). The library's own size correction used to write
+// the position back as a side effect; with it gone (`neverAdjust`), the table hands the elements over once the redraw is
+// whole, still before the browser paints.
+const toMeasure = new Set<HTMLElement | null>()
+let measureQueued = false
 function measure(el: HTMLElement | null): void {
-  instance.measureElement(el)
+  toMeasure.add(el)
+  if (measureQueued) return
+  measureQueued = true
+  void nextTick(() => {
+    measureQueued = false
+    const els = [...toMeasure]
+    toMeasure.clear()
+    for (const node of els) if (node === null || node.isConnected) instance.measureElement(node)
+  })
 }
+
+// --- The place (S1032, BL-1076; `anchor.ts`) ------------------------------------------------------------------
+// The table notes the row at the top of the view at every scroll and after every check, and after each redraw and each
+// change of the table's height scrolls by however far that row moved in the region's content. It reads the drawn
+// page, so a size the browser reports late (CI's Linux WebKit) is kept like any other; a scroll the table has not heard
+// of yet is a new place and is never undone (a clamp is put back), and while the virtualizer carries out a scroll
+// command (a key's `scrollToIndex`) the command owns the view: a write of ours would retire it short of its target
+// (S1030's first try lost End that way; S1032's journal, Diagnosis).
+/** The drawn blocks, in the region's content, and the view's top edge there (under the sticky header). */
+function view(el: HTMLElement): { rows: DrawnRow[]; viewTop: number; scrollTop: number } {
+  const scrollTop = el.scrollTop
+  const origin = el.getBoundingClientRect().top + el.clientTop - scrollTop
+  const rows: DrawnRow[] = []
+  for (const body of tableEl.value?.querySelectorAll<HTMLElement>(':scope > tbody[id]') ?? []) {
+    if (!body.id.startsWith(prefix)) continue
+    const box = body.getBoundingClientRect()
+    rows.push({
+      id: decodeURIComponent(body.id.slice(prefix.length)),
+      top: box.top - origin,
+      bottom: box.bottom - origin,
+    })
+  }
+  return { rows, viewTop: scrollTop + headHeight.value, scrollTop }
+}
+/** Notes the row at the top of the view, or nothing when no drawn row holds the view's top yet. */
+function notePlace(el: HTMLElement, seen = view(el)): void {
+  const row = rowAtTop(seen.rows, seen.viewTop)
+  place =
+    row === null
+      ? null
+      : { id: row.id, top: row.top, scrollTop: seen.scrollTop, pageAbove: props.paging?.hasPrevious === true }
+}
+// S1032 fix round 1 (verifier F1): a key's command names a block by its index; when the blocks change while it is under
+// way (a page arrives or leaves within it: the local server answers in milliseconds), every index shifts and the
+// library would bring another block into view (the focused row a page off screen; End ran on into more pages). The
+// command follows its block (`followCommand`): read before the redraw, against the old ids; carried out after it,
+// over the new layout.
+let followed: Command | 'drop' | null = null
+watch(
+  () => shown.value.map((b) => b.id),
+  (next, previous) => {
+    followed = followCommand(commandOf(instance), previous, next)
+  },
+  { flush: 'pre' },
+)
+/** After a redraw or a change of the table's height: a command that follows its block goes on from its new index;
+ * else scrolls by however far the noted row moved, then notes again. */
+function keepPlace(): void {
+  const el = scroller.value
+  if (el === null) return
+  const follow = followed
+  followed = null
+  if (follow === 'drop') instance.cancelScroll()
+  else if (follow !== null) {
+    instance.scrollToIndex(follow.index, { align: follow.align })
+    notePlace(el)
+    return
+  }
+  const seen = view(el)
+  const target =
+    place === null || commandUnderWay(instance)
+      ? null
+      : placeTarget(
+          place,
+          seen.rows.find((r) => r.id === place?.id),
+          {
+            scrollTop: seen.scrollTop,
+            max: el.scrollHeight - el.clientHeight,
+            pageAbove: props.paging?.hasPrevious === true,
+          },
+        )
+  if (target === null) {
+    notePlace(el, seen)
+    return
+  }
+  el.scrollTop = target
+  notePlace(el)
+}
+onUpdated(keepPlace)
+const heightSeen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepPlace)
+watch(tableEl, (el, old) => {
+  if (old) heightSeen?.unobserve(old)
+  if (el) heightSeen?.observe(el)
+})
+onBeforeUnmount(() => {
+  heightSeen?.disconnect()
+})
+
 // A new density changes every block's height: the sizes kept for blocks not drawn are estimated again.
 watch(density, () => {
   void nextTick(() => {
@@ -1406,6 +1568,51 @@ const showing = computed(() => {
 const selectedOf = (id: string) => props.selectable && isSelected(selection.value, id)
 const SKELETON_ROWS = 5
 
+// --- Rows that arrive in front (S1027, BL-1067) ------------------------------------------------------------------
+/** How many blocks came in front while the view was not at its very top, since it last was. */
+const newAbove = shallowRef(0)
+/** A new read began: its first blocks (after a placeholder of the old read's) are never "new". */
+let newRead = false
+watch(
+  () => props.readKey,
+  () => {
+    newAbove.value = 0
+    newRead = true
+  },
+  { flush: 'pre' },
+)
+watch(
+  () => [shown.value.map((b) => b.id), props.paging?.hasPrevious === true] as const,
+  ([next, pageAbove], [previous, pageAboveBefore]) => {
+    const fresh = newRead
+    newRead = false
+    const el = scroller.value
+    // a page that came back at the top (one was above until now) is no news
+    if (fresh || pageAboveBefore || el === null || atVeryTop(el.scrollTop, pageAbove)) return
+    newAbove.value += arrivedInFront(previous, next)
+  },
+  { flush: 'pre' },
+)
+function onScroll(): void {
+  const el = scroller.value
+  if (el !== null) notePlace(el)
+  if (newAbove.value > 0 && el !== null && atVeryTop(el.scrollTop, props.paging?.hasPrevious === true))
+    newAbove.value = 0
+}
+const newAboveText = computed(() => {
+  const n = newAbove.value
+  return `${formatCount(n)} new ${n === 1 ? props.noun.one : props.noun.other} ↑`
+})
+/** The line's press: to the top, focus on the first row. */
+async function toNewRows(): Promise<void> {
+  newAbove.value = 0
+  const el = scroller.value
+  if (el !== null) el.scrollTop = 0
+  if (props.blocks.length === 0) return
+  activeLine.value = 0
+  await activate(0)
+}
+
 /** Makes the loaded block `id` the active one and focuses it (S0257: the Activity page's ⌥J); false when no loaded
  * block has that id (nothing moves). */
 async function activateBlock(id: string): Promise<boolean> {
@@ -1462,9 +1669,24 @@ defineExpose({ selection, activeCell, activateBlock })
         v-if="updating"
         role="progressbar"
         :aria-label="`Updating the ${props.noun.other}`"
-        class="bg-primary/15 absolute inset-x-0 top-0 z-[4] h-0.75 overflow-hidden rounded-t-xl"
+        class="bg-primary/15 absolute inset-x-0 top-0 z-[6] h-0.75 overflow-hidden rounded-t-xl"
       >
         <div class="bg-primary motion-safe:animate-reread h-full w-1/3" />
+      </div>
+      <!-- S1027 (BL-1067): rows that came in front while the view was scrolled down; before the rows in Tab order -->
+      <div
+        v-if="newAbove > 0 && kind === 'data'"
+        class="pointer-events-none absolute inset-x-0 z-[6] flex justify-center"
+        :style="{ top: `${String(headHeight + 8)}px` }"
+      >
+        <Button
+          size="sm"
+          class="shadow-card pointer-events-auto"
+          :aria-label="`${newAboveText}, go to the top`"
+          @click="toNewRows"
+        >
+          {{ newAboveText }}
+        </Button>
       </div>
       <div
         ref="scroller"
@@ -1472,10 +1694,20 @@ defineExpose({ selection, activeCell, activateBlock })
         :aria-label="props.label"
         :aria-busy="kind === 'loading' ? 'true' : undefined"
         :tabindex="regionStop ? -1 : undefined"
-        class="relative min-h-0 flex-1 overflow-auto rounded-xl [overflow-anchor:none] focus-visible:outline-2"
+        class="relative min-h-0 flex-1 overflow-auto rounded-xl [overflow-anchor:none] focus-visible:outline-2 [&_*]:[overflow-anchor:none]"
         :class="cardMode ? '' : 'bg-card shadow-card'"
         @blur="regionStop = false"
+        @scroll.passive="onScroll"
       >
+        <!-- S1027 (UX-9): the header row's background across the region's whole width, above the rows, under the
+             header's cells (a table narrower than its region left the rows scrolled under it visible beside it) -->
+        <div
+          v-if="!cardMode && kind === 'data'"
+          aria-hidden="true"
+          data-slot="ft-table-head"
+          class="bg-table-header border-b-card-outline sticky top-0 left-0 z-[3] border-b"
+          :style="{ height: `${String(headHeight)}px`, marginBottom: `-${String(headHeight)}px` }"
+        />
         <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus, vuejs-accessibility/no-static-element-interactions -- one Tab stop, roving: a cell holds it; the role is grid or treegrid (S0312), bound -->
         <table
           ref="table"
@@ -1520,7 +1752,7 @@ defineExpose({ selection, activeCell, activateBlock })
                 :tabindex="isSortable(ci) ? (activeHeader === c.column.id ? 0 : -1) : undefined"
                 class="bg-table-header text-table-head border-b-card-outline sticky top-0 overflow-hidden border-b px-2.5 py-2.25 text-left font-medium text-ellipsis whitespace-nowrap first:pl-3.5 last:pr-3.5"
                 :class="[
-                  c.left === null ? 'z-[2]' : 'z-[3]',
+                  c.left === null ? 'z-[4]' : 'z-[5]',
                   c.column.align === 'end' ? 'text-right' : '',
                   props.gridLines === 'ledger' && ci !== model.layout.value.length - 1
                     ? 'border-r-grid-line border-r'
@@ -1572,7 +1804,7 @@ defineExpose({ selection, activeCell, activateBlock })
                 v-if="hasMenu"
                 scope="col"
                 :aria-colindex="colCount"
-                class="bg-table-header border-b-card-outline sticky top-0 right-0 z-[3] w-0 border-b p-0"
+                class="bg-table-header border-b-card-outline sticky top-0 right-0 z-[5] w-0 border-b p-0"
               >
                 <span class="sr-only">Actions</span>
               </th>

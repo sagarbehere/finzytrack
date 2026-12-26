@@ -70,7 +70,8 @@
   (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change whose record
   is read, a change recorded by a newer Finzytrack being in neither half; S0288, BL-0447: a change not saved breaks
   none, one that cannot be told may; S0301, BL-0505: an undone change breaks none, one that cannot tell whether it is
-  undone may; S0310, BL-0525: only a person's undo, one the window applied, unflags it). The first page (no cursor) also
+  undone may; S0310, BL-0525: only a person's undo, one the window applied, unflags it) and `key` (S1006, K1c: an AI
+  app's key id, either party's, under any name; a change recorded before keys has none). The first page (no cursor) also
   answers `clients`, the claimed names in the whole trail, newest first, at most `MAX_CLIENTS`, and `clients_more`;
   never narrowed by the filters (S-U2 T10); null on a page read by cursor.
   Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
@@ -134,6 +135,7 @@ from app.ops.fields import CivilDate, Money, RequestId, Untrusted
 from app.ops.op import Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.ops.proposal import FileDiff
+from app.platform.agent_keys import KEY_ID_PATTERN
 from app.platform.engine import PreviewPosting
 from app.platform.errors import ErrorCode, error, spec_for
 from app.platform.trail import CHANGE_ID_PATTERN, OLD_FIELDS, OldValues, PendingRecord, RecordedDiff, TrailEntry
@@ -594,6 +596,11 @@ class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
         "saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the "
         "balance back.",
     )
+    key: str | None = Field(
+        default=None,
+        pattern=KEY_ID_PATTERN,
+        description="An AI app's key id (a party's key): every change it proposed or applied, under any name.",
+    )
 
     def filtering(self) -> bool:
         """Whether any filter is set (`account_match`, a filter's mode, is each model's own: fix round 2)."""
@@ -608,6 +615,7 @@ class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
                 self.entry,
                 self.kind,
                 self.flagged,
+                self.key,
             )
         )
 
@@ -814,6 +822,7 @@ def _filters(ctx: OpContext, inp: ChangeFilters, listed: tuple[Listed, ...]) -> 
         entry=inp.entry,
         kind=inp.kind,
         flagged=inp.flagged,
+        key=inp.key,
     )
 
 
@@ -958,6 +967,10 @@ APPLY: Final[Op[Any, Any]] = Op(
         ErrorCode.TRAIL_UNAVAILABLE,
         ErrorCode.TRAIL_RECORD_UNREADABLE,
         ErrorCode.CHANGE_NOT_FOUND,
+        # S1008 (K2): an AI app's change counted before the claim (`app.workspaces.applies` step 2a)
+        ErrorCode.AGENT_CHANGE_LIMIT,
+        ErrorCode.AGENT_READ_ONLY,
+        ErrorCode.AGENT_NO_KEY,
     ),
     run=_apply,
     use_for=("change.save",),

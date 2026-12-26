@@ -125,7 +125,7 @@ PROMOTED: Final[frozenset[str]] = frozenset({"txn.add", "data.undo", "balance.ad
 balance.add now (Recommended)"; S2001, after its old-app oracle comparison)."""
 
 ENCRYPTED_SUFFIXES: Final = (".gpg", ".asc")
-"""ADR-0059 (the engine's `overlay.ENCRYPTED_SUFFIXES`, any case): never written."""
+"""ADR-0059 (the engine's `kernel.paths.ENCRYPTED_SUFFIXES`, any case): never written."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +313,10 @@ type Kinds = Callable[[tuple[str, ...]], tuple[tuple[str, AccountKind], ...] | D
 for the names asked, each one's canonical kind (ADR-0024) by name, a name of no known kind left out, or the refusal of
 a mirror that cannot be read. Kept in the plan for the trail's record."""
 
+type Summary = Callable[[tuple[PreviewEntry, ...] | None], str]
+"""A propose's summary from the entries the kept plan lists (S1013 round 1, V1: what the engine changes, never what
+was asked), bound into the plan's hash in place of `Binding.summary`."""
+
 
 def submit_preview(
     services: WriteServices,
@@ -324,6 +328,7 @@ def submit_preview(
     guard: Guard | None = None,
     kinds: Kinds | None = None,
     advise: Advise | None = None,
+    summary: Summary | None = None,
 ) -> JobTicket | Failed:
     """Queue the preview of `mutator`'s `request`, resolved on the published generation `generation`. Its value is
     `Previewed` (the plan kept in the store) or `NotPrepared(error)` (`app.platform.engine_jobs.preview`; an engine
@@ -336,7 +341,8 @@ def submit_preview(
     accounts of the net effect and of the broken balances, its answer kept beside the plan (`WritePlan.account_kinds`)
     with the new errors' texts; its refusal keeps no plan; with none no kind is kept. `advise` (S2000): run on what the
     plan's pads fill (protocol v7), its advice listed after the engine's new errors (`Advise`); its refusal keeps no
-    plan."""
+    plan. `summary` (S1013 round 1): the summary made from the entries the kept plan lists (with none,
+    `binding.summary`)."""
 
     def keep(prepared: Prepared) -> Previewed | NotPrepared:
         breaks = None if guard is None else guard(prepared.new_errors)  # Beancount's errors only
@@ -369,13 +375,14 @@ def submit_preview(
                     op=binding.op,
                     proposer=binding.proposer,
                     reason=binding.reason,
-                    summary=binding.summary,
+                    summary=binding.summary if summary is None else summary(entries),
                     net_effect=prepared.net_effect,  # the engine's: never the caller's
                     entries=entries,
                     source_files=binding.source_files,
                     breaks_reconciled=breaks,
                     undoes=binding.undoes,  # S0267; kept in both builds, with the list and without (BL-0401's trap)
                     undoing=binding.undoing,
+                    review_reasons=binding.review_reasons,  # S1013 round 1: the reasons the propose bound
                 ),
                 new_errors=new_errors,
                 account_kinds=kept_kinds,
@@ -441,6 +448,7 @@ class WorkspacePreviews:
         guard: Guard | None = None,
         kinds: Kinds | None = None,
         advise: Advise | None = None,
+        summary: Summary | None = None,
     ) -> Previewed | DomainError:
         """Queue the preview on `generation` and wait for it (blocking: a worker thread, EP-25): the kept plan, or the
         refusal (`NotPrepared`'s, the queue's, `BUSY` for an AI caller while another AI preview runs, or `INTERNAL` for
@@ -451,13 +459,13 @@ class WorkspacePreviews:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
         if not ai:
             return self._preview(
-                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, advise
+                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, advise, summary
             )
         if not self.ai_slot.acquire(blocking=False):
             return error(ErrorCode.BUSY)
         try:
             return self._preview(
-                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, advise
+                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, advise, summary
             )
         finally:
             self.ai_slot.release()
@@ -474,9 +482,12 @@ class WorkspacePreviews:
         guard: Guard | None,
         kinds: Kinds | None = None,
         advise: Advise | None = None,
+        summary: Summary | None = None,
     ) -> Previewed | DomainError:
         target = WriteTarget(key, root, lineage, self.app_local_data, self.app_cache)
-        ticket = submit_preview(self.services, target, generation, mutator, request, binding, guard, kinds, advise)
+        ticket = submit_preview(
+            self.services, target, generation, mutator, request, binding, guard, kinds, advise, summary
+        )
         if isinstance(ticket, Failed):
             return ticket.error
         out = ticket.wait()

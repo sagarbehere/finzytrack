@@ -62,7 +62,7 @@ test.describe('[INV-33] the filter bar, keyboard only', () => {
     await expect(page.getByText(/^Showing 100 of/)).toBeVisible()
     await page.getByRole('button', { name: 'Account filter' }).focus()
     await page.keyboard.press('Tab') // the grid
-    await page.keyboard.press('/')
+    await page.keyboard.press(`${keys.mod}+KeyF`) // S1027: ⌘F, the retired `/`'s place
     await expect(search(page)).toBeFocused()
     await page.keyboard.type('Mar', { delay: 20 })
     await page.waitForTimeout(400) // a pause: the first entry

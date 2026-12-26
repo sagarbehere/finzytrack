@@ -136,3 +136,8 @@ Not a change of the decision; the amendment of 2026-12-03 applied. The owner, as
 - Where it writes (S2001 data-safety red team RTD-1, Info, by design): on a real ledger the save is unconfined, as `txn.add`'s since S0281, so a pad routed by an `insert-entry` option goes into the included file that holds the option even when that file lies outside the ledger's folder or is reached through a link (written at its real path, the link kept); the bytes and the Undo are exact. A check from an AI app reaches the same files.
 - T-local (the same run on copies of the owner's ledgers) was not run for `balance.add`: owner, 2026-12-17, in session (S2001 verifier F3, told that T-local had not run and that a ledger routing inserts with `insert-entry` is not comparable by the harness): "Skip T-local this time".
 - Journal: `design/journal/S2001-promote-balance-add.md`.
+
+## Implementation note (2026-12-19): `txn.add` promoted again after its producer changed (agent, S1021)
+- S1021 (BL-0493, broad review R-19) made `txn.add`'s producer a request adapter over the engine's one transaction builder (`txn_build`) and removed its caps (and, by D3, the caps that borrowed the same constants). A promoted mutator whose producer changes is promoted again on the owner's one line when its Full slice lands (S0281's rule).
+- Asked (orchestrator, 2026-12-19, in session): "Do you promote the changed `txn.add` for your real ledger, with D3's wider removal of limits as is?" Owner: "Promote".
+- `writes.PROMOTED` is unchanged (`txn.add`, `data.undo`). Journal: `design/journal/S1021-txn-add-over-builder.md`.

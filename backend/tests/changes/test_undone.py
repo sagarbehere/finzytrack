@@ -69,7 +69,7 @@ def change(n: int, status: str = "applied", undoes: Sequence[int] = (), *, seq: 
 def newer(n: int, status: str = "unknown") -> Listed:
     """A record by a newer Finzytrack at place `n`: only its time and place are read (S0256)."""
     at = T0 + timedelta(minutes=n)
-    return Listed(cid(n), status, None, n, False, Newer(3, at, n), newer=True)  # pyright: ignore[reportArgumentType]
+    return Listed(cid(n), status, None, n, False, Newer(4, at, n), newer=True)  # pyright: ignore[reportArgumentType]
 
 
 def of(listed: Sequence[Listed], n: int) -> tuple[bool | None, str | None]:

@@ -30,7 +30,8 @@ from typing import Any, Final
 
 from pydantic import BaseModel
 
-from app.importing.core.session import FAMILY, SOURCE_NAME
+from app.importing.core.session import SOURCE_NAME
+from app.importing.session_family import FAMILY
 from app.ops.context import OpContext
 from app.ops.fields import RequestId, SessionId, Untrusted, request_digest
 from app.ops.op import Caller, NoInput, Op
@@ -45,6 +46,7 @@ from app.platform.sessions import (
     Stale,
     Step,
     StoppedWrite,
+    TooLarge,
     Unknown,
     Unreadable,
     View,
@@ -102,7 +104,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
             read_only=False,
             damaged=True,
         )
-    mine = v.owner == viewer.as_plan()
+    mine = v.owner.same(viewer.as_plan())  # S1006: the key, never the name (design S-K §10)
     return SessionInfo(
         session_id=v.session_id,
         state=v.state,
@@ -166,7 +168,7 @@ def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
             raise error(ErrorCode.SESSION_UNKNOWN)
         case NotNow(held=True):
             raise error(ErrorCode.SESSION_HELD)
-        case NotNow() | Stale() | Full() | StoppedWrite():  # pragma: no cover (not a discard's outcome)
+        case NotNow() | Stale() | Full() | StoppedWrite() | TooLarge():  # pragma: no cover (not a discard's outcome)
             raise error(ErrorCode.INTERNAL)
 
 

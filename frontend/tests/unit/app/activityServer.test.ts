@@ -2,9 +2,14 @@
 // balance" rule (S0301, BL-0505; backend `app.changes.activity.flagged_of`): an undone change breaks none now, so the
 // `flagged` filter leaves it out and Mark all marks it without counting it left. Must not pass: an undone change under
 // `flagged=true`, or counted in `left_flagged`.
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { describe, expect, it } from 'vitest'
 
-import { createActivityServer } from '../../../src/app/gallery/activityServer'
+import { serverErrorClasses } from '../../../src/api/generated/errors.gen'
+import { ACTIVITY_ERRORS, createActivityServer } from '../../../src/app/gallery/activityServer'
 import { HARNESS_WORKSPACE } from '../../../src/app/gallery/tableSpecimen'
 
 const base = `http://127.0.0.1/api/v1/workspaces/${HARNESS_WORKSPACE}/`
@@ -76,5 +81,69 @@ describe('the invented server: an undo of unknown outcome (S0302)', () => {
       undone_by: null,
       undo_refused: null,
     })
+  })
+})
+
+// S1027 (the UX red team's UX-18): the invented server answers each error in the registry's words and the contract's
+// class, so a page tested over it says what the sidecar would. Must not pass: a code missing from the registry, a
+// message, next step or retryable that drifted from it (the stale CHANGE_NOT_FOUND next step and "entries"), or a stale
+// code an undo's apply may answer missing.
+describe('the invented server: errors as the sidecar answers them (S1027, UX-18)', () => {
+  /** The backend registry's specs, read from its source: each code's message, next step and retryable, with Python's
+   * adjacent string literals joined. */
+  function registry(): Map<string, { message: string; next_step: string; retryable: boolean }> {
+    const here = dirname(fileURLToPath(import.meta.url))
+    const source = readFileSync(join(here, '../../../../backend/src/app/platform/errors/registry.py'), 'utf8')
+    const specs = new Map<string, { message: string; next_step: string; retryable: boolean }>()
+    const strings = (text: string) =>
+      [...text.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => (m[1] ?? '').replace(/\\"/g, '"')).join('')
+    for (const block of source.split('ErrorSpec(').slice(1)) {
+      const code = /^\s*ErrorCode\.([A-Z_]+),/.exec(block)?.[1]
+      if (code === undefined) continue
+      const field = (name: string) => {
+        const m = new RegExp(`\\n\\s*${name}=((?:\\(\\s*)?(?:"(?:[^"\\\\]|\\\\.)*"\\s*(?:#[^\\n]*)?\\s*)+)`).exec(block)
+        return m === null ? '' : strings(m[1] ?? '')
+      }
+      const retry = /\n\s*retryable=(True|False)/.exec(block)?.[1]
+      specs.set(code, { message: field('message'), next_step: field('next_step'), retryable: retry === 'True' })
+    }
+    return specs
+  }
+
+  it('every error it answers is the registry’s, in its words', () => {
+    const specs = registry()
+    expect(specs.size).toBeGreaterThan(50) // the parse read the registry, not nothing
+    for (const [code, e] of Object.entries(ACTIVITY_ERRORS)) {
+      const spec = specs.get(code)
+      expect(spec, code).toBeDefined()
+      const { klass, ...words } = e
+      expect({ code, ...words }).toEqual({ code, ...spec })
+      expect({ code, klass }).toEqual({ code, klass: (serverErrorClasses as Record<string, string>)[code] })
+    }
+  })
+
+  it('it answers the stale codes an undo’s apply may get, with the contract’s class', async () => {
+    for (const code of ['LEDGER_EXTERNALLY_CHANGED', 'PLAN_EXPIRED', 'PLAN_UNKNOWN', 'PREVIEW_STALE'] as const) {
+      const s = createActivityServer({ count: 12 })
+      s.applyUndo({ error: code })
+      const plan = await call(s, 'changes.propose_undo', { change_id: 'c0' })
+      const answer = await s.respond(
+        new Request(base + 'changes.apply', {
+          method: 'POST',
+          body: JSON.stringify({ plan_id: plan['plan_id'], preview_hash: plan['preview_hash'] }),
+        }),
+      )
+      const body = (await answer.json()) as { error: { code: string; class: string } }
+      expect(body.error.code).toBe(code)
+      expect(body.error.class).toBe(serverErrorClasses[code])
+    }
+  })
+
+  it('a change that was not saved keeps its plan’s net effect, as the trail records it', async () => {
+    const s = createActivityServer({ count: 12 })
+    const items = (await call(s, 'changes.list'))['items'] as { id: string; change: { net_effect: unknown[] } | null }[]
+    expect(items.find((r) => r.id === 'c3')?.change?.net_effect).toHaveLength(2)
+    const record = (await call(s, 'changes.get?change_id=c3'))['change'] as { net_effect: unknown[] }
+    expect(record.net_effect).toHaveLength(2)
   })
 })

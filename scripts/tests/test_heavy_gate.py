@@ -1,6 +1,7 @@
-"""Meta-tests for scripts/heavy_gate.py (S1000, BL-0626): at most two heavy runs at once on the machine, each started
-only when the load rule holds, a crashed holder's slot freed by liveness (never by a timer), and a child of a holder
-sharing its slot. Every test uses its own slot folder (`FT_HEAVY_GATE_DIR`), never the shared one."""
+"""Meta-tests for scripts/heavy_gate.py (S1000, BL-0626; S1033): at most three heavy runs at once on the machine, each
+started only when the load rule holds, a crashed holder's slot freed by liveness (never by a timer), a child of a holder
+sharing its slot, and (S1033) the machine log and the watchdog that pauses the newest holder when memory runs short.
+Every test uses its own slot folder (`FT_HEAVY_GATE_DIR`), never the shared one."""
 
 from __future__ import annotations
 
@@ -51,7 +52,8 @@ class Rig(unittest.TestCase):
         self.readings = self.base / "readings"
         self.readings.write_text("1.0 80\n")
         self.env = {**os.environ, "FT_HEAVY_GATE_DIR": str(self.folder), "FT_HEAVY_GATE_READINGS": str(self.readings),
-                    "FT_HEAVY_GATE_INTERVAL_S": "0.05", "FT_HEAVY_GATE_SPACING_S": "0"}
+                    "FT_HEAVY_GATE_INTERVAL_S": "0.05", "FT_HEAVY_GATE_SPACING_S": "0",
+                    "FT_HEAVY_GATE_MONITOR": "0"}  # S1033: the monitor only in the tests that are about it
         self.env.pop("FT_HEAVY_SLOT", None)
         self.procs: list[subprocess.Popen[str]] = []
 
@@ -84,12 +86,16 @@ class Rig(unittest.TestCase):
 
     def hold(self, label: str) -> tuple[subprocess.Popen[str], Path]:
         """A run that holds a slot until its stop file appears."""
-        stop = self.base / f"stop-{label}"
+        stop = self.base / f"stop-{len(self.procs)}"
         code = f"import os,time\nwhile not os.path.exists({str(stop)!r}): time.sleep(0.05)"
         p = self.start("run", "--label", label, "--", PY, "-c", code)
         wait_until(lambda: any(lease["label"] == label and len(lease["pids"]) == 2 for lease in self.leases()),
                    f"{label} holds a slot")
         return p, stop
+
+    def fill(self, *labels: str) -> list[tuple[subprocess.Popen[str], Path]]:
+        """Runs holding these slots, in this order."""
+        return [self.hold(label) for label in labels]
 
     # A gate with a fake clock and readings, in process.
     def unit(self, readings, spacing=0.0, interval=30.0):
@@ -101,7 +107,7 @@ class Rig(unittest.TestCase):
                 self.reads = 0
                 self.buf = io.StringIO()
                 super().__init__(test.folder, read=self.read, sleep=self.sleep, clock=lambda: self.now,
-                                 interval=interval, spacing=spacing, out=self.buf)
+                                 interval=interval, spacing=spacing, out=self.buf, monotonic=lambda: self.now)
 
             def read(self) -> hg.Reading:
                 r = readings[min(self.reads, len(readings) - 1)]
@@ -117,19 +123,22 @@ class Rig(unittest.TestCase):
         return Fake()
 
 
-class TwoHoldersAtMost(Rig):
-    def test_a_third_run_waits_while_two_hold_the_gate(self) -> None:
-        a, stop_a = self.hold("a")
-        _b, _stop_b = self.hold("b")
-        marker = self.base / "third-ran"
-        r = self.gate("run", "--label", "c", "--max-wait", "0.5", "--", "touch", str(marker))
+class ThreeHoldersAtMost(Rig):
+    def test_the_gate_has_three_slots(self) -> None:
+        """S1033 (owner, 2026-12-25: "maybe we go up to 3 heavy lanes instead of 2")."""
+        self.assertEqual(hg.SLOTS, 3)
+
+    def test_a_fourth_run_waits_while_three_hold_the_gate(self) -> None:
+        (a, stop_a), _b, _c = self.fill("a", "b", "c")
+        marker = self.base / "fourth-ran"
+        r = self.gate("run", "--label", "d", "--max-wait", "0.5", "--", "touch", str(marker))
         self.assertEqual(r.returncode, hg.EXIT_STILL_WAITING, r.stderr)
-        self.assertFalse(marker.exists(), "the third run started while two held the gate")
-        self.assertIn("both slots are held", r.stderr)
+        self.assertFalse(marker.exists(), "the fourth run started while three held the gate")
+        self.assertIn("all 3 slots are held", r.stderr)
         self.assertIn("'a'", r.stderr)  # who holds them
         self.assertRegex(r.stderr, r"waited \d+m\d+s")
         # It starts as soon as one holder ends.
-        c = self.start("run", "--label", "c", "--", "touch", str(marker))
+        c = self.start("run", "--label", "d", "--", "touch", str(marker))
         time.sleep(0.5)
         self.assertFalse(marker.exists())
         stop_a.touch()
@@ -138,9 +147,9 @@ class TwoHoldersAtMost(Rig):
         self.assertTrue(marker.exists())
 
     def test_two_concurrent_acquirers_never_both_get_the_last_slot(self) -> None:
-        """One slot is held; two acquirers race for the other with the claim window widened (the time between seeing
+        """Two slots are held; two acquirers race for the last with the claim window widened (the time between seeing
         a free slot and writing the lease). Exactly one gets it, every time."""
-        _a, _ = self.hold("a")
+        self.fill("a", "b")
         env = {**self.env, "FT_HEAVY_GATE_CLAIM_DELAY_S": "0.3"}
         for attempt in range(3):
             with self.subTest(attempt=attempt):
@@ -150,7 +159,7 @@ class TwoHoldersAtMost(Rig):
                                          env=env) for i, s in enumerate(sleepers)]
                     codes = sorted(p.wait(timeout=BACKSTOP_S) for p in racers)
                     self.assertEqual(codes, [0, hg.EXIT_STILL_WAITING], [p.stderr.read() for p in racers if p.stderr])
-                    self.assertEqual(len(self.leases()), 2)
+                    self.assertEqual(len(self.leases()), 3)
                 finally:
                     for s in sleepers:
                         s.kill()
@@ -160,12 +169,14 @@ class TwoHoldersAtMost(Rig):
                                            "--max-wait", "10").returncode, 0)
                 self.assertEqual(self.gate("release", "--pid", str(os.getpid())).returncode, 0)
 
-    def test_many_runs_never_overlap_more_than_two(self) -> None:
+    def test_many_runs_never_overlap_more_than_three(self) -> None:
+        """@regression-guard (S1033): the cap, now three; a gate with fewer slots passes it too, so the fourth-run test
+        above is the one that fails on two slots."""
         log = self.base / "log"
         code = ("import os,sys,time\n"
                 "open(sys.argv[1],'a').write(f'+ {time.time()}\\n'); time.sleep(0.4)\n"
                 "open(sys.argv[1],'a').write(f'- {time.time()}\\n')")
-        runs = [self.start("run", "--label", f"m{i}", "--", PY, "-c", code, str(log)) for i in range(6)]
+        runs = [self.start("run", "--label", f"m{i}", "--", PY, "-c", code, str(log)) for i in range(8)]
         for p in runs:
             self.assertEqual(p.wait(timeout=BACKSTOP_S), 0)
         events = sorted((float(t), 1 if s == "+" else -1) for s, t in (line.split() for line in
@@ -174,8 +185,8 @@ class TwoHoldersAtMost(Rig):
         for _, step in sorted(events, key=lambda e: (e[0], e[1])):
             depth += step
             peak = max(peak, depth)
-        self.assertEqual(len(events), 12)
-        self.assertLessEqual(peak, 2)
+        self.assertEqual(len(events), 16)
+        self.assertLessEqual(peak, 3)
         self.assertEqual(self.leases(), [])
 
 
@@ -254,18 +265,16 @@ class TheLoadRule(Rig):
 
 class Reclaim(Rig):
     def test_a_crashed_holders_slot_is_reclaimed(self) -> None:
-        a, _ = self.hold("a")
-        _b, _ = self.hold("b")
+        (a, _), _b, _c = self.fill("a", "b", "c")
         os.killpg(a.pid, signal.SIGKILL)  # the gate and its command, killed outright: no release ran
         a.wait()
-        self.assertEqual(len(self.leases()), 2)  # still on disk
-        r = self.gate("run", "--label", "c", "--max-wait", "10", "--", "true")
+        self.assertEqual(len(self.leases()), 3)  # still on disk
+        r = self.gate("run", "--label", "d", "--max-wait", "10", "--", "true")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("freed slot", r.stderr)
 
     def test_a_killed_gate_whose_command_still_runs_keeps_its_slot(self) -> None:
-        a, _ = self.hold("a")
-        _b, _ = self.hold("b")
+        (a, _), _b, _c = self.fill("a", "b", "c")
         child = [p for p in self.leases()[0]["pids"] if p[0] != a.pid][0][0]
         os.kill(a.pid, signal.SIGKILL)
         a.wait()
@@ -312,7 +321,7 @@ class Reclaim(Rig):
         time.sleep(0.5)
         command = int(pid_file.read_text()) if pid_file.exists() else None
         try:
-            _b, _ = self.hold("b")
+            self.fill("b", "x")
             r = self.gate("run", "--label", "c", "--max-wait", "1", "--", "true")
             unheld = command is not None and running(command)
             self.assertFalse(unheld and r.returncode == 0, f"a third run started while a's command ran: {r.stderr}")
@@ -357,12 +366,12 @@ class Reclaim(Rig):
         g = self.unit(readings=[(1, 80)])
         lease = g.acquire([os.getpid()], "old")
         g.now += 10 * 24 * 3600  # ten days later, the holder still alive
-        other = g.acquire([os.getpid()], "new")
-        self.assertIsNotNone(other)
-        self.assertIsNone(g.acquire([os.getpid()], "third", max_wait=120))
-        self.assertEqual(sorted(x["label"] for x in self.leases()), ["new", "old"])
-        g.release(lease)
-        g.release(other)
+        others = [g.acquire([os.getpid()], "new", max_wait=120), g.acquire([os.getpid()], "newer", max_wait=120)]
+        self.assertTrue(all(others))
+        self.assertIsNone(g.acquire([os.getpid()], "fourth", max_wait=120))
+        self.assertEqual(sorted(x["label"] for x in self.leases()), ["new", "newer", "old"])
+        for x in (lease, *others):
+            g.release(x)
 
 
 class Release(Rig):
@@ -465,9 +474,9 @@ class Release(Rig):
 
 class Reentrancy(Rig):
     def test_a_child_of_a_holder_shares_its_slot(self) -> None:
-        """The pre-push hook run inside a gated command, with both slots full: its acquire shares the slot at once,
+        """The pre-push hook run inside a gated command, with every slot full: its acquire shares the slot at once,
         and its release leaves the parent's lease alone."""
-        _b, _ = self.hold("b")
+        self.fill("b", "c")
         out = self.base / "nested"
         script = (f"tok=$({PY} {GATE} acquire --pid $$ --label hook --max-wait 0.3) || exit 9; "
                   f"echo \"$tok\" > {out}; {PY} {GATE} run --label inner --max-wait 0.3 -- true || exit 8; "
@@ -475,14 +484,13 @@ class Reentrancy(Rig):
         r = self.gate("run", "--label", "a", "--", "bash", "-c", script)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("shares", r.stderr)
-        self.assertIn("2 of 2", Path(f"{out}.status").read_text())  # the nested release freed nothing
+        self.assertIn("3 of 3", Path(f"{out}.status").read_text())  # the nested release freed nothing
         token = out.read_text().strip()
         self.assertRegex(token, r"^\d+:[0-9a-f]+$")
-        self.assertEqual([lease["label"] for lease in self.leases()], ["b"])  # a released at its own end
+        self.assertEqual(sorted(lease["label"] for lease in self.leases()), ["b", "c"])  # a released at its end
 
     def test_a_stale_or_forged_token_does_not_share(self) -> None:
-        _a, _ = self.hold("a")
-        _b, _ = self.hold("b")
+        self.fill("a", "b", "c")
         real = self.leases()[0]
         for token in ("1:deadbeef", "9:" + real["token"], "garbage", ""):
             with self.subTest(token=token):
@@ -491,8 +499,7 @@ class Reentrancy(Rig):
                 self.assertEqual(r.returncode, hg.EXIT_STILL_WAITING, r.stderr)
 
     def test_a_token_of_a_dead_holder_does_not_share(self) -> None:
-        a, _ = self.hold("a")
-        _b, _ = self.hold("b")
+        (a, _), _b, _c = self.fill("a", "b", "c")
         lease = next(x for x in self.leases() if x["label"] == "a")
         slot = next(int(f.stem.split("-")[1]) for f in self.folder.glob("slot-*.json")
                     if json.loads(f.read_text())["label"] == "a")
@@ -508,8 +515,7 @@ class IdentityIgnoresTheCallersEnvironment(Rig):
     def test_another_tz_or_locale_does_not_free_a_live_holder(self) -> None:
         """S1000 V1 (the verifier's test): a holder's identity (its start time) reads the same whatever TZ or locale
         the reader runs under, so a gate under another one does not free live holders and start a third run."""
-        _a, _ = self.hold("a")
-        _b, _ = self.hold("b")
+        self.fill("a", "b", "c")
         for extra in ({"TZ": "UTC"}, {"TZ": "Asia/Kolkata"}, {"LC_ALL": "en_GB.UTF-8"}, {"LC_ALL": "de_DE.UTF-8"},
                       {"LANG": "fr_FR.UTF-8", "LC_TIME": "ja_JP.UTF-8"}):
             with self.subTest(env=extra):
@@ -517,7 +523,7 @@ class IdentityIgnoresTheCallersEnvironment(Rig):
                 r = self.gate("run", "--label", "c", "--max-wait", "0.5", "--", "true", env=env)
                 self.assertEqual(r.returncode, hg.EXIT_STILL_WAITING, r.stderr)
                 self.assertNotIn("freed slot", r.stderr)
-                self.assertEqual(sorted(lease["label"] for lease in self.leases()), ["a", "b"])
+                self.assertEqual(sorted(lease["label"] for lease in self.leases()), ["a", "b", "c"])
 
 
 class GitsEnvironment(Rig):
@@ -536,7 +542,834 @@ class Status(Rig):
         r = self.gate("status")
         self.assertEqual(r.returncode, 0)
         self.assertIn("backend suite", r.stdout)
-        self.assertIn("1 of 2", r.stdout)
+        self.assertIn("1 of 3", r.stdout)
+
+
+# S1002: the gate's worker count, ours first, then pytest-xdist's (`-n auto`) and vitest's own variable
+VARIABLES = ("FT_HEAVY_WORKERS", "PYTEST_XDIST_AUTO_NUM_WORKERS", "VITEST_MAX_WORKERS")
+
+
+class WorkerCount(Rig):
+    """S1002 (BL-1002): a held slot's command gets the slot's worker count, in our variable and in each runner's own;
+    nothing outside the gate sets them, so an ungated run keeps its runner's default."""
+
+    SHOW = "import json, os; print(json.dumps({k: os.environ.get(k) for k in %r}))" % (VARIABLES,)
+
+    def shown(self, r: subprocess.CompletedProcess[str]) -> dict[str, str | None]:
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    def test_the_variables_are_ours_and_each_runners_own(self) -> None:
+        self.assertEqual(getattr(hg, "WORKER_VARIABLES", None), VARIABLES)
+
+    def test_the_count_is_a_slots_share_of_the_cores_at_least_one(self) -> None:
+        self.assertEqual(hg.SLOTS, 3)  # S1033: the held slots together still start at most the cores
+        workers = getattr(hg, "workers", lambda _cpus: None)
+        for cpus, count in ((14, 4), (15, 5), (16, 5), (6, 2), (4, 1), (3, 1), (2, 1), (1, 1), (0, 1), (None, 1)):
+            self.assertEqual(workers(cpus), count, cpus)
+
+    def test_a_gated_command_gets_the_slots_count_in_every_variable(self) -> None:
+        env = {**self.env, "FT_HEAVY_GATE_WORKERS": "3"}
+        # a caller's own values are replaced: the slot decides, not what the caller happened to export
+        env.update(dict.fromkeys(VARIABLES, "40"))
+        self.assertEqual(self.shown(self.gate("run", "--label", "w", "--", PY, "-c", self.SHOW, env=env)),
+                         dict.fromkeys(VARIABLES, "3"))
+
+    def test_without_an_override_the_count_is_the_machines_share(self) -> None:
+        env = {k: v for k, v in self.env.items() if k not in VARIABLES}
+        self.assertEqual(self.shown(self.gate("run", "--label", "w", "--", PY, "-c", self.SHOW, env=env)),
+                         dict.fromkeys(VARIABLES, str(max(1, (os.cpu_count() or 1) // 3))))
+        r = self.gate("workers", env=env)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, str(max(1, (os.cpu_count() or 1) // 3))), r.stderr)
+
+    def test_a_child_sharing_a_slot_gets_the_same_count(self) -> None:
+        env = {**self.env, "FT_HEAVY_GATE_WORKERS": "2"}
+        inner = f"import subprocess, sys; sys.exit(subprocess.call([sys.executable, {GATE!r}, 'run', '--', " \
+                f"sys.executable, '-c', {self.SHOW!r}]))"
+        r = self.gate("run", "--label", "outer", "--", PY, "-c", inner, env=env)
+        self.assertIn("shares slot", r.stderr)
+        self.assertEqual(self.shown(r), dict.fromkeys(VARIABLES, "2"))
+
+    def test_the_workers_command_prints_the_slots_count(self) -> None:
+        r = self.gate("workers", env={**self.env, "FT_HEAVY_GATE_WORKERS": "5"})
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "5"), r.stderr)
+
+    def test_a_count_override_needs_a_folder_of_its_own(self) -> None:
+        self.assertEqual(getattr(hg.config({"FT_HEAVY_GATE_WORKERS": "1"}), "worker_count", None),
+                         max(1, (os.cpu_count() or 1) // 3))
+        self.assertEqual(getattr(hg.config({"FT_HEAVY_GATE_DIR": "/x", "FT_HEAVY_GATE_WORKERS": "1"}), "worker_count",
+                                 None), 1)
+
+    def test_a_gated_xdist_run_starts_the_slots_count_of_workers_and_an_ungated_one_its_default(self) -> None:
+        """Real pytest-xdist (the backend's pinned one): `-n auto` under the gate starts exactly the slot's count;
+        the same command ungated starts xdist's own default."""
+        python = REPO / "backend/.venv/bin/python"
+        suite = self.base / "suite"
+        suite.mkdir()
+        out = self.base / "seen"
+        out.mkdir()
+        (suite / "test_w.py").write_text(
+            "import os, pathlib\n"
+            + "".join(f"def test_{i}():\n    pathlib.Path(os.environ['SEEN'], os.environ['PYTEST_XDIST_WORKER'])"
+                      f".write_text(os.environ['PYTEST_XDIST_WORKER_COUNT'])\n" for i in range(4)))
+        cmd = [str(python), "-m", "pytest", "-q", "-n", "auto", "-p", "no:cacheprovider", "--rootdir", str(suite),
+               "-c", os.devnull, "--basetemp", str(self.base / "pytest"), str(suite)]
+        ungated = {k: v for k, v in self.env.items() if k not in VARIABLES}
+        ungated["SEEN"] = str(out)
+
+        def counts() -> set[str]:
+            found = {f.read_text() for f in out.iterdir()}
+            for f in out.iterdir():
+                f.unlink()
+            return found
+
+        r = self.gate("run", "--label", "xdist", "--", *cmd, env={**ungated, "FT_HEAVY_GATE_WORKERS": "2"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(counts(), {"2"})
+        default = subprocess.run(
+            [str(python), "-c", "import types; from xdist.plugin import pytest_xdist_auto_num_workers as f; "
+             "print(f(types.SimpleNamespace(option=types.SimpleNamespace(numprocesses='auto'))))"],
+            env=ungated, capture_output=True, text=True, check=True).stdout.strip()
+        r = subprocess.run(cmd, env=ungated, capture_output=True, text=True, check=False, timeout=BACKSTOP_S)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(counts(), {default})
+
+
+def stopped(pid: int) -> bool:
+    """Stopped by a signal (`ps` state T)."""
+    r = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False)
+    return r.stdout.strip().startswith("T")
+
+
+class Watchdog(Rig):
+    """S1033: the watchdog, one step at a time (an in-process gate, a fake clock, real processes to stop)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.g = self.unit(readings=[(1, 80)])
+        self.work: dict[str, subprocess.Popen[bytes]] = {}
+        self.leases_by_label: dict[str, hg.Lease] = {}
+
+    def tearDown(self) -> None:
+        for p in self.work.values():
+            try:
+                os.kill(p.pid, signal.SIGCONT)
+                p.kill()
+            except ProcessLookupError:
+                pass
+            p.wait()
+        super().tearDown()
+
+    def take(self, label: str) -> subprocess.Popen[bytes]:
+        """A lease like `run`'s: the gate (this process) and its command (a sleeper of its own), started a second
+        after the last."""
+        sleeper = subprocess.Popen(["sleep", "60"], start_new_session=True)
+        self.work[label] = sleeper
+        self.g.now += 1
+        lease, why = self.g.claim([os.getpid(), sleeper.pid], label, "run")
+        self.assertIsNotNone(lease, why)
+        assert lease is not None
+        self.leases_by_label[label] = lease
+        return sleeper
+
+    def step(self, free: float | None, good_since: float | None = None) -> tuple[list[str], float | None]:
+        with self.g.mutex():
+            return self.g.watch(self.g._holders(), hg.Reading(1.0, free, None if free is not None else "x"),
+                                good_since)
+
+    def test_below_the_floor_the_newest_pauses_one_a_reading_and_the_oldest_never(self) -> None:
+        a, b, c = (self.take(x) for x in "abc")
+        events, _ = self.step(14)
+        self.assertTrue(stopped(c.pid))
+        self.assertFalse(stopped(b.pid) or stopped(a.pid))
+        self.assertIn("PAUSE slot", events[0])
+        self.assertIn("free memory 14% (below 15%)", events[0])
+        self.step(14)
+        self.assertTrue(stopped(b.pid))
+        events, _ = self.step(5)
+        self.assertEqual(events, [])
+        self.assertFalse(stopped(a.pid), "the oldest holder was paused: nothing would progress")
+        self.assertIn("paused", self.g.status())
+
+    def test_at_the_floor_or_above_nothing_pauses(self) -> None:
+        sleepers = [self.take(x) for x in "abc"]
+        for free in (15, 29, 30, 80, None):
+            with self.subTest(free=free):
+                self.assertEqual(self.step(free)[0], [])
+                self.assertFalse(any(stopped(p.pid) for p in sleepers))
+
+    def test_resume_needs_an_interval_of_good_readings_and_takes_the_oldest_paused_first(self) -> None:
+        _a, b, c = (self.take(x) for x in "abc")
+        self.step(10)
+        self.step(10)
+        self.assertTrue(stopped(b.pid) and stopped(c.pid))
+        events, good = self.step(30)  # back at the admission level: the interval starts
+        self.assertEqual(events, [])
+        self.g.now += 20
+        events, good = self.step(80, good)
+        self.assertEqual(events, [])
+        self.assertTrue(stopped(b.pid))
+        self.g.now += 9
+        events, good = self.step(31, good)
+        self.assertTrue(stopped(b.pid), "resumed before an interval of good readings")
+        self.g.now += 1
+        events, good = self.step(31, good)
+        self.assertFalse(stopped(b.pid))
+        self.assertTrue(stopped(c.pid), "two resumed at once")
+        self.assertIn("RESUME slot", events[0])
+        self.g.now += 20
+        _, good = self.step(29, good)  # one reading below the admission level restarts the interval
+        self.assertIsNone(good)
+        self.g.now += 20
+        _, good = self.step(40, good)
+        self.g.now += 20
+        self.step(40, good)
+        self.assertTrue(stopped(c.pid))
+        self.g.now += 10
+        self.step(40, good)
+        self.assertFalse(stopped(c.pid))
+
+    def test_the_oldest_resumes_at_once_when_the_older_ones_ended(self) -> None:
+        self.take("a")
+        self.take("b")
+        c = self.take("c")
+        self.step(10)
+        self.step(10)
+        self.g.release(self.leases_by_label["a"])
+        self.g.release(self.leases_by_label["b"])  # its release resumes its own stopped work
+        self.assertFalse(stopped(self.work["b"].pid))
+        self.assertTrue(stopped(c.pid))
+        events, _ = self.step(20)  # still short of the admission level, but c is the oldest now
+        self.assertFalse(stopped(c.pid))
+        self.assertIn("oldest heavy run now", events[0])
+
+    def test_a_claim_waits_while_a_holder_is_paused(self) -> None:
+        self.take("a")
+        self.take("b")
+        self.step(10)
+        lease, why = self.g.claim([os.getpid()], "d")
+        self.assertIsNone(lease)
+        self.assertIn("paused for memory", why)
+
+    def test_a_lease_from_an_older_gate_is_never_paused(self) -> None:
+        self.take("a")
+        b = self.take("b")
+        slot = self.leases_by_label["b"].slot
+        data = json.loads((self.folder / f"slot-{slot}.json").read_text())
+        for key in ("watch", "kind", "pauses"):
+            data.pop(key)
+        (self.folder / f"slot-{slot}.json").write_text(json.dumps(data))
+        self.assertEqual(self.step(5)[0], [])
+        self.assertFalse(stopped(b.pid))
+
+    def test_a_pre_push_holders_checks_pause_and_its_shell_does_not(self) -> None:
+        """An `acquire --pid` lease (the pre-push hook): its checks, each in a session of its own, are stopped; the
+        holder and what runs in its own process group (the check timer) are not, so Ctrl-C and the timer still act."""
+        self.take("a")
+        code = ("import subprocess, sys, time\n"
+                "check = subprocess.Popen(['sleep', '60'], start_new_session=True)\n"
+                "timer = subprocess.Popen(['sleep', '60'])\n"
+                "print(check.pid, timer.pid, flush=True)\n"
+                "time.sleep(60)")
+        hook = subprocess.Popen([PY, "-c", code], stdout=subprocess.PIPE, text=True)
+        try:
+            assert hook.stdout is not None
+            check, timer = (int(x) for x in hook.stdout.readline().split())
+            self.g.now += 1
+            lease, why = self.g.claim([hook.pid], "pre-push-full", "pid")
+            self.assertIsNotNone(lease, why)
+            self.step(10)
+            self.assertTrue(stopped(check))
+            self.assertFalse(stopped(hook.pid) or stopped(timer))
+            # The hook dies while paused (Ctrl-C, a closed terminal): its slot is freed and its check resumed
+            hook.kill()
+            hook.wait()
+            os.kill(timer, signal.SIGKILL)
+            wait_until(lambda: not running(timer), "the timer ended")
+            with self.g.mutex():
+                self.assertNotIn(lease.slot if lease else 0, self.g._holders())
+            self.assertFalse(stopped(check), "a freed slot left its check stopped")
+        finally:
+            for pid in (locals().get("check"), locals().get("timer")):
+                if pid:
+                    try:
+                        os.kill(pid, signal.SIGCONT)
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            if hook.stdout:
+                hook.stdout.close()
+
+    def test_a_gate_process_in_a_paused_run_is_not_stopped(self) -> None:
+        """A gated tool inside the paused run (here `heavy_gate.py status`) waits for the gate's lock while the
+        watchdog holds it. Stopped, it would get the lock on release while stopped (macOS hands a flock to a stopped
+        waiter), and every gate and the watchdog would wait for it. It is never stopped; the run's other processes
+        are."""
+        self.take("a")
+        held = open(self.folder / "mutex", "a")
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX)
+        code = ("import os, subprocess, sys, time\n"  # the gate's path only in the environment: this one is no gate
+                "subprocess.Popen([sys.executable, os.environ['GATE_PATH'], 'status'])\n"
+                "time.sleep(60)")
+        work = subprocess.Popen([PY, "-c", code], env={**self.env, "GATE_PATH": GATE}, start_new_session=True)
+        self.work["b"] = work
+        try:
+            wait_until(lambda: subprocess.run(["pgrep", "-P", str(work.pid)], capture_output=True,
+                                              check=False).returncode == 0, "the gated tool started")
+            tool = int(subprocess.run(["pgrep", "-P", str(work.pid)], capture_output=True, text=True,
+                                      check=True).stdout.split()[0])
+            self.addCleanup(lambda: [os.kill(tool, sig) for sig in (signal.SIGCONT, signal.SIGKILL)]
+                            if running(tool) else None)
+            me = [os.getpid(), hg.identity(os.getpid())]
+            (self.folder / "slot-2.json").write_text(json.dumps(
+                {"label": "b", "token": "ab", "pids": [me, [work.pid, hg.identity(work.pid)]], "since": self.g.now + 5,
+                 "kind": "run", "watch": 1, "pauses": []}))
+            held_leases = {s: json.loads((self.folder / f"slot-{s}.json").read_text()) for s in (1, 2)}
+            events, _ = self.g.watch(held_leases, hg.Reading(1.0, 10.0, None), None)  # the lock is ours, as in watch
+            self.assertIn("PAUSE slot 2", events[0])
+            self.assertTrue(stopped(work.pid))
+            self.assertFalse(stopped(tool), "a gate process was stopped")
+        finally:
+            fcntl.flock(held.fileno(), fcntl.LOCK_UN)
+            held.close()
+
+        def free() -> bool:
+            with open(self.folder / "mutex", "a") as fh:
+                try:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return False
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                return True
+
+        wait_until(lambda: not running(tool), "the gated tool finished")
+        wait_until(free, "the gate's lock is free again")
+
+    def test_a_failure_after_the_first_pass_leaves_its_processes_recorded(self) -> None:
+        """Fix round 1, F2 (the verifier's R1): the second pass's `ps` fails (a fork refused in a squeeze) after the
+        first pass's SIGSTOP. The first pass was recorded before it stopped anything, so every resume path finds it."""
+        self.take("a")
+        b = self.take("b")
+        real, calls = hg.process_table, [0]
+
+        def flaky() -> dict[int, hg.Proc]:
+            calls[0] += 1
+            if calls[0] == 2:
+                raise BlockingIOError(35, "Resource temporarily unavailable")
+            return real()
+
+        with mock.patch.object(hg, "process_table", flaky), self.assertRaises(OSError):
+            self.step(10)
+        self.assertTrue(stopped(b.pid))
+        lease = json.loads((self.folder / f"slot-{self.leases_by_label['b'].slot}.json").read_text())
+        self.assertIn(b.pid, [p for p, _ in lease["paused"]["pids"]])
+        self.g.resume_all()
+        self.assertFalse(stopped(b.pid), "a stopped process no resume path knew")
+
+    def test_a_failed_record_stops_nothing(self) -> None:
+        """Record first, act second: when the record cannot be written, nothing is stopped."""
+        self.take("a")
+        b = self.take("b")
+        with mock.patch.object(self.g, "_write", side_effect=OSError(28, "No space left on device")), \
+                self.assertRaises(OSError):
+            self.step(10)
+        self.assertFalse(stopped(b.pid))
+
+    def test_the_second_pass_stops_what_started_meanwhile(self) -> None:
+        """Fix round 1, F5 (the verifier's m2): a process the run starts between the first pass and the second is
+        stopped by the second."""
+        self.take("a")
+        b = self.take("b")
+        late = subprocess.Popen(["sleep", "60"], start_new_session=True)
+        self.work["late"] = late
+        real, calls = hg.process_table, [0]
+
+        def with_late_child() -> dict[int, hg.Proc]:
+            calls[0] += 1
+            table = real()
+            if calls[0] < 2:
+                table.pop(late.pid, None)  # not started yet at the first pass
+            else:  # started meanwhile, below the paused command
+                p = table[late.pid]
+                table[late.pid] = hg.Proc(p.pid, b.pid, p.pgid, p.stat, p.start, p.command)
+            return table
+
+        with mock.patch.object(hg, "process_table", with_late_child):
+            self.step(10)
+        self.assertTrue(stopped(b.pid))
+        self.assertTrue(stopped(late.pid), "the second pass did not stop a process started meanwhile")
+        self.g.release(self.leases_by_label["b"])
+        self.assertFalse(stopped(late.pid))
+
+    def test_an_older_copys_free_of_a_paused_lease_is_resumed_from_the_ledger(self) -> None:
+        """Fix round 1, F3: an older copy of the gate frees a dead holder's paused lease by deleting it, without
+        resuming its checks (in sessions of their own, no kernel SIGCONT reaches them). The ledger keeps the pause,
+        and `reconcile` (each watchdog step, and before the monitor ends) resumes it."""
+        self.take("a")
+        b = self.take("b")
+        self.step(10)
+        self.assertTrue(stopped(b.pid))
+        (self.folder / f"slot-{self.leases_by_label['b'].slot}.json").unlink()  # the older copy's free
+        self.assertTrue(stopped(b.pid))
+        with self.g.mutex():
+            events = self.g.reconcile()
+        self.assertFalse(stopped(b.pid))
+        self.assertIn("its lease is gone", events[0])
+        self.assertFalse((self.folder / "paused.json").exists())
+
+    def test_a_malformed_ledger_entry_does_not_stop_a_resume(self) -> None:
+        """Fix round 2, V2-2 (the verifier's X3): a ledger entry of valid JSON in the wrong shape is skipped and
+        said; `resume` still resumes the paused run and exits 0, and the monitor's reconcile does not raise."""
+        self.take("a")
+        b = self.take("b")
+        self.step(10)
+        self.assertTrue(stopped(b.pid))
+        ledger = json.loads((self.folder / "paused.json").read_text())
+        ledger.update({"7:dead": [4242], "2:x": "y", "1:y": [[1, 2], ["a", "b"], [True, "z"]]})
+        (self.folder / "paused.json").write_text(json.dumps(ledger))
+        with self.g.mutex():
+            events = self.g.reconcile_safely()
+        self.assertTrue(any("malformed entries skipped" in e for e in events), events)
+        r = self.gate("resume")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(stopped(b.pid), "a malformed ledger entry kept the run stopped")
+
+    def test_a_pass_that_stops_nothing_leaves_no_pause(self) -> None:
+        """Fix round 2, V2-3 (the verifier's X2): every SIGSTOP of the pass fails (not allowed, or the processes ended
+        meanwhile). Nothing is marked paused, nothing is in the ledger, and a claim is not refused for a pause."""
+        self.take("a")
+        b = self.take("b")
+        real_kill = os.kill
+
+        def refuse_stop(pid: int, sig: int) -> None:
+            if sig == signal.SIGSTOP:
+                raise PermissionError(1, "Operation not permitted")
+            real_kill(pid, sig)
+
+        with mock.patch.object(hg.os, "kill", refuse_stop):
+            events, _ = self.step(10)
+        self.assertEqual(events, [])
+        self.assertFalse(stopped(b.pid))
+        for lease in self.leases():
+            self.assertNotIn("paused", lease)
+            self.assertEqual(lease.get("pauses"), [])
+        self.assertFalse((self.folder / "paused.json").exists())
+        lease, why = self.g.claim([os.getpid()], "c")
+        self.assertIsNotNone(lease, why)
+
+    def test_a_wall_clock_moved_back_does_not_hold_a_pause(self) -> None:
+        """Fix round 1, F6 (the verifier's R3): the resume interval is on the monotonic clock."""
+        wall, mono = [1000.0], [500.0]
+        g = hg.Gate(self.folder, clock=lambda: wall[0], monotonic=lambda: mono[0], interval=30.0, spacing=0.0,
+                    out=io.StringIO())
+        self.take("a")
+        b = self.take("b")
+
+        def step(free: float, good: float | None) -> tuple[list[str], float | None]:
+            with g.mutex():
+                return g.watch(g._holders(), hg.Reading(1.0, free, None), good)
+
+        step(10, None)
+        self.assertTrue(stopped(b.pid))
+        _, good = step(80, None)
+        wall[0] -= 3600  # the wall clock moves back an hour
+        mono[0] += 30
+        step(80, good)
+        self.assertFalse(stopped(b.pid), "a wall clock moved back held the pause")
+
+    def test_a_release_resumes_what_a_pause_stopped(self) -> None:
+        self.take("a")
+        b = self.take("b")
+        self.step(10)
+        self.assertTrue(stopped(b.pid))
+        self.g.release(self.leases_by_label["b"])
+        self.assertFalse(stopped(b.pid))
+
+    def test_resume_by_hand(self) -> None:
+        self.take("a")
+        b = self.take("b")
+        self.step(10)
+        events = self.g.resume_all()
+        self.assertFalse(stopped(b.pid))
+        self.assertIn("RESUME slot", events[0])
+
+    def test_the_pause_is_recorded_for_the_check_timer(self) -> None:
+        self.take("a")
+        self.take("b")
+        lease = self.leases_by_label["b"]
+        t0 = self.g.now
+        self.step(10)
+        env = {"FT_HEAVY_GATE_DIR": str(self.folder)}
+        paused, why = hg.paused_since(lease.env_token, t0 - 5, env, now=self.g.now + 40)
+        self.assertEqual((paused, why), (40.0, "free memory 10% (below 15%)"))
+        self.g.now += 50
+        self.g.resume_all()
+        paused, why = hg.paused_since(lease.env_token, t0 - 5, env, now=self.g.now + 100)
+        self.assertEqual((paused, why), (50.0, None))
+        self.assertEqual(hg.paused_since(lease.env_token, t0 + 30, env, now=self.g.now + 100)[0], 20.0)
+        self.assertEqual(hg.paused_since("1:deadbeef", 0, env), (0.0, None))
+
+
+class TheMonitor(Rig):
+    """S1033: the monitor (machine log and watchdog), started by the first holder and ended after the last."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.env.update({"FT_HEAVY_GATE_MONITOR": "1", "FT_HEAVY_GATE_WATCH_S": "0.1", "FT_HEAVY_GATE_LOG_S": "0.2"})
+
+    def tearDown(self) -> None:
+        mon = self.monitor_pid()
+        super().tearDown()
+        if mon and running(mon):
+            os.kill(mon, signal.SIGKILL)
+
+    def set_readings(self, text: str) -> None:
+        """Whole, never half written: the monitor reads the file on its own schedule."""
+        tmp = self.base / "readings.tmp"
+        tmp.write_text(text)
+        os.replace(tmp, self.readings)
+
+    def monitor_pid(self) -> int | None:
+        try:
+            return int(json.loads((self.folder / "monitor.json").read_text())["pid"])
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def log(self) -> str:
+        return self.gate("machine-log", "--lines", "1000").stdout
+
+    def test_it_starts_with_the_first_holder_logs_and_ends_after_the_last(self) -> None:
+        home_label = f"{Path.home()}/somewhere suite"
+        a, stop_a = self.hold(home_label)
+        wait_until(lambda: self.monitor_pid() is not None, "the monitor started")
+        mon = self.monitor_pid()
+        assert mon is not None
+        wait_until(lambda: "slots=1/3" in self.log(), "a machine log line")
+        line = next(ln for ln in self.log().splitlines() if "slots=1/3" in ln)
+        for field in ("load=", "free=", "pressure=", "swap=", "compressed=", "windowserver=", "iosurfaces=",
+                      "holders=[~/somewhere suite pid"):
+            self.assertIn(field, line)
+        self.assertNotIn(str(Path.home()), self.log())  # INV-23: the home folder is written ~
+        # A second monitor ends at once while the first runs
+        r = self.gate("monitor")
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(self.monitor_pid(), mon)
+        stop_a.touch()
+        a.wait(timeout=BACKSTOP_S)
+        wait_until(lambda: not running(mon), "the monitor ended after the last holder")
+        self.assertIsNone(self.monitor_pid())
+        self.assertIn("monitor ends (no slot is held)", self.log())
+        self.assertEqual(sorted(f.name for f in self.folder.iterdir() if f.name.startswith("machine")),
+                         ["machine.log"])
+
+    def test_a_paused_run_says_so_resumes_and_the_oldest_runs_on(self) -> None:
+        a, stop_a = self.hold("a")
+        b, stop_b = self.hold("b")
+        lease_b = next(x for x in self.leases() if x["label"] == "b")
+        cmd_a = next(x for x in self.leases() if x["label"] == "a")["pids"][1][0]
+        cmd_b = lease_b["pids"][1][0]
+        self.set_readings("1 10\n")
+        wait_until(lambda: stopped(cmd_b), "the newest run was paused")
+        self.assertFalse(stopped(cmd_a))
+        wait_until(lambda: "PAUSE slot" in self.log(), "the pause is in the log")  # written after the lock
+        self.set_readings("1 80\n")
+        wait_until(lambda: not stopped(cmd_b), "the run resumed")
+        wait_until(lambda: "RESUME slot" in self.log(), "the resume is in the log")
+        stop_b.touch()
+        stop_a.touch()
+        self.assertEqual(b.wait(timeout=BACKSTOP_S), 0)
+        a.wait(timeout=BACKSTOP_S)
+        err = b.stderr.read() if b.stderr else ""
+        self.assertIn("b is paused for memory: free memory 10% (below 15%)", err)
+        self.assertIn("b resumed after a pause of", err)
+
+    def test_a_signal_ends_a_paused_run_at_once(self) -> None:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(sig=sig):
+                self.set_readings("1 80\n")
+                a, stop_a = self.hold("a")
+                b, _ = self.hold("b")
+                cmd_b = next(x for x in self.leases() if x["label"] == "b")["pids"][1][0]
+                self.set_readings("1 10\n")
+                wait_until(lambda: stopped(cmd_b), "the newest run was paused")
+                os.kill(b.pid, sig)
+                self.assertNotEqual(b.wait(timeout=BACKSTOP_S), 0)
+                wait_until(lambda: not running(cmd_b), "the paused command ended")
+                self.assertEqual([x["label"] for x in self.leases()], ["a"])
+                stop_a.touch()
+                a.wait(timeout=BACKSTOP_S)
+
+    def test_the_monitor_resumes_a_recorded_pause_whose_lease_is_gone(self) -> None:
+        """Fix round 1, F3: a pause in the ledger whose lease is gone (an older copy freed it) is resumed by the
+        monitor's next step."""
+        a, stop_a = self.hold("a")
+        orphan = subprocess.Popen(["sleep", "60"], start_new_session=True)
+        self.addCleanup(lambda: (os.kill(orphan.pid, signal.SIGCONT), orphan.kill(), orphan.wait()))
+        os.kill(orphan.pid, signal.SIGSTOP)
+        wait_until(lambda: stopped(orphan.pid), "stopped")
+        with open(self.folder / "mutex", "a") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            (self.folder / "paused.json").write_text(json.dumps({"3:0123abcd": [[orphan.pid,
+                                                                                hg.identity(orphan.pid)]]}))
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        wait_until(lambda: not stopped(orphan.pid), "the monitor resumed the orphaned pause")
+        wait_until(lambda: "its lease is gone" in self.log(), "the resume is in the log")
+        stop_a.touch()
+        a.wait(timeout=BACKSTOP_S)
+
+    def test_a_malformed_ledger_entry_does_not_stop_the_watchdog(self) -> None:
+        """Fix round 2, V2-2: with a malformed ledger entry beside a real pause, the monitor's step still resumes the
+        paused run when memory is back."""
+        a, stop_a = self.hold("a")
+        b, stop_b = self.hold("b")
+        cmd_b = next(x for x in self.leases() if x["label"] == "b")["pids"][1][0]
+        self.set_readings("1 10\n")
+        wait_until(lambda: stopped(cmd_b), "the newest run was paused")
+        with open(self.folder / "mutex", "a") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            ledger = json.loads((self.folder / "paused.json").read_text())
+            (self.folder / "paused.json").write_text(json.dumps({**ledger, "7:dead": [4242]}))
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        self.set_readings("1 80\n")
+        wait_until(lambda: not stopped(cmd_b), "the watchdog resumed the run despite the malformed entry")
+        wait_until(lambda: "malformed entries skipped" in self.log(), "the malformed entry is in the log")
+        stop_a.touch()
+        stop_b.touch()
+        a.wait(timeout=BACKSTOP_S)
+        b.wait(timeout=BACKSTOP_S)
+
+    def test_a_monitor_killed_outright_is_replaced_and_the_pause_still_ends(self) -> None:
+        """Fix round 1, F5 (the verifier's m3): a monitor killed with SIGKILL (no clean end) is started again by the
+        paused run's gate, and the new one resumes the run when memory is back."""
+        self.env["FT_HEAVY_GATE_ENSURE_S"] = "0.5"
+        a, stop_a = self.hold("a")
+        b, stop_b = self.hold("b")
+        cmd_b = next(x for x in self.leases() if x["label"] == "b")["pids"][1][0]
+        self.set_readings("1 10\n")
+        wait_until(lambda: stopped(cmd_b), "the newest run was paused")
+        first = self.monitor_pid()
+        assert first is not None
+        os.kill(first, signal.SIGKILL)
+        wait_until(lambda: not running(first), "the monitor died")
+        self.assertTrue(stopped(cmd_b))  # SIGKILL: no clean end resumed it
+        wait_until(lambda: self.monitor_pid() not in (None, first) and running(self.monitor_pid() or 0),
+                   "a new monitor started")
+        self.set_readings("1 80\n")
+        wait_until(lambda: not stopped(cmd_b), "the new monitor resumed the run")
+        stop_a.touch()
+        stop_b.touch()
+        a.wait(timeout=BACKSTOP_S)
+        b.wait(timeout=BACKSTOP_S)
+
+    def test_a_killed_monitor_leaves_nothing_stopped(self) -> None:
+        a, stop_a = self.hold("a")
+        b, stop_b = self.hold("b")
+        cmd_b = next(x for x in self.leases() if x["label"] == "b")["pids"][1][0]
+        self.set_readings("1 10\n")
+        wait_until(lambda: stopped(cmd_b), "the newest run was paused")
+        mon = self.monitor_pid()
+        assert mon is not None
+        os.kill(mon, signal.SIGTERM)  # an agent stopping a stray process
+        wait_until(lambda: not running(mon), "the monitor ended")
+        self.assertFalse(stopped(cmd_b), "the monitor ended and left a run stopped")
+        self.set_readings("1 80\n")
+        stop_a.touch()
+        stop_b.touch()
+        a.wait(timeout=BACKSTOP_S)
+        b.wait(timeout=BACKSTOP_S)
+
+
+class TheMonitorsEndReason(Rig):
+    def test_a_failed_step_is_logged_and_the_monitor_goes_on(self) -> None:
+        """Fix round 2: an OSError in a step, with the folder still there, is a log line, not the end; the end
+        reason is the true one ("no slot is held"), not "its folder is gone"."""
+        self.folder.mkdir(parents=True)
+        holder = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (holder.kill(), holder.wait()))
+        (self.folder / "slot-1.json").write_text(json.dumps(
+            {"label": "a", "token": "ab", "pids": [[holder.pid, hg.identity(holder.pid)]], "since": 0, "kind": "pid",
+             "watch": 1, "pauses": []}))
+        calls = [0]
+
+        def read() -> hg.Reading:
+            calls[0] += 1
+            if calls[0] == 1:
+                raise OSError(5, "Input/output error")
+            (self.folder / "slot-1.json").unlink(missing_ok=True)  # the holder is done
+            return hg.Reading(1.0, 80.0, None)
+
+        gate = hg.Gate(self.folder, read=read, out=io.StringIO())
+        cfg = hg.Config(self.folder, interval=0.05, watch=0.05, log_every=0.05)
+        handlers = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+        try:
+            self.assertEqual(hg.monitor(gate, cfg), 0)
+        finally:
+            for s, h in handlers.items():
+                signal.signal(s, h)
+        log = hg.MachineLog(self.folder).tail(50)
+        self.assertIn("monitor: this step failed: OSError", log)
+        self.assertIn("monitor ends (no slot is held)", log)
+        self.assertNotIn("its folder is gone", log)
+
+
+class TheMachineLogFile(unittest.TestCase):
+    def test_it_is_bounded_to_two_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(hg, "LOG_MAX_BYTES", 2000):
+            log = hg.MachineLog(Path(tmp))
+            for i in range(500):
+                log.write(f"line {i} " + "x" * 40)
+            names = sorted(f.name for f in Path(tmp).iterdir())
+            self.assertEqual(names, ["machine.log", "machine.log.1"])
+            self.assertLessEqual(sum(f.stat().st_size for f in Path(tmp).iterdir()), 2 * 2000 + 200)
+            self.assertIn("line 499", log.tail(3))
+            self.assertFalse(str(hg.DEFAULT_FOLDER).startswith(str(REPO)))
+
+
+class TheCheckTimer(unittest.TestCase):
+    """S1033: the pre-push hook's check timer (`gate_timer.py`) under a paused slot."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import importlib.util  # noqa: PLC0415
+
+        spec = importlib.util.spec_from_file_location("gate_timer_s1033", REPO / "scripts/gate_timer.py")
+        assert spec and spec.loader
+        cls.gt = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cls.gt
+        spec.loader.exec_module(cls.gt)
+
+    def test_a_paused_check_is_not_stopped_as_hung_and_its_pause_is_not_its_time(self) -> None:
+        gt = self.gt
+        said: list[str] = []
+        start = time.monotonic()
+        paused = lambda t0: (time.monotonic() - start, "free memory 10% (below 15%)")  # noqa: E731
+        with mock.patch.object(gt, "POLL_S", 0.05):
+            out = gt.run_check(["sleep", "1"], REPO, 0.3, True, paused, said.append)
+        self.assertEqual(out.status, "passed")
+        self.assertGreater(out.paused, 0.5)
+        self.assertIn("paused by the heavy-run gate: free memory 10% (below 15%)", said[0])
+        # must-not-pass: the same check, not paused, is stopped as hung
+        with mock.patch.object(gt, "POLL_S", 0.05):
+            out = gt.run_check(["sleep", "1"], REPO, 0.3, True, lambda t0: (0.0, None), said.append)
+        self.assertEqual(out.status, "hung")
+
+    def test_a_pause_that_ended_extends_the_limit_by_its_length_only(self) -> None:
+        gt = self.gt
+        with mock.patch.object(gt, "POLL_S", 0.05):
+            out = gt.run_check(["sleep", "1"], REPO, 0.3, True, lambda t0: (0.4, None))
+            self.assertEqual(out.status, "hung")  # 0.3 + 0.4 < 1
+            out = gt.run_check(["sleep", "0.5"], REPO, 0.3, True, lambda t0: (0.4, None))
+            self.assertEqual(out.status, "passed")
+
+    def test_the_pause_is_read_from_the_slots_lease(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            now = hg.machine_clock.now()  # fix rounds 1 and 2: pauses are on the machine-wide clock
+            (folder / "slot-2.json").write_text(json.dumps(
+                {"label": "pre-push-full", "token": "abcd", "pids": [], "since": now - 100, "kind": "pid",
+                 "watch": 1, "pauses": [[now - 50, None]], "paused": {"since": now - 50, "why": "low", "pids": []}}))
+            env = {"FT_HEAVY_SLOT": "2:abcd", "FT_HEAVY_GATE_DIR": tmp}
+            pauses = self.gt.heavy_slot_pauses(env)
+            assert pauses is not None
+            seconds, why = pauses(now - 200)
+            self.assertAlmostEqual(seconds, 50, delta=2)
+            self.assertEqual(why, "low")
+            self.assertIsNone(self.gt.heavy_slot_pauses({"FT_HEAVY_GATE_DIR": tmp}))
+
+    def test_a_check_under_a_paused_slot_runs_past_its_limit(self) -> None:
+        """End to end through the slot's lease: the paused time since the check started (on the monotonic clock,
+        the clock of its limit; F6) is added to its limit. The lease holds an open span and no `paused` record, so
+        only the arithmetic keeps the check running, not "paused now"."""
+        with tempfile.TemporaryDirectory() as tmp:
+            now = hg.machine_clock.now()
+            (Path(tmp) / "slot-1.json").write_text(json.dumps(
+                {"label": "pre-push-full", "token": "abcd", "pids": [], "since": 0, "kind": "pid", "watch": 1,
+                 "pauses": [[now, None]]}))
+            pauses = self.gt.heavy_slot_pauses({"FT_HEAVY_SLOT": "1:abcd", "FT_HEAVY_GATE_DIR": tmp})
+            with mock.patch.object(self.gt, "POLL_S", 0.05):
+                out = self.gt.run_check(["sleep", "1"], REPO, 0.3, True, pauses)
+            self.assertEqual(out.status, "passed")
+
+    def test_the_machine_clock_reads_alike_in_two_interpreters(self) -> None:
+        """Fix round 2, V2-1 (the verifier's X1): the clock the monitor writes spans on and the check timer reads
+        them on is the same in Apple's /usr/bin/python3 (whose `time.monotonic()` starts near zero in each process)
+        and this interpreter."""
+        other = Path("/usr/bin/python3")
+        if not other.exists():
+            self.skipTest("no /usr/bin/python3 on this machine (a second interpreter to compare with)")
+        clock = str(REPO / "scripts/machine_clock.py")
+        a = float(subprocess.run([str(other), clock], capture_output=True, text=True, check=True).stdout)
+        b = float(subprocess.run([PY, clock], capture_output=True, text=True, check=True).stdout)
+        self.assertLess(abs(a - b), 1.0, (a, b))
+        self.assertGreater(a, 1.0)  # seconds since boot, not since the process started
+
+    def test_an_ended_pause_written_by_another_process_extends_the_limit(self) -> None:
+        """Fix round 2, V2-4: the realistic case. While the check runs, another process (the monitor; here under
+        /usr/bin/python3 where it exists) opens a pause span and closes it 1.6 s later. The check (2 s) runs past
+        its limit (1 s) by less than the pause, so it passes; without the pause it is stopped as hung."""
+        writer = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else PY
+        with tempfile.TemporaryDirectory() as tmp:
+            lease = Path(tmp) / "slot-1.json"
+            base = {"label": "pre-push-full", "token": "abcd", "pids": [], "since": 0, "kind": "pid", "watch": 1}
+            lease.write_text(json.dumps({**base, "pauses": []}))
+            code = ("import json, os, sys, time\n"
+                    f"sys.path.insert(0, {str(REPO / 'scripts')!r})\n"
+                    "import machine_clock\n"
+                    f"base = {base!r}\n"
+                    "def put(pauses):\n"
+                    f"    tmp = {str(lease)!r} + '.tmp'\n"
+                    "    open(tmp, 'w').write(json.dumps(dict(base, pauses=pauses)))\n"
+                    f"    os.replace(tmp, {str(lease)!r})\n"
+                    "time.sleep(0.2)\n"
+                    "start = machine_clock.now()\n"
+                    "put([[start, None]])\n"
+                    "time.sleep(1.6)\n"
+                    "put([[start, machine_clock.now()]])\n")
+            monitor = subprocess.Popen([writer, "-c", code])
+            try:
+                pauses = self.gt.heavy_slot_pauses({"FT_HEAVY_SLOT": "1:abcd", "FT_HEAVY_GATE_DIR": tmp})
+                with mock.patch.object(self.gt, "POLL_S", 0.05):
+                    out = self.gt.run_check(["sleep", "2"], REPO, 1.0, True, pauses)
+            finally:
+                monitor.wait(timeout=BACKSTOP_S)
+            self.assertEqual(out.status, "passed")
+            self.assertGreater(out.paused, 1.4)
+
+    def test_the_recorded_time_leaves_the_pause_out(self) -> None:
+        gt = self.gt
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(gt, "state_dir", lambda _repo: Path(tmp)), \
+                mock.patch.object(gt, "run_check", lambda *a, **k: gt.Outcome("passed", 10.0, paused=7.0)):
+            gt.timed(REPO, "pre-push", "check", ["true"], capture=True)
+            self.assertEqual(json.loads((Path(tmp) / "times-pre-push.json").read_text())["check"], [3.0])
+
+    def test_stopping_a_paused_check_sends_it_the_stop_at_once(self) -> None:
+        """Ctrl-C or SIGTERM to the hook while its check is paused: the check gets SIGTERM and SIGCONT, so its own
+        SIGTERM handler runs (a stopped process runs no handler, and would be killed by SIGKILL, GRACE_S later)."""
+        code = ("import signal, sys, time\nsignal.signal(signal.SIGTERM, lambda *_: sys.exit(7))\n"
+                "print(1, flush=True)\ntime.sleep(60)")
+        proc = subprocess.Popen([PY, "-c", code], start_new_session=True, stdout=subprocess.PIPE, text=True)
+        assert proc.stdout is not None
+        proc.stdout.readline()  # its handler is in place
+        os.killpg(proc.pid, signal.SIGSTOP)
+        wait_until(lambda: stopped(proc.pid), "stopped")
+        started = time.monotonic()
+        self.gt.stop_group(proc)
+        proc.stdout.close()
+        self.assertEqual(proc.returncode, 7)  # its handler ran: it got the SIGTERM, not the SIGKILL
+        self.assertLess(time.monotonic() - started, self.gt.GRACE_S)
+
+
+class CINotGated(unittest.TestCase):
+    def test_no_workflow_sets_a_worker_variable(self) -> None:
+        """@regression-guard (S1002): CI is not gated (ADR-0060): its runners keep their own defaults, so no workflow
+        names the gate's variables."""
+        workflows = sorted((REPO / ".github/workflows").glob("*.y*ml"))
+        self.assertTrue(workflows)
+        for f in workflows:
+            text = f.read_text()
+            for name in (*VARIABLES, "FT_HEAVY_GATE_WORKERS"):
+                self.assertNotIn(name, text, f.name)
 
 
 class ThePrePushHook(unittest.TestCase):
@@ -563,6 +1396,16 @@ class ThePrePushHook(unittest.TestCase):
                          ["exit 1", "fi", 'export FT_HEAVY_SLOT="$slot"'])
         self.assertIn("--pid $$ ", lines[acquire])
         self.assertIn("--pid $$;", lines[release])
+        # S1002 (BL-1002): right after the slot, the hook exports the slot's worker count in exactly the gate's
+        # variables, before the first heavy check
+        count = at(r"heavy_gate\.py workers")
+        self.assertTrue(count > acquire + 4 and all(s.strip().startswith("#") for s in lines[acquire + 5:count]))
+        self.assertEqual([s.strip() for s in lines[count:count + 4]], [
+            'if ! workers="$(python3 scripts/heavy_gate.py workers)"; then',
+            'echo "pre-push: refused: no heavy-run worker count (scripts/heavy_gate.py)" >&2', "exit 1", "fi"])
+        export = lines[count + 4].strip()
+        self.assertEqual(export, "export " + " ".join(f'{v}="$workers"' for v in VARIABLES))
+        self.assertLess(count + 4, first_heavy)
 
 
 if __name__ == "__main__":

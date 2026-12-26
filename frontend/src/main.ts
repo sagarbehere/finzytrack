@@ -6,12 +6,18 @@ import { createApp, defineAsyncComponent } from 'vue'
 import '@fontsource-variable/inter/wght.css'
 import './app/theme.css'
 
+import { preloadFont } from './app/fontPreload'
+
 import { createWebHistory } from 'vue-router'
 
 import App from './App.vue'
 import { installFoundations, installShellApp } from './app/install'
 import { isApplePlatform } from './platform/os'
 import { shellToken } from './platform/shellToken'
+
+// S1030 (BL-1075): the web font's file is asked for now; rows can still be first laid out in the system font when
+// the file is slow (app/fontPreload.ts)
+preloadFont()
 
 // The app's foundations (S0166): one error sink, one API layer, one bounded QueryClient, the notices (S0207); for the
 // shell (S0175) also the router and the theme (app/install.ts). The backend's origin is the page's own: the sidecar serves the

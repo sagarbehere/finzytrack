@@ -81,16 +81,24 @@ def implied_errors(scope: Scope) -> frozenset[str]:
 
 @dataclass(frozen=True, slots=True)
 class Caller:
-    """Who calls (shared-layer §2.1): the window, an outside agent over MCP, or the built-in assistant. `client` is the
-    client's own name, as claimed (never verified, T6); `conversation` the assistant's or agent's thread, if any."""
+    """Who calls (shared-layer §2.1): the window, an outside AI app over MCP, or the built-in assistant;
+    `conversation` the assistant's or app's thread, if any. An AI app is its key (S1006, K1c): `key` the id of the key
+    the list admitted at the MCP route (`app.api.mcp_route`; the dispatcher checks it again, `check_caller`), `client`
+    the key's name at the call (chosen by the user; what the app calls itself is only its "last seen as"). Identity is
+    `same` (`PlanCaller.same`), never the name."""
 
     kind: CallerKind
     client: str | None = None
     conversation: str | None = None
+    key: str | None = None
 
     def as_plan(self) -> PlanCaller:
         """The caller as a plan and the activity trail keep it (S0238)."""
-        return PlanCaller(self.kind, self.client, self.conversation)
+        return PlanCaller(self.kind, self.client, self.conversation, self.key)
+
+    def same(self, other: Caller) -> bool:
+        """Whether `other` is this very caller (`PlanCaller.same`)."""
+        return self.as_plan().same(other.as_plan())
 
 
 class NoInput(BaseModel, frozen=True, extra="forbid"):

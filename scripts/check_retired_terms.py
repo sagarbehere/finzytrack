@@ -241,16 +241,20 @@ ACTIVE: tuple[Term, ...] = (
     Term("R4 could not check", r"\bR4\b[^.\n]{0,80}\bcould not check\b"),
     Term("background save given another's ticket", r"\ba second one is (?:answered with )?the first one(?:'s ticket)?\b"),
     # S0069 round 1 (verifier V2, V3, V7): more of the same families, in words no "(to be built)" note uses
-    Term("R4 queued after a save", r"\bR4 (?:is )?queued\b|\bqueue the `r4`"),
+    # S1009: "queues R4" and the verb's other forms too, the bare term's own old line (below; verifier r1 V2)
+    Term("R4 queued after a save", r"\bR4 (?:is )?queued\b|\bqueue the `r4`|\bqueu(?:e|es|ed|eing|ing) R4\b"),
     Term("an empty file is another program's", r"\ban empty file (?:there )?is another program's\b"),
     Term("reconciliation job", r"\breconciliation job\b"),
     Term("WRITES_PAUSED says not saved", r"\bsaving is paused in this workspace, so finzytrack did not save your change\b"),
     # S0070 (ADR-0068 D1, BL-0178): the save does no Beancount load of its own and R4 is gone; a background rebuild
-    # with Beancount's own loader follows every landed save. R4 is matched as written (the model's own `R4_*` names
-    # are refused since S0072, below).
-    code("R4"),
+    # with Beancount's own loader follows every landed save (the model's own `R4_*` names are refused since S0072,
+    # below). The bare `R4` was refused too until S1009 (owner, 2026-12-17: "Drop the bare R4 term (Recommended)"):
+    # reviews and designs number their own issues and risks R4, so it needed an ALLOW line per citation; the old
+    # re-check's phrases stay refused one by one. Stated limit: a bare "R4" that means the re-check, in none of them,
+    # passes.
     code("r4_check"),
-    Term("`r4` job kind", r"`r4`"),
+    # the job kind as written, lowercase; a review's numbering written as code, `R4`, passes (S1009 verifier r1 V1)
+    Term("`r4` job kind", r"`r4`", case=True),
     Term("R4 module", r"\b(?:engine_jobs|ledger|protocol)[./]r4\b"),
     Term("R4 log event", r"\br4\.(?:differs|not_compared)\b"),
     code("R4_DIFFERS"),
@@ -315,6 +319,12 @@ ACTIVE: tuple[Term, ...] = (
     Term("the one rule", r"\bone rule\b(?! format)"),
     code("endable_by_another"),
     Term("quit notes", r"\bquit[ -]notes?\b|\bnext-start notes?\b"),
+    # S1016 (broad review A-7, R-3): a REAL sum is approximate at every size (`10.10 + 20.20 + 0.10 + 0.20` does not
+    # give `30.6`), so it is never the documented way to total amounts, and REAL is never called exact up
+    # to 15 digits. Exact totals come from the exact columns or the operations that add exactly (mirror README "Exact
+    # numbers"); naming a REAL sum, as a v0.3 inventory or a stated limit does, passes.
+    Term("float sum as the way to total", r"\baggregate (?:amounts |them )?with `?SUM\(CAST\("),
+    Term("REAL approximate only past 15 digits", r"\bapproximate (?:only )?beyond about 15 significant digits\b"),
 )
 
 # TODO(BL-0109): the engine-jobs slice removes the per-request time limits (spec §5.5); it moves these into ACTIVE
@@ -345,8 +355,6 @@ ALLOW: tuple[Allow, ...] = (
           "the redirect from the spec's old name (owner, 2026-10-27)"),
     Allow("design/specs/roadmap.md", "Share workspace or mode", "v0.4 has no Share mode (ADR-0062)",
           "the dogfood rule R5 tells the owner that Share mode does not exist"),
-    Allow("design/specs/roadmap.md", "R4", "- **R4. Beancount's own result after each write**",
-          "the dogfood rules' own number R4 (R1 to R6), not the removed re-check; the rule describes the rebuild"),
     Allow("design/ARCHITECTURE.md", "Share workspace or mode",
           "the design grew (parallel engines, Share workspaces, shared files between workspaces)",
           "§0's own history sentence, which introduces the Abandoned paragraph"),

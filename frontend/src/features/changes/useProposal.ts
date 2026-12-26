@@ -210,7 +210,8 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource | U
             ? {}
             : {
                 action: {
-                  label: 'Open in Activity',
+                  // the change's own page when the answer named it (S1027, UX-4), else the list
+                  label: outcome.changeId === null ? 'Open in Activity' : 'Open the change',
                   run: () => {
                     void router.push(to)
                   },

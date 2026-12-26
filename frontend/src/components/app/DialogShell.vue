@@ -32,8 +32,9 @@ const props = defineProps<{
   dirty?: boolean
   /** The dialog is working (a save in flight): a close request is ignored. */
   busy?: boolean
-  /** The wider frame (the `?` list's). */
-  wide?: boolean
+  /** The wider frame (the `?` list's); `table`, wider still on a wide window, for a dialog around a table to read
+   * whole (the save and undo review, S1027: the UX red team's UX-7). */
+  wide?: boolean | 'table'
   /** Focus starts on the footer's last button (a dialog to read: its Close), not on the first focusable element
    * (S0207: the ledger errors, the owner's pick P1a). */
   startOnLast?: boolean
@@ -117,7 +118,7 @@ function setOpen(value: boolean): void {
   <Dialog :open="open" @update:open="setOpen">
     <DialogContent
       class="bg-card flex max-h-[calc(100dvh-2rem)] flex-col gap-4"
-      :class="props.wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'"
+      :class="props.wide === 'table' ? 'sm:max-w-3xl lg:max-w-5xl' : props.wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'"
       :aria-busy="props.busy ? 'true' : undefined"
       v-bind="props.description ? {} : NO_DESCRIPTION"
       @interact-outside="keepOpenForToasts"

@@ -132,7 +132,7 @@ describe('the matcher (ADR-0075 decision 3; conventions §5)', () => {
   })
   it('without ⌘ or ⌥ a printable key carries its own Shift; a named key’s Shift is exact, Space’s too', () => {
     expect(pressIs(KEYS.shell.help, press('?', { shift: true }), true)).toBe(true)
-    expect(pressIs(KEYS.table.filter, press('/', { shift: true }), true)).toBe(true) // Shift+7 on German
+    expect(pressIs(KEYS.table.expand_siblings, press('*', { shift: true }), true)).toBe(true) // Shift+8 on US
     expect(pressIs(KEYS.table.select, press(' ', { shift: true }), true)).toBe(false)
     expect(pressIs(KEYS.table.down, press('ArrowDown', { shift: true }), true)).toBe(false)
     expect(pressIs(KEYS.table.extend_down, press('ArrowDown', { shift: true }), true)).toBe(true)
@@ -140,7 +140,7 @@ describe('the matcher (ADR-0075 decision 3; conventions §5)', () => {
   })
   it('actionFor gives the first action the press is, and chordIndex which of an action’s chords', () => {
     const choices = KEYS.switch.choice
-    expect(actionFor(press('.'), [KEYS.table.filter, KEYS.table.menu], true)).toBe(KEYS.table.menu)
+    expect(actionFor(press('f', { meta: true }), [KEYS.table.filter, KEYS.table.menu], true)).toBe(KEYS.table.filter)
     expect(actionFor(press('F10', { shift: true }), [KEYS.table.filter, KEYS.table.menu], true)).toBe(KEYS.table.menu)
     expect(actionFor(press('x'), [KEYS.table.filter, KEYS.table.menu], true)).toBeNull()
     expect(chordIndex(choices, press('2'), true)).toBe(1)
@@ -162,7 +162,8 @@ describe('labels are written from the registry', () => {
     expect(keysText(KEYS.shell.search, false)).toBe('Ctrl+K')
     expect(keysText(KEYS.activity.next_not_reviewed, true)).toBe('⌥J')
     expect(keysText(KEYS.activity.next_not_reviewed, false)).toBe('Alt+J')
-    expect(keysText(KEYS.table.menu, true)).toBe('. ⇧F10')
+    expect(keysText(KEYS.table.menu, true)).toBe('⇧F10')
+    expect(keysText(KEYS.table.filter, false)).toBe('Ctrl+F')
     expect(keysText(KEYS.switch.choice, false)).toBe('1–4')
     expect(keysText(KEYS.review.confirm, true)).toBe('⌘↵')
     expect(keysText(KEYS.review.confirm, false)).toBe('Ctrl+Enter')
@@ -171,8 +172,8 @@ describe('labels are written from the registry', () => {
     expect(ariaKeys(KEYS.shell.go.dashboards, true)).toBe('Meta+1')
     expect(ariaKeys(KEYS.shell.go.settings, false)).toBe('Control+,')
     expect(ariaKeys(KEYS.change.looks_right, true)).toBe('Alt+R')
-    expect(ariaKeys(KEYS.table.filter, true)).toBe('/')
-    expect(ariaKeys(KEYS.table.menu, true)).toBe('. Shift+F10')
+    expect(ariaKeys(KEYS.table.filter, true)).toBe('Meta+F')
+    expect(ariaKeys(KEYS.table.menu, true)).toBe('Shift+F10')
     expect(ariaKeys(KEYS.switch.choice, true, 2)).toBe('3')
   })
   it('@regression-guard: the `?` list’s shell groups keep their words, keys and order', () => {
@@ -251,5 +252,16 @@ describe('must not pass (verifier V3): ⌘+letter by place on a Latin layout', (
   it('a non-Latin layout still matches by place (Cyrillic ⌘С is ⌘C, Greek ⌘Κ is ⌘K)', () => {
     expect(matchesChord({ key: 'c', mod: true }, mac('с', 'KeyC'), true)).toBe(true)
     expect(matchesChord({ key: 'k', mod: true }, mac('κ', 'KeyK'), true)).toBe(true)
+  })
+})
+
+// S1027 (the UX red team's UX-13; JA-24, conventions §5): the keys the design names. Must not pass: `/` or `.` still an
+// action of the registry (they would still work and still show in the `?` list).
+describe('S1027: the retired `/` and `.`', () => {
+  it('the filter bar is ⌘F and the row menu Shift+F10 only', () => {
+    expect(KEYS.table.filter.chords).toEqual([{ key: 'f', mod: true }])
+    expect(KEYS.table.menu.chords).toEqual([{ key: 'F10', shift: true }])
+    expect(actionFor(press('/'), [KEYS.table.filter, KEYS.table.menu], true)).toBeNull()
+    expect(actionFor(press('.'), [KEYS.table.filter, KEYS.table.menu], true)).toBeNull()
   })
 })

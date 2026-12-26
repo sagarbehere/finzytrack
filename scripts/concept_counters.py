@@ -13,17 +13,17 @@ that home per side. The check fails when:
   module, read flow-insensitively, or a constant imported from a module of ours: `from m import X`, `m.X`,
   relative imports), and an f-string's literal parts, a `+` of texts, the left of `%` and the receiver of
   `.format(...)` are read through. The shapes:
-  - `account-grammar` (`ledger.grammar.parse_account`, Beancount's parser): a regex (the pattern given to `re` or
+  - `account-grammar` (`kernel.grammar.parse_account`, Beancount's parser): a regex (the pattern given to `re` or
     `regex`, or any call's `pattern=`/`regex=` argument; `(?i)`, `re.I` and `re.IGNORECASE` make `a-z` count as
     upper case) that holds a `:` beside an upper-case class (`[A-Z`, `\\p{Lu}`, `\\p{L`, `[:upper:]`) or a root
     name; an account name taken apart or put together by hand (`split`, `rsplit`, `partition`, `rpartition`,
     `count`, `index`, `find`, `rfind` given `":"` as any argument or as `sep=`, `":".join`, `re.split(":", …)`);
     a parent tested by hand (`startswith`/`endswith` of a text ending in `:`); `.isupper()` or `.istitle()`.
-  - `currency-grammar` (`ledger.grammar.parse_currency`): a regex made only of upper-case classes (no `a-z`),
+  - `currency-grammar` (`kernel.grammar.parse_currency`): a regex made only of upper-case classes (no `a-z`),
     quantifiers, groups, alternation, anchors and the marks Beancount allows (`'._-`); `c == c.upper()`.
-  - `account-roots` (`ledger.grammar.account_roots`, from the `name_*` options): the text of a root option
+  - `account-roots` (`kernel.grammar.account_roots`, from the `name_*` options): the text of a root option
     (`"name_assets"` and the others), or one built from its kind (`f"name_{k}"`, `"name_" + k`).
-  - `account-kinds` (`mirror.core.rows.kinds`, the mirror's canonical kind; ADR-0024): a default root name
+  - `account-kinds` (`kernel.values.kinds`, the mirror's canonical kind; ADR-0024): a default root name
     (`"Assets"`, …, or `"Assets:"`, written or through a name) compared, matched in a `case`, given to
     `startswith`/`endswith`/`removeprefix`; a root name listed in a tuple, list or set, a key or a value of a dict
     literal, a member of an `Enum`, or in a regex.
@@ -36,7 +36,7 @@ that home per side. The check fails when:
     (or `.as_tuple()[2]`) or `.adjusted()` used directly in arithmetic or given to `scaleb`/`pow`; the text of a
     tolerance option (`"inferred_tolerance_default"`, `"inferred_tolerance_multiplier"`,
     `"infer_tolerance_from_cost"`).
-  - `balance-check` (`ledger.grammar.transaction_balance`, `balance_assertion`): an ordering comparison (`<`, `<=`,
+  - `balance-check` (`kernel.grammar.transaction_balance`, `balance_assertion`): an ordering comparison (`<`, `<=`,
     `>`, `>=`) of a value holding `abs(x)` or `x.copy_abs()` (`max(abs(r) …) <= t`, or a local name bound to such a
     value), of a name or field called `tol`, `eps`, `epsilon` or `*toleran*`, or of a fraction (a float or
     `Decimal("0.005")` strictly between -1 and 1 and not 0, written there or bound to a module constant);
@@ -51,9 +51,14 @@ that home per side. The check fails when:
     (`\\d+\\.\\d`, `[0-9]+[.][0-9]`, `[0-9]*\\.?[0-9]+`), or a class holding digits and `.` with `,` or no letter
     (`[0-9.]`); grouping removed by hand (`.replace(",", …)`, `re.sub(",", …)`, `.translate` or `maketrans` with
     `","`); `locale.atof`, `atoi`, `delocalize`, `localeconv`.
-  - `number-format` (`mirror.core.rows.number`, the mirror's plain notation): `format(x, spec)`; an f-string
+  - `number-format` (`kernel.values.number`, the mirror's plain notation): `format(x, spec)`; an f-string
     holding an amount (`x.amount`, `x.units`, `x.weight`, or the `.number` of one of them, of `x.price` or
     `x.cost`).
+  - `transaction-text` (`ledger.core.txn_build.text_of`, the engine's one transaction builder; S1021, broad review
+    R-19): one function that calls `.isoformat()` and a function named `quoted` (a date and a Beancount string, a
+    transaction's first line); an f-string whose text after an `.isoformat()` value holds a `"` before its line ends
+    (a dated line with a quoted string); an f-string that starts with two spaces and holds an `.account` (a posting
+    line).
 - a shape outside its home is not a reviewed site (`REVIEWED`: module, function, concept and the shape's text,
   with the reason; another shape in the same function is not covered), or a reviewed site no longer holds its
   shape (stale; default-deny both ways).
@@ -77,7 +82,8 @@ object (`Inventory.add_amount` then `is_empty()`) is not followed. A pattern bui
 constants; a regex method reached through an alias of a compiled pattern's method; a function passed as a value
 (`map(abs, xs)`); a sum of plain numbers with no posting field (`sum(nums, Decimal(0)) == 0`); a scale read
 through `str(n)`'s text; a comparison spelled through `compare()`; a name's characters tested with `isalpha` or
-`len`. A file that does not parse fails closed.
+`len`; a transaction's text built with a date written another way (`strftime`, `str(date)`), a string quoted by
+hand, or a posting line joined from parts. A file that does not parse fails closed.
 Usage: python3 scripts/concept_counters.py [--root DIR]   (exit 0 = clean, 1 = not)
 """
 
@@ -113,33 +119,37 @@ class Concept:
 CONCEPTS: dict[str, Concept] = {
     "account-grammar": Concept(
         "whether a text is an account name, and its parts (Beancount's parser)",
-        {"engine": "ledger_engine.ledger.grammar"},
+        {"engine": "ledger_engine.kernel.grammar"},
     ),
     "currency-grammar": Concept(
-        "whether a text is a commodity code (Beancount's parser)", {"engine": "ledger_engine.ledger.grammar"}
+        "whether a text is a commodity code (Beancount's parser)", {"engine": "ledger_engine.kernel.grammar"}
     ),
     "account-roots": Concept(
-        "the five root names, from the ledger's `name_*` options", {"engine": "ledger_engine.ledger.grammar"}
+        "the five root names, from the ledger's `name_*` options", {"engine": "ledger_engine.kernel.grammar"}
     ),
     "account-kinds": Concept(
         "an account's canonical kind from its root (the mirror computes it; ADR-0024)",
-        {"engine": "ledger_engine.mirror.core.rows"},
+        {"engine": "ledger_engine.kernel.values"},
     ),
     "tolerance": Concept(
         "the tolerance Beancount infers or allows; in the main sidecar, a balance check's (`get_balance_tolerance`)",
         {"engine": "ledger_engine.ledger.beancount_port", "backend": "app.domain.tolerance"},
     ),
     "balance-check": Concept(
-        "whether a transaction balances or a balance assertion holds", {"engine": "ledger_engine.ledger.grammar"}
+        "whether a transaction balances or a balance assertion holds", {"engine": "ledger_engine.kernel.grammar"}
     ),
     "number-parsing": Concept(
         "reading a number from ledger text (Beancount's lexer); in the frontend, the wire's Money grammar",
         {"engine": "ledger_engine.ledger.beancount_port", "frontend": "src/domain/money.ts"},
     ),
+    "transaction-text": Concept(
+        "the text of a new transaction: its first line and its posting lines (S1021, broad review R-19)",
+        {"engine": "ledger_engine.ledger.core.txn_build"},
+    ),
     "number-format": Concept(
         "writing a number as text (the mirror's plain notation); in the frontend, every number shown (ADR-0023)",
         {
-            "engine": "ledger_engine.mirror.core.rows",
+            "engine": "ledger_engine.kernel.values",
             "backend": "app.domain.money",
             "frontend": "src/domain/format.ts",
         },
@@ -163,6 +173,11 @@ EP23_COVERAGE: dict[str, tuple[tuple[str, ...], str]] = {
         (),
         "the sidecar's one so far is the list reads' text search, which leaves out Beancount's location and `__` "
         "keys in SQL (`app.mirror.listing._NOT_LOCATION`, S0231); a shared filter for screens is not built (BL-0250)",
+    ),
+    "transaction text writers": (
+        ("transaction-text",),
+        "the engine writes every new transaction's text in its one builder, `txn_build.text_of` (S1021, broad review "
+        "R-19: `txn.add` is an adapter over it); the demo generator's ledger text is a reviewed site until BL-0063",
     ),
     "LLM prompt loaders": ((), "not built (BL-0250)"),
     "tree builders": ((), "not built (BL-0250)"),
@@ -206,14 +221,28 @@ REVIEWED: dict[Site, str] = {
     ): "joins the app folder's `<device>:<inode>[:<birth>]` identity text for `--app-folder-id` (S0125), not an "
     "account name",
     Site(
-        "ledger_engine.ledger.core.txn_add",
-        "text_of",
-        "number-format",
-        "an amount written into text by hand (f-string)",
-    ): "writes the amount text the request gives, exactly as given (INV-06: never formatted from a number); "
-    "Beancount's lexer reads it back in `matches` (S0235)",
+        "ledger_engine.ledger.core.postings",
+        "Cost.text",
+        "transaction-text",
+        "a dated line with a Beancount string put together by hand",
+    ): "a posting's cost `{per # total CUR, date, \"label\"}`, its lot date and label (S1010), not a transaction's "
+    "first line; the builder's `text_of` writes it through `postings.Add` (S1021)",
+    Site(
+        "app.content.demo.ledger_text",
+        "transaction",
+        "transaction-text",
+        "a dated line with a quoted string written by hand (f-string)",
+    ): "the demo generator writes its synthetic ledger's transactions as text; it moves to the engine's builder with "
+    "BL-0063 (S1021)",
+    Site(
+        "app.content.demo.ledger_text",
+        "transaction",
+        "transaction-text",
+        "a posting line written by hand (f-string)",
+    ): "the demo generator's posting lines, with its own column widths; they move to the engine's builder with BL-0063 "
+    "(S1021)",
     Site("ledger_engine.protocol.messages", "<module>", "number-parsing", "a regex on written numbers"): (
-        "`Number` is the protocol schema's pattern of the mirror's plain notation (`rows.number`), which the engine "
+        "`Number` is the protocol schema's pattern of the mirror's plain notation (`values.number`), which the engine "
         "writes and the sidecar's decoder checks; no number is read from ledger text (S0235)"
     ),
     Site("ledger_engine.ledger.precision", "<module>", "number-parsing", "a regex on written numbers"): (
@@ -232,13 +261,6 @@ REVIEWED: dict[Site, str] = {
     Site("app.platform.errors.registry", "<module>", "currency-grammar", "a regex on commodity codes"): (
         "`CODE` is the shape of our error codes (`UPPER_SNAKE`), not of a commodity"
     ),
-    Site("ledger_engine.ledger.precision", "_part", "number-format", "a number written into text by hand (format)"): (
-        "the warning shows a number in the mirror's plain notation (`format(x, 'f')`, as `rows.number`); the "
-        "ledger package does not import the mirror's builders"
-    ),
-    Site(
-        "ledger_engine.ledger.precision", "filled_in", "number-format", "a number written into text by hand (format)"
-    ): "the warning's numbers, as in `_part`",
     Site(
         "app.accounts.checks",
         "pad_advice",
@@ -618,6 +640,7 @@ class _Scanner:
                     own = list(_own_nodes(child))
                     self.enter(own)
                     mags = {n for n, v in _bound(own) if _holds_magnitude(v)}
+                    self.txn_text(own, name)
                 self.magnitudes.append(mags)
                 self.visit(child, name)
                 self.scopes.pop()
@@ -627,6 +650,14 @@ class _Scanner:
                     self.posting_sum(child, function)
                 self.shape(child, function)
                 self.visit(child, function)
+
+    def txn_text(self, own: list[ast.AST], function: str) -> None:
+        """`transaction-text`: one function that writes a date (`.isoformat()`) and a Beancount string (a call of a
+        function named `quoted`)."""
+        dates = [n for n in own if isinstance(n, ast.Call) and _callee(n) == "isoformat"]
+        if dates and any(isinstance(n, ast.Call) and _callee(n) == "quoted" for n in own):
+            first = min(dates, key=lambda n: n.lineno)
+            self.say(first, function, "transaction-text", "a dated line with a Beancount string put together by hand")
 
     def is_regex_call(self, node: ast.Call) -> bool:
         func = node.func
@@ -690,6 +721,13 @@ class _Scanner:
         for v in node.values:
             if isinstance(v, ast.FormattedValue) and any(_amount_attr(n) for n in ast.walk(v.value)):
                 self.say(node, function, "number-format", "an amount written into text by hand (f-string)")
+        values = [v.value for v in node.values if isinstance(v, ast.FormattedValue)]
+        if '"' in _line_after_date(node):
+            self.say(node, function, "transaction-text", "a dated line with a quoted string written by hand (f-string)")
+        first = node.values[0] if node.values else None
+        indented = isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value.startswith("  ")
+        if indented and any(isinstance(v, ast.Attribute) and v.attr == "account" for v in values):
+            self.say(node, function, "transaction-text", "a posting line written by hand (f-string)")
 
     def call(self, node: ast.Call, function: str) -> None:  # noqa: C901 - one dispatch over call shapes
         func, name = node.func, _callee(node)
@@ -868,6 +906,20 @@ def _amount_attr(node: ast.AST) -> bool:
             "cost",
         )
     )
+
+
+def _line_after_date(node: ast.JoinedStr) -> str:
+    """An f-string's literal text after its first `.isoformat()` value, up to the line's end ("" when it has none)."""
+    out: list[str] | None = None
+    for v in node.values:
+        if out is None:
+            if isinstance(v, ast.FormattedValue) and isinstance(v.value, ast.Call) and _callee(v.value) == "isoformat":
+                out = []
+        elif isinstance(v, ast.Constant) and isinstance(v.value, str):
+            out.append(v.value)
+        else:
+            out.append(" ")
+    return "".join(out or []).split("\n", 1)[0]
 
 
 def _root_text(text: str) -> bool:

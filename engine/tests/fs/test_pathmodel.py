@@ -20,7 +20,7 @@ from hypothesis import strategies as st
 from ledger_engine.fs import pathmodel
 from ledger_engine.fs.pathmodel import POSIX, WINDOWS, FoldRule, MalformedPathError, fold, ordinal_upper
 from ledger_engine.fs.port import Resolved
-from ledger_engine.ledger.core import paths as core_paths
+from ledger_engine.kernel import paths as core_paths
 
 pytestmark = pytest.mark.inv("INV-32")
 

@@ -61,7 +61,7 @@ test.describe('[INV-33] [CAP-ACT-REVIEWED] a change’s page by the keyboard alo
     expect(seen.slice(0, 4)).toEqual([
       'Looks right',
       'Next not reviewed',
-      'Show transactions (2026-11-28 to 2026-11-30)',
+      'Show Transactions (2026-11-28 to 2026-11-30)',
       'Copy link',
     ])
     expect(seen).toContain('Liabilities:Card')

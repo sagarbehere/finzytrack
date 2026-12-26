@@ -19,7 +19,8 @@ write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job
     undecidable result in any step: INV-22) is `WRITE_REFUSED_CHECK_FAILED {step}`;
   - `stale` (the published generation is not the plan's baseline: none, another one, or not fresh) is
     `WORKSPACE_NOT_READY {WARMING}`: the caller plans again once a fresh generation is published (BL-0106). A
-    `not_fresh` answer whose generation has a stamp of this ledger carries it as a hint, and the job queues the
+    `not_fresh` answer whose generation has a stamp of this ledger carries it as a hint (or the plan's own
+    fingerprint, when the plan's load read a file that stamp does not name: S1016), and the job queues the
     workspace's background rebuild with it (`rebuild.rebuild_submitter`; S0118, BL-0255), so "wait a moment and try
     again" comes true once that rebuild has published, even after one that ended without publishing; a refused
     submit is logged and changes nothing. Every other `stale` answer queues none (S0118 round 1, red team RT-F1):
@@ -40,6 +41,11 @@ write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job
     ours, built from the trail's records, never the caller's input, so `VALIDATION_FAILED`'s words would blame the
     caller (`txn.add` keeps `VALIDATION_FAILED`). An answer carries `later` exactly when it is a `touched_later`
     refusal (`_holds_together`), so "undo it first" never names nothing;
+  - `txn.batch`'s target refusals (S1013, A-transactions TS6; only that producer makes them): `target_changed`,
+    `target_ambiguous` and `target_not_editable` are `TARGET_CHANGED`, `TARGET_AMBIGUOUS` and `TARGET_NOT_EDITABLE`
+    with no targets named (the engine's answer does not say which: `app.transactions.propose` names them when its own
+    check finds them first), `identity_key` is `IDENTITY_KEY` and `nothing_to_change` is `NOTHING_TO_CHANGE`;
+    `targets_unread` (rows that could not be read) stays `WRITE_REFUSED_CHECK_FAILED {plan}` (INV-22);
   - any other engine refusal, an answer that cannot be decoded or does not hold together: `INTERNAL`, never a plan.
 An engine death ends the job as any waited-for read's (§5.3: `ENGINE_STOPPED`, from the scheduler); a Cancel ends it
 with nothing to undo (§4).
@@ -73,6 +79,7 @@ from app.platform.errors import (
     ContractStepDetails,
     EncryptedFileDetails,
     ErrorCode,
+    TargetsDetails,
     UndoFileDetails,
     WorkspaceNotReadyDetails,
     WritesPausedDetails,
@@ -99,6 +106,18 @@ TOUCHED_LATER: Final = ("plan", "touched_later")
 CHANGED_OUTSIDE: Final = ("plan", "changed_outside")
 ORDER_UNKNOWN: Final = ("plan", "order_unknown")
 FILE_MISSING: Final = ("plan", "file_missing")
+BATCH: Final = "txn.batch"
+TARGET_CODES: Final[tuple[tuple[tuple[str, str], ErrorCode], ...]] = (
+    (("plan", "target_changed"), ErrorCode.TARGET_CHANGED),
+    (("plan", "target_ambiguous"), ErrorCode.TARGET_AMBIGUOUS),
+    (("plan", "target_not_editable"), ErrorCode.TARGET_NOT_EDITABLE),
+)
+"""`txn.batch`'s refusals of a target (S1013), told with no target named (the module's docstring)."""
+PLAIN_CODES: Final[tuple[tuple[tuple[str, str], ErrorCode], ...]] = (
+    (("plan", "identity_key"), ErrorCode.IDENTITY_KEY),
+    (("plan", "nothing_to_change"), ErrorCode.NOTHING_TO_CHANGE),
+)
+"""`txn.batch`'s refusals of the request that carry no details (S1013)."""
 HINTED: Final[frozenset[str]] = frozenset({"not_fresh"})
 """The `stale` reasons that may carry a hint and queue the rebuild (BL-0255, S0118 round 1): a generation of this
 ledger that no longer describes the disk; it carries one only when its stamp is this ledger's and can be read."""
@@ -214,6 +233,13 @@ def refusal_of(a: PreviewAnswer, mutator: str) -> NotPrepared:
         return _not_prepared(ErrorCode.UNDO_ORDER_UNKNOWN, UndoFileDetails(a.path))
     if mutator == UNDO and (step, reason) == BAD_REQUEST:
         return _not_prepared(ErrorCode.INTERNAL)
+    if mutator == BATCH:
+        for pair, code in TARGET_CODES:
+            if (step, reason) == pair:
+                return _not_prepared(code, TargetsDetails(()))
+        for pair, code in PLAIN_CODES:
+            if (step, reason) == pair:
+                return _not_prepared(code)
     if (step, reason) in ENCRYPTED:
         return _not_prepared(ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE, EncryptedFileDetails(a.path))
     if (step, reason) == BAD_REQUEST:

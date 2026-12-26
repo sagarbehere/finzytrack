@@ -1,10 +1,10 @@
 """Staged state's kernel rules: one owner, one bound per caller and family (`design/specs/shared-layer.md` §2.8;
 BL-0498 parts 1 and 2; A-import B.2 "One store, two families", JB-3; S0307).
 
-**A family** is one kind of staged state (`import`, `reconcile`) kept by the one session store
+**A family** is one kind of staged state (`import`, `reconcile`, `transactions-draft`) kept by the one session store
 (`app.platform.sessions`): its folder under `local/<key>/`, the count bound declared here, and its own statechart
-table (`Chart`), given by the slice that owns the family (Import's: `app.importing.core.session`). Every bound is
-declared once, in `BOUNDS`: a slice never states its own.
+table (`Chart`), given by the slice that owns the family (Import's: `app.importing.session_family`, its chart in
+`app.importing.core.session`). Every bound is declared once, in `BOUNDS`: a slice never states its own.
 
 **The owner** is the caller that made the session, the same `PlanCaller` (kind, claimed client, conversation) as a
 plan's proposer (S0286). **The count** is per family and per count key: the window counts as one, an AI caller per
@@ -22,7 +22,17 @@ from typing import Final
 
 from app.platform.plans import PlanCaller
 
-__all__ = ["BOUNDS", "Chart", "FamilyBound", "Row", "bound_for", "count_key"]
+__all__ = [
+    "BOUNDS",
+    "MAX_DRAFT_BYTES",
+    "SHRINK_HEADROOM",
+    "Chart",
+    "FamilyBound",
+    "Row",
+    "bound_for",
+    "bytes_bound",
+    "count_key",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,11 +43,24 @@ class FamilyBound:
     family: str
     window: int | None
     per_ai_client: int
+    max_bytes: int | None = None
+    """The most bytes one session's edit log may hold (None: no byte bound): a call whose line would pass it is refused
+    before anything is written, unless it only takes away (S1012; owner, 2026-12-18: "Fixed 64 MB cap is fine, go
+    ahead.")."""
 
+
+MAX_DRAFT_BYTES: Final = 64 * 1024 * 1024
+"""A Transactions draft's byte bound: fixed, not a setting (the owner's words above). Far above a window's draft (a
+5,000-step draft is a few MB); larger changes are one "all matching" step, not each transaction listed."""
+
+SHRINK_HEADROOM: Final = 1024 * 1024
+"""How far past its byte bound a call that only takes away may take a session's log: one request (the local API's
+1 MiB guard), so an undo at the bound works and a loop of such calls stops (S1012 verifier r2, F-R2-2)."""
 
 BOUNDS: Final = (
     FamilyBound("import", window=1, per_ai_client=4),  # shared-layer §2.8: the window one, an AI client four
     FamilyBound("reconcile", window=None, per_ai_client=4),  # §2.8 "The reconcile family": counted apart
+    FamilyBound("transactions-draft", window=1, per_ai_client=1, max_bytes=MAX_DRAFT_BYTES),  # §2.8 (S1012)
 )
 """Every stage family's bound, declared once (shared-layer §2.8; B-J12)."""
 
@@ -51,9 +74,19 @@ def bound_for(family: str, owner: PlanCaller) -> int | None:
     raise LookupError(msg)
 
 
+def bytes_bound(family: str) -> int | None:
+    """The most bytes one session of `family` may hold (`FamilyBound.max_bytes`)."""
+    for b in BOUNDS:
+        if b.family == family:
+            return b.max_bytes
+    msg = f"no bound is declared for the stage family {family!r}"
+    raise LookupError(msg)
+
+
 def count_key(owner: PlanCaller) -> tuple[str, str | None]:
-    """Whose count a session falls in: the window's, or an AI caller's kind and claimed client."""
-    return ("window", None) if owner.kind == "window" else (owner.kind, owner.client)
+    """Whose count a session falls in: the window's, or an AI caller's kind and key id (S1006: an AI app is its key,
+    whatever its name; the assistant and an owner written before keys have none, and share one count of their kind)."""
+    return ("window", None) if owner.kind == "window" else (owner.kind, owner.key)
 
 
 @dataclass(frozen=True, slots=True)

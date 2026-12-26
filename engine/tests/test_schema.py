@@ -14,7 +14,7 @@ from typing import Any, cast
 import pytest
 from jsonschema import Draft202012Validator
 
-from ledger_engine.ledger.core.ledger_set import decode
+from ledger_engine.kernel.ledger_set import decode
 from ledger_engine.protocol.messages import PROTOCOL_VERSION, model_stem
 from ledger_engine.protocol.schema import render
 from ledger_engine.protocol.server import Engine, serve

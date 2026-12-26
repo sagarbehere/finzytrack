@@ -1,5 +1,5 @@
 // The contract's schemas the rest of the app names (ADR-0038): only src/api reads api/generated (INV-12's layer map).
-import type { components } from './generated/openapi'
+import type { components, operations } from './generated/openapi'
 
 type Schemas = components['schemas']
 
@@ -39,6 +39,11 @@ export type NewAgentKey = Schemas['NewAgentKey']
 export type CreatedAgentKey = Schemas['CreatedAgentKey']
 /** A row of `GET /api/w/{ws}/ops/changes.list` (S0240, S0251; S0252: the Activity page): a change, or an outside row. */
 export type ActivityRow = Schemas['ActivityRow']
+/** A page of `changes.list` (S1015: the band reads one, and counts by its `total_changes`). */
+export type ActivityPageAnswer = Schemas['ActivityPage']
+/** `changes.list`'s query and `changes.mark_reviewed`'s body (S1015, C-5: Mark all's filters are their shared fields). */
+export type ChangesListQuery = NonNullable<operations['changes_list']['parameters']['query']>
+export type MarkReviewedBody = Schemas['MarkReviewed']
 export type ListedChange = Schemas['ListedChange']
 export type ChangeParty = Schemas['Party']
 export type OutsideChange = Schemas['OutsideChange']

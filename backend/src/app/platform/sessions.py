@@ -36,16 +36,20 @@ or the last line when its file is missing, before the revision check, so a retry
 twice and never refused as stale. **The call that ended a session** keeps its answer for a repeat after the folder is
 gone (`.ended/<session_id>.json`, the last `ENDED_KEPT` of the family), so a retried discard answers its first answer
 while another caller's id stays unknown (owner, 2026-12-12, F5: "Unknown (Recommended)"); any other call on an ended
-session is `Unknown`. **A create's repeat** is found in the sessions of the very caller (kind, client and
-conversation), never another thread's. **The revision** rises by one per applied call; a call naming another
-`expected_revision` is `Stale`.
+session is `Unknown`. **A create's repeat** is found in the sessions of the very caller (`PlanCaller.same`: kind, key
+and conversation, never the name, since S1006), never another thread's. **The revision** rises by one per applied
+call; a call naming another `expected_revision` is `Stale`. **The owner** is written as `[kind, client, conversation,
+key]`; one of three items (no key), written before S1006, still reads.
 **One writer** (J-D1): only the owner stages into or proposes from a session; another caller's id is `Unknown`, so
 its existence is not told. **The window may discard any session of the family** (`discard`; owner, 2026-12-12: the
 user may trash an AI's session even while it works, and the AI's next call fails, so it tells the user to start
 again; no take-over: "One rule, no take-over (Recommended)"). The window reads an AI caller's sessions (to name
 them in one line with Discard) and never edits them. After the window's discard every call of the AI on that session
 is `Unknown`, its repeats of earlier calls too: only the ending call (the window's) keeps its answer.
-**The count bound** (`app.platform.staged`): a create past the caller's bound is `Full`; nothing is evicted.
+**The count bound** (`app.platform.staged`): a create past the caller's bound is `Full`; nothing is evicted. **The
+byte bound** (a family's `max_bytes`, S1012): a call whose line would take the log past it is `TooLarge`, nothing
+written; a call that only takes away (`Step.grows` false) may pass it by `SHRINK_HEADROOM` only (one request: an undo
+at the bound works, a loop of such calls stops; verifier r2, F-R2-2); an end or a plain event is never refused by size.
 **The statechart** is the family's table: an event with no row from the session's state is `NotNow`; a state the
 table calls an end removes the session's folder (a create's sweep finishes a removal that failed, RT-10); a `held`
 state refuses a discard, the window's included (its save's outcome would lose its session).
@@ -69,7 +73,13 @@ turn. Reads (`view`, `views`, `page`) take no turn: a read compares the snapshot
 when a write changed it meanwhile, so it never sees a session half written nor calls it damaged for that (RT-5, F6,
 RT-6). The store itself takes no lock. A create's sweep removes the folders of ended sessions without their turn: no
 call writes an ended session.
-**No deletion by age** (D9): a session ends only by its statechart (committed, discarded).
+**No deletion by age** (D9): a session ends only by its statechart (committed, discarded), unless its family names an
+`idle` time: then a create of an AI caller releases that caller's count's sessions untouched for that long before it
+counts (S1012: the Transactions draft family, the plan store's TTL; never the window's, never another count's).
+
+**A family with no sources** (S1012, the Transactions draft) keeps its whole state in its edit lines: `edits` reads the
+owner's whole log in revision order (O(lines); nothing is folded away, so a line missing from the log is damage), and
+`answer_of` reads one applied request's first answer in O(1).
 """
 
 from __future__ import annotations
@@ -80,19 +90,21 @@ import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from typing import Any, BinaryIO, Final
 
 from app.platform.adapters import session_files as files
+from app.platform.agent_keys import ID_PATTERN
 from app.platform.plans import PlanCaller
-from app.platform.staged import Chart, bound_for, count_key
+from app.platform.staged import SHRINK_HEADROOM, Chart, bound_for, bytes_bound, count_key
 
 __all__ = [
     "Answered",
     "Damaged",
+    "Edit",
     "Family",
     "Full",
     "NewSource",
@@ -103,6 +115,7 @@ __all__ = [
     "Stale",
     "Step",
     "StoppedWrite",
+    "TooLarge",
     "Unknown",
     "Unreadable",
     "View",
@@ -167,6 +180,9 @@ class Family:
     folder: str
     chart: Chart
     fold: Callable[[dict[str, Any], Any], dict[str, Any]]
+    idle: timedelta | None = None
+    """How long an AI caller's session may go untouched before a create of the same count releases it (S1012: the
+    Transactions draft's "Release", the plan store's TTL); None: never by age (Import's D9). The window's never are."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +238,9 @@ class Step:
     source: NewSource | None = None
     plan_id: str | None = _KEEP
     body: str = ""
+    grows: bool = True
+    """Whether the call adds to what the session holds; one that only takes away (a draft's remove) may pass the
+    family's byte bound by `SHRINK_HEADROOM` only (S1012)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,11 +289,26 @@ class Damaged:
 
 
 @dataclass(frozen=True, slots=True)
+class TooLarge:
+    """The call's line would take the session's log past the family's byte bound: nothing was written (S1012)."""
+
+    bound: int
+
+
+class _OverBound(Exception):
+    def __init__(self, bound: int) -> None:
+        super().__init__(bound)
+        self.bound = bound
+
+
+@dataclass(frozen=True, slots=True)
 class StoppedWrite:
     """The caller's stop came while the source was written: nothing was applied."""
 
 
-type Outcome = Answered | Reused | Unknown | Stale | NotNow | Full | StoppedWrite
+type Outcome = Answered | Reused | Unknown | Stale | NotNow | Full | StoppedWrite | TooLarge
+type Edit = tuple[int, str, Any]
+"""One edit of a session's log: the revision of its line, its target and its ops."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,16 +332,21 @@ def _earlier_of(raw: Mapping[str, Any]) -> _Earlier:
 
 
 def _owner_json(owner: PlanCaller) -> list[str | None]:
-    return [owner.kind, owner.client, owner.conversation]
+    return [owner.kind, owner.client, owner.conversation, owner.key]
 
 
 def _owner(raw: Any) -> PlanCaller:
-    if not (isinstance(raw, list) and len(raw) == 3 and raw[0] in ("window", "agent", "assistant")):  # pyright: ignore[reportUnknownArgumentType]
+    """An owner as written: `[kind, client, conversation, key]` (S1006), or the three items every session written
+    before it holds (no key: INV-21 as the K1c dispatch asks it). A key is an AI app's id (`agent` only)."""
+    if not (isinstance(raw, list) and len(raw) in (3, 4) and raw[0] in ("window", "agent", "assistant")):  # pyright: ignore[reportUnknownArgumentType]
         raise Unreadable
-    kind, client, conversation = raw  # pyright: ignore[reportUnknownVariableType]
+    kind, client, conversation = raw[:3]  # pyright: ignore[reportUnknownVariableType]
+    key = raw[3] if len(raw) == 4 else None  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
     if not all(v is None or isinstance(v, str) for v in (client, conversation)):  # pyright: ignore[reportUnknownVariableType]
         raise Unreadable
-    return PlanCaller(kind, client, conversation)  # pyright: ignore[reportUnknownArgumentType]
+    if key is not None and not (kind == "agent" and isinstance(key, str) and ID_PATTERN.fullmatch(key)):
+        raise Unreadable
+    return PlanCaller(kind, client, conversation, key)  # pyright: ignore[reportUnknownArgumentType]
 
 
 def _dumps(value: Any) -> bytes:
@@ -441,6 +480,75 @@ class SessionStore:
             return True
         return False
 
+    def read_edits[T](
+        self, owner: PlanCaller, session_id: str, read: Callable[[View, Callable[[], Iterator[Edit]]], T]
+    ) -> tuple[View, T] | Unknown:
+        """`read` over the whole edit log of `owner`'s session (S1012: a family with no sources, the Transactions draft,
+        keeps its state in its lines). `read` gets the session's view and `log`: each call of `log` streams the edits
+        again, in revision order, `(revision, target, ops)` per edit, one line held at a time (S1012 RT-3/F2: a page of
+        a large draft costs memory for the page, never for the log). Only the owner reads it (`PlanCaller.same`);
+        another caller, an ended session and a missing one are `Unknown`. A damaged session raises `Unreadable` to the
+        window and is `Unknown` to an AI caller, as `view`: so does a log `read` streams to its end whose lines are not
+        1 to the revision, once each and in order, when nothing was folded away (a line lost from the middle would be a
+        lost call). Settled against a write meanwhile: `read` may run again, so it must have no effect of its own."""
+        if not valid_id(session_id):
+            return Unknown()
+        try:
+            return self._settled(session_id, partial(self._read_edits, owner, session_id, read))
+        except Unreadable:
+            if owner.kind == "window":
+                raise
+            return Unknown()
+
+    def edits(self, owner: PlanCaller, session_id: str) -> tuple[View, list[Edit]] | Unknown:
+        """The whole edit log of `owner`'s session as a list (`read_edits`, every edit held: O(log) memory)."""
+        return self.read_edits(owner, session_id, lambda _v, log: list(log()))
+
+    def _read_edits[T](
+        self, owner: PlanCaller, session_id: str, read: Callable[[View, Callable[[], Iterator[Edit]]], T]
+    ) -> tuple[View, T] | Unknown:
+        loaded = self._load(session_id)
+        if loaded is None or loaded.ended or not loaded.view.owner.same(owner):
+            return Unknown()
+        v = loaded.view
+        whole = not v.sources and v.folded_through == 0
+        path = self._root / session_id / EDITS
+        return v, read(v, partial(_streamed, path, v.revision if whole else None))
+
+    def last_edits(self, owner: PlanCaller, session_id: str) -> tuple[View, list[tuple[str, Any]]] | Unknown:
+        """`owner`'s open session and the edits of its last applied line (O(1): the tail the store reads anyway; S1012:
+        a draft refuses a stage after a line it cannot read, RT-4/F7, F8). Unknown and `Unreadable` as `read_edits`.
+        Taken inside the session's turn, so it agrees with the call that follows."""
+        if not valid_id(session_id):
+            return Unknown()
+        try:
+            loaded = self._read(session_id)
+        except Unreadable:
+            if owner.kind == "window":
+                raise
+            return Unknown()
+        if loaded is None or loaded.ended or not loaded.view.owner.same(owner):
+            return Unknown()
+        try:
+            return loaded.view, ([] if loaded.last is None else _edits_of(loaded.last))
+        except Unreadable:
+            if owner.kind == "window":
+                raise
+            return Unknown()
+
+    def answer_of(self, owner: PlanCaller, session_id: str, request_id: str) -> Any | None:
+        """The first answer of `request_id` in `owner`'s open session (its answer file, or the last line when a crash
+        lost that file); None when the session applied no such request, is not `owner`'s or is not open (S1012: a
+        draft's remove names steps by the stage call that added them). `Unreadable` when the session does not read.
+        Taken inside the session's turn, so it agrees with the call that follows."""
+        if not (valid_id(session_id) and valid_id(request_id)):
+            return None
+        loaded = self._read(session_id)
+        if loaded is None or loaded.ended or not loaded.view.owner.same(owner):
+            return None
+        earlier = self._repeat(session_id, request_id, loaded)
+        return None if earlier is None else earlier.answer
+
     def page(self, viewer: PlanCaller, session_id: str, source_id: str, start: int, count: int) -> list[dict[str, Any]]:
         """Drafts `start` to `start + count` of a source, each with its edits folded in (O(page + e))."""
         if not valid_id(session_id):
@@ -549,10 +657,11 @@ class SessionStore:
                 self._finish_end(got)  # RT-10: an ended session whose removal failed
         open_ = [got.view for got in scanned if isinstance(got, _Loaded) and not got.ended]
         for v in open_:
-            if v.owner == owner:  # the very caller: another thread's request ids are its own (F10(c))
+            if v.owner.same(owner):  # the very caller: another thread's request ids are its own (F10(c))
                 earlier = self._answer(v.session_id, request_id)
                 if earlier is not None:
                     return earlier.outcome(step, v)
+        open_ = self._release_idle(open_)
         bound = bound_for(self._family.name, owner)
         if bound is not None and len([v for v in open_ if count_key(v.owner) == count_key(owner)]) >= bound:
             return Full(bound)
@@ -581,6 +690,8 @@ class SessionStore:
             files.publish_folder(self._root, session_id, fill, prefix)
         except files.Stopped:
             return StoppedWrite()
+        except _OverBound as e:
+            return TooLarge(e.bound)
         except files.NotDurable:
             pass  # the folder is in place: the session is made
         return result[0]
@@ -626,7 +737,7 @@ class SessionStore:
             if loaded is None or loaded.ended:
                 return self._after_end(owner, session_id, request_id, step, loaded)
             v = loaded.view
-            if v.owner != owner and not anyones:
+            if not v.owner.same(owner) and not anyones:
                 return Unknown()
             earlier = self._repeat(session_id, request_id, loaded)
             if earlier is not None:
@@ -641,12 +752,14 @@ class SessionStore:
         to = self._family.chart.to(v.state, step.event)
         if to is None:
             return NotNow(v.state, v.state in self._family.chart.held)
-        if to not in self._family.chart.ends and v.owner != owner:
+        if to not in self._family.chart.ends and not v.owner.same(owner):
             raise BadCall(BAD_CALL)  # another caller's session is only ever ended (discarded) by the window
         try:
-            done, clean = self._apply(folder, v, request_id, step, to, stop, by=owner if v.owner != owner else None)
+            done, clean = self._apply(folder, v, request_id, step, to, stop, by=None if v.owner.same(owner) else owner)
         except files.Stopped:
             return StoppedWrite()
+        except _OverBound as e:
+            return TooLarge(e.bound)
         # After the commit point nothing turns the applied call's answer into a failure: the end's removal and the
         # fold are best effort; a fold waits for a call whose answer file and snapshot are both in place (`clean`), so
         # it never drops the line a missing answer file is read from
@@ -655,6 +768,62 @@ class SessionStore:
         elif clean and done.view is not None:
             self._maybe_fold(folder, done.view)
         return done
+
+    def _release_idle(self, open_: list[View]) -> list[View]:
+        """The family's idle release before a create counts (`Family.idle`): every AI caller's session untouched for
+        `idle` or longer (by this store's clock; a clock set back releases nothing) is removed, whoever creates, so a
+        conversation that left its draft never blocks its app's others and a draft of a key the user deleted does not
+        stay (S1012 RT-5/F6). Never the window's. Best effort: a session that cannot be removed stays and counts.
+
+        **A call that lands meanwhile** (S1012 RT-2/F1): the release takes the creation turn, not the released
+        session's, so a late call of that session may be applied between this create's scan and the release. The folder
+        is first renamed out of the listing under a name a create's sweep puts back rather than removes (`files.
+        hide_folder`, F-R2-3); its last line is then read again there, and when the session moved since the scan
+        (another revision, or a torn line written within the idle time: one being written, F-R2-4), it is renamed back
+        and counts. **Stated limit:** an append
+        already under way on an open file at the rename, whose bytes land after that read, is lost with the folder after
+        its call was answered "staged"; its owner's next call is `Unknown`, as after any release."""
+        idle = self._family.idle
+        if idle is None:
+            return open_
+        now = self._now()
+        kept: list[View] = []
+        for v in open_:
+            if v.owner.kind != "window" and _idle_for(v, now, idle) and self._released(v):
+                continue
+            kept.append(v)
+        return kept
+
+    def _released(self, v: View) -> bool:
+        """`v`'s session removed unless it moved since `v` was read (`_release_idle`); whether it went."""
+        try:
+            held = files.hide_folder(self._root, v.session_id)
+        except OSError:
+            return False  # it stays, and counts
+        try:
+            _ahead, last, torn = _tail(held / EDITS, v.revision)
+            moved = (last.r if last is not None else 0) != v.revision or (
+                torn is not None and self._written_lately(held / EDITS)
+            )
+        except (OSError, Unreadable):
+            moved = True  # what cannot be read again is kept as it was
+        if moved:
+            try:
+                files.unhide_folder(self._root, v.session_id, held)
+            except OSError:
+                return False  # a create's sweep put it back meanwhile (`files.sweep`): it stays
+            return False
+        return files.remove_hidden(held)
+
+    def _written_lately(self, path: Path) -> bool:
+        """Whether the file was written within the family's idle time (a torn last line then is a line being written;
+        an older one is a crash's leftover, which keeps no session from its release: verifier r2, F-R2-4)."""
+        idle = self._family.idle
+        try:
+            written = files.modified_at(path)
+        except OSError:
+            return True
+        return idle is None or self._now().timestamp() - written < idle.total_seconds()
 
     # -- inside -----------------------------------------------------------------------------------------------------
 
@@ -707,8 +876,14 @@ class SessionStore:
         line["a"] = answer  # in the line, so a crash before its answer file is repaired with this very answer
         line["h"] = step.body  # and its request's digest, so a reused request id is told apart (RT2-3)
         committed = False
+        data = _dumps(line) + b"\n"
         try:
-            files.append(folder / EDITS, _dumps(line) + b"\n")  # the commit point
+            limit = bytes_bound(self._family.name)
+            writes = bool(step.edits) or step.source is not None  # an end or a plain event is never refused by size
+            ceiling = None if limit is None else limit if step.grows else limit + SHRINK_HEADROOM
+            if ceiling is not None and writes and files.size(folder / EDITS) + len(data) > ceiling:
+                raise _OverBound(limit or 0)  # before the commit point: nothing of the call is written
+            files.append(folder / EDITS, data)  # the commit point
             committed = True
         except files.NotDurable:
             committed = True  # the line is in place: applied
@@ -875,13 +1050,13 @@ class SessionStore:
         if loaded is not None:  # ended, its folder still here
             last = loaded.last
             self._finish_end(loaded)
-            if last is not None and _ender(loaded.view, last) == owner and last.q == request_id and "a" in last.raw:
+            if last is not None and _ender(loaded.view, last).same(owner) and last.q == request_id and "a" in last.raw:
                 return _earlier_of(last.raw).outcome(step, None)
             return Unknown()
         try:
             data = files.read(self._root / ENDED / f"{session_id}.json")
             raw = _loads(data) if data is not None else None
-            if isinstance(raw, dict) and _owner(raw.get("owner")) == owner and raw.get("q") == request_id:  # pyright: ignore[reportUnknownMemberType]
+            if isinstance(raw, dict) and _owner(raw.get("owner")).same(owner) and raw.get("q") == request_id:  # pyright: ignore[reportUnknownMemberType]
                 return _earlier_of(raw).outcome(step, None)  # pyright: ignore[reportUnknownArgumentType]
         except (OSError, Unreadable):
             pass  # a kept answer that does not read answers nothing
@@ -985,12 +1160,47 @@ def _ender(v: View, last: _Line) -> PlanCaller:
 
 def _prefix(owner: PlanCaller) -> str:
     """A file-name-safe name of the owner's count (its creates are serialized by its creation turn)."""
-    kind, client = count_key(owner)
-    return f"{kind}-{hashlib.sha256((client or '').encode()).hexdigest()[:16]}"
+    kind, who = count_key(owner)
+    return f"{kind}-{hashlib.sha256((who or '').encode()).hexdigest()[:16]}"
+
+
+def _streamed(path: Path, revision: int | None) -> Iterator[Edit]:
+    """The edits of the log at `path`, streamed through one open file, a torn last line left out. Revisions rise
+    strictly (RT-12); with `revision` (nothing folded away) they are 1 to `revision` exactly, checked as the stream
+    reaches its end (`Unreadable` otherwise), and the stream stops there: a line past it is a later call's, written
+    after the snapshot the read began with, never damage (S1012 verifier r2, F-R2-1: a read that overlaps a stage)."""
+    try:
+        with files.opened(path) as f:
+            previous = 0
+            for text in f if f is not None else ():
+                if revision is not None and previous == revision:
+                    break  # a later call's line: not this read's
+                if not text.endswith(b"\n"):
+                    break  # a torn last line was never applied
+                line = _line(text)
+                if line.r <= previous or (revision is not None and line.r != previous + 1):
+                    raise Unreadable  # a repeat, a step back or a gap: not as the store writes them
+                previous = line.r
+                for target, ops in _edits_of(line):
+                    yield line.r, target, ops
+            if revision is not None and previous != revision:
+                raise Unreadable  # a line the snapshot names is missing
+    except files.NotRegular as e:
+        raise Unreadable from e
+
+
+def _idle_for(v: View, now: datetime, idle: timedelta) -> bool:
+    """Whether the session was last touched `idle` or longer before `now` (its time as written; one that does not read
+    as a time, or lies ahead of `now`, is not idle)."""
+    try:
+        touched = datetime.fromisoformat(v.touched)
+        return now - touched >= idle
+    except (ValueError, TypeError):
+        return False
 
 
 def _may_read(viewer: PlanCaller, owner: PlanCaller) -> bool:
-    return viewer == owner or (viewer.kind == "window" and owner.kind != "window")
+    return viewer.same(owner) or (viewer.kind == "window" and owner.kind != "window")
 
 
 def _write_source(folder: Path, source: NewSource, stop: Callable[[], bool], gen: int = 0) -> Source:

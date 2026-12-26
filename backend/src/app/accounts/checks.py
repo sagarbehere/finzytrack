@@ -116,7 +116,7 @@ MUTATOR: Final = "balance.add"
 MAX_AMOUNTS: Final = 100
 """The most commodities one check names, as the engine's `balance_add.MAX_AMOUNTS` (a bound on the request)."""
 MAX_NAME: Final = 200
-"""The longest account or commodity, as the engine's `txn_add.NAME`."""
+"""The longest account or commodity, as the engine's `balance_add.NAME`."""
 MAX_TEXT: Final = 1000
 
 

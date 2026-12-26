@@ -18,6 +18,7 @@ import { defineComponent, h, nextTick, ref, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 
 import {
+  agentKey,
   createActivityServer,
   type ActivityServer,
   type ActivityServerOptions,
@@ -181,6 +182,7 @@ const applies = (s: ActivityServer) => calls(s, 'changes.apply').map((r) => r.bo
 const toasts = () => toastEntries.value.map((t) => [t.title, t.body ?? ''].join(' ').trim())
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
 const dialogText = () => (dialog()?.textContent ?? '').replace(/\s+/g, ' ')
+const dialogTitle = () => dialog()?.querySelector('h2')?.textContent.trim() ?? null
 const alertText = () => (document.querySelector('[role="alertdialog"]')?.textContent ?? '').replace(/\s+/g, ' ')
 const key = async (init: KeyboardEventInit) => {
   const target = document.activeElement ?? document.body
@@ -202,7 +204,7 @@ const altZ = async (w: VueWrapper) => {
 const menuItem = (label: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent.trim().startsWith(label))
 const openMenu = async (w: VueWrapper) => {
-  await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '.' })
+  await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'F10', shiftKey: true })
   await settle()
 }
 
@@ -271,6 +273,9 @@ describe('[CAP-DATA-UNDO] [INV-33] the Undo preview, when the undo adds a warnin
     expect(t).toContain('Undo preview')
     expect(t).toContain('Undo “Add 3 transactions dated 2026-11-28 to 2026-11-30.” (Claude Desktop (agent), ')
     expect(t).toContain('This undo breaks a balance that matched your statement.')
+    // S1027 (UX-15): the strip says it once (its heading left out under the why-line) and never "save"
+    expect(t).not.toContain('This save breaks')
+    expect(t).not.toContain('This undo breaks a reconciled balance.')
     expect(t).toContain('Undo with 1 warning')
     expect(t).toContain('Removed')
     expect(dialog()?.querySelector('[role="grid"]')?.contains(document.activeElement)).toBe(true)
@@ -319,7 +324,11 @@ describe('[CAP-DATA-UNDO] [INV-22] outcomes said as they are', () => {
     await altZ(w)
     const t = dialogText()
     expect(t).toContain('Finzytrack cannot tell whether this change was undone.')
-    expect(t).toContain('Open in Activity')
+    // S1027 (UX-4): titled by the outcome, never "Undo preview" after the act; the link opens the change's own page
+    expect(dialogTitle()).toBe('Cannot tell whether it was undone')
+    expect(t).not.toContain('Undo preview')
+    expect(t).toContain('Open the change')
+    expect(t).not.toContain('Open in Activity')
     expect(t).not.toContain('Not undone')
     expect(t).not.toContain('Undone.')
     await key({ key: 'Escape' })
@@ -337,6 +346,7 @@ describe('[CAP-DATA-UNDO] [INV-22] outcomes said as they are', () => {
     await focusRow(w, 'c0')
     await altZ(w)
     expect(dialogText()).toContain('Not undone.')
+    expect(dialogTitle()).toBe('Not undone') // S1027 (UX-4)
     expect(dialogText()).toContain(
       'Finzytrack could not record this change in its activity list, so it did not save it.',
     )
@@ -384,7 +394,7 @@ describe('[CAP-DATA-UNDO] [INV-22] outcomes said as they are', () => {
     await focusRow(w, 'c5')
     await altZ(w)
     expect(toasts()).toEqual([
-      'Not undone. A later change edited these entries. Undo it first: a change Finzytrack could not read.',
+      'Not undone. A later change edited these transactions. Undo it first: a change Finzytrack could not read.',
     ])
   })
 
@@ -413,7 +423,7 @@ describe('[CAP-DATA-UNDO] [INV-22] outcomes said as they are', () => {
     await focusRow(w, 'c5')
     await altZ(w)
     const [t] = toasts()
-    expect(t).toMatch(/^Not undone\. A later change edited these entries\. Undo them first, newest first: /)
+    expect(t).toMatch(/^Not undone\. A later change edited these transactions\. Undo them first, newest first: /)
     expect(t?.indexOf('“Add 3 transactions dated 2026-11-28 to 2026-11-30.” (Claude Desktop (agent)')).toBeLessThan(
       t?.indexOf('(AI Assistant') ?? -1,
     )
@@ -479,10 +489,13 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
     const cell = w.find('[role="gridcell"][tabindex="0"]')
     await cell.trigger('keydown', { key: 'Ω', code: 'KeyZ', altKey: true })
     await cell.trigger('keydown', { key: 'Ω', code: 'KeyZ', altKey: true })
+    expect(toasts()).toContain('Undo is running.')
     await new Promise((r) => setTimeout(r, 300))
     await settle()
     expect(proposes(server)).toHaveLength(1)
-    expect(toasts()).toContain('Undo is running.')
+    // S1027 (UX-14): must not pass: "Undo is running." still shown after the undo ended
+    expect(toasts().some((t) => t.startsWith('Undone.'))).toBe(true)
+    expect(toasts()).not.toContain('Undo is running.')
   })
 
   it('must not pass: ⌥Z in a filter field undoes (T8)', async () => {
@@ -503,10 +516,12 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
     await settle()
     requestUndo(WS, 'c0')
     requestUndo(WS, 'c5')
+    expect(toasts()).toContain('Undo is running.')
     await new Promise((r) => setTimeout(r, 300))
     await settle()
     expect(proposes(server)).toEqual([{ change_id: 'c0' }])
-    expect(toasts()).toContain('Undo is running.')
+    // S1027 (UX-14): the running toast closes when the undo ends
+    expect(toasts()).not.toContain('Undo is running.')
   })
 
   it('RT3 (fix round 3, red team F3): must not pass: the workspace closed and opened again while an undo’s apply runs, then a second undo of it proposed', async () => {
@@ -522,11 +537,11 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
     hostOn.value = true
     await nextTick()
     requestUndo(WS, 'c0')
+    expect(toasts()).toContain('Undo is running.')
     await new Promise((r) => setTimeout(r, 200))
     await settle()
     expect(proposes(server)).toEqual([{ change_id: 'c0' }])
     expect(applies(server)).toHaveLength(1)
-    expect(toasts()).toContain('Undo is running.')
     // once the first apply was told, Undo is offered again
     await new Promise((r) => setTimeout(r, 200))
     await settle()
@@ -599,6 +614,14 @@ describe('[CAP-DATA-UNDO] a change’s page', () => {
 describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)', () => {
   const agents = { agents: ['Claude Desktop'], count: 12 }
 
+  it('S1006: a change recorded before keys (no key) offers Undo of itself only, never the chain', async () => {
+    const { w } = await open(`/w/${WS}/activity`, { ...agents, keyless: true })
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    expect(menuItem('Undo this and every later change')).toBeUndefined()
+    expect(menuItem('Undo')).toBeDefined()
+  })
+
   it('asks first, Cancel focused; Cancel undoes nothing', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     await focusRow(w, 'c10')
@@ -611,7 +634,9 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     await settle()
     expect(proposes(server)).toHaveLength(0)
     const list = calls(server, 'changes.list').at(-1)
-    expect(list?.query).toMatchObject({ client: 'Claude Desktop', kind: 'agent', limit: '1000' })
+    // S1006: the chain reads the app's changes by its key's id, never by its name
+    expect(list?.query).toMatchObject({ key: agentKey('Claude Desktop'), kind: 'agent', limit: '1000' })
+    expect(list?.query).not.toHaveProperty('client')
   })
 
   it('then undoes each, newest first, with one summary toast and none per step', async () => {
@@ -732,7 +757,7 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     const push = server.reads.push.bind(server.reads)
     server.reads.push = (...items: (typeof server.reads)[number][]) => {
-      for (const it of items) if (it.path === 'changes.list' && it.query['client'] !== undefined) hostOn.value = false
+      for (const it of items) if (it.path === 'changes.list' && it.query['key'] !== undefined) hostOn.value = false
       return push(...items)
     }
     await focusRow(w, 'c10')

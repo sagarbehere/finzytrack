@@ -120,7 +120,10 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
       'Liabilities:Card at the end of 2026-11-30: the statement says −1,240.00 (your ledger agreed); after this change your ledger has −1,340.35: to agree, it would need +100.35 EUR.',
     )
     expect(t).toContain('Saved with 1 warning accepted.')
-    expect(t).toContain('BalanceError: Balance failed for Liabilities:Card (Liabilities:Card, 2026-12-01)')
+    // S1027 (UX-6): the accepted warning is the broken balance's own error, said once, in the strip above: not again
+    // with its written date and the engine's class name
+    expect(t).not.toContain('BalanceError')
+    expect(t).not.toContain('Balance failed for Liabilities:Card')
     // four pills, then the count of the rest (a count of lines, never a sum)
     const pills = w.findAll('ul[aria-label="Net effect"] > li')
     expect(pills.map((p) => p.text().replace(/\s+/g, ' '))).toEqual([
@@ -224,7 +227,7 @@ describe('[INV-22] each status said as the server says it', () => {
     expect(link?.attributes('href')).toContain('dateTo=2026-11-29')
     expect(t).toContain('was Green Grocr, now Green Grocer')
     expect(t).toContain('was 45.00, now 105.00')
-    expect(t).toContain('Changed')
+    expect(t).toContain('If saved, changes · 1') // S1027 verifier round 1, F-2
   })
 
   // S0300 (BL-0463): the registry's words; must not pass: the code alone where the server gave its words
@@ -233,6 +236,38 @@ describe('[INV-22] each status said as the server says it', () => {
     expect(field(w, 'Status')).toBe(
       'Not saved Your ledger changed after this preview, so Finzytrack did not save your change.',
     )
+  })
+
+  // S1027 (the UX red team's UX-3, INV-22): the plan's figures of a change that was not saved are labelled as what it
+  // would have done. Must not pass: "No balance changes" for an add of 70.00 EUR; pills or "Added" read as done.
+  it('UX-3: not saved: "Would have changed:" before the pills, "Would add · 1"; never "No balance changes"', async () => {
+    const { w } = await open(`/w/${WS}/activity/c3`)
+    const t = text(w)
+    expect(t).not.toContain('No balance changes')
+    expect(t).toContain('Would have changed:')
+    expect(t).toContain('Liabilities:Card −70.00 EUR')
+    expect(t).toContain('Would add · 1')
+    expect(t).not.toMatch(/\bAdded · \d/)
+  })
+
+  it('UX-3: cannot tell: "If saved:" before the pills', async () => {
+    const { w } = await open(`/w/${WS}/activity/c2`)
+    const t = text(w)
+    expect(t).toContain('If saved:')
+    expect(t).not.toContain('Would have changed:')
+    // verifier round 1, F-2: the groups take the same conditional; must not pass: a bare "Changed · 1" (read as done)
+    expect(t).toContain('If saved, changes · 1')
+    expect(t).not.toMatch(/\b(Added|Changed|Removed) · \d/)
+  })
+
+  // S1027 (UX-17): a table of one currency names it in its header (conventions §3, MR2-3), and the link names the page
+  it('UX-17: the table of one currency: "Amount (EUR)", no Currency column; "Show Transactions (…)"', async () => {
+    const { w } = await open(`/w/${WS}/activity/c0`)
+    const heads = w.findAll('[aria-label="Transactions in this change"] thead th').map((th) => th.text().trim())
+    expect(heads).toContain('Amount (EUR)')
+    expect(heads).not.toContain('Currency')
+    expect(heads).not.toContain('Amount')
+    expect(text(w)).toContain('Show Transactions (2026-11-28 to 2026-11-30)')
   })
 
   it('a change that moves no balance says so; a removed transaction is its own group', async () => {
@@ -423,6 +458,62 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
     expect(t).not.toContain('reconciled balance')
     expect(t).not.toContain('would need')
     expect(t).toContain('1 warning accepted for this change.')
+    // no strip says the balance here, so its error is listed (S1027, UX-6), without the class name
+    expect(t).toContain('Balance failed for Liabilities:Card')
+    expect(t).not.toContain('BalanceError')
+  })
+
+  // S1027 (the UX red team's UX-5): after an undo the balance may agree again: the strip says what the change did, in
+  // the past. Must not pass: "Breaks a reconciled balance." under "Undone".
+  it('UX-5: undone: "Broke a reconciled balance (since undone)."; cannot tell whether undone: it may have been', async () => {
+    for (const [undone, heading] of [
+      [true, 'Broke a reconciled balance (since undone).'],
+      [null, 'Broke a reconciled balance; it may since have been undone.'],
+    ] as const) {
+      const server = rewriting(createActivityServer({ count: 12 }), {
+        get: (d) => {
+          if (d['change_id'] === 'c0') {
+            d['undone'] = undone
+            d['undone_by'] = undone === true ? 'c1' : null
+            d['undo_refused'] = undone === true ? 'undone' : 'cannot_tell'
+          }
+        },
+      })
+      const { w } = await openWith(server, `/w/${WS}/activity/c0`)
+      const t = text(w)
+      expect(t).toContain(heading)
+      expect(t).not.toContain('Breaks a reconciled balance.')
+      // the figures stay anchored to the change itself ("after this change")
+      expect(t).toContain('after this change your ledger has −1,340.35')
+      for (const m of mounted.splice(0)) m.unmount()
+    }
+  })
+
+  // S1027 (UX-6): an accepted error that is not a broken balance's own is said without the engine's class name
+  it('UX-6: an accepted error in its own words, no class name', async () => {
+    const server = rewriting(createActivityServer({ count: 12 }), {
+      get: (d) => {
+        if (d['change_id'] !== 'c0') return
+        const c = d['change'] as Record<string, unknown>
+        c['acknowledged_error_keys'] = ['warning-1', 'warning-2']
+        c['acknowledged_errors'] = [
+          ...(c['acknowledged_errors'] as unknown[]),
+          {
+            key: 'warning-2',
+            type: 'ValidationError',
+            message: 'Account Expenses:Food:Groceries is not open on 2026-12-02',
+            account: 'Expenses:Food:Groceries',
+            date: '2026-12-02',
+          },
+        ]
+      },
+    })
+    const { w } = await openWith(server, `/w/${WS}/activity/c0`)
+    const t = text(w)
+    expect(t).toContain('Saved with 2 warnings accepted.')
+    expect(t).toContain('Account Expenses:Food:Groceries is not open on 2026-12-02')
+    expect(t).not.toContain('ValidationError')
+    expect(t).not.toContain('BalanceError')
   })
 
   it('V1b: Cannot tell: the strip is conditional and says nothing about the ledger now', async () => {
@@ -562,13 +653,13 @@ describe('[INV-09] fix round 1: the missing tests (T1)', () => {
     expect(w.findAll('[role="grid"][aria-label="Transactions in this change"] tbody').length).toBeLessThan(200)
   })
 
-  it('the list’s ⋯ menu: Show transactions opens the change’s dates; Copy link copies its address', async () => {
+  it('the list’s ⋯ menu: Show Transactions (S1027: conventions §1, MR8) opens the change’s dates; Copy link copies its address', async () => {
     const { w, router, copied } = await open(`/w/${WS}/activity`)
     const openMenu = async () => {
       const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
       ;(cell.element as HTMLElement).focus()
       await cell.trigger('focus')
-      await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '.' })
+      await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'F10', shiftKey: true })
       await settle()
     }
     const item = (label: string) =>
@@ -580,7 +671,7 @@ describe('[INV-09] fix round 1: the missing tests (T1)', () => {
     await settle()
     expect(copied[0]).toMatch(new RegExp(`/w/${WS}/activity/c0$`))
     await openMenu()
-    item('Show transactions')?.click()
+    item('Show Transactions')?.click()
     await settle()
     expect(router.currentRoute.value.path).toBe(`/w/${WS}/transactions`)
     expect(router.currentRoute.value.query).toMatchObject({ dateFrom: '2026-11-28', dateTo: '2026-11-30' })

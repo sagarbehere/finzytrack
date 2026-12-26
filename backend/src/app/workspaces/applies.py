@@ -4,22 +4,32 @@
 `WorkspaceApplies.apply` is `changes.apply`'s use case. In order:
 
 0. **The proposer rule** (S0286, BL-0476; S0269 verifier F3; INV-13; `may_apply`): an AI caller (an agent or the
-   assistant) applies only a plan it proposed itself, the same `PlanCaller` (kind, claimed name, conversation), else
-   `PLAN_NOT_PROPOSED_BY_CALLER`; the window applies any plan (ADR-0033: the person confirms an AI's proposal; S-U2's
+   assistant) applies only a plan it proposed itself, the same caller by `PlanCaller.same` (kind, key, conversation:
+   an AI app is its key since S1006, K1c, whatever its name), else `PLAN_NOT_PROPOSED_BY_CALLER`; an AI app without a
+   key never applies. The window applies any plan (ADR-0033: the person confirms an AI's proposal; S-U2's
    "Claude Desktop, saved by You"). It is asked of the plan store before anything else (`PlanStore.proposer_of`: a
    held plan, claimed or not, or one taken), so a refused caller is never told a repeat's change, a stale hash or
    anything of the plan, and nothing is claimed or recorded. A plan the store neither holds nor remembers has no
    proposer to compare: the confirm's checks answer it as before. An id is used once, so its proposer cannot change
-   between this check and the claim. Stated limit: agents share one token and name themselves (T6), so an agent
-   that knows another agent's plan id and hash, and claims its name or none (as a nameless agent's), passes; the plan
-   id and hash are told only to the caller whose propose made them until the plan is applied, after which
-   `changes.get` shows them to any agent and the rule still refuses another caller (S0317, security red team RT-2,
-   RT-3; BL-0518's server-set token names close it).
+   between this check and the claim. Before S1006 agents shared one token and named themselves (T6), so an agent that
+   claimed another's name could apply its plan; the key (S0331's gate, the dispatcher's re-check) closes it: a name
+   is no longer an identity.
 1. **A repeat** of an apply this session claimed or took (`PlanStore.change_of`) answers that change's id and status
    (T1: never a blind "succeeded"), when it names the same preview hash (else `PREVIEW_STALE`).
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the
    promotion guard with the workspace's test-copy mark, the acknowledgements); a refusal writes nothing and records
    nothing.
+2a. **An AI app's change is counted** (S1008, BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md` §6, T3): an
+   agent's apply reserves one change against its key's changes per hour (`app.platform.change_limit.ChangesPerHour`,
+   one lock, so concurrent applies cannot overshoot), reading the key in force now: a key revoked or blocked since
+   the dispatch is `AGENT_NO_KEY`, one set to "Read only" `AGENT_READ_ONLY`, one at its limit `AGENT_CHANGE_LIMIT`
+   (its name, limit and minutes as details); each refuses with nothing claimed or recorded, unless an apply of the
+   same plan claimed it meanwhile (that change is the answer, as after a refused confirm); refused at the limit while
+   another apply of the same plan holds a place it has not yet tried to claim with, it first waits for that claim
+   (`ChangesPerHour.wait_for_plan`, on that apply's `Reservation.settle`, called once the claim is tried whatever
+   happens; fix round 1, red team F1). Counted once claimed, whatever the save then answers; given back (`release`)
+   when the claim is lost to another apply of the plan. A repeat (step 1) and a refused confirm (step 2) never count.
+   The window and the built-in assistant have no key and no limit.
 3. **A change id** (`Ids`, uuid7 in the product) is allocated and **claimed** for the plan (`PlanStore.claim`): a second
    apply of the same plan meanwhile gets the first's id. The change is `queued` in this session's memory
    (`ChangeMemory`).
@@ -138,6 +148,7 @@ from typing import Final, Literal
 
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
+from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
@@ -214,6 +225,8 @@ def change_link(ui_origin: str | None, key: str, change_id: str) -> str | None:
 
 
 type Status = Literal["queued", "pending", "applied", "not_applied", "unknown"]
+type PlanHeld = Literal["free", "applied", "in_flight", "unknown"]
+"""Whether a save of a draft's plan may still land (`WorkspaceApplies.release_plan`, S1013)."""
 type Phase = Literal["queued", "started", "pending", "ended"]
 
 
@@ -524,8 +537,11 @@ class ChangeMemory:
 
 def may_apply(proposer: PlanCaller, applier: PlanCaller) -> bool:
     """The proposer rule (the module's docstring, step 0): the window applies any plan; an AI caller only one it
-    proposed itself, the same kind, claimed name and conversation."""
-    return applier.kind == "window" or applier == proposer
+    proposed itself: the same kind, key and conversation (`PlanCaller.same`; S1006, never the name). An AI app without
+    a key never applies (every dispatched one has a key: fail closed)."""
+    if applier.kind == "window":
+        return True
+    return applier.same(proposer) and (applier.kind != "agent" or applier.key is not None)
 
 
 def no_mark(_key: str) -> CopyMark | None:
@@ -573,6 +589,9 @@ class WorkspaceApplies:
     """The window's origin the change links are made under (`--ui-origin`, checked by `app.main`; None: no link)."""
     agent_wait: float = MCP_WAIT_S
     """`MCP_WAIT` (S0253): how long an AI caller's apply waits for its save (the module's docstring)."""
+    limit: ChangesPerHour = field(kw_only=True)
+    """S1008 (K2): every AI app's changes per hour (`app.platform.change_limit`), one for the app (the module's
+    docstring, step 2a)."""
 
     def apply(
         self,
@@ -599,13 +618,28 @@ class WorkspaceApplies:
             again = self._repeat(key, plan_id, preview_hash)  # claimed or taken by an apply meanwhile
             return again if again is not None else checked.error
         plan = checked
-        change_id = services.ids.new_id()
-        # in memory before the claim: once another apply can find the claim, its status reads `queued`, never
-        # "no record: not applied" for a change about to be queued
-        self.memory.queued(key, change_id)
-        owner = services.plans.claim(key, plan_id, change_id)
+        reserved = self._reserve(applier, (key, plan_id))  # step 2a (S1008): an AI app's change counted first
+        if isinstance(reserved, DomainError):
+            if reserved.code == ErrorCode.AGENT_CHANGE_LIMIT and applier.key is not None:
+                # fix round 1 (red team F1): another apply of this plan may hold the last place; its claim is the
+                # answer, so wait until it has tried it (on its completion, a few in-memory steps away)
+                self.limit.wait_for_plan(applier.key, (key, plan_id))
+            again = self._repeat(key, plan_id, preview_hash)  # claimed or taken by an apply meanwhile
+            return again if again is not None else reserved
+        try:
+            change_id = services.ids.new_id()
+            # in memory before the claim: once another apply can find the claim, its status reads `queued`, never
+            # "no record: not applied" for a change about to be queued
+            self.memory.queued(key, change_id)
+            owner = services.plans.claim(key, plan_id, change_id)
+            if owner != change_id:
+                self.memory.forget_if_queued(key, change_id)
+                if reserved is not None:
+                    self.limit.release(reserved)  # the claim was lost: this apply made no change
+        finally:
+            if reserved is not None:
+                reserved.settle()  # the claim is tried: an apply of this plan waiting at the limit reads it now
         if owner != change_id:
-            self.memory.forget_if_queued(key, change_id)
             if owner is not None:
                 return self._answer(key, owner)
             again = self._repeat(key, plan_id, preview_hash)
@@ -633,6 +667,32 @@ class WorkspaceApplies:
                 return refused
             case _:  # no outcome, or a value of another kind: a bug of ours (INV-22); the trail tells what happened
                 return error(ErrorCode.INTERNAL)
+
+    def release_plan(self, key: str, plan_id: str) -> PlanHeld:
+        """A draft's plan given up before the draft is proposed again or discarded (S1013; owner's policy A of
+        2026-12-18, "a proposed draft is final": only what this run of the app knows counts, never an inference from
+        the store's bounded memory or the trail's retention; `PlanStore.release`): `free` when this run proves no save
+        of it landed (let go now unclaimed, let go unconfirmed earlier in this run, or its save known not applied),
+        `applied` when this run knows its save landed, `in_flight` while an apply holds it or its save runs, `unknown`
+        otherwise (an earlier run's plan, one the store's memory forgot, or a save whose outcome is not known)."""
+        match self.services.plans.release(key, plan_id):
+            case "released" | "gone":
+                return "free"
+            case "claimed":
+                return "in_flight"
+            case "unknown":
+                return "unknown"
+            case "taken":
+                pass
+        known = self.services.plans.change_of(key, plan_id)
+        if known is None:  # pragma: no cover (a taken plan's change is kept with it)
+            return "unknown"
+        status = self.status(key, known[0])
+        if isinstance(status, DomainError):
+            return "unknown"
+        return {"applied": "applied", "not_applied": "free", "queued": "in_flight", "pending": "in_flight"}.get(  # pyright: ignore[reportReturnType]
+            status.status, "unknown"
+        )
 
     def status(self, key: str, change_id: str, *, name: bool = False) -> ChangeStatus | DomainError:
         """`changes.get`: the change's status by the module's rule (memory first, then the trail), or
@@ -761,6 +821,16 @@ class WorkspaceApplies:
                 self._never_started(key, plan_id, change_id, out.error.code)
 
         threading.Thread(target=finish, name="apply-finish", daemon=True).start()
+
+    def _reserve(self, applier: PlanCaller, plan: PlanRef) -> Reservation | DomainError | None:
+        """Step 2a: an AI app's change reserved against its key's changes per hour (None: the window and the built-in
+        assistant, which have no key and no limit). An AI app without a key never applies (`may_apply` refused it
+        already; fail closed)."""
+        if applier.kind != "agent":
+            return None
+        if applier.key is None:
+            return error(ErrorCode.AGENT_NO_KEY)
+        return self.limit.reserve(applier.key, plan)
 
     def _repeat(self, key: str, plan_id: str, preview_hash: str) -> Applied | DomainError | None:
         known = self.services.plans.change_of(key, plan_id)

@@ -3,7 +3,8 @@
 
 Runs the tests `python3 -m unittest discover -s scripts/tests` runs: it discovers them the same way (same start
 folder, pattern and import path), runs each test class in a process of its own (a whole module when it has module
-fixtures or `load_tests`), as many at once as there are CPUs, and then checks that the processes together ran
+fixtures or `load_tests`), as many at once as there are CPUs (under the heavy-run gate, its slot's
+worker count; S1002), and then checks that the processes together ran
 exactly the discovered tests. Exit 0 only when every test ran
 and passed; 1 on a failure, an error, an unexpected success, a module that could not be imported, a module process
 that ended without its result or ran other tests than were discovered, no tests at all, or an entry the tests left in
@@ -19,7 +20,8 @@ hook reads it with `check_invariants.py --ran`, which proves the enforcement tes
 
 Usage: python3 scripts/run_meta_tests.py [-v] [-j JOBS] [--start DIR] [--list] [--junit PATH]
   -v       print every module's output, not only the failing ones'
-  -j       processes at once (default: the CPU count)
+  -j       processes at once (default: the CPU count; under the heavy-run gate, its slot's worker count,
+           FT_HEAVY_WORKERS, S1002)
   --start  the folder to discover in (default scripts/tests; the meta-tests point it at fixtures; the pre-push hook
            also runs scripts/oracle/tests through it)
   --list   print the discovered test IDs and exit
@@ -245,10 +247,17 @@ def _seconds(value: object) -> float:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else float("inf")
 
 
+def default_jobs() -> int:
+    """The heavy-run gate's worker count for its slot when set (S1002, BL-1002; scripts/heavy_gate.py), else the CPU
+    count."""
+    gated = os.environ.get("FT_HEAVY_WORKERS", "")
+    return int(gated) if gated.isdigit() and int(gated) > 0 else os.cpu_count() or 1
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("-v", "--verbose", action="store_true")
-    p.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
+    p.add_argument("-j", "--jobs", type=int, default=default_jobs())
     p.add_argument("--start", type=Path, default=START)
     p.add_argument("--list", action="store_true")
     p.add_argument("--junit", type=Path)

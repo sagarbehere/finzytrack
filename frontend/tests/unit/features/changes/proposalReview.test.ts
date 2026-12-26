@@ -278,7 +278,8 @@ describe('[CAP-TXN-SAVE] [INV-33] the review, when the save needs a look (board 
     const t = dialogText()
     expect(t).toContain('Review before saving')
     expect(t).toContain('This save breaks a balance that matched your statement.')
-    expect(t).toContain('This save breaks a reconciled balance.')
+    // S1027 (UX-15): the strip's heading is left out under the why-line that says it already
+    expect(t).not.toContain('This save breaks a reconciled balance.')
     expect(t).toContain(
       // S0306 (BL-0520): the same words before a save, never "now" or a kind's words (UX-D8, MR14)
       'Liabilities:Card at the end of 2026-11-30: the statement says −1,240.00 (your ledger agreed); after this change your ledger has −1,340.35: to agree, it would need +100.35 EUR.',
@@ -286,7 +287,8 @@ describe('[CAP-TXN-SAVE] [INV-33] the review, when the save needs a look (board 
     // the broken balance is said once, in the strip: its own BalanceError is not listed again (fix round 1, V1)
     expect(t).not.toContain('new ledger error')
     expect(t).not.toContain('BalanceError')
-    expect(button(/^Save with 1 warning ⌘↵$/)).toBeDefined()
+    // S1027 (UX-17): the counted form (conventions §1, R2-D37)
+    expect(button(/^Save 1 transaction, 1 warning ⌘↵$/)).toBeDefined()
     // focus starts on the transaction table (its active row, or its region before a row is drawn), so a reflex
     // Enter saves nothing
     expect(document.activeElement?.closest('[aria-label="Transactions in this change"]')).not.toBeNull()
@@ -332,7 +334,7 @@ describe('[CAP-TXN-SAVE] [INV-33] the review, when the save needs a look (board 
     const t = dialogText()
     expect(t).toContain('This save adds a new ledger error.')
     expect(t).toContain('This save changes 3 transactions, and 2 of them are not on screen.')
-    expect(button(/^Save with 1 warning ⌘↵$/)).toBeDefined()
+    expect(button(/^Save 3 transactions, 1 warning ⌘↵$/)).toBeDefined()
   })
 
   it('Review… opens the dialog on request with no reason line; Esc cancels and saves nothing', async () => {
@@ -340,7 +342,7 @@ describe('[CAP-TXN-SAVE] [INV-33] the review, when the save needs a look (board 
     await press('review')
     expect(dialogText()).toContain('Review before saving')
     expect(dialogText()).not.toContain('This save')
-    expect(button(/^Save ⌘↵$/)).toBeDefined()
+    expect(button(/^Save 1 transaction ⌘↵$/)).toBeDefined()
     await key({ key: 'Escape' })
     expect(dialog()).toBeNull()
     expect(applies(server)).toHaveLength(0)
@@ -417,7 +419,7 @@ describe('[INV-22] each outcome said as it is', () => {
     server.apply({ error: 'ENGINE_QUEUE_FULL' })
     await press('save')
     await key({ key: 'Enter', metaKey: true })
-    expect(button(/^Save with 1 warning ⌘↵$/)?.disabled).toBe(false)
+    expect(button(/^Save 1 transaction, 1 warning ⌘↵$/)?.disabled).toBe(false)
     // focus is not on Save (fix round 1, verifier V6): on the table, where a plain Enter saves nothing
     expect(document.activeElement?.closest('[aria-label="Transactions in this change"]')).not.toBeNull()
     await key({ key: 'Enter' })
@@ -447,7 +449,11 @@ describe('[INV-22] each outcome said as it is', () => {
     expect(t).not.toContain('Not saved')
     expect(t).not.toContain('Saved ')
     expect(button(/^Save/)).toBeUndefined()
-    const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.textContent.trim() === 'Open in Activity')
+    // S1027 (UX-4): titled by the outcome; the link names where it goes (the change's page, or the list)
+    expect(dialog()?.querySelector('h2')?.textContent.trim()).toBe('Cannot tell whether it was saved')
+    expect(t).not.toContain('Review before saving')
+    const name = 'change_id' in answer ? 'Open the change' : 'Open in Activity'
+    const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.textContent.trim() === name)
     expect(link?.getAttribute('href')).toBe(
       'change_id' in answer ? `/w/${WS}/activity/${answer.change_id}` : `/w/${WS}/activity`,
     )
@@ -622,7 +628,7 @@ describe('[INV-22] [CAP-TXN-SAVE] the hold: after Cannot tell, the next Save che
     const t = dialogText()
     expect(t).toContain('Finzytrack cannot tell whether your last save went through.')
     expect(t).toContain('Check Activity before saving again.')
-    const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.textContent.trim() === 'Open in Activity')
+    const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.textContent.trim() === 'Open the change')
     expect(link?.getAttribute('href')).toBe(`/w/${WS}/activity/change-1`)
     expect(applies(server)).toHaveLength(2)
     expect(server.writes).toBe(0)
@@ -833,9 +839,11 @@ describe('[INV-22] [INV-13] fix round 1: the workspace, unreadable answers, keys
     expect(t).toContain('This save breaks a balance that matched your statement.')
     expect(t).toContain('This save adds a new ledger error.')
     expect(t).toContain('1 new ledger error. You can save anyway.')
-    expect(t).toContain('ValidationError: Account Expenses:Old is closed')
+    // S1027 (UX-6): the error in its words, without the engine's class name
+    expect(t).toContain('Account Expenses:Old is closed')
+    expect(t).not.toContain('ValidationError')
     expect(t).not.toContain('BalanceError')
-    expect(button(/^Save with 2 warnings ⌘↵$/)).toBeDefined()
+    expect(button(/^Save 1 transaction, 2 warnings ⌘↵$/)).toBeDefined()
     await key({ key: 'Enter', metaKey: true })
     // the press still acknowledges every new error the server listed, the balance's own included
     expect(applies(server)[0]?.body).toMatchObject({ acknowledged_error_keys: ['err-balance', 'err-other'] })

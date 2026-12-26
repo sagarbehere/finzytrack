@@ -16,7 +16,11 @@ Refuses:
   - an `owner:` status or as-of without an open inbox file; a decided or draft item whose text or citations
     point at an owner question; a column marked decided or draft in a table that waits for the owner;
   - a `same` column whose type differs from its legacy type; a v0.2.2 table (other than the internal `meta`)
-    with no public column, which would lose its r_* view.
+    with no public column, which would lose its r_* view;
+  - a column stored elsewhere (`stored_in = { table, key }`, S1022) whose `table` is not another spec table with an
+    INTEGER `id` and a column of the same name, type and format, or has a public column; whose `key` is not an
+    INTEGER, internal column of its own table that is not itself stored elsewhere; or that is not public (nothing
+    would read it).
 With --legacy it also compares the pinned legacy inventories with the exporters' DDL at the legacy tags.
 
 Usage: python3 scripts/check_mirror_surface.py [--legacy]
@@ -42,6 +46,8 @@ COLUMN_FIELDS = {"name", "type", "format", "meaning", "source", "sign", "origin"
                  "user_sql", "status"}
 FUNCTION_FIELDS = {"name", "served_by", "message", "located", "milestone", "cites", "status"}
 DROPPED_FIELDS = {"item", "origin", "reason", "cites"}
+OPTIONAL_COLUMN_FIELDS = {"stored_in"}  # a column whose value lives in another internal table (S1022)
+STORED_FIELDS = {"table", "key"}
 # format -> the SQLite type it is stored as. `decimal` is an exact number kept as TEXT (ADR-0023, INV-06).
 FORMATS = {"decimal": "TEXT", "date": "TEXT", "text": "TEXT", "account": "TEXT", "currency": "TEXT",
            "flag": "TEXT", "hash": "TEXT", "path": "TEXT", "id": "TEXT", "json-meta": "TEXT", "json-list": "TEXT",
@@ -135,7 +141,8 @@ def _field_problems(where: str, item: object, fields: set[str]) -> list[str]:
 
 def _column_problems(t: str, c: dict, refs: set[str], inbox: set[str], table_status: str) -> list[str]:
     where = f"{t}.{c.get('name')}"
-    out = _field_problems(where, c, COLUMN_FIELDS)
+    out = _field_problems(where, {k: v for k, v in c.items() if k not in OPTIONAL_COLUMN_FIELDS}
+                          if isinstance(c, dict) else c, COLUMN_FIELDS)
     if out:
         return out
     for f in ("name", "meaning", "source", "sign"):
@@ -323,6 +330,50 @@ def _accounting_problems(spec: dict, refs: set[str], inbox: set[str]) -> list[st
     return out
 
 
+def _stored_problems(tables: list) -> list[str]:
+    """README "Three layers": a column stored elsewhere is read by its table's public view through a LEFT JOIN on
+    the other table's `id`, so that table must hold it (same name, type and format) and be internal, and the key must
+    be an INTEGER, internal column of the column's own table."""
+    by_name = {t["name"]: t for t in tables if isinstance(t, dict) and isinstance(t.get("name"), str)}
+
+    def columns(t: dict) -> dict[str, dict]:
+        return {c["name"]: c for c in t.get("column", []) if isinstance(c, dict) and isinstance(c.get("name"), str)}
+
+    out: list[str] = []
+    for name, t in by_name.items():
+        own = columns(t)
+        for cname, c in own.items():
+            if "stored_in" not in c:
+                continue
+            where = f"{name}.{cname}"
+            stored = c["stored_in"]
+            if not isinstance(stored, dict) or set(stored) != STORED_FIELDS \
+                    or not all(isinstance(v, str) for v in stored.values()):
+                out.append(f"{where}: stored_in must be {{ table = <spec table>, key = <column> }}")
+                continue
+            if c.get("user_sql") is not True:
+                out.append(f"{where}: a column stored elsewhere is read only by the public view, so it must be user_sql")
+            other = by_name.get(stored["table"])
+            if other is None or other is t:
+                out.append(f"{where}: stored_in names {stored['table']!r}, which is not another table of the spec")
+            else:
+                theirs = columns(other)
+                ident = theirs.get("id")
+                if ident is None or ident.get("type") != "INTEGER":
+                    out.append(f"{where}: {stored['table']} has no INTEGER id to join on")
+                held = theirs.get(cname)
+                if held is None or (held.get("type"), held.get("format")) != (c.get("type"), c.get("format")):
+                    out.append(f"{where}: {stored['table']} has no column {cname} of type {c.get('type')} and "
+                               f"format {c.get('format')}")
+                if any(x.get("user_sql") is True for x in theirs.values()):
+                    out.append(f"{where}: {stored['table']} holds stored values, so it is internal (no user_sql column)")
+            key = own.get(stored["key"])
+            if key is None or key.get("type") != "INTEGER" or key.get("user_sql") is not False or "stored_in" in key:
+                out.append(f"{where}: its key {stored['key']!r} must be an INTEGER column of {name}, not user_sql and "
+                           "not stored elsewhere")
+    return out
+
+
 def problems(spec: dict, refs: set[str], inbox: set[str]) -> list[str]:
     out: list[str] = []
     if not isinstance(spec.get("surface_version"), int) or spec["surface_version"] < 1:
@@ -335,6 +386,7 @@ def problems(spec: dict, refs: set[str], inbox: set[str]) -> list[str]:
         out.append(f"{n}: duplicate table")
     for t in tables:
         out += _table_problems(t, refs, inbox)
+    out += _stored_problems(tables)
     out += _accounting_problems(spec, refs, inbox)
     return out
 

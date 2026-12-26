@@ -330,7 +330,14 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "reconcile.propose_check",
         "reconcile.status",
         "transactions.add",
+        "transactions.drafts.discard",  # S1012
+        "transactions.drafts.get",  # S1012
+        "transactions.drafts.stage",  # S1012
+        "transactions.get",  # S1013
         "transactions.list",
+        "transactions.propose_changes",  # S1013
+        "transactions.propose_delete",
+        "transactions.propose_edit",
         "transactions.totals",
         "workspace.version",
         "workspaces.current",
@@ -411,9 +418,13 @@ def test_a_stage_whose_repeats_its_own_state_answers_is_declared_so() -> None:
     assert "only a stage keeps its own answers" in problems(declared)
 
 
-def test_queue_keys_are_for_a_stage_only() -> None:
-    declared = Op("area.verb", 1, "query", "ledger", "s", NoInput, Out, (), run, queues=lambda caller, inp: ("k",))
-    assert "only a stage runs in a session's queue" in problems(declared)
+def test_queue_keys_are_for_a_stage_or_a_propose_from_staged_state_only() -> None:
+    """S1013: a propose from a draft takes the draft's turn (A-transactions B.2.2); a query or an apply never does."""
+    for kind in ("query", "apply"):
+        declared = Op("area.verb", 1, kind, "ledger", "s", NoInput, Out, (), run, queues=lambda caller, inp: ("k",))
+        assert "only a stage, or a propose from staged state, runs in a session's queue" in problems(declared), kind
+    declared = Op("area.verb", 1, "propose", "ledger", "s", NoInput, Out, (), run, queues=lambda caller, inp: ("k",))
+    assert not any("session's queue" in p for p in registry_problems((declared,)))
 
 
 def test_every_stage_declares_that_a_reused_request_id_is_refused() -> None:

@@ -29,7 +29,7 @@
 //   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33). S0294
 //   (BL-0507): the key was ⌥N; ⌥J is "next needing you" on every page and ⌥N "New …" (conventions §5), which this
 //   page has not, so ⌥N does nothing here.
-// - **S0263 (U2-6):** the ⋯ menu opens with Open and ends with Show transactions (the change's dates, read from its
+// - **S0263 (U2-6):** the ⋯ menu opens with Open and ends with Show Transactions (the change's dates, read from its
 //   record when pressed) and Copy link; an entry filter that finds one change opens its page (`useShowInActivity`), and
 //   one that finds none says so.
 // - **Undo** (S0280, U2-10; Part A "Undo"; D1, D8, T8, T9): ⌥Z (a table key, so never in a filter field) and the ⋯
@@ -39,14 +39,14 @@
 //   ("Outside change, no Undo"), a record by a newer Finzytrack, while the list is stale, and while an undo runs ("Undo
 //   is running."). An agent's change also offers "Undo this and every later change by <name>…" (D8: one by one, newest
 //   first; `requestUndoChain`, which asks first).
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { readQuery, useApi } from '../../api/client'
 import type { ActivityRow, ListedChange } from '../../api/schemas'
 import { partyName } from '../../components/app/party'
-import { requestUndo, requestUndoChain, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
+import { requestUndo, requestUndoChain, tellUndoBlocked, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
 import { queryLimitsOf } from '../../api/limits'
 import { newRequestId } from '../../api/requestId'
 import type { ReadParams } from '../../api/keys'
@@ -84,7 +84,8 @@ import {
 } from './activityFilters'
 import { changeRoute } from './changeRoute'
 import { ACTIVITY_CARDS, ACTIVITY_COLUMNS, NEWER_WORDS } from './columns'
-import { markAllBody, markAllLabel, nextNotReviewed, shownReviewed } from './review'
+import { leftCountQuery, markAllBody, markAllLabel, nextNotReviewed, shownReviewed } from './review'
+import { markers } from './rows'
 import { showTransactions } from './showTransactions'
 import { useMarkReviewed } from './useMarkReviewed'
 import { NO_CHANGE, useShowInActivity } from './useShowInActivity'
@@ -213,15 +214,16 @@ function undoRow(v: RowView | null): void {
   }
   const why = undoBlocked(c)
   if (why !== null) {
-    showToast({ tone: 'info', title: why })
+    tellUndoBlocked(ws, why)
     return
   }
   requestUndo(ws, c.change_id)
 }
-/** "Undo this and every later change by <agent>…" (D8): only on a change an agent with a name proposed. */
+/** "Undo this and every later change by <agent>…" (D8): only on a change an AI app with a key proposed (S1006: the
+ * chain follows the key; a change recorded before keys has none, so it offers Undo of itself only). */
 function chainItem(c: ListedChange): RowMenuItem | null {
-  const name = c.proposer.client
-  if (c.proposer.kind !== 'agent' || name === null || name === '') return null
+  const key = c.proposer.key
+  if (c.proposer.kind !== 'agent' || key === null || key === '') return null
   const label = partyName(c.proposer)
   const why = stale.value ? STALE_TEXT : undoRunning.value ? UNDO_RUNNING : null
   return {
@@ -229,7 +231,7 @@ function chainItem(c: ListedChange): RowMenuItem | null {
     disabled: why !== null,
     ...(why === null ? {} : { note: why }),
     run: () => {
-      requestUndoChain(ws, { changeId: c.change_id, client: name, label })
+      requestUndoChain(ws, { changeId: c.change_id, key, label })
     },
   }
 }
@@ -289,7 +291,7 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
       },
     },
     ...(chain === null ? [] : [chain]),
-    { label: 'Show transactions', run: () => void openTransactions(id, v.when) },
+    { label: 'Show Transactions', run: () => void openTransactions(id, v.when) },
     { label: 'Copy link', run: () => void copyLink(id) },
   ]
 }
@@ -313,7 +315,7 @@ async function copyLink(id: string): Promise<void> {
   )
 }
 const drill = useDrillLink()
-/** Show transactions: the change's record says its dates; a record that lists none says so. */
+/** Show Transactions: the change's record says its dates; a record that lists none says so. */
 async function openTransactions(id: string, when: string): Promise<void> {
   let answer
   try {
@@ -346,23 +348,50 @@ useShowInActivity({
   ),
 })
 // Mark all reviewed (N): while Reviewed is "Not reviewed" and rows are listed
-const markAllShown = computed(
+const markAllOffered = computed(
   () =>
     filters.applied.value.reviewed === false &&
     filters.applied.value.flagged === undefined &&
     state.kind.value === 'data',
 )
+// S1027 (the UX red team's UX-11): how many of the listed changes Mark all leaves (those that broke a reconciled
+// balance, D2), the server's count for the list's own filters; a failed read leaves the label with no number
+const leftCount = useQuery(
+  computed(() => ({
+    ...readQuery(api, LIST, { path: { ws }, query: leftCountQuery(filters.input.value) }),
+    enabled: markAllOffered.value,
+    meta: { errors: 'state' as const, refresh: 'first-page' as const },
+  })),
+)
+const leftFlagged = computed((): number | null =>
+  leftCount.error.value === null ? (leftCount.data.value?.total_changes ?? null) : null,
+)
 const markAllBlocked = computed(() => mark.busy.value || stale.value || pages.placeholder.value)
-/** Mark all's N: the list's count, less the changes on screen this page marked since the list was read (fix round 1,
- * verifier F3: after ⌥R on the "Not reviewed" list the server holds one fewer). */
+/** Mark all's list count: the list's count, less the changes on screen this page marked since the list was read (fix
+ * round 1, verifier F3: after ⌥R on the "Not reviewed" list the server holds one fewer). A change marked here that
+ * the row shows as breaking a balance is left out of that correction: the count of those Mark all leaves is read
+ * again at once after a mark, and until then it still holds it (S1027). */
 const markAllCount = computed(() => {
   const total = pages.total.value
   if (total === null) return null
   const markedHere = (pages.items.value ?? []).filter((r) => {
     const c = r.change
-    return c !== null && c.reviewed !== true && shownReviewed(c, mark.marks.value, shownReadStart.value) === true
+    return (
+      c !== null &&
+      c.reviewed !== true &&
+      shownReviewed(c, mark.marks.value, shownReadStart.value) === true &&
+      !markers(c).some((m) => m.id === 'breaks')
+    )
   }).length
   return Math.max(0, total - markedHere)
+})
+/** Shown while offered and it would mark something (S1027, UX-11: a list of only changes it leaves has nothing to
+ * mark; focus then goes to the heading, as when the list empties). */
+const markAllShown = computed(() => {
+  if (!markAllOffered.value) return false
+  const total = markAllCount.value
+  const left = leftFlagged.value
+  return total === null || left === null || total - left > 0
 })
 // the button keeps focus while it is blocked (`aria-disabled`, never `disabled`, which drops focus to the page: fix
 // round 1, verifier F2); a press then sends nothing
@@ -514,7 +543,7 @@ function clearFilters(): void {
           class="aria-disabled:opacity-50"
           @click="onMarkAll"
         >
-          {{ markAllLabel(markAllCount) }}
+          {{ markAllLabel(markAllCount, leftFlagged) }}
         </Button>
       </template>
     </FilterBar>

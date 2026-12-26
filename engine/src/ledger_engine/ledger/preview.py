@@ -32,7 +32,13 @@ fingerprint it returns. `run(ports, root, generation, mutator, request, where, j
    key digests, read from the same generation by its name (`mirror.publish.read_booked`; protocol v6, S0268: their
    values before; a read that fails gives no entry list, never a refusal): `Prepared` or `Refused` naming the step;
 5. **the re-check** (§7), before answering: the generation still fresh on disk, the plan's fingerprint observed again
-   (a change: `moved`; the sidecar runs the job again in a fresh engine), and the `.open` journal again (`paused`).
+   (a change: `moved`; the sidecar runs the job again in a fresh engine), and the `.open` journal again (`paused`);
+6. **the candidate read only the generation's files** (S1016, broad review A-20): a prepared plan whose load read a
+   ledger file the generation's stamp does not name (publish.md §11 "the stamp's globs": a
+   glob an outside edit added before a rebuild whose hint did not name it, then a file under it) is `stale`
+   `not_fresh`, never a plan: the generation is not the baseline of the disk the plan's load read, so `net_effect`
+   would count that file's postings as the plan's and its errors as new. The hint is the plan's own fingerprint, the
+   one set that names the pattern: the rebuild from it loads (`publishing.within`) and its stamp names the pattern.
 
 The load runs the ledger's plugins (one load with plugins per engine process): the sidecar retires the engine after
 the job. The answer holds no entry object (INV-10): texts, hashes, the fingerprint, the splices, the new errors, and
@@ -49,12 +55,13 @@ from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.port import FileSystem
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
 from ledger_engine.ledger import contract, overlay, publishing
 from ledger_engine.ledger import fingerprint as _fingerprint
-from ledger_engine.ledger.core import account_edit, balance_add, effect, entry_keys, targets, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import account_edit, balance_add, effect, entry_keys, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
-from ledger_engine.ledger.core.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
 from ledger_engine.ledger.policy import DESKTOP, LoadPolicy
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.core import schema
@@ -75,7 +82,7 @@ class Resolving:
     """An edit producer whose request names its targets by reference (`{id, content_hash}`, BL-0059): `(snapshot,
     request, root, lookup)`, where `lookup` reads the published generation's rows of those references (S0330)."""
 
-    produce: Callable[[se.Snapshot, Mapping[str, object], str, targets.Lookup], sd.Produced | se.Refusal]
+    produce: Callable[[se.Snapshot, Mapping[str, object], str, bk.Lookup], sd.Produced | se.Refusal]
 
 
 PRODUCERS: Final[dict[str, Producer | Resolving]] = {
@@ -180,7 +187,7 @@ def _plan(
     snapshot: se.Snapshot,
     request: Mapping[str, object],
     root: str,
-    lookup: targets.Lookup,
+    lookup: bk.Lookup,
 ) -> sd.Produced | contract.Refused:
     try:
         made = (
@@ -227,7 +234,7 @@ def run(
         return Answer("refused", refused=contract.Refused("plan", "unknown_mutator", None, "no producer by that name"))
     gen = base.current.gen.name
 
-    def lookup(refs: Collection[targets.Ref]) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+    def lookup(refs: Collection[bk.Ref]) -> Mapping[bk.Ref, tuple[bk.BookedTxn, ...]] | None:
         return pb.read_targets(ports.fs, where.app_cache, where.workspace_key, gen, ports.store, refs)
 
     produced = _plan(producer, snapshot, request, stamp.root, lookup)
@@ -236,7 +243,7 @@ def run(
     job.progress(PHASE)
     baseline = entry_keys.error_keys(base.errors)
     wanted = effect.wanted(produced.intent)  # S0268: the removed and changed entries' values before, by digest
-    booked: effect.Baseline | None = (
+    booked: bk.Baseline | None = (
         pb.read_booked(ports.fs, where.app_cache, where.workspace_key, base.current.gen.name, ports.store, wanted)
         if wanted
         else {}
@@ -252,4 +259,14 @@ def run(
         return Answer("paused")
     if isinstance(result, contract.Refused):
         return Answer("refused", refused=result)
+    if _read_beyond(stamp, result.fingerprint):  # step 6 (S1016)
+        return Answer("stale", stale="not_fresh", hint=result.fingerprint)
     return Answer("prepared", prepared=result)
+
+
+def _read_beyond(stamp: Fingerprint, candidate: Fingerprint) -> bool:
+    """Step 6: whether the candidate's load read a ledger file the generation's stamp does not name (S1016, broad
+    review A-20). Files only: a file read under a pattern is one of them, and a pattern that matched nothing added no
+    posting or error; a `document` file and plugin code are not compared either: a plan may name a document no
+    generation read, and the plan's own fingerprint holds it (step 5)."""
+    return not set(candidate.ledger_set.files) <= set(stamp.ledger_set.files)

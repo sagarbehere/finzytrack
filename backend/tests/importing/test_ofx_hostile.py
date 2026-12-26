@@ -8,11 +8,14 @@ mismatched aggregates, merges two CDATA sections on one line and spends quadrati
 
 from __future__ import annotations
 
-import contextlib
 import io
+import json
 import re
-import time
+import subprocess
+import sys
 from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -20,11 +23,13 @@ from hypothesis import strategies as st
 
 from app.importing.adapters.ofx import read_ofx
 from app.importing.core.buckets import Line, Rejected, UnreadableFile, tally
+from tests.importing.linear_time import SHAPES
 from tests.importing.ofx_files import bank, body, card, header_v1, to_xml, trn, v1, v2
 
 pytestmark = [pytest.mark.cap("CAP-IMP-OFX")]
 
 MARK = "ZQXMARK"
+BACKEND = Path(__file__).resolve().parents[2]
 
 
 def refused(data: bytes) -> str:
@@ -129,104 +134,40 @@ def test_an_unclosed_or_nested_cdata_is_refused(name: str) -> None:
     refused(v1(bank(trn(name=name))))
 
 
-def _cost(read: Callable[[bytes], object], data: bytes) -> float:
-    """Seconds per call of `read` on `data`: calls repeated until 0.1 s has passed, so even a small input's cost is
-    measured, never cut off by a floor (verifier R2-2)."""
-    calls, started = 0, time.perf_counter()
-    while (elapsed := time.perf_counter() - started) < 0.1 or calls == 0:
-        read(data)
-        calls += 1
-    return elapsed / calls
+def _measured(shape: str, reader: str = "read") -> dict[str, Any]:
+    """`tests.importing.linear_time`'s rule for `shape`, timed in a process of its own (S1031, BL-0521): never in
+    this test process, which a long suite has grown (that module's docstring)."""
+    done = subprocess.run(  # noqa: S603 (this interpreter, our own module, a shape from SHAPES)
+        [sys.executable, "-m", "tests.importing.linear_time", shape, "--reader", reader],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
 
 
-def _read(data: bytes) -> None:
-    with contextlib.suppress(UnreadableFile):
-        read_ofx(io.BytesIO(data))
-
-
-_TAGS = re.compile(rb"<([^<>]{0,64})>([^<]*)")
-
-
-def _reference(data: bytes) -> None:
-    """A pass linear by construction and independent of the reader (verifier round 4, F1): every tag of `data` and
-    the text after it, as a list of tuples, so it allocates per element as the reader's tree does."""
-    [(match[1], match[2].strip()) for match in _TAGS.finditer(data)]
-
-
-def _linear(make: Callable[[int], bytes], sizes: tuple[int, ...]) -> None:
-    """For each size n, four times the input costs under eight times the time (linear gives about 4, quadratic 16):
-    a ratio, never a fixed budget (owner, "no fixed time budgets"). The bound is widened by as much as a reference
-    grew past four: a linear pass over the same bytes that shares no code with the reader (`_reference`), timed in
-    the same moments, so load on the machine, and the memory a large input needs under parallel test workers, slow
-    both alike, while a super-linear walk in the reader is still caught (relative hang detection; flakes at 1-minute
-    loads of 19 and 51 and under eight workers, S0304 fix rounds 2 and 3; verifier round 4, F1); small and
-    large are timed in turn, the best of three, and a failed comparison is measured again, up to six tries, failing
-    only if every try fails. The first size is small enough that ofxtools' own super-linear patterns fail it in seconds
-    (base `8250453e`); the last is large enough that the work, not the call, is what is timed."""
-    for n in sizes:
-        small_data, large_data = make(n), make(4 * n)
-        tries: list[tuple[float, float]] = []
-        for _ in range(6):
-            costs = {key: float("inf") for key in ("small", "large", "ref_small", "ref_large")}
-            for _ in range(3):
-                costs["small"] = min(costs["small"], _cost(_read, small_data))
-                costs["ref_small"] = min(costs["ref_small"], _cost(_reference, small_data))
-                costs["large"] = min(costs["large"], _cost(_read, large_data))
-                costs["ref_large"] = min(costs["ref_large"], _cost(_reference, large_data))
-            ratio = costs["large"] / costs["small"]
-            allowed = 8 * max(1.0, costs["ref_large"] / costs["ref_small"] / 4)
-            tries.append((round(ratio, 2), round(allowed, 2)))
-            if ratio < allowed:
-                break
-        else:
-            pytest.fail(f"size {n}: four times the input cost more than the bound on every try (ratio, bound): {tries}")
-
-
-_BIG = 1_000_000
-_SHAPES: dict[str, tuple[Callable[[int], bytes], tuple[int, ...]]] = {
-    # ofxtools' header patterns, which the reader no longer runs (verifier F1, red team F1 and F2): cubic, quadratic.
-    "xml-declaration-spaces": (lambda n: b"<?xml" + b" " * n + b"!\n", (100, _BIG)),
-    "leading-tabs": (lambda n: b"\t" * n + b"y\n", (20_000, _BIG)),
-    "v1-header-spaces": (lambda n: b"OFXHEADER:100" + b" " * n + b"x\n", (10_000, _BIG)),
-    "lt-spaces": (lambda n: b"<" + b" " * n + b"x", (20_000, _BIG)),
-    "xml-attribute-spaces": (lambda n: b'<?xml version="1.0"' + b" " * n + b"\n", (200, _BIG)),
-    "ofx-declaration-spaces": (lambda n: b'<?xml version="1.0"?><?OFX' + b" " * n + b"?>", (200, _BIG)),
-    # the tokenizer (ofxtools' own took 7.9 s on 176 KB of unclosed CDATA openers, Characterisation)
-    "cdata-openers": (lambda n: header_v1().encode() + b"<OFX>" + b"<A><![CDATA[xxxxxxxxxx" * n + b"</OFX>", (20_000,)),
-    "cdata-closed": (
-        lambda n: v1(bank("".join(trn(name="<![CDATA[N]]>", memo="<![CDATA[M]]>").rstrip() for _ in range(n)))),
-        (2_000,),
-    ),
-    # the walk (verifier R2-2)
-    "plain-statement-v1": (lambda n: v1(bank(*(trn() for _ in range(n)))), (2_000,)),
-    "plain-statement-v2": (lambda n: v2(bank(*(trn() for _ in range(n)))), (2_000,)),
-    "many-statements": (lambda n: v1(bank(trn()) * n), (500,)),
-    "rejected-rows": (lambda n: v1(bank(*(trn("NaN") for _ in range(n)))), (2_000,)),
-    "deep-nesting": (lambda n: v1(bank(trn())).replace(b"</SONRS>", b"<X>" * n + b"</X>" * n + b"</SONRS>"), (20_000,)),
-    "unclosed-aggregates": (lambda n: v1(bank(trn())).replace(b"</SONRS>", b"<X>" * n + b"</SONRS>"), (20_000,)),
-}
-
-
-_QUARANTINED: dict[str, str] = {
-    # PROCESS.md §9 and IMP-0120: a flake fault outside the slice's code is quarantined with its backlog row, until
-    # the lane's batch slice fixes it before the date; the other shapes keep the linear-time guard.
-    "unclosed-aggregates": (
-        "quarantined until 2026-12-20, BL-0521: fails in full suite runs (ratio about 10-11 against a bound of about "
-        "8, S0307, S0320, S0321), passes run alone"
-    ),
-}
-
-
-@pytest.mark.parametrize(
-    "shape",
-    [
-        pytest.param(name, marks=pytest.mark.skip(reason=_QUARANTINED[name])) if name in _QUARANTINED else name
-        for name in sorted(_SHAPES)
-    ],
-)
+@pytest.mark.parametrize("shape", sorted(SHAPES))
 def test_every_pass_costs_linear_time(shape: str) -> None:
-    make, sizes = _SHAPES[shape]
-    _linear(make, sizes)
+    out = _measured(shape)
+    if not out["linear"]:
+        pytest.fail(
+            f"size {out['size']}: four times the input cost more than the bound on every try (ratio, bound): "
+            f"{out['tries']}; every try (size, ratio, the reference's ratio, bound): {out['seen']}"
+        )
+
+
+def test_the_linear_time_guard_fails_a_quadratic_pass() -> None:
+    """BL-0521's must-not-pass: a pass that looks back over the whole input at every tag, measured in three processes
+    of its own on the shape whose quarantine S1031 lifted, is failed by the rule in at least two of them. The guard is
+    probabilistic per run (`linear_time`'s docstring; owner, 2026-12-26: "Test states odds (Rec.)"): one noisy try
+    among six can pass a quadratic, so one run of three may."""
+    outs = [_measured("unclosed-aggregates", "quadratic") for _ in range(3)]
+    caught = [out for out in outs if not out["linear"]]
+    assert len(caught) >= 2, outs
+    for out in caught:
+        assert all(ratio >= bound for ratio, bound in out["tries"]), out
 
 
 # --- what a reader of bank statements refuses first --------------------------------------------------------------

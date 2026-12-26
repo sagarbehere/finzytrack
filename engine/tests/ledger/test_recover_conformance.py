@@ -57,10 +57,10 @@ from typing import Any, Final
 
 import pytest
 
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger import recover_all as ra
 from ledger_engine.ledger import restore as rs
 from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.journal import FileEntry, FolderEntry, Record, State, needed_folders
 from ledger_engine.ledger.core.recovery import Cause
 from ledger_engine.ledger.handles import drive_of, known_birth

@@ -25,6 +25,18 @@ function fetchAnswering(answers: Answer[]): typeof fetch {
     // No switch and no quit: the shell waits for both before it is active (S0195 round 1, V2).
     if (url.endsWith('/api/switch')) return answer(switchAnswers.IDLE)
     if (url.endsWith('/api/app/quiesce')) return answer(quitAnswers.IDLE)
+    // the band's read of the AI changes that need a look: none (S1027, UX-2: a failed one would show a line)
+    if (url.includes('/ops/changes.list?')) {
+      const ws = /\/api\/w\/([^/]+)\//.exec(url)?.[1] ?? null
+      const version = `1/sha256:${'a'.repeat(64)}`
+      const data = { items: [], next_cursor: null, prev_cursor: null, total: 0, total_changes: 0, set_aside: 0 }
+      const listMeta = { ...meta, workspace_id: ws, ledger_version: version }
+      return Promise.resolve(
+        new Response(JSON.stringify({ data: { ...data, clients: [], clients_more: 0 }, meta: listMeta }), {
+          status: 200,
+        }),
+      )
+    }
     if (!url.endsWith('/api/boot')) return Promise.reject(new Error(`unexpected ${url}`))
     const data = answers[Math.min(i, answers.length - 1)]
     i += 1

@@ -24,7 +24,7 @@ from collections.abc import Iterator
 import pytest
 
 from ledger_engine.fs.port import Kind
-from ledger_engine.ledger.core.ledger_set import Content, Fingerprint, digest
+from ledger_engine.kernel.ledger_set import Content, Fingerprint, digest
 from ledger_engine.mirror import publish as pb
 from tests.fakes.memfs import Crash, MemDir, MemFS
 from tests.mirror.fake_store import BODY, FakeStore

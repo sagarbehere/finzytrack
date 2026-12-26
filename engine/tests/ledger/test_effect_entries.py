@@ -28,13 +28,14 @@ from beancount.core import data
 from beancount.parser import parser
 
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel import values
 from ledger_engine.ledger import contract, overlay
 from ledger_engine.ledger.core import effect, entry_keys, txn_add, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror.build import Built, build
-from ledger_engine.mirror.core import rows
 from ledger_engine.mirror.store import SqliteStore
 from tests.ledger import producer as pr
 from tests.ledger.test_contract import CORPUS, DINNER, LOAD_CASES, LUNCH, MAIN, SUFFIXES, at, baseline, forget_plugins
@@ -72,7 +73,7 @@ def published(root: str, where: Path) -> Path:
     return out
 
 
-def read_booked(db: Path, digests: frozenset[str]) -> effect.Baseline | None:
+def read_booked(db: Path, digests: frozenset[str]) -> bk.Baseline | None:
     with for_this_os().open_dir(str(db.parent)) as d:
         return SqliteStore().booked(d, db.name, digests)
 
@@ -124,7 +125,7 @@ def loaded_hash(root: str, path: str, line: int) -> str:
     (found,) = [
         e for e in entries if isinstance(e, data.Transaction) and (e.meta["filename"], e.meta["lineno"]) == (path, line)
     ]
-    return rows.content_hash(found)
+    return values.content_hash(found)
 
 
 LUNCH_LEGS = (Leg("Expenses:Food", "10.50", "USD"), Leg("Assets:Cash", "-10.50", "USD"))
@@ -219,10 +220,13 @@ def test_of_two_identical_transactions_the_removed_one_is_read_at_its_own_place(
     ]
     assert sorted(lines) == [6, 10, 17]
 
-    def mark_the_copy(found: effect.Baseline | None) -> effect.Baseline | None:
+    def mark_the_copy(found: bk.Baseline | None) -> bk.Baseline | None:
         assert found is not None
         return {
-            k: tuple(dataclasses.replace(b, content_hash="f" * 64) if b.lineno == 6 else b for b in v)
+            k: tuple(
+                dataclasses.replace(b, content_hash="f" * 64) if b.place is not None and b.place.line == 6 else b
+                for b in v
+            )
             for k, v in found.items()
         }
 
@@ -235,6 +239,44 @@ def test_of_two_identical_transactions_the_removed_one_is_read_at_its_own_place(
     out = listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))], doctor=mark_the_copy)
     assert out is not None
     assert [e.content_hash for e in out] == ["f" * 64]
+
+
+def test_a_booked_transaction_without_beancounts_own_place_is_never_the_entry(tmp_path: Path) -> None:
+    """S1019 (the one decoder's place rule): a booked transaction whose metadata holds no text file and integer line
+    (a user's `lineno:` line, a plugin's value: `BookedTxn.place` None) stands at no written place, so the removed
+    entry is shown as written, with no hash. Must not pass: its booked values and hash taken as the entry's."""
+    root, current = ledger(tmp_path, MAIN)
+
+    def no_place(found: bk.Baseline | None) -> bk.Baseline | None:
+        assert found is not None
+        return {
+            k: tuple(dataclasses.replace(b, place=None, content_hash="f" * 64) for b in v) for k, v in found.items()
+        }
+
+    out = listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))], doctor=no_place)
+    assert out is not None
+    (e,) = out
+    assert (e.change, e.content_hash) == ("removed", None)
+    out = listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))])
+    assert out is not None
+    assert [e.content_hash for e in out] == [loaded_hash(root, root, at(LUNCH, root).lineno)]
+
+
+@pytest.mark.parametrize("change", [{"flag": None}, {"date": "2024-01-05T00:00:00"}])
+def test_a_booked_transaction_a_plugin_gave_no_flag_or_a_date_time_lists_no_entries(
+    tmp_path: Path, change: dict[str, object]
+) -> None:
+    """S1019 V-2: the mirror writes a plugin's NULL flag and a date-time's ISO text, so the one decoder reads them;
+    the list cannot show such a transaction (`Entry` has a flag and a date) and is absent, as when the preview's
+    former decoder failed the whole read on them. Must not pass: a list, or a raise."""
+    root, current = ledger(tmp_path, MAIN)
+
+    def plugin_made(found: bk.Baseline | None) -> bk.Baseline | None:
+        assert found is not None
+        return {k: tuple(dataclasses.replace(b, **change) for b in v) for k, v in found.items()}
+
+    assert listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))], doctor=plugin_made) is None
+    assert listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))]) is not None
 
 
 DROP_DINNER = """from beancount.core import data
@@ -402,7 +444,7 @@ def _insert_note(root: str) -> pr.Request:
     return pr.InsertReq('2024-02-01 note Assets:Cash "s0268"\n', root)
 
 
-def unread(_: effect.Baseline | None) -> effect.Baseline | None:
+def unread(_: bk.Baseline | None) -> bk.Baseline | None:
     """The baseline's rows could not be read."""
     return None
 
@@ -773,7 +815,7 @@ def oracle_side(root: str, current: Mapping[str, bytes]) -> Side:
                 booked = at_place.get((path, int(e.meta["lineno"])), [])
                 one = booked[0] if len(booked) == 1 else None
                 digest = entry_keys.digest(entry_keys.entry_key(e))
-                out[(digest, _view(e, one), None if one is None else rows.content_hash(one))] += 1
+                out[(digest, _view(e, one), None if one is None else values.content_hash(one))] += 1
     return out
 
 

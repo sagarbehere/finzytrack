@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
+from ledger_engine.kernel import place
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import source_edit as se
@@ -164,7 +165,7 @@ def _options(options: port.OptionsMap) -> dict[str, object]:
 
 
 def _lineno(entry: port.Directive) -> int:
-    return int(entry.meta["lineno"])
+    return place.line(entry.meta)
 
 
 def _is_subsequence(part: Sequence[str], whole: Sequence[str]) -> bool:

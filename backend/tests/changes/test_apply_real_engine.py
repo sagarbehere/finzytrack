@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import sqlite3
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -336,3 +337,50 @@ def test_a_record_that_cannot_be_read_refuses_the_list_and_the_next_save_until_i
     saved = call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
     assert saved.envelope.data.status == "applied"
     assert ledger_bytes(folder) != before
+
+
+@pytest.mark.op("changes.apply")
+@pytest.mark.cap("CAP-DATA-MIRROR")
+def test_s1022_per_posting_errors_keep_the_cache_small(copy: main.UserContainer, tmp_path: Path) -> None:
+    """The S1021 data-safety red team's RT-1, end to end (S1022): one `transactions.add` of 1,500 postings in a
+    commodity their account's `open` does not allow is 1,500 Beancount errors, each carrying the whole entry. Saved
+    through `changes.apply`, the rebuilt mirror generation stores the entry once: it is under 5 MB larger than the
+    one before (on the base f50f4a64 the new generation was 531 MB: 1,500 copies of the 1,500-posting entry). The
+    v0.2.2 view still gives each error its entry."""
+    key = copy.current_workspace().key
+    assert key is not None
+    k = 1500
+    base = dinner(copy, key, narration="wrong-commodity")
+    spend, pay = base["postings"][0]["account"], base["postings"][1]["account"]
+    request = {**base, "postings": [{"account": spend, "amount": "1", "commodity": "ZZZ"}] * k + [{"account": pay}]}
+
+    def generations() -> list[Path]:
+        return [p for p in (tmp_path / "cache").rglob("gen-*.db") if p.is_file()]
+
+    largest_before = max(p.stat().st_size for p in generations())
+    seen = set(generations())
+    plan = call(copy, "transactions.add", key, request).envelope.data
+    assert len(plan.new_errors) >= k
+    keys = sorted({e.key for e in plan.new_errors})
+    applied = call(
+        copy,
+        "changes.apply",
+        key,
+        {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash, "acknowledged_error_keys": keys},
+    ).envelope.data
+    assert applied.status == "applied", applied
+    call(copy, "workspace.version", key, {})
+    fresh = [p for p in generations() if p not in seen]
+    assert fresh, "the save published no generation"
+    new = max(fresh, key=lambda p: p.stat().st_mtime_ns)
+    assert new.stat().st_size < largest_before + 5_000_000, (largest_before, new.stat().st_size)
+    con = sqlite3.connect(f"file:{new}?mode=ro", uri=True)
+    try:
+        held = con.execute("SELECT COUNT(*) FROM m_ledger_error_entries").fetchone()[0]
+        joined = con.execute("SELECT COUNT(*) FROM ledger_errors WHERE entry_json LIKE '%wrong-commodity%'").fetchone()[
+            0
+        ]
+    finally:
+        con.close()
+    assert joined >= k
+    assert held < joined

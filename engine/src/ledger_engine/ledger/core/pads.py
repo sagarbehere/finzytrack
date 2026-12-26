@@ -12,7 +12,7 @@ same source nets to zero, red team RF2-1).
 on a line the plan inserted: a new pad's fills (of its own checks, and of any later check it now fills), and an older
 pad's fills of a new check (a check proposed with no pad, on an account whose older pad is still active, verifier
 X1). Each `Fill` says the pad's date, account and source, the amount and commodity added to the pad's account (plain
-notation, `rows.number`), the check's account and date, and which of the two the plan inserted. The sidecar decides
+notation, `values.number`), the check's account and date, and which of the two the plan inserted. The sidecar decides
 what to refuse or advise from them (`app.accounts.checks`).
 
 A transaction the ledger itself writes with flag `P` is no padding (its place is no `pad`'s) and is not read. A padding
@@ -26,9 +26,9 @@ import datetime
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from ledger_engine.kernel import values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import source_edit as se
-from ledger_engine.mirror.core import rows
 
 __all__ = ["PADDING", "Fill", "inserted_lines", "plan_fills"]
 
@@ -114,7 +114,7 @@ def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) ->
                 e.date,
                 into.account,
                 source.account,
-                str(rows.number(number)),
+                str(values.number(number)),
                 str(commodity),
                 check.account,
                 check.date,

@@ -1973,7 +1973,7 @@ def test_with_the_real_engine_try_again_pressed_while_jobs_run_never_wedges_the_
 _FINGERPRINT = """
 import json, sys
 from ledger_engine.ledger import overlay
-from ledger_engine.ledger.core.ledger_set import encode
+from ledger_engine.kernel.ledger_set import encode
 from ledger_engine.ledger.policy import DesktopPolicy
 r = overlay.load(sys.argv[1], {}, DesktopPolicy())
 print(json.dumps({"fp": encode(r.fingerprint).decode()}))

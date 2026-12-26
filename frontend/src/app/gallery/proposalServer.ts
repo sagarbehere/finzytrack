@@ -336,8 +336,8 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
         undoing: {
           change_id: id,
           at: '2026-12-02T14:32:00Z',
-          proposer: { kind: 'window', client: null, conversation: null },
-          applier: { kind: 'window', client: null, conversation: null },
+          proposer: { kind: 'window', client: null, conversation: null, key: null },
+          applier: { kind: 'window', client: null, conversation: null, key: null },
           summary: base.summary,
         },
       }

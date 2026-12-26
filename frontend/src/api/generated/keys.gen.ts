@@ -100,8 +100,29 @@ export const operations = {
   '/api/w/{ws}/ops/transactions.add': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/transactions.drafts.discard': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.drafts.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.drafts.stage': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/transactions.list': {
     get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.propose_changes': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.propose_delete': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.propose_edit': {
+    post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/transactions.totals': {
     get: { scope: 'ledger', writes: 'none' },

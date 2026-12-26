@@ -306,6 +306,13 @@ TRUSTED_DETAILS: Final = frozenset(
         ("CHANGE_ALREADY_UNDONE", "undone_by"),
         ("CHANGE_TOUCHED_LATER", "later"),
         ("CHANGE_TOUCHED_LATER_UNDONE", "later"),
+        # S1012: a draft's id (128 random bits the store made, held to the id pattern), which it passes back
+        ("DRAFT_UNREADABLE", "draft_id"),
+        ("DRAFT_NEWER", "draft_id"),
+        ("DRAFT_HELD", "draft_id"),  # S1013
+        ("DRAFT_SAVED", "draft_id"),  # S1013 round 1
+        ("DRAFT_UNSETTLED", "draft_id"),  # S1013 round 2
+        ("DRAFT_PROPOSED", "draft_id"),
     }
 )
 """The free-text details an agent gets as they are: values of ours, most of which it passes back."""

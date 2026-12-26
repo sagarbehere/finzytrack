@@ -12,6 +12,10 @@
 //   your ledger no longer agrees with the statement."
 // Every sentence speaks of "after this change" and "would need", so it is true before a save (ProposalReview, the Undo
 // preview), after it and when the save cannot be told (BL-0470; S0263 fix round 1, verifier V1b: no "now").
+// - The band's short form (S0306; S1015 fix round 1, verifier V-1: anchored the same way; S1027, the UX red team's
+//   UX-12: one colon): "Liabilities:Card at the end of 2026-11-30: after this change your ledger would need +100.35 EUR
+//   to agree", or with no figure "… at the end of 2026-11-30: after this change your ledger no longer agrees with the
+//   statement".
 import { parseCivilDate } from '../../../domain/brands'
 import { dayBefore } from '../../../domain/dates'
 import { formatAmount, groupingFor, MINUS } from '../../../domain/format'
@@ -33,11 +37,13 @@ export function needFigure(offBy: Money, commodity: string): string {
   return `${sign > 0 ? '+' : sign < 0 ? MINUS : ''}${n} ${commodity}`
 }
 
+/** The sentence when Beancount's numbers may be rounded (no figure), without its full stop. */
+const noFigure = (day: string) => ` ${day}: after this change your ledger no longer agrees with the statement`
+
 /** What follows the account's name in the sentence (the page draws the name as a link). */
 export function breakRest(b: ShownBreak): string {
   const day = checkDay(b.date)
-  if (b.expected === null || b.actual === null || b.off_by === null)
-    return ` ${day}: after this change your ledger no longer agrees with the statement.`
+  if (b.expected === null || b.actual === null || b.off_by === null) return `${noFigure(day)}.`
   const g = groupingFor(b.commodity)
   return (
     ` ${day}: the statement says ${formatAmount(b.expected, g)} (your ledger agreed); ` +
@@ -49,4 +55,12 @@ export function breakRest(b: ShownBreak): string {
 /** The whole sentence of one broken balance. */
 export function breakSentence(b: ShownBreak): string {
   return `${b.account}${breakRest(b)}`
+}
+
+/** The band's short form of one broken balance, without its full stop (the module's docstring): the change the ledger
+ * would need after this change, which needs only the server's `off_by`. */
+export function breakNeed(b: Pick<ShownBreak, 'account' | 'date' | 'commodity' | 'off_by'>): string {
+  const day = checkDay(b.date)
+  if (b.off_by === null) return `${b.account}${noFigure(day)}`
+  return `${b.account} ${day}: after this change your ledger would need ${needFigure(b.off_by, b.commodity)} to agree`
 }

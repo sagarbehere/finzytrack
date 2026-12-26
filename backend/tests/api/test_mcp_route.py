@@ -38,7 +38,17 @@ from app.ops.op import Caller, NoInput, Op, query
 from app.ops.registry import Registry
 from app.platform.errors import ErrorCode, QueryRefusedDetails, error
 from app.workspaces.access import Open, Unknown, WorkspaceKey
-from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT, TOKEN, FakeContainer, FakeKeys, FixedAccess, create_app
+from tests.api.support import (
+    AGENT_KEY,
+    AGENT_KEY_ID,
+    AGENT_TOKEN,
+    PORT,
+    TOKEN,
+    FakeContainer,
+    FakeKeys,
+    FixedAccess,
+    create_app,
+)
 from tests.mcp.support import Agent, SignedResponse, data_of, error_of, exchange
 
 
@@ -170,7 +180,8 @@ def handled(ops: Blocking, server: McpServer, tool: str, an_id: int) -> asyncio.
     container = FakeContainer(FixedAccess(Unknown()), agents=True)
     dispatcher = Dispatcher(ops.registry(), container, to_thread.run_sync, strict=True)
     key = FakeKeys().check(AGENT_KEY)  # S0331: a call with a valid key
-    return asyncio.create_task(server.handle(call_body(tool, an_id), Caller("agent"), dispatcher, "test", key=key))
+    caller = Caller("agent", "Tests", key=AGENT_KEY_ID)  # S1006: the key's caller, as the route makes it
+    return asyncio.create_task(server.handle(call_body(tool, an_id), caller, dispatcher, "test", key=key))
 
 
 async def busy_until_freed(ops: Blocking, server: McpServer, tool: str) -> dict[str, Any]:
@@ -254,18 +265,21 @@ def test_the_run_is_on_the_edges_anyio_pool() -> None:
         (None, None),
     ],
 )
-def test_the_clients_claimed_name_is_the_callers_when_it_is_short_printable_text(
+def test_the_clients_claimed_name_is_only_its_keys_last_seen_as_when_it_is_short_printable_text(
     claimed: str | None, client: str | None
 ) -> None:
-    ops, _, app = setup()
+    """S1006 (K1c; conventions §1 as amended): the caller is the key, named by the key's name, whatever the app
+    claims; the claim, when it is short printable text, is noted as the key's "last seen as" only. Must not pass: the
+    claimed name as the caller's."""
+    ops, container, app = setup()
     data_of(Agent(app, client=claimed).call("test_quick"))
     (caller,) = ops.callers
-    assert caller.kind == "agent"
-    assert caller.client == client
+    assert caller == Caller("agent", "Tests", None, AGENT_KEY_ID)
+    assert container.keys.uses[-1] == (AGENT_KEY_ID, client)
 
 
 def test_two_claimed_names_are_none() -> None:
-    ops, _, app = setup()
+    ops, container, app = setup()
 
     async def go() -> bytes | None:
         transport = httpx.ASGITransport(app=app)
@@ -284,12 +298,14 @@ def test_two_claimed_names_are_none() -> None:
     opened = asyncio.run(go())
     assert opened is not None
     assert data_of(json.loads(opened)["result"]) == {"n": 2}
-    assert ops.callers[0].client is None
+    assert ops.callers[0].client == "Tests"  # S1006: the key's name; the claim is no claim
+    assert container.keys.uses[-1] == (AGENT_KEY_ID, None)
 
 
 def test_an_agents_apply_runs_through_the_route_as_that_agent() -> None:
     """S0317 (S-U2 U2-11; ADR-0076): an agent's apply is served through `POST /mcp` like any tool, with the agent as
-    the caller the operation sees (its claimed name kept); before S0317 it was `AGENT_APPLY_NOT_YET`, nothing run."""
+    the caller the operation sees (since S1006 its key, named by the key's name); before S0317 it was
+    `AGENT_APPLY_NOT_YET`, nothing run."""
     k = WorkspaceKey("000000000000000c")
 
     class Limit(BaseModel, frozen=True):
@@ -319,7 +335,7 @@ def test_an_agents_apply_runs_through_the_route_as_that_agent() -> None:
     container.containers[k] = SimpleNamespace(key=k)
     agent = Agent(create_app(lambda: container, routers=(), ops=registry), client="Claude Desktop")
     assert data_of(agent.call("test_apply", {"workspace": k, "limit": 3})) == {"n": 3}
-    assert [(c.kind, c.client) for c in ran] == [("agent", "Claude Desktop")]
+    assert [(c.kind, c.client, c.key) for c in ran] == [("agent", "Tests", AGENT_KEY_ID)]  # S1006: the key's
     tool = next(t for t in agent.result("tools/list")["tools"] if t["name"] == "test_apply")
     assert tool["annotations"]["destructiveHint"] is True
 

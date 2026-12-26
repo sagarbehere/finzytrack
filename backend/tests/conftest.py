@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 import sys
 import time
+from collections.abc import Iterator
 
 import pytest
 
-from tests import process_control, temp_guard
+from tests import process_control, served_loop, temp_guard
 from tests.integrity.planned import PlannedMissing
 
 # S0193 (BL-0346): the run's own temp folder, removed at its end; a run that leaves an entry in it fails
@@ -26,6 +27,15 @@ if sys.platform == "win32":  # Windows reads `TZ` only as a process starts, in i
 else:
     os.environ["TZ"] = WEST_OF_UTC
     time.tzset()
+
+
+@pytest.fixture(autouse=True)
+def _call_tails_end_with_their_test() -> Iterator[None]:
+    """S1001 round 1 (F2): what the app left running after a test's call (`tests.served_loop.run_as_served`) ends
+    before the test does; an exception it raised, or a tail still running at the bound, fails the test."""
+    yield
+    if problems := served_loop.drain():
+        pytest.fail("; ".join(problems), pytrace=False)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

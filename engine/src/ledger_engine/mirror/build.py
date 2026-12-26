@@ -22,14 +22,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.overlay import Loaded
 from ledger_engine.mirror.core import rows, schema
 from ledger_engine.mirror.core.rows import ParseKeys, Row, Stamp
 
-__all__ = ["BuildFailed", "Built", "Stamp", "Tables", "build", "tables", "write"]
+__all__ = ["BuildFailed", "Built", "Loadable", "Stamp", "Tables", "build", "tables", "write"]
 
 type Tables = dict[str, list[Row]]
 
@@ -74,7 +73,21 @@ def counts(made: Tables) -> dict[str, int]:
     return {name: len(table) for name, table in made.items()}
 
 
-def build(loaded: Loaded, path: str, today: date, stamp: Stamp) -> Built | BuildFailed:
+class Loadable(Protocol):
+    """What the build reads of a load (`ledger.overlay.Loaded` is one; S1018: the mirror names its input by shape, so
+    it imports nothing of the ledger's own package but the port)."""
+
+    @property
+    def entries(self) -> Sequence[port.Directive]: ...
+    @property
+    def reported(self) -> Sequence[port.BeancountError]: ...
+    @property
+    def options(self) -> port.OptionsMap: ...
+    @property
+    def keys(self) -> ParseKeys: ...
+
+
+def build(loaded: Loadable, path: str, today: date, stamp: Stamp) -> Built | BuildFailed:
     """Raises `FileExistsError` when `path` exists: a build never writes over a file."""
     made = tables(loaded.entries, loaded.reported, loaded.options, today, stamp, loaded.keys)
     if isinstance(made, BuildFailed):
@@ -99,7 +112,7 @@ def write(path: str, made: Tables) -> None:
         for statement in schema.statements(indexes=False):
             con.execute(statement)
         for table in schema.TABLES:
-            marks = ", ".join("?" * len(table.columns))
+            marks = ", ".join("?" * len(table.base_columns))
             con.executemany(f"INSERT INTO {table.base} VALUES ({marks})", made[table.name])  # noqa: S608 (names from the schema)
         for statement in schema.index_statements():  # after the rows: one sort per index, not one update per row
             con.execute(statement)

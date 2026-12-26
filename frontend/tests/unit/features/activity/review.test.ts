@@ -4,7 +4,12 @@
 // all's body is the list's own filters with `through` the newest change on screen and `skip_flagged: true`; ⌥J's
 // choice. Must not pass: "Marked" for a count the server did not answer; a left or not-marked count dropped or merged;
 // the inexact cause "its review mark cannot be read"; Mark all without `skip_flagged: true`, with an outside row's id
-// as `through`, or with a field the operation refuses; ⌥J landing on a reviewed or an outside row.
+// as `through`, or with a field the operation refuses; ⌥J landing on a reviewed or an outside row. S1015 (the broad
+// review's C-5): Mark all carries every filter the list takes (less its paging), read from the contract, so it never
+// marks a change the list did not show (must not pass: `key` dropped; a list filter `changes.mark_reviewed` lacks).
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import type { ActivityRow, ListedChange } from '../../../../src/api/schemas'
@@ -86,9 +91,14 @@ describe('Mark all', () => {
   })
 
   it('the button names the list’s count', () => {
-    expect(markAllLabel(37)).toBe('Mark all reviewed (37)')
-    expect(markAllLabel(1234)).toBe('Mark all reviewed (1,234)')
-    expect(markAllLabel(null)).toBe('Mark all reviewed')
+    expect(markAllLabel(37, 0)).toBe('Mark all reviewed (37)')
+    expect(markAllLabel(1234, 0)).toBe('Mark all reviewed (1,234)')
+    expect(markAllLabel(null, 0)).toBe('Mark all reviewed')
+    // S1027 (UX-11): it counts what it marks, and says how many it leaves; with that count unknown, no number at all
+    // (must not pass: the list's total, which counts the changes it leaves)
+    expect(markAllLabel(5, 2)).toBe('Mark 3 reviewed (2 need a look)')
+    expect(markAllLabel(1235, 1)).toBe('Mark 1,234 reviewed (1 needs a look)')
+    expect(markAllLabel(5, null)).toBe('Mark all reviewed')
   })
 })
 
@@ -167,6 +177,43 @@ describe('Mark all’s body', () => {
     expect(Object.keys(body ?? {})).not.toContain('sort')
     expect(markAllBody(input, [outsideRow('outside-c1')])).toBeNull()
     expect(markAllBody(input, [])).toBeNull()
+  })
+})
+
+describe('S1015 (C-5): Mark all covers exactly what the list shows', () => {
+  interface Contract {
+    paths: Record<string, { get?: { parameters?: { name: string; in: string }[] } }>
+    components: { schemas: Record<string, { properties?: Record<string, unknown> }> }
+  }
+  const contract = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, '../../../../../contracts/openapi.json'), 'utf8'),
+  ) as Contract
+  const PAGING = ['cursor', 'limit']
+  const listFilters = (contract.paths['/api/w/{ws}/ops/changes.list']?.get?.parameters ?? [])
+    .filter((p) => p.in === 'query' && !PAGING.includes(p.name))
+    .map((p) => p.name)
+    .sort()
+  const markFields = Object.keys(contract.components.schemas['MarkReviewed']?.properties ?? {})
+
+  it('the contract: every filter of the list is a field of the mark (else Mark all would mark more than it shows) @regression-guard', () => {
+    expect(listFilters.length).toBeGreaterThanOrEqual(10)
+    expect(listFilters.filter((n) => !markFields.includes(n))).toEqual([])
+  })
+
+  it('must not pass: a filter of the list left out of Mark all’s body (`key`, BL-1006’s Who by key)', () => {
+    const rows = [changeRow('c1', false)]
+    const value = (name: string): unknown =>
+      ({ reviewed: false, flagged: true, account_match: 'subtree', kind: 'agent', entry: 'a'.repeat(64) })[name] ??
+      `v-${name}`
+    for (const name of listFilters) {
+      const body = markAllBody({ [name]: value(name) }, rows) as Readonly<Record<string, unknown>> | null
+      expect([name, body?.[name]]).toEqual([name, value(name)])
+    }
+    expect(markAllBody({ key: 'AbCdEfGhIjK' }, rows)).toEqual({
+      key: 'AbCdEfGhIjK',
+      through: 'c1',
+      skip_flagged: true,
+    })
   })
 })
 

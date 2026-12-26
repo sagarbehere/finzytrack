@@ -1,8 +1,9 @@
 // "Undo this and every later change by <agent>" (S0280, S-U2 U2-10; Part A "Undo", ways in 4; D8 as narrowed by the
 // owner's scope of 2026-12-07: one by one, newest first, each its own undo), pure (INV-12): which changes the chain
-// undoes, in order, from a `changes.list` read by that agent's name (newest first: the trail's place, never the clock).
-// - **Later** is the list's order: the rows above the picked one. Only changes the agent proposed are taken (the name
-//   matched exactly and `kind: agent`): a window change "saved by" that agent, or one of another agent, never is.
+// undoes, in order, from a `changes.list` read by that app's key id (newest first: the trail's place, never the clock).
+// - **Later** is the list's order: the rows above the picked one. Only changes the app proposed are taken (its key id,
+//   `kind: agent`; S1006, K1c: an app is its key, under every name it had, and never another app that had its name):
+//   a window change "saved by" that app, or one of another app, never is.
 // - **Nothing to undo** is skipped: a change already undone, an undo (an undo is never undone), a change not saved.
 // - **A change that cannot be undone now** (any other `undo_refused`: its own outcome or an undo of it not known, a
 //   record by a newer Finzytrack) ends the list there (`blocked`): the chain undoes the ones above it and stops before
@@ -31,14 +32,14 @@ export interface ChainBlock extends ChainItem {
 export function chainOf(
   rows: readonly ActivityRow[],
   pickedId: string,
-  client: string,
+  key: string,
 ): { found: boolean; steps: ChainItem[]; blocked: ChainBlock | null } {
   const at = rows.findIndex((r) => r.change?.change_id === pickedId)
   if (at < 0) return { found: false, steps: [], blocked: null }
   const steps: ChainItem[] = []
   for (const r of rows.slice(0, at + 1)) {
     const c = r.change
-    if (c === null || c.proposer.kind !== 'agent' || c.proposer.client !== client) continue
+    if (c === null || c.proposer.kind !== 'agent' || c.proposer.key !== key) continue
     if (SKIP.has(c.undo_refused)) continue
     if (c.undo_refused !== null)
       return {

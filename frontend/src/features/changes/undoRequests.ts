@@ -10,16 +10,18 @@
 //   `useUndo` raises it when an undo or a chain starts and lowers it only when its flow is idle and no call is in
 //   flight (`useProposal.calling`), never when the host leaves. While it is raised every Undo of that workspace is
 //   disabled ("Undo is running."), so a second press never proposes a second undo (T9; S0276 Q1).
+// - **"Undo is running." closes when it is no longer true** (S1027, the UX red team's UX-14): the toast a press shows
+//   while an undo runs (`tellUndoBlocked`) is dismissed when the last undo of its workspace ends.
 import { computed, shallowRef, type ComputedRef } from 'vue'
 
-import { showToast } from '../../components/app/useToasts'
+import { dismissToast, showToast } from '../../components/app/useToasts'
 import { OTHER_WORKSPACE, UNDO_RUNNING } from './undoWords'
 
-/** Where the chain starts (D8): the change picked, and the agent's claimed name and its words. */
+/** Where the chain starts (D8): the change picked, and the app's key id and its words. */
 export interface ChainStart {
   readonly changeId: string
-  /** The claimed name, exactly (the list's `client` filter). */
-  readonly client: string
+  /** The app's key id (the list's `key` filter; S1006: an app is its key, whatever its name). */
+  readonly key: string
   /** The name as the list draws it, in plain text ("Claude Desktop (agent)"). */
   readonly label: string
 }
@@ -43,6 +45,8 @@ export function registerUndoHost(port: UndoPort): () => void {
 
 /** The undos running, by workspace: how many raised it and have not lowered it yet. */
 const runningIn = shallowRef<ReadonlyMap<string, number>>(new Map())
+/** The "Undo is running." toasts shown, by workspace: dismissed when its undos end (S1027, UX-14). */
+const runningToasts = new Map<string, string>()
 
 /** An undo (or a chain) of workspace `ws` starts; the returned function ends it, once. */
 export function raiseUndoRunning(ws: string): () => void {
@@ -50,7 +54,12 @@ export function raiseUndoRunning(ws: string): () => void {
     const next = new Map(runningIn.value)
     const n = (next.get(ws) ?? 0) + by
     if (n > 0) next.set(ws, n)
-    else next.delete(ws)
+    else {
+      next.delete(ws)
+      const toast = runningToasts.get(ws)
+      runningToasts.delete(ws)
+      if (toast !== undefined) dismissToast(toast)
+    }
     runningIn.value = next
   }
   add(1)
@@ -79,10 +88,16 @@ function hostFor(ws: string): UndoPort | null {
     return null
   }
   if (isRunning(ws)) {
-    showToast({ tone: 'info', title: UNDO_RUNNING })
+    tellUndoBlocked(ws, UNDO_RUNNING)
     return null
   }
   return h
+}
+
+/** Says why an Undo of workspace `ws` is not offered now (a toast); "Undo is running." closes when the undo ends. */
+export function tellUndoBlocked(ws: string, why: string): void {
+  const id = showToast({ tone: 'info', title: why })
+  if (why === UNDO_RUNNING && isRunning(ws)) runningToasts.set(ws, id)
 }
 
 /** Undo one change of workspace `ws` (Part A "Undo": at once, or the preview). */
