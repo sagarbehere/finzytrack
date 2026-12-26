@@ -295,7 +295,14 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "currency": "EUR",
         "dates": {"first": "2026-03-04", "last": "2026-03-04"},
         "ledger_ends": None,
-        "buckets": {"rows": 1, "lines": 1, "not_transactions": [], "rejected": []},
+        "buckets": {
+            "rows": 1,
+            "lines": 1,
+            "not_transactions": [],
+            "rejected": [],
+            "counts": {"not_transactions": {}, "rejected": {}},
+            "unlisted": {"not_transactions": 0, "rejected": 0},
+        },
         "statement": {
             "kind": "ofx",
             "opening": None,
