@@ -377,6 +377,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/dashboards.validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a dashboard recipe (format 3) for mistakes before it is saved: each issue with its code, its words as a template with values, and its place (a JSON Pointer). Reads no ledger. */
+        post: operations["dashboards_validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/import.sessions.discard": {
         parameters: {
             query?: never;
@@ -2464,6 +2481,12 @@ export interface components {
             };
         };
         /**
+         * Code
+         * @description The issue codes this slice gives (B.3's list; later stages add theirs).
+         * @enum {string}
+         */
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN";
+        /**
          * CommodityBalance
          * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,
          *     `cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds
@@ -3561,6 +3584,11 @@ export interface components {
             data: components["schemas"]["UndoProposal"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[ValidateOutput] */
+        Envelope_ValidateOutput_: {
+            data: components["schemas"]["ValidateOutput"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[VersionData] */
         Envelope_VersionData_: {
             data: components["schemas"]["VersionData"];
@@ -3574,7 +3602,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -3644,6 +3672,35 @@ export interface components {
             text: string | null;
             /** Unbalanced */
             unbalanced: boolean | null;
+        };
+        /** FormatNewerError */
+        FormatNewerError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "FORMAT_NEWER";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * Guide
@@ -3862,6 +3919,7 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        JsonValue: unknown;
         /**
          * KeepAction
          * @description Reverses a delete of the same rows (Keep, R2-D15).
@@ -5460,12 +5518,79 @@ export interface components {
             /** Waiting */
             waiting: number;
         };
+        /**
+         * RecipeIssue
+         * @description One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and
+         *     puts the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never
+         *     shown); `line` and `column` are in the text sent, when text was sent.
+         */
+        RecipeIssue: {
+            /** Args */
+            args: {
+                [key: string]: string | number;
+            };
+            code: components["schemas"]["Code"];
+            /** Column */
+            column: number | null;
+            /** Line */
+            line: number | null;
+            /** Path */
+            path: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "error" | "warning" | "note";
+            /** Step */
+            step: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Suggestion */
+            suggestion: string | null;
+            /** Template */
+            template: string;
+            /** Widget */
+            widget: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
         /** RecipeLine */
         RecipeLine: {
             /** Job */
             job: string;
             /** Topic */
             topic: string;
+        };
+        /** RecipeTooLargeError */
+        RecipeTooLargeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RECIPE_TOO_LARGE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * RecordedBreak
@@ -6904,6 +7029,32 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /**
+         * ValidateInput
+         * @description The recipe to check: its `text` (JSON, as written in the editor) or its `document` (a JSON object); exactly
+         *     one.
+         */
+        ValidateInput: {
+            /** Document */
+            document?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Text */
+            text?: string | null;
+        };
+        /**
+         * ValidateOutput
+         * @description The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document
+         *     when its shape is right (`null` when it is not, or did not parse).
+         */
+        ValidateOutput: {
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            } | null;
+            /** Issues */
+            issues: components["schemas"]["RecipeIssue"][];
+        };
         /** ValidationFailedError */
         ValidationFailedError: {
             /**
@@ -8128,6 +8279,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SetAside_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    dashboards_validate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ValidateOutput_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

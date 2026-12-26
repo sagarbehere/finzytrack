@@ -138,6 +138,8 @@ class ErrorCode(StrEnum):
     NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
+    RECIPE_TOO_LARGE = "RECIPE_TOO_LARGE"
+    FORMAT_NEWER = "FORMAT_NEWER"
     INTERNAL = "INTERNAL"
 
 
@@ -1228,6 +1230,25 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This request is too large for Finzytrack.",
             data_safe=True,  # refused before any route ran
             next_step="Reload the window. If it happens again, report a problem.",
+            details=None,
+        ),
+        # S2500 (B-core B.3, B.11): `dashboards.validate`'s refusals of the recipe as a whole
+        ErrorSpec(
+            ErrorCode.RECIPE_TOO_LARGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard recipe is too large for Finzytrack to read.",
+            data_safe=True,  # a check: nothing is read or written
+            next_step="Make the recipe smaller, for example by splitting it into two dashboards.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.FORMAT_NEWER,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard was saved by a newer version of Finzytrack.",
+            data_safe=True,  # a check: nothing is read or written
+            next_step="Update Finzytrack to run or edit it.",
             details=None,
         ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,

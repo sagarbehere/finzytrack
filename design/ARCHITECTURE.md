@@ -311,7 +311,11 @@ backend/src/app/
                  (net worth, allocation, what counts as income) are defaults built from them
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step,
                  transforms, compute functions, viz registry + viz-input adapters, BQL steps,
-                 ad-hoc query (Analyze). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
+                 ad-hoc query (Analyze). Built (S2500, B-core BC1): `format/v3.py` (format 3 as closed,
+                 strict models; `contracts/recipe.v3.schema.json` generated from them), `core/` (pure: the
+                 issue codes and their templates, the near-miss rule, the text locator, stage 3's references,
+                 step graph, tokens and grid), `usecases/check.py` (stages 1-3), `operations.py`
+                 (`dashboards.validate`, scope `config`: no mirror opened). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
                  dashboards, Budgets and Investments; `PriceIndex`, the budget resolver and the balance fold

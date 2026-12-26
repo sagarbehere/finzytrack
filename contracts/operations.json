@@ -3273,6 +3273,232 @@
       "description": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.\nUse for: move damaged change records aside so the activity list and saving work again."
     },
     {
+      "name": "dashboards.validate",
+      "mcp_name": "dashboards_validate",
+      "version": 1,
+      "kind": "query",
+      "scope": "config",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/dashboards.validate",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "JsonValue": {}
+        },
+        "additionalProperties": false,
+        "description": "The recipe to check: its `text` (JSON, as written in the editor) or its `document` (a JSON object); exactly\none.",
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Document"
+          }
+        },
+        "title": "ValidateInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Code": {
+            "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
+            "enum": [
+              "JSON_SYNTAX",
+              "FORMAT_TOO_OLD",
+              "FORMAT_NOT_YET_READ",
+              "UNKNOWN_KEY",
+              "MISSING_KEY",
+              "BAD_VALUE",
+              "DUPLICATE_ID",
+              "UNKNOWN_REF",
+              "CYCLE",
+              "AREA_OVERLAP",
+              "NOT_SHOWN"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "RecipeIssue": {
+            "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
+            "properties": {
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "note"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              },
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "widget": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Widget"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Step"
+              },
+              "line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Line"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Column"
+              },
+              "suggestion": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suggestion"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "template",
+              "args",
+              "path",
+              "widget",
+              "step",
+              "line",
+              "column",
+              "suggestion"
+            ],
+            "title": "RecipeIssue",
+            "type": "object"
+          }
+        },
+        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document\nwhen its shape is right (`null` when it is not, or did not parse).",
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/$defs/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "issues",
+          "document"
+        ],
+        "title": "ValidateOutput",
+        "type": "object"
+      },
+      "errors": [
+        "FORMAT_NEWER",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "RECIPE_TOO_LARGE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Check a dashboard recipe (format 3) for mistakes before it is saved: each issue with its code, its words as a template with values, and its place (a JSON Pointer). Reads no ledger.\nUse for: check a dashboard recipe for mistakes before saving it."
+    },
+    {
       "name": "guide.get",
       "mcp_name": "guide_get",
       "version": 1,

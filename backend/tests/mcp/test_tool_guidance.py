@@ -268,7 +268,7 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     """The inventory (§4.6 item 1: "every existing agent-visible operation given its jobs"): the registry's operations
     offered to agents, by behaviour (`Op.agents`), each with a job; counted so a change in the set is seen here."""
     offered = [op for op in REGISTRY.ops if op.agents]
-    assert len(offered) == 26  # S0333: 18 tools before, and guide_get; S1012: the three drafts tools; S1013: four
+    assert len(offered) == 27  # S0333: 18 tools before, and guide_get; S1012: the three drafts tools; S1013: four
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
     assert hidden == ["changes_mark_reviewed"]

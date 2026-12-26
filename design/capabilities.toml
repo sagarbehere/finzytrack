@@ -2346,8 +2346,8 @@ id = "CAP-DASH-VALIDATION"
 area = "Runtime, authoring and format"
 capability = "Recipe validation (dashboard, widget and step rules; id-conflict detection) on save and for the AI"
 v04 = "change"
-v04_note = "one strict backend checker (`dashboards.validate`, and `dashboards.run {check_only}` for frames); unknown keys and arguments refused in format 3; located structured issues; a 0.2/0.3 file runs as 0.3 ran it, with near-miss warnings (review:14 §0, §1) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.3; BC1, BC2, BC5, BC6a)"
-status = "planned"
+v04_note = "one strict backend checker (`dashboards.validate`, and `dashboards.run {check_only}` for frames); unknown keys and arguments refused in format 3; located structured issues; a 0.2/0.3 file runs as 0.3 ran it, with near-miss warnings (review:14 §0, §1) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.3; BC1, BC2, BC5, BC6a). **S2500 (BC1):** `dashboards.validate` with stages 1-3 (parse and version, shape with the near-miss rule, references and the step graph), issues as code, template and values with their place; stages 4-7, `{id}` and the version 2 rule come with BC2, BC5, BC4 and BC3a (BL-2500)"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2356,16 +2356,16 @@ legacy_entry = "`helpers/recipe_validation.py`; `composables/useRecipeValidator.
 demo = "no"
 backlog = ["L5-03", "L5-08", "L5-10"]
 adrs = ["ADR-0029"]
-code = []
-tests = []
+code = ["backend/src/app/recipes/usecases/check.py", "backend/src/app/recipes/core/references.py", "backend/src/app/recipes/operations.py"]
+tests = ["backend/tests/recipes/test_shape.py", "backend/tests/recipes/test_references.py", "backend/tests/recipes/test_parse.py", "backend/tests/recipes/test_validate_op.py"]
 
 [[capability]]
 id = "CAP-DASH-SCHEMA"
 area = "Runtime, authoring and format"
 capability = "Recipe format v2 (`schemaVersion: 2`, steps/DAG), one JSON Schema with generated TS, enums and AI appendix"
 v04 = "change"
-v04_note = "Recipe format v3 (`schemaVersion: 3`; kinds `sql`, `bql`, `ledger`, `fn`), strict, one JSON Schema with generated TS, the catalog for the AI (`dashboards.catalog`); v2 read and upgraded; catalogs generated from the registries into the docs and the AI's view (review:14 §0 #1; review:20 §7; RESUME 1(e)) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.1, B.8; BC1, BC2)"
-status = "planned"
+v04_note = "Recipe format v3 (`schemaVersion: 3`; kinds `sql`, `bql`, `ledger`, `fn`), strict, one JSON Schema with generated TS, the catalog for the AI (`dashboards.catalog`); v2 read and upgraded; catalogs generated from the registries into the docs and the AI's view (review:14 §0 #1; review:20 §7; RESUME 1(e)) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.1, B.8; BC1, BC2). **S2500 (BC1):** the format 3 models (`app.recipes.format.v3`) and the generated `contracts/recipe.v3.schema.json`; a visualization's own keys, the step specs and the TS types are BC2's"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2374,8 +2374,8 @@ legacy_entry = "`frontend/src/types/recipe.schema.json`"
 demo = "no"
 backlog = ["L5-10", "L5-14", "L5-15"]
 adrs = ["ADR-0029"]
-code = []
-tests = []
+code = ["backend/src/app/recipes/format/v3.py", "contracts/recipe.v3.schema.json"]
+tests = ["backend/tests/recipes/test_shape.py"]
 
 [[capability]]
 id = "CAP-DASH-OPTIONS-SAFE"

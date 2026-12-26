@@ -4423,6 +4423,24 @@
         "title": "ClosedUnits",
         "type": "object"
       },
+      "Code": {
+        "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
+        "enum": [
+          "JSON_SYNTAX",
+          "FORMAT_TOO_OLD",
+          "FORMAT_NOT_YET_READ",
+          "UNKNOWN_KEY",
+          "MISSING_KEY",
+          "BAD_VALUE",
+          "DUPLICATE_ID",
+          "UNKNOWN_REF",
+          "CYCLE",
+          "AREA_OVERLAP",
+          "NOT_SHOWN"
+        ],
+        "title": "Code",
+        "type": "string"
+      },
       "CommodityBalance": {
         "description": "One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,\n`cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds\nitself, null when it has no sub-account holding postings.",
         "properties": {
@@ -7228,6 +7246,22 @@
         "title": "Envelope[UndoProposal]",
         "type": "object"
       },
+      "Envelope_ValidateOutput_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ValidateOutput"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ValidateOutput]",
+        "type": "object"
+      },
       "Envelope_VersionData_": {
         "properties": {
           "data": {
@@ -7316,6 +7350,7 @@
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
                 "ENGINE_UNAVAILABLE": "#/components/schemas/EngineUnavailableError",
+                "FORMAT_NEWER": "#/components/schemas/FormatNewerError",
                 "IDENTITY_KEY": "#/components/schemas/IdentityKeyError",
                 "INTERNAL": "#/components/schemas/InternalError",
                 "JOB_CANCELLED": "#/components/schemas/JobCancelledError",
@@ -7336,6 +7371,7 @@
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
                 "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
+                "RECIPE_TOO_LARGE": "#/components/schemas/RecipeTooLargeError",
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
                 "REQUEST_ID_REUSED": "#/components/schemas/RequestIdReusedError",
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
@@ -7543,6 +7579,12 @@
               },
               {
                 "$ref": "#/components/schemas/RequestTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/RecipeTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/FormatNewerError"
               },
               {
                 "$ref": "#/components/schemas/SessionUnknownError"
@@ -7974,6 +8016,76 @@
           "unbalanced"
         ],
         "title": "FiltersAnswer",
+        "type": "object"
+      },
+      "FormatNewerError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "FORMAT_NEWER",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "FormatNewerError",
         "type": "object"
       },
       "Guide": {
@@ -8495,6 +8607,7 @@
         "title": "JobCancelledProblem",
         "type": "object"
       },
+      "JsonValue": {},
       "KeepAction": {
         "additionalProperties": false,
         "description": "Reverses a delete of the same rows (Keep, R2-D15).",
@@ -12874,6 +12987,118 @@
         "title": "QuitData",
         "type": "object"
       },
+      "RecipeIssue": {
+        "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Args",
+            "type": "object",
+            "x-ft-untrusted-cells": true
+          },
+          "code": {
+            "$ref": "#/components/schemas/Code"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "note"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "template": {
+            "title": "Template",
+            "type": "string"
+          },
+          "widget": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widget"
+          }
+        },
+        "required": [
+          "severity",
+          "code",
+          "template",
+          "args",
+          "path",
+          "widget",
+          "step",
+          "line",
+          "column",
+          "suggestion"
+        ],
+        "title": "RecipeIssue",
+        "type": "object"
+      },
       "RecipeLine": {
         "properties": {
           "job": {
@@ -12890,6 +13115,76 @@
           "job"
         ],
         "title": "RecipeLine",
+        "type": "object"
+      },
+      "RecipeTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RECIPE_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RecipeTooLargeError",
         "type": "object"
       },
       "RecordedBreak": {
@@ -16781,6 +17076,70 @@
         "title": "UnpromotedMutatorOnRealLedgerError",
         "type": "object"
       },
+      "ValidateInput": {
+        "additionalProperties": false,
+        "description": "The recipe to check: its `text` (JSON, as written in the editor) or its `document` (a JSON object); exactly\none.",
+        "properties": {
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "ValidateInput",
+        "type": "object"
+      },
+      "ValidateOutput": {
+        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document\nwhen its shape is right (`null` when it is not, or did not parse).",
+        "properties": {
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document",
+            "x-ft-untrusted-cells": true
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "issues",
+          "document"
+        ],
+        "title": "ValidateOutput",
+        "type": "object"
+      },
       "ValidationFailedError": {
         "properties": {
           "class": {
@@ -19171,6 +19530,57 @@
         },
         "summary": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.",
         "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/dashboards.validate": {
+      "post": {
+        "operationId": "dashboards_validate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ValidateOutput_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Check a dashboard recipe (format 3) for mistakes before it is saved: each issue with its code, its words as a template with values, and its place (a JSON Pointer). Reads no ledger.",
+        "x-ft-scope": "config",
         "x-ft-writes": "none"
       }
     },

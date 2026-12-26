@@ -155,6 +155,9 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S0194 (BL-0115): the caller gate's refusals, before any route (ARCHITECTURE §6.1's Forbidden and Invalid rows)
         "CALLER_NOT_ALLOWED": ErrorClass.FORBIDDEN,
         "REQUEST_TOO_LARGE": ErrorClass.INVALID,
+        # S2500 (B-core B.3, B.11): a recipe refused as a whole by `dashboards.validate`
+        "RECIPE_TOO_LARGE": ErrorClass.INVALID,
+        "FORMAT_NEWER": ErrorClass.INVALID,
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,

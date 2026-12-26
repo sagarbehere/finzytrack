@@ -70,6 +70,9 @@ export const operations = {
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/dashboards.validate': {
+    post: { scope: 'config', writes: 'none' },
+  },
   '/api/w/{ws}/ops/import.sessions.discard': {
     post: { scope: 'ledger', writes: 'none' },
   },

@@ -82,6 +82,7 @@ JOBS: Final = (
     GuideJob("import.inspect", "look at one import in progress"),
     GuideJob("import.discard", "throw away an import in progress and the work in it"),
     GuideJob("guide.recipes", "learn the steps of a job that takes several tools"),
+    GuideJob("dashboards.check", "check a dashboard recipe for mistakes before saving it"),
 )
 """Every job (§4.6 item 1). A slice that adds a tool adds its jobs here in the same slice."""
 

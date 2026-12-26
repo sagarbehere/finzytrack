@@ -128,6 +128,11 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_manifest_schema.py", "--stdout"],
         ["backend/src/app/workspaces/format/", "backend/scripts/export_manifest_schema.py", "backend/uv.lock"],
     ),
+    # The dashboard recipe format 3's JSON Schema, exported from its models (B-core B.1, BC1; EP-16; S2500).
+    "contracts/recipe.v3.schema.json": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/export_recipe_schema.py", "--stdout"],
+        ["backend/src/app/recipes/format/", "backend/scripts/export_recipe_schema.py", "backend/uv.lock"],
+    ),
     # The workspace registry's JSON Schema, exported from its model (EP-14, EP-16; S0182).
     "contracts/workspace-registry.schema.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_registry_schema.py", "--stdout"],

@@ -160,6 +160,7 @@ from app.platform.observability import (
 from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_REMOVED, MCP_RUN_FILE_NOT_WRITTEN
 from app.platform.plans import PlanStore
 from app.query import operations as query
+from app.recipes import operations as dashboards
 from app.status import operations as status
 from app.transactions import draft_operations as drafts
 from app.transactions import operations as transactions
@@ -253,6 +254,7 @@ REGISTRY = Registry(
     + changes.OPERATIONS
     + importing.OPERATIONS
     + guide.OPERATIONS
+    + dashboards.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
