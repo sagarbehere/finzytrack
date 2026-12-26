@@ -79,3 +79,10 @@ Private sources (read, not edited): the owner's archive folders for the docs-str
 | F5 | Low | d | "Short-lived" defined: the server ends the session at sign-out, after an idle limit HL2 fixes, at most 30 days after sign-in; "Remember" decides only whether the cookie outlives the browser (ADR-0040, BL-0359, `platform-shell.md` §3.2). |
 | Q | — | c | The cross-origin read needs `Access-Control-Allow-Origin` on every real answer and the allowed headers in the preflight: named in BL-1110 (the spike reads real answers, streamed included), BL-1111, ADR-0040's gate rule and `platform-shell.md`'s SPK row. |
 | Minor | — | d | `components/app/table/tablePort.ts` added to the storage users (spec F2, journal). |
+
+## Landing
+- Verifier round 1 at 748b38ba: PASS WITH FINDINGS (F1 Medium, F2-F5 Low; all docs), fixed in 18a3ffb1 (docs only, so no fresh round). F1: the orchestrator checked that the ISO-codes-are-cash rule is a read rule in the mirror (S0086, ADR-0025), so CAP-DATA-CURRENCY-UPGRADE needed no migration and the startup-gate cut holds; the row is marked cut as a duplicate of CAP-INV-ASSET-CLASS (told to the owner as a records correction). Rebased onto next 8932a794 (S1035). The landing commit also files BL-1130..BL-1132 and BL-1005's second sighting. (orchestrator)
+
+## Retro
+- What worked: verifying the two designs' technical claims in Tauri's source before the owner's questions; it turned a "patch" question into reopening an earlier decision honestly.
+- Cheaper gate: a design that cuts a capability should list every row that names the thing it cuts (here, "migration"); the verifier found the one it missed by a search.
