@@ -35,7 +35,7 @@ test.describe('[INV-33] [CAP-ACT-PAGE] Activity by the keyboard alone', () => {
   test('⌘7 opens it; an empty trail says so; Tab walks the bar; a period, then Clear filters', async ({ page }) => {
     await openActivity(page)
     await expect(page.getByText('No changes yet.')).toBeVisible()
-    await expect(page.getByText('Changes you or an agent save appear here.')).toBeVisible()
+    await expect(page.getByText('Changes you or an AI save appear here.')).toBeVisible()
     await checkA11y(page)
 
     // from the skip link into the page: the bar's controls in order

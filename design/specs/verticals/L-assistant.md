@@ -919,8 +919,8 @@ the shell's empty AI Assistant page on ⌘8; the key registry.
 **Designed elsewhere, built before or with this:** the secret store and resolver (A-email-import EM0); the `Llm` port and
 provider (EM11, one slice with AI0); the read-by-path port (`app.platform.file_read`); Import's readers, session, With AI
 tab (I10), `import.rules.try` (I11), config writes in the trail (**I12**, shared with lane B; T5), rule writes (I13a) and
-the editor (I13b); `reconcile.*` and its compare (lane/accounts; D22); B-core's `dashboards.*`; SafeMarkdown and the CSP
-header (Platform).
+the editor (I13b); `reconcile.*` and its compare (lane/accounts; D22); B-core's `dashboards.*`; SafeMarkdown (AS2); the CSP
+(Platform: SH1b-1 for the desktop, HL2 for headless; `specs/platform-shell.md` §2.3, S1036).
 
 **This design adds:** the settings schema, `settings.get` and a settings mutator on I12's path; the AI provider (with
 EM11); the AI-caller limits moved into `ops` (AS0); the assistant engine, its chat route and conversation store;

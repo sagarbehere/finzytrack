@@ -363,7 +363,7 @@ Copy key; Done never disabled.
 | K2 (S1008) | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team. Hand-off: S1008 |
 | K3a | Settings → AI apps, all §9 states; conventions §5 keys | K1a-K2 | Full (UI, keys, a11y) |
 | K3b | "Undo recent changes": a start into S0280's chain, `chainOf` by key, the workspace named | K1c, K3a | Full + data-safety red team (the new start and filter) |
-| K4 | CLI `agents …` (offline under the instance lock); the server path is the bridge over SSH (§4.2, with K1b's `--key-file`); §4.3 only if BL-0519's brief finds Hermes cannot run a command | K1a-K2; BL-0359 for headless | Full + security red team (with M2's exit red team) |
+| K4 | CLI `agents …` (offline under the instance lock); the server path is the bridge over SSH (§4.2, with K1b's `--key-file`); §4.3 only if BL-0519's brief finds Hermes cannot run a command | K1a-K2; HL1 for headless (BL-1118, `specs/platform-shell.md` §2.2; S1036) | Full + security red team (with M2's exit red team) |
 
 BL-0529 (switch-off generation) stays switch-off only (T28): a revoke or a lower level needs no plan drop, since the
 proposer rule and the level check refuse such an apply anyway.

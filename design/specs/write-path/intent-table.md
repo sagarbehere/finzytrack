@@ -844,7 +844,6 @@ Capability rows that write the ledger and that no row above cites, with why (BL-
 | `CAP-AI-PROPOSALS` | machinery: ADR-0038 (an AI proposal is previewed and confirmed through the one plan store; its ledger write is the mutator of what it proposes, CAP-AI-LEDGER-WRITES) |
 | `CAP-WS-SETTINGS` | pending: BL-0311 (whether its documents-folder field writes `option "documents"` through doc.documents-option is not specified) |
 | `CAP-DATA-CURRENCY-UPGRADE` | pending: BL-0311 (the ISO-codes-are-cash migration: what it writes is not specified) |
-| `CAP-NOTIFY-STARTUP` | pending: BL-0311 (the startup gate runs consented migrations; whether one writes the ledger is not specified) |
 
 ## Legacy mutators
 

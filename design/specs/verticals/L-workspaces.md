@@ -766,6 +766,9 @@ workspace folder and its `.finzytrack/`, after the shell checks it is a real fol
 macOS package such as `X.app`, which opening would launch). Every other path (a documents folder outside the
 workspace, which the ledger names) is revealed, never opened. Never a file or a URL. In a browser the dialogs are path
 fields and every Open is Copy path (A.4). No folder-listing route exists or is added.
+**Beside it (S1036; `specs/platform-shell.md` SH5; ADR-0040 amendment of 2026-12-26):** the shell's second, separate
+opener permission opens only a fixed list of Finzytrack's own addresses (the docs site, the website, the project's
+repository pages); WS0's permission stays as above, and neither opens an address an AI answer or a ledger names.
 
 ### B.3 Write paths and the bytes they protect
 | Write | Bytes it protects | Review row |
@@ -838,7 +841,7 @@ before WS0b, not a slice of this design (B.6).
 
 | # | Slice | Rows | Kind / weight | After | Estimate |
 |---|---|---|---|---|---|
-| WS0 | Shell: file and folder dialogs, reveal, open a folder (the workspace folder and `.finzytrack/` only; no link, no bundle; T19) | CAP-WS-SETTINGS (part) | shell / Full (security surface) | — | 1.25-1.75 d |
+| WS0 | Shell: file and folder dialogs, reveal, open a folder (the workspace folder and `.finzytrack/` only; no link, no bundle; T19) | CAP-WS-SETTINGS (part) | shell / Full (security surface) | SH1b-1 (BL-1111: its dialogs live in the window; S1036) | 1.25-1.75 d |
 | WS0b | The server's path checks (B.2a: per field, `~` expanded before the port, Windows `not_local`, `FOLDER_UNUSABLE` with `inside_app_data`, `SOURCE_IN_WORKSPACE`, the free default folder) and the headless token rule; the port's check-only entry, `link_out` wording and docstring (re-read T22); shared-layer §4.3's amendment; headless tests with BL-0359; **the security red team's scope adds plugin execution through headless `copy_in` and `open_folder` (re-read T8, Q-D: the owner only if rated High)** | CAP-DESK-HEADLESS (part), CAP-WS-CREATE (part) | backend / Full + security red team (T9) | M-IMP (S1500's port on `next`; review:L-workspaces/joint-read H2) | 1.75-2.25 d |
 | WS1 | `workspaces.list` (with `new_workspace_parent`, `registry_newer`), `rename`, `forget` from S0214's parked patch, re-read against `registry.py` and `switch.py` at HEAD (T28); pin dropped; the app-scope answer book and its architecture test (T2), its docstring naming app scope and the restart limit (re-read T6); name validation (T24, "." and ".."); UI memory purge on forget; INV-25's forget test | CAP-WS-REGISTRY, CAP-WS-UI-MEMORY, BL-0342, BL-0025 (forget part) | backend+frontend / Light, alone (T15, T17) | — | 2.25-2.75 d |
 | WS2 | `workspaces.open_folder`: the switch opens a folder not in the list, records after READY; a listed folder opens its row; the copy refusal; a switch refused while a job is queued or runs (T7); the AI Assistant neighbour line confirmed, a switch refused while a turn runs (re-read T13) | CAP-WS-SWITCH, CAP-WS-REGISTRY | backend / Light, alone | WS1, WS0b | 1.75-2.25 d |

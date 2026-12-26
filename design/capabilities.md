@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 29, deferred 26, partial 30, planned 276; 372 rows; release-blocking 311; writes: config 67, ledger 106, none 199.
+**Totals:** built 11, cut 31, deferred 26, partial 30, planned 274; 372 rows; release-blocking 309; writes: config 67, ledger 106, none 199.
 
 ## Setup and workspaces
 
@@ -440,7 +440,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-NOTIFY-TOASTS | Toasts: auto-dismiss after 5 s unless persistent | change | built | M2 | yes | none |
 | CAP-NOTIFY-PANEL | Notification bell with unread badge and a history panel (mark all read, clear, expandable details… | change | built | M2 | yes | none |
 | CAP-NOTIFY-SERVER | Server notice banners: ledger load errors (with details; a plugin not loaded is one of them)… | change | partial | Platform | yes | none |
-| CAP-NOTIFY-STARTUP | Startup tasks: a blocking gate for migrations needing consent and dismissible notices (seed… | change | planned | Platform | yes | ledger |
+| CAP-NOTIFY-STARTUP | Startup tasks: a blocking gate for migrations needing consent and dismissible notices (seed… | cut | cut | Platform | no | ledger |
 | CAP-NOTIFY-ERRORS | Errors shown with code and details | change | partial | Platform | yes | none |
 
 ## Desktop app
@@ -456,7 +456,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DESK-DATA-DIRS | User data in the per-OS Finzytrack folder (`config/`, `data/`, logs) | change | planned | Platform | yes | config |
 | CAP-DESK-FILE-PICKER | In-app server file browser for choosing ledger files | change | planned | Platform | yes | none |
 | CAP-DESK-ZOOM | Ctrl/Cmd +/−/0 zoom | keep | planned | Platform | yes | none |
-| CAP-DESK-CACHE-RESET | Drop the webview's cached frontend after an upgrade | change | planned | Platform | yes | config |
+| CAP-DESK-CACHE-RESET | Drop the webview's cached frontend after an upgrade | cut | cut | Platform | no | config |
 | CAP-DESK-LICENSE-NOTICES | Third-party licence notices (`THIRD_PARTY_NOTICES`) shipped in every bundle and shown in About | new | planned | Platform | yes | none |
 
 ## Data and lifecycle
