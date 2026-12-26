@@ -42,7 +42,7 @@ review:F §2 item 11, §4; ADR-0007, ADR-0022, ADR-0023, ADR-0030, ADR-0039.
 Owner, 2026-12-13: "Yes, on request (Recommended)" (fetched only when the user presses Update prices or an AI asks; only symbols are sent; manual price entry always available). Recorded from the Investments design (`design/specs/verticals/I-investments.md`, "Neighbour and record changes"; committed by S0339). Replaces the Decision's "Prices update in the background when a workspace opens and prices are old, with an off switch":
 - Prices are fetched only on request: the Update prices button, an AI's `prices.update`, or a dashboard action. The first fetch in a workspace asks once (workspace policy in `.finzytrack/settings.yaml`, written only by the window); Settings can withdraw it.
 - The same press back-fills month-end prices for every month a commodity was held, sold holdings included.
-- CAP-PRICE-AUTO is `cut`; CAP-PRICE-FX is `deferred`; BL-0177 stays as `prices.update`'s single-flight join. "Effective yield (per year)" is kept.
+- CAP-PRICE-AUTO is `cut`; CAP-PRICE-FX is `deferred` (since 2026-12-20 planned for v0.4 in Update prices' part: exchange rates between the ledger's currencies fetched and written as price lines, ADR-0025's amendment of that date; S1034); BL-0177 stays as `prices.update`'s single-flight join. "Effective yield (per year)" is kept.
 
 ## Note of 2026-12-19 (S1026): the demo keeps no previous copy
 The decision's "Demo refresh" line ("if it was edited, one previous copy is kept in a hidden folder") is superseded by ADR-0022's amendment of 2026-12-19 (L-Workspaces; owner, 2026-12-17: "Accept all (Recommended)"; INV-25 as amended): nothing of the old demo is kept, and the notice reads "The demo was updated. Any changes you made to it were replaced."

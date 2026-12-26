@@ -61,7 +61,7 @@ close_account_directive = ["account.close"]
 reopen_account_directive = ["account.reopen"]
 delete_account_directive = ["account.delete-with-transactions"]
 delete_account = ["account.delete-with-transactions", "not built: ADR-0049 (delete_transactions=false removed the account but left its postings, a broken ledger; v0.4 offers reassign instead)"]
-create_budget_directive = ["budget.create"]
+create_budget_directive = ["budget.set", "budget.end"]
 update_budget_directive = ["budget.edit"]
 delete_budget_directive = ["budget.delete"]
 upsert_commodity_metadata = ["inv.commodity-metadata"]
@@ -165,9 +165,9 @@ id = "account.merge"
 caps = ["CAP-ACCT-MERGE"]
 kind = "many"
 old = "n/a"
-edits = ["replace_token", "delete"]
-files = "every file of the set with a posting, `note`, `document`, `pad` or `balance` naming A"
-intent = "move_postings(A → B): every posting of A, A's `note` and `document` directives, and every `pad` whose source is A re-pointed to B; a transaction with legs on both keeps two B postings; A's own `balance` and `pad` directives and A's `custom \"budget\"` directives dropped (listed in the preview); A's `open` and `close` stay, leaving an empty A (ADR-0049 and its amendment)"
+edits = ["replace_token", "delete", "insert"]
+files = "every file of the set with a posting, `note`, `document`, `pad` or `balance` naming A; the routed insert file for the budget entries budget.merge-carry inserts"
+intent = "move_postings(A → B): every posting of A, A's `note` and `document` directives, and every `pad` whose source is A re-pointed to B; a transaction with legs on both keeps two B postings; A's own `balance` and `pad` directives dropped (listed in the preview); A's budget ends on the merge day (Move and Add continue it on B), written by budget.merge-carry in the same plan, so no `custom \"budget\"` entry is rewritten or deleted; A's `open` and `close` stay, leaving an empty A (ADR-0049 and its amendments, the last of 2026-12-25)"
 meta = []
 ack = ["BalanceError on a `balance` assertion of B that newly fails (listed in the preview)", "ValidationError on a moved posting dated outside B's `open` and `close`", "ValidationError on a moved posting whose currency B's `open` does not allow"]
 refuses = ["consent: holdings at cost and A and B book differently (warning plus refusal until confirmed)", "policy: A has subaccounts (ADR-0049)"]
@@ -538,20 +538,36 @@ adrs = ["ADR-0028", "ADR-0027", "ADR-0026"]
 # ---------------------------------------------------------------- budgets (M7)
 
 [[mutator]]
-id = "budget.create"
+id = "budget.set"
 caps = ["CAP-BUD-VIEW", "CAP-BUD-HISTORY"]
 kind = "add"
 old = "POST /api/budgets"
 edits = ["insert"]
 files = "the routed insert file"
-intent = "one `custom \"budget\"` directive (date, account, interval, amount, currency); an \"end as of\" is the same insert with amount 0"
+intent = "exactly one `custom \"budget\"` entry (date, account, interval, amount as typed, currency), then `goal` and `counts` as answered in the same draft, else copied from the entry in effect for that account and currency on that date (an invalid `goal` not copied), as two-space metadata lines in the file's own newline style; a root is written quoted (B-dashboards-part2 B.3)"
 meta = []
 ack = ["Warning: the account is not open on the date (a quoted root is allowed, as Beancount and Fava read it)"]
-refuses = []
+refuses = ["identity: an entry for that account, currency and day already exists (DUPLICATE_ENTRY)"]
 oracle = ["I10", "I2 (glob includes)", "I3 (plugins)"]
 status = "draft"
 milestone = "M7"
-adrs = ["ADR-0009"]
+adrs = ["ADR-0009", "ADR-0029"]
+
+[[mutator]]
+id = "budget.end"
+caps = ["CAP-BUD-HISTORY"]
+kind = "add"
+old = "POST /api/budgets"
+edits = ["insert"]
+files = "the routed insert file"
+intent = "exactly one end entry `custom \"budget\" <account> \"none\" 0 <CCY>` (v0.3's form: the interval `none`, the amount only naming the currency), with `goal` and `counts` copied from the entry it ends"
+meta = []
+ack = []
+refuses = ["target: the account and currency have no budget in effect on that date"]
+oracle = ["I10", "I2 (glob includes)", "I3 (plugins)"]
+status = "draft"
+milestone = "M7"
+adrs = ["ADR-0009", "ADR-0029"]
 
 [[mutator]]
 id = "budget.edit"
@@ -584,6 +600,38 @@ oracle = ["I10", "I2 (glob includes)", "I3 (plugins)"]
 status = "draft"
 milestone = "M7"
 adrs = ["ADR-0009"]
+
+[[mutator]]
+id = "budget.delete-copy"
+caps = ["CAP-BUD-HISTORY"]
+kind = "change-one"
+old = "n/a"
+edits = ["delete"]
+files = "the file holding the copy it deletes"
+intent = "of N identical `custom \"budget\"` entries (one key, so one shared `key_digest`), the whole span of the last copy in the load's order (date, then line number, whatever the file: Beancount's `entry_sortkey`) removed, after an intent check on every copy's bytes; the other N − 1 copies unchanged"
+meta = []
+ack = []
+refuses = ["target: a copy was added or removed since it was read (TARGET_CHANGED)", "not-editable: the copy is made by a plugin or kept in a file Finzytrack does not write"]
+oracle = ["none: no old endpoint"]
+status = "draft"
+milestone = "M7"
+adrs = ["ADR-0009"]
+
+[[mutator]]
+id = "budget.merge-carry"
+caps = ["CAP-BUD-HISTORY", "CAP-ACCT-MERGE"]
+kind = "many"
+old = "n/a"
+edits = ["insert"]
+files = "the routed insert file"
+intent = "per currency of the merged account A's budget in effect on the merge day, inserts dated that day, called by account.merge in its one plan: Move, A's end entry and B's entry with A's interval and amount; Add, A's end entry and one B entry with B's amount plus A's (same interval and currency, B not an ancestor of A); Drop, A's end entry only; `goal` and `counts` copied (A's on Move and on the end entry, B's on Add); no existing entry rewritten or deleted (ADR-0049 amendment of 2026-12-25)"
+meta = []
+ack = []
+refuses = ["user-choice: Add when B's budget on the merge day has another interval or currency, or B is an ancestor of A (BAD_VALUE)"]
+oracle = ["none: no old endpoint"]
+status = "draft"
+milestone = "M7"
+adrs = ["ADR-0049", "ADR-0009", "ADR-0029"]
 
 # ---------------------------------------------------------------- investments and prices (M8)
 
@@ -642,7 +690,7 @@ kind = "many"
 old = "POST /api/prices/update (fetch); PUT /api/prices (add)"
 edits = ["insert", "replace"]
 files = "the price sidecar `<stem>.prices.beancount` only (a contract member file)"
-intent = "one `price` per (date, commodity, quote) fetched, read from a statement or added, in one merge with one precedence per commodity, quote and day: typed > statement > fetched (`source` written on fetched and statement prices; a price without it was typed); on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched; month-end back-fill for every month a commodity was held, sold holdings included (I-investments, ADR-0026 and ADR-0047 as amended 2026-12-15)"
+intent = "one `price` per (date, commodity, quote) fetched, read from a statement or added, exchange rates between the ledger's currencies included (each a price of one currency in another, `price USD 84.20 INR`; ADR-0025 amendment of 2026-12-20), in one merge with one precedence per commodity, quote and day: typed > statement > fetched (`source` written on fetched and statement prices; a price without it was typed); on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched; month-end back-fill for every month a commodity was held, sold holdings included (I-investments, ADR-0026 and ADR-0047 as amended 2026-12-15)"
 meta = ["source"]
 ack = []
 refuses = ["not-editable: a price for a date the ledger file already prices (read-only)", "policy: a fetch that would replace a manual price (CAP-PRICE-UPDATE: manual prices are never overwritten)", "grammar: a number written with an exponent (never; `format(d, \"f\")`)"]

@@ -92,6 +92,10 @@ The keys every page shares. A page's design lists its own keys and may not give 
 
 **Every dropdown filters as you type** (MR2-12; owner, 2026-12-12): typing narrows its list to the entries that contain the text anywhere ("Snacks" finds Expenses:Food:Snacks, as AccountCombobox does); ↑ ↓ and Enter pick; Esc closes; no list needs the mouse.
 
+**Parameters in a dashboard's header** (S1034; `verticals/B-dashboards-part2.md` A.0): dates, years and months first (with ‹ ›), then any other choice, then Currency; an action such as Update prices last, on the same line (owner, 2026-12-20: "Let's make this uniform. Any dates/years/months/days first, then currency pickers.").
+
+**Currency on a dashboard** (S1034; the same design's A.0): one header control (Each currency, each ledger currency, All in <default currency> (converted)) cascades to every card; a card's own choice is in its ⋯ and shows as a chip; a header change resets the cards (owner, 2026-12-20: "Every time the header currency is set, it should cascade to all cards in the dashboard. When the user picks a currency in a particular card, that should override the header selection.").
+
 | Keys | Meaning | Where | Source |
 |---|---|---|---|
 | ⌘1-⌘8, ⌘, · ⌘K · ⌘[ ⌘] · ⌘R · ⌘O | Go to a page, Settings · search for a page · back, forward · read the data again · the workspace menu | everywhere (the shell) | `KEYS.shell` in `components/app/keyActions.ts`, run by `app/shell/keymap.ts` |
