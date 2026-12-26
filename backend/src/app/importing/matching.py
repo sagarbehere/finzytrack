@@ -95,7 +95,7 @@ def candidates(
         payee = _payee(_text(row.payee) if row.payee is not None else "", _text(row.narration))
         cand = Candidate(
             date.fromisoformat(row.date),
-            Decimal(row.amount),
+            Decimal(row.amount),  # exact: the mirror's amount text as written
             currency,
             payee,
             own | mine,
@@ -116,7 +116,7 @@ def session_items(drafts: Iterable[Mapping[str, Any]]) -> tuple[list[Mapping[str
         items.append(
             Item(
                 date.fromisoformat(d["date"]),
-                Decimal(anchor["amount"]),
+                Decimal(anchor["amount"]),  # exact: the draft's amount text (`plain`)
                 anchor["currency"],
                 _payee(d.get("payee") or "", d.get("narration") or ""),
                 tuple(keys),

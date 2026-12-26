@@ -185,6 +185,7 @@ def test_a_ledger_value_is_a_set_of_elements_compared_with_their_suffix() -> Non
         ("v1:cas:1234:INF:2026-03-04:purchase:1.5:100", "cas"),
         ("ofx:F-1", None),
         ("v1::x", None),
+        ("vx:ofx:F-1", None),
         ("plain", None),
     ],
 )

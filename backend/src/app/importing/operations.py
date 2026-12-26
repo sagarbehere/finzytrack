@@ -71,7 +71,7 @@ import binascii
 import json
 import uuid
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, BinaryIO, Final, Literal, cast
@@ -636,7 +636,7 @@ class _Read:
     statement: Statement
     payee_mapped: bool = True
     """Whether the reader maps a payee (a rule's `payee` column; OFX's NAME): the `h:` key's description (T19)."""
-    thresholds: Thresholds = Thresholds()  # noqa: RUF009 (frozen)
+    thresholds: Thresholds = field(default_factory=Thresholds)
 
 
 def _read_file(ctx: OpContext, reader: Reader, inp: ParseFile) -> _Read:

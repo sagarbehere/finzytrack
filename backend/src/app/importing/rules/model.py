@@ -77,7 +77,7 @@ from __future__ import annotations
 
 import codecs
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Final, cast
 
@@ -191,7 +191,7 @@ class TabularRule:
     """A spreadsheet's sheet: its place from 0, or its name (`sheet_index`, `sheet_name`)."""
     match: Match | None = None
     """Which files the rule fits (module docstring); None: it is chosen by its name only."""
-    thresholds: Thresholds = Thresholds()  # noqa: RUF009 (frozen)
+    thresholds: Thresholds = field(default_factory=Thresholds)
     """`match_window_days` and `payee_alike` (module docstring)."""
 
     @property

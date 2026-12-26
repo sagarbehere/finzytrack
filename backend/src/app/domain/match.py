@@ -71,6 +71,8 @@ from typing import Final, Literal
 
 from rapidfuzz import fuzz
 
+from app.domain.money import plain
+
 __all__ = [
     "DISTINCT_KINDS",
     "PAYEE_ALIKE",
@@ -107,12 +109,13 @@ PAYEE_ALIKE: Final = 80
 """The default "alike" threshold (`payee_alike`), percent: v0.3's fuzzy duplicate threshold (inventory 8.3)."""
 REFERENCE_KINDS: Final = frozenset({"upi", "imps", "neft", "rrn"})
 """The bank payment references: shared alone, they make an exact match only with the amount and the dates (rule 2)."""
-DISTINCT_KINDS: Final = REFERENCE_KINDS | {"ofx"}
-"""Kinds whose differing values tell two lines apart (rule 4)."""
+DISTINCT_KINDS: Final = frozenset({"ofx", "upi", "imps", "neft", "rrn"})
+"""Kinds whose differing values tell two lines apart (rule 4): `ofx` and the bank references."""
 STOP_EVERY: Final = 1024
 
 _REF: Final = re.compile(r"[A-Za-z0-9._/-]+")
-_LEGACY_KINDS: Final = frozenset({"ofx"}) | REFERENCE_KINDS
+_ELEMENT: Final = re.compile(r"v[0-9]+:([^:]+):")
+_LEGACY_KINDS: Final = frozenset({"ofx", "upi", "imps", "neft", "rrn"})
 
 type Mode = Literal["import", "reconcile"]
 type Kind = Literal["exact", "possible", "transfer_counterpart", "matched", "probable", "pair_to_check"]
@@ -148,7 +151,7 @@ def amount_text(amount: Decimal) -> str:
     """The amount as the `h:` hash takes it: plain digits, no exponent, no trailing zeros, `0` for any zero."""
     if amount.is_zero():
         return "0"
-    return format(amount.normalize(), "f")
+    return plain(amount.normalize())
 
 
 def description_text(text: str) -> str:
@@ -209,10 +212,8 @@ def elements(value: object) -> frozenset[str]:
 
 def element_kind(element: str) -> str | None:
     """An element's kind (`v1:ofx:F-1~dup2` → `ofx`), or None for text not of the form `v<N>:<kind>:<ref>`."""
-    parts = element.split(":", 2)
-    if len(parts) != 3 or not parts[0].startswith("v") or not parts[1]:
-        return None
-    return parts[1]
+    m = _ELEMENT.match(element)
+    return None if m is None else m.group(1)
 
 
 def legacy_elements(meta: Mapping[str, object]) -> tuple[str, ...]:
@@ -363,7 +364,7 @@ def _edges(
 def _edge(
     i: int, line: Item, mine: frozenset[str], j: int, c: Candidate, t: Thresholds, mode: Mode, *, ledger: bool
 ) -> _Edge | None:
-    days = abs((c.day - line.day).days)
+    days = _apart(line.day, c.day)
     near = days <= t.window_days
     same = c.amount == line.amount
     shared = mine & c.elements
@@ -386,6 +387,11 @@ def _edge(
     if mode == "reconcile":
         return _Edge(i, j, 1, "probable", "amount", days, alike) if alike >= t.payee_alike else None
     return _Edge(i, j, 1, "possible", "amount", days, alike)
+
+
+def _apart(a: date, b: date) -> int:
+    """Whole days between two dates, either order."""
+    return max(a, b).toordinal() - min(a, b).toordinal()
 
 
 def _kinds(values: Iterable[str]) -> frozenset[str]:
@@ -463,7 +469,7 @@ def transfer_halves(
         for b, line_b in enumerate(lines):
             if a == b or accounts[b] not in categories[a] or line_a.currency != line_b.currency:
                 continue
-            days = abs((line_b.day - line_a.day).days)
+            days = _apart(line_a.day, line_b.day)
             if line_b.amount != -line_a.amount or days > thresholds.window_days:
                 continue
             if accounts[a] in categories[b] and _stays(b, a, lines, files):

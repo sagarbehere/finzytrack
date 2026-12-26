@@ -174,6 +174,10 @@
   left out is its match kind and, from I6, its decision. This keeps I6 from recomputing `needs` on ⌥K.
 - **Response fields are required** (the OpenAPI export refuses server-side defaults): `keys` is always present and
   `status.match` is null when there is none, as `memo` and `reference` are.
+- **One home per concept** (EP-23, the meta-test `concept_counters` at the first hand-off commit): the `h:` amount text
+  goes through `app.domain.money.plain`; the element's kind is read by a pattern, not by splitting at `:` (which the
+  counter reads as account grammar), and the days apart by `_apart`, not `abs` (read as a balance check); the kind's
+  form is now `v<digits>:<kind>:` exactly.
 - **Kept out of this slice:** a `basis` field on the Draft (the domain answers it; the contract's `kind` suffices for
   I10's words until the comparison needs it); `written_by` (optional in the contract; from the trail, I10).
 
@@ -206,8 +210,8 @@
 - **Self-mutation** (`scripts/mutants.py`, plan in the session scratchpad, run under the heavy gate, each run on its
   copy's own `backend/src`, asserted by the command): 18 loosening mutants on the matcher's rules (both windows, the
   reference-alone rule, the amount, the transfer rule, two ids, one to one, the augmenting paths, the reference kinds,
-  the alike threshold, the legacy basis), Import's use (the legacy attribution, the taken targets, the other account's
-  file, `needs: review`), the ledger read (padding, a sub-account) and the rule keys' bound: 18 killed, 0 survived.
+  the alike threshold, the legacy basis, the days apart, the element's kind), Import's use (the legacy attribution, the taken targets, the other account's
+  file, `needs: review`), the ledger read (padding, a sub-account) and the rule keys' bound: 20 tried, 20 killed, 0 survived.
 - **Population:** the legacy exact keys from the INV-21 inventory (`corpora/ledgers/inv21/keys.toml`, read by
   behaviour: every key a released version wrote whose reader is "the import matcher's exact tier"): `external_id`,
   `external_id_type`, `ofx_id`: 3 in, 3 read (`external_id_type`'s value `EMAIL_MESSAGE_ID` out, BL-1530).
