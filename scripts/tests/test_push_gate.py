@@ -1218,6 +1218,7 @@ class HookModes(Scratch):
         self.write("scripts/git_env.py", (SCRIPTS / "git_env.py").read_bytes())  # S0229: the hook clears git's variables
         self.write("scripts/gate_timer.py", STUB_TIMER)
         self.write("scripts/heavy_gate.py", (SCRIPTS / "heavy_gate.py").read_bytes())  # S1000: the real gate, below
+        self.write("scripts/machine_clock.py", (SCRIPTS / "machine_clock.py").read_bytes())  # S1033: its clock
         for gate in ("backend/pyproject.toml", "engine/pyproject.toml", "shell/src-tauri/Cargo.toml",
                      "frontend/package.json"):  # every package section of the hook is entered
             self.write(gate, "\n")
