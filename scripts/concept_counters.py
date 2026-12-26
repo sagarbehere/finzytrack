@@ -235,6 +235,10 @@ REVIEWED: dict[Site, str] = {
         "a posting line written by hand (f-string)",
     ): "the demo generator's posting lines, with its own column widths; they move to the engine's builder with BL-0063 "
     "(S1021)",
+    Site("app.recipes.core.nearmiss", "near_miss", "balance-check", "a magnitude compared with a tolerance"): (
+        "compares two key names' lengths with the near-miss distance limit (B-core M15; S2500 fix round 1), not a "
+        "balance or an amount"
+    ),
     Site("app.recipes.format.v3", "Layout", "number-parsing", "a regex on written numbers"): (
         "`LENGTH_PATTERN` is a dashboard grid's CSS length (`1.5rem`, `140px`; B-core B.1 \"Layout\", T29), checked "
         "as a recipe's text; no number is read from ledger text (S2500)"
