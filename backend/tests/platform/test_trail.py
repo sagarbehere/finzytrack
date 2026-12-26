@@ -18,6 +18,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app.ops.guard import breaks_reconciled
+from app.platform.callers import Caller
 from app.platform.engine import (
     PreviewBalance,
     PreviewDelta,
@@ -27,7 +28,7 @@ from app.platform.engine import (
     PreviewPosting,
     PreviewSplice,
 )
-from app.platform.plans import BrokenBalance, PlanCaller, SourceFile
+from app.platform.plans import BrokenBalance, SourceFile
 from app.platform.trail import (
     MAX_RECORD_BYTES,
     AckedError,
@@ -80,8 +81,8 @@ def pending(**over: object) -> PendingRecord:
         "at": AT,
         "workspace": "0123456789abcdef",
         "lineage": "lin-1",
-        "proposer": PlanCaller("agent", "Claude Desktop", "conv-1"),
-        "applier": PlanCaller("window"),
+        "proposer": Caller("agent", "Claude Desktop", "conv-1"),
+        "applier": Caller("window"),
         "reason": "import my November statement",
         "summary": "Add 1 transaction dated 2026-12-03 with 2 postings.",
         "op": "transactions.add@1",

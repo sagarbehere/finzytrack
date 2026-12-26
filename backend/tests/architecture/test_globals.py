@@ -21,10 +21,11 @@ from app.domain.booking import BookingMethod
 from app.domain.parse import Unreadable
 from app.mcp.guide import Recipe, RecipeStep
 from app.mcp.jobs import GuideJob
-from app.ops.op import Caller, Op, WrongTool
+from app.ops.op import Op, WrongTool
 from app.ops.registry import Registry
+from app.platform.callers import Caller
 from app.platform.observability.events import Event, Field
-from app.platform.plans import Binding, PlanCaller
+from app.platform.plans import Binding
 from app.platform.sessions import Family
 from app.platform.staged import Chart, FamilyBound, Row
 from app.platform.state_registry import REGISTRY, StateEntry
@@ -40,7 +41,8 @@ CONTAINER_CALLS = frozenset({"frozenset", "tuple"})
 # registry's `Event` and `Field`, frozen dataclasses of strings, enums, frozensets and tuples of `Field`).
 # S0228: the operations kernel's records: an operation (`Op`), the caller, the registry (its own check runs when it is
 # made) and the generated mirror surface's tables and columns, each a frozen, slotted dataclass.
-# S0238: a plan's caller and binding (`app.platform.plans.PlanCaller`, `Binding`), frozen, slotted, of texts and tuples.
+# S0238: a plan's caller and binding (`app.platform.callers.Caller` since S1035, `app.platform.plans.Binding`), frozen,
+# slotted, of texts and tuples.
 # S0282: the import parsers' reasons (`app.domain.parse.Unreadable`), frozen, slotted, of two texts.
 # S0333: tool guidance (`app.mcp.jobs.GuideJob`, `app.mcp.guide.Recipe` and `RecipeStep`, `app.ops.op.WrongTool`),
 # frozen, slotted, of texts, tuples, a frozenset of texts and an error code.
@@ -67,7 +69,6 @@ RECORD_CALLS = frozenset(
         "Registry",
         "SurfaceTable",
         "SurfaceColumn",
-        "PlanCaller",
         "Binding",
         "Unreadable",
         "GuideJob",
@@ -418,7 +419,6 @@ def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
         "Registry": Registry,
         "SurfaceTable": SurfaceTable,
         "SurfaceColumn": SurfaceColumn,
-        "PlanCaller": PlanCaller,
         "Binding": Binding,
         "Unreadable": Unreadable,
         "GuideJob": GuideJob,

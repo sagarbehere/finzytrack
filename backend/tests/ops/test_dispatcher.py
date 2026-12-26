@@ -35,8 +35,9 @@ from app.ops.dispatcher import (
     http_json,
     level_allows,
 )
-from app.ops.op import Caller, NoInput, Op, query
+from app.ops.op import NoInput, Op, query
 from app.ops.registry import Registry
+from app.platform.callers import Caller
 from app.platform.errors import (
     AgentReadOnlyDetails,
     ErrorCode,
@@ -595,6 +596,20 @@ def test_S1006_the_answer_book_knows_an_app_by_its_key_not_its_name(rig: Rig) ->
     other = Caller("agent", "Tests", key="otherkey002")
     theirs = rig.call({"request_id": "r1"}, caller=other, registry=registry, name="test.stage")
     assert theirs.envelope.data == Out(n=2)
+    assert len(rig.ran) == 2
+
+
+def test_S1035_the_answer_book_keys_a_caller_by_its_identity_an_empty_conversation_and_none_apart(rig: Rig) -> None:
+    """S1035 (D11; verifier round 1, F1): the answer book's key is `Caller.identity()`, so it agrees with `same`: a
+    conversation of `""` and none are two callers, each with its own answer to one request id. Must not pass: the
+    book keyed by `conversation or ""` (the second caller handed the first one's answer, its request never run)."""
+    registry = stage_registry(rig)
+    none = Caller("agent", "Tests", None, AGENT_KEY_ID)
+    empty = Caller("agent", "Tests", "", AGENT_KEY_ID)
+    assert not none.same(empty)
+    first = rig.call({"request_id": "r1"}, caller=none, registry=registry, name="test.stage")
+    second = rig.call({"request_id": "r1"}, caller=empty, registry=registry, name="test.stage")
+    assert (first.envelope.data, second.envelope.data) == (Out(n=1), Out(n=2))
     assert len(rig.ran) == 2
 
 

@@ -22,11 +22,11 @@ from app.changes import undo
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller
+from app.platform.callers import Caller, CallerKind
 from app.platform.engine import PreviewError, PreviewPad, PreviewSplice
 from app.platform.errors import ErrorCode
-from app.platform.plans import CallerKind, PlanId, PlannedFile, PreviewHash
-from app.transactions import add
+from app.platform.plans import PlanId, PlannedFile, PreviewHash
+from app.transactions import add, propose
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
@@ -814,16 +814,30 @@ def test_s2003_the_assistants_agreeing_check_is_planned(rig: CheckRig) -> None:
 def test_s2003_the_only_propose_that_adds_a_balance_check_is_propose_check() -> None:
     """The population (S2003: every write operation on the lane checked for the rule): the registry's proposes, each by
     the engine mutator it plans. Only `balance.add` writes a `balance` or `pad`: `txn.add` writes one transaction,
-    `data.undo` takes a change's lines back out (no producer here removes a check, so an undo never writes one back).
-    A new propose that adds a check must apply `when_agrees` and be named here. @regression-guard: a population pin."""
+    `data.undo` takes a change's lines back out (no producer here removes a check, so an undo never writes one back),
+    and `next`'s S1013 proposes (`transactions.propose_changes`, `_edit`, `_delete`) plan `txn.batch`, which edits,
+    deletes and adds transactions only (its adds by the transaction builder, its edits whole transactions,
+    `txn_batch.whole_entry_only`). A new propose that adds a check must apply `when_agrees` and be named here.
+    @regression-guard: a population pin."""
     proposes = sorted(op.name for op in REGISTRY.ops if op.kind == "propose")
-    assert proposes == ["changes.propose_undo", "reconcile.propose_check", "transactions.add"]
+    assert proposes == [
+        "changes.propose_undo",
+        "reconcile.propose_check",
+        "transactions.add",
+        "transactions.propose_changes",  # S1013: txn.batch, transactions only
+        "transactions.propose_delete",
+        "transactions.propose_edit",
+    ]
     # verifier V2: each one's mutator (the constant each passes the preview; that each sends it is held by its own
     # operation test: `test_add_operation.py`, `test_propose_undo.py`, `test_the_check_is_dated_the_day_after…`)
     planned = {"transactions.add": add.MUTATOR, "changes.propose_undo": undo.MUTATOR, checks.NAME: checks.MUTATOR}
+    planned |= {name: propose.MUTATOR for name in proposes if name.startswith("transactions.propose_")}
     assert planned == {
         "transactions.add": "txn.add",
         "changes.propose_undo": "data.undo",
         "reconcile.propose_check": "balance.add",
+        "transactions.propose_changes": "txn.batch",
+        "transactions.propose_delete": "txn.batch",
+        "transactions.propose_edit": "txn.batch",
     }
     assert [name for name, mutator in planned.items() if mutator == "balance.add"] == ["reconcile.propose_check"]

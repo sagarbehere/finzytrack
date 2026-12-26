@@ -23,7 +23,7 @@ import pytest
 
 from app.importing.core.session import CHART, set_fields
 from app.importing.session_family import FAMILY
-from app.platform.plans import PlanCaller
+from app.platform.callers import Caller, caller_json
 from app.platform.sessions import (
     EDITS,
     SESSION,
@@ -47,14 +47,14 @@ from app.platform.staged import Chart, Row
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
 
-WINDOW = PlanCaller("window")
+WINDOW = Caller("window")
 KEY_A = "AbCdEfGh-_1"  # S1006: an AI app is known by its key's id
 KEY_B = "ZyXwVuTs012"
-AGENT = PlanCaller("agent", "Claude Desktop", "conv-1", KEY_A)
-AGENT_OTHER_THREAD = PlanCaller("agent", "Claude Desktop", "conv-2", KEY_A)
-OTHER = PlanCaller("agent", "Other Agent", None, KEY_B)
-RENAMED = PlanCaller("agent", "Ledger helper", "conv-1", KEY_A)  # AGENT's key, renamed by the user
-SAME_NAME = PlanCaller("agent", "Claude Desktop", "conv-1", KEY_B)  # another key that claims AGENT's name
+AGENT = Caller("agent", "Claude Desktop", "conv-1", KEY_A)
+AGENT_OTHER_THREAD = Caller("agent", "Claude Desktop", "conv-2", KEY_A)
+OTHER = Caller("agent", "Other Agent", None, KEY_B)
+RENAMED = Caller("agent", "Ledger helper", "conv-1", KEY_A)  # AGENT's key, renamed by the user
+SAME_NAME = Caller("agent", "Claude Desktop", "conv-1", KEY_B)  # another key that claims AGENT's name
 T0 = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
 
 
@@ -98,7 +98,7 @@ def source(n: int = 3) -> tuple[str, NewSource]:
     return sid, NewSource(sid, {"path_name": "statement.csv"}, drafts(n))
 
 
-def created(store: SessionStore, owner: PlanCaller = WINDOW, n: int = 3) -> tuple[str, str]:
+def created(store: SessionStore, owner: Caller = WINDOW, n: int = 3) -> tuple[str, str]:
     """A session with one source of `n` drafts: (session id, source id)."""
     session_id, (source_id, src) = uid(), source(n)
     out = store.create(owner, session_id, uid(), Step("source_added", echo, source=src))
@@ -106,12 +106,12 @@ def created(store: SessionStore, owner: PlanCaller = WINDOW, n: int = 3) -> tupl
     return session_id, source_id
 
 
-def edit_with(store: SessionStore, session_id: str, rid: str, owner: PlanCaller = WINDOW) -> Any:
+def edit_with(store: SessionStore, session_id: str, rid: str, owner: Caller = WINDOW) -> Any:
     """An edit of `d0` under the request id `rid`."""
     return store.stage(owner, session_id, rid, Step("edited", echo, edits=((draft_target("d0"), set_fields({})),)))
 
 
-def edit(store: SessionStore, session_id: str, draft: str, owner: PlanCaller = WINDOW, **fields: Any) -> Any:
+def edit(store: SessionStore, session_id: str, draft: str, owner: Caller = WINDOW, **fields: Any) -> Any:
     return store.stage(
         owner, session_id, uid(), Step("edited", echo, edits=((draft_target(draft), set_fields(fields)),))
     )
@@ -300,39 +300,206 @@ def test_a_repeated_create_under_a_new_name_answers_the_session_it_made(store: S
     assert not theirs.repeated
 
 
-def test_an_owner_written_before_keys_still_reads_and_is_no_keys(store: SessionStore, tmp_path: Path) -> None:
-    """INV-21 as the dispatch asks it (S1006, design S-K §11): a session written before this build holds its owner as
-    three items, with no key; it still reads (never damaged), the window still sees it, and no app with a key owns
-    it, whatever its name. Must not pass: an old owner read as damage, or as the keyed app of the same name."""
+def _snapshot(tmp_path: Path, session_id: str) -> tuple[Path, dict[str, Any]]:
+    path = root(tmp_path) / session_id / SESSION
+    return path, json.loads(path.read_bytes())
+
+
+@pytest.mark.inv("INV-17")
+def test_a_session_is_written_in_format_2_with_its_owner_as_the_caller_codec_writes_it(
+    store: SessionStore, tmp_path: Path
+) -> None:
+    """S1035 (BL-1037): the session file's owner is the caller codec's object, the trail's shape (`caller_json`), by a
+    format bump (shared-layer §2.8). Must not pass: the format-1 list, or format 1 with an object."""
     session_id, _ = created(store, owner=AGENT)
-    snapshot = root(tmp_path) / session_id / "session.json"
-    value = json.loads(snapshot.read_bytes())
-    assert value["owner"] == ["agent", "Claude Desktop", "conv-1", KEY_A]
-    value["owner"] = ["agent", "Claude Desktop", "conv-1"]
-    snapshot.write_bytes(json.dumps(value).encode())
-    seen = store.view(WINDOW, session_id)
-    assert isinstance(seen, View)
-    assert seen.owner == PlanCaller("agent", "Claude Desktop", "conv-1", None)
-    assert store.view(AGENT, session_id) == Unknown()
+    _, value = _snapshot(tmp_path, session_id)
+    assert value["format"] == 2
+    assert value["owner"] == caller_json(AGENT)
+    assert value["owner"] == {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1", "key": KEY_A}
 
 
+KEYLESS = Caller("agent", "Claude Desktop", "conv-1", None)
+
+
+@pytest.mark.inv("INV-17")
 @pytest.mark.parametrize(
-    "owner",
+    ("written", "owner"),
     [
-        ["agent", "A", None, None, None],
-        ["agent", "A", None, 7],
-        ["window", None, None, KEY_A],
-        ["agent", "A", None, "not a key id"],
+        pytest.param(["agent", "Claude Desktop", "conv-1"], KEYLESS, id="three items, before keys"),
+        pytest.param(["agent", "Claude Desktop", "conv-1", KEY_A], AGENT, id="four items, S1006"),
+        pytest.param(["window", None, None], WINDOW, id="the window, three items"),
+        pytest.param(["window", None, None, None], WINDOW, id="the window, four items"),
     ],
 )
-def test_an_owner_of_another_shape_is_damaged(store: SessionStore, tmp_path: Path, owner: list[Any]) -> None:
+def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_2(
+    store: SessionStore, tmp_path: Path, written: list[Any], owner: Caller
+) -> None:
+    """INV-21 as S1006 asked it, and shared-layer §2.8: a session written before this build (format 1, its owner a list
+    of three items before keys or four since S1006) still reads, never damaged and never another caller's; its next
+    call replaces the snapshot, as every call does, in format 2. Must not pass: format 1 read as damage, or an old owner
+    read as another caller."""
+    session_id, _ = created(store, owner=owner)
+    path, value = _snapshot(tmp_path, session_id)
+    value["format"], value["owner"] = 1, written
+    path.write_bytes(json.dumps(value).encode())
+    seen = store.view(WINDOW, session_id)
+    assert isinstance(seen, View)
+    assert seen.owner == owner
+    if owner is KEYLESS:
+        assert store.view(AGENT, session_id) == Unknown()  # no app with a key owns a session written before keys
+    assert isinstance(edit(store, session_id, "d0", owner=owner, payee="Y"), Answered)
+    _, value = _snapshot(tmp_path, session_id)
+    assert (value["format"], value["owner"]) == (2, caller_json(owner))
+
+
+@pytest.mark.inv("INV-17")
+@pytest.mark.parametrize(
+    ("fmt", "owner"),
+    [
+        pytest.param(1, ["agent", "A", None, None, None], id="1: five items"),
+        pytest.param(1, ["agent", "A", None, 7], id="1: a number for the key"),
+        pytest.param(1, ["window", None, None, KEY_A], id="1: a window with a key"),
+        pytest.param(1, ["agent", "A", None, "not a key id"], id="1: a key of another shape"),
+        pytest.param(1, ["robot", None, None], id="1: an unknown kind"),
+        pytest.param(1, ["agent", 7, None], id="1: a number for the name"),
+        pytest.param(1, caller_json(AGENT), id="1: the codec's object"),
+        pytest.param(2, ["agent", "Claude Desktop", "conv-1", KEY_A], id="2: format 1's list"),
+        pytest.param(2, {**caller_json(AGENT), "extra": 1}, id="2: an extra member"),
+        pytest.param(2, {"kind": "agent", "client": "A", "conversation": None}, id="2: no key member"),
+        pytest.param(2, {**caller_json(AGENT), "client": "\ud800"}, id="2: a lone surrogate in the name"),
+        pytest.param(2, {**caller_json(WINDOW), "key": KEY_A}, id="2: a window with a key"),
+        pytest.param(2, None, id="2: no owner"),
+        pytest.param(True, caller_json(AGENT), id="true for the format"),
+        pytest.param(True, ["agent", "Claude Desktop", "conv-1", KEY_A], id="true for the format, a list"),
+        pytest.param(0, caller_json(AGENT), id="format 0"),
+        pytest.param("2", caller_json(AGENT), id="a text for the format"),
+        pytest.param(2.0, caller_json(AGENT), id="a fraction for the format"),
+        pytest.param(1.0, ["agent", "Claude Desktop", "conv-1", KEY_A], id="a fraction for format 1"),
+    ],
+)
+def test_an_owner_or_a_format_of_another_shape_is_damaged(
+    store: SessionStore, tmp_path: Path, fmt: object, owner: object
+) -> None:
+    """INV-22: a snapshot is read by its format, each format's owner by its own shape (1: a list; 2: the codec's
+    object), anything else is damage (the window is told, an AI caller sees nothing). Must not pass: any of these read
+    as a session."""
     session_id, _ = created(store, owner=AGENT)
-    snapshot = root(tmp_path) / session_id / "session.json"
-    value = json.loads(snapshot.read_bytes())
-    value["owner"] = owner
-    snapshot.write_bytes(json.dumps(value).encode())
+    path, value = _snapshot(tmp_path, session_id)
+    value["format"], value["owner"] = fmt, owner
+    path.write_bytes(json.dumps(value).encode())
     with pytest.raises(Unreadable):
         store.view(WINDOW, session_id)
+    assert store.view(AGENT, session_id) == Unknown()
+    assert store.views(WINDOW) == [Damaged(session_id)]
+
+
+def _as_newer(tmp_path: Path, session_id: str, **change: Any) -> None:
+    """The session as a later build might write it: a higher format, an owner and a member this build cannot read."""
+    path, value = _snapshot(tmp_path, session_id)
+    value.update({"format": 3, "owner": {"who": "a later build's owner"}, "later": [1, 2]}, **change)
+    path.write_bytes(json.dumps(value).encode())
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+@pytest.mark.inv("INV-17")
+def test_a_session_a_later_build_wrote_is_left_alone_and_never_called_damaged(
+    store: SessionStore, tmp_path: Path
+) -> None:
+    """Shared-layer §2.8 (S1006 RT-3's rule, as the trail's record, INV-17): a session in a format above this build's,
+    with its envelope (its `id` and `family`), reads as not there: listed to nobody, never `Damaged` (which the window
+    may remove), every call on it `Unknown`, and its files never changed by a create, a stage, a discard, a removal
+    of damage or a read. Must not pass: told damaged, removed, or any byte of it changed."""
+    mine, _ = created(store, owner=WINDOW)
+    theirs, source_id = created(store, owner=AGENT)
+    _as_newer(tmp_path, theirs)
+    folder = root(tmp_path) / theirs
+    before = _files(folder)
+    assert [v.session_id for v in store.views(WINDOW)] == [mine]
+    assert store.views(AGENT) == []
+    assert store.view(WINDOW, theirs) == Unknown()
+    assert store.view(AGENT, theirs) == Unknown()
+    assert store.page(WINDOW, theirs, source_id, 0, 3) == []
+    assert store.edits(AGENT, theirs) == Unknown()
+    assert store.last_edits(AGENT, theirs) == Unknown()
+    assert store.remove_damaged(WINDOW, theirs) is False
+    assert edit(store, theirs, "d0", owner=AGENT, payee="X") == Unknown()
+    assert store.discard(WINDOW, theirs, uid(), Step("discarded", echo)) == Unknown()
+    assert store.discard(AGENT, theirs, uid(), Step("discarded", echo)) == Unknown()
+    assert isinstance(store.create(AGENT, uid(), uid(), Step("source_added", echo, source=source()[1])), Answered)
+    assert _files(folder) == before
+
+
+@pytest.mark.inv("INV-17")
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"id": "0b7e6c1a-0000-4000-8000-000000000000"}, id="another id"),
+        pytest.param({"family": "transactions-draft"}, id="another family"),
+        pytest.param({"format": 3.0}, id="a fraction for the format"),
+        pytest.param({"format": -3}, id="a negative format"),
+    ],
+)
+def test_a_later_format_without_its_envelope_is_damaged(
+    store: SessionStore, tmp_path: Path, change: dict[str, Any]
+) -> None:
+    """Only a snapshot that holds the envelope every format keeps (an integer format, the folder's id and the store's
+    family) is a later build's; any other is damage, as the trail's rule (S0256). Must not pass: read as newer."""
+    session_id, _ = created(store, owner=AGENT)
+    _as_newer(tmp_path, session_id, **change)
+    with pytest.raises(Unreadable):
+        store.view(WINDOW, session_id)
+
+
+@pytest.mark.inv("INV-17")
+def test_a_format_1_ending_record_still_answers_the_repeat_of_the_call_that_ended_it(
+    store: SessionStore, tmp_path: Path
+) -> None:
+    """An ended session's kept answer (`.ended/<id>.json`) carries no format: written by format 1 (a list owner) it is
+    still read, by its shape. Must not pass: the old record unread (the retry told `Unknown`)."""
+    session_id, _ = created(store, owner=AGENT)
+    rid = uid()
+    first = store.discard(AGENT, session_id, rid, Step("discarded", echo))
+    assert isinstance(first, Answered)
+    ended = root(tmp_path) / ".ended" / f"{session_id}.json"
+    value = json.loads(ended.read_bytes())
+    assert value["owner"] == caller_json(AGENT)
+    value["owner"] = ["agent", "Claude Desktop", "conv-1", KEY_A]
+    ended.write_bytes(json.dumps(value).encode())
+    again = store.discard(RENAMED, session_id, rid, Step("discarded", echo))
+    assert isinstance(again, Answered)
+    assert (again.answer, again.repeated) == (first.answer, True)
+    assert store.discard(SAME_NAME, session_id, rid, Step("discarded", echo)) == Unknown()
+
+
+@pytest.mark.inv("INV-17")
+def test_a_format_1_by_still_names_the_window_that_ended_the_session(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A line's `by` (the window ending another caller's session) carries no format: written by format 1 (a list) it is
+    still read, by its shape, while the ended folder's removal has not finished. Must not pass: the old line read as
+    damage, or its ender as the owner."""
+    from app.platform import sessions
+
+    def fails(parent: Path, name: str) -> None:
+        raise OSError(errno.EIO, "remove")
+
+    monkeypatch.setattr(sessions.files, "retire_folder", fails)
+    session_id, _ = created(store, owner=AGENT)
+    rid = uid()
+    first = store.discard(WINDOW, session_id, rid, Step("discarded", echo))
+    assert isinstance(first, Answered)
+    edits = root(tmp_path) / session_id / EDITS
+    lines = [json.loads(line) for line in edits.read_bytes().splitlines()]
+    assert lines[-1]["by"] == caller_json(WINDOW)
+    lines[-1]["by"] = ["window", None, None, None]
+    edits.write_bytes(b"".join(json.dumps(line).encode() + b"\n" for line in lines))
+    again = store.discard(WINDOW, session_id, rid, Step("discarded", echo))
+    assert isinstance(again, Answered)
+    assert (again.answer, again.repeated) == (first.answer, True)
+    assert store.discard(AGENT, session_id, rid, Step("discarded", echo)) == Unknown()
 
 
 def test_the_window_reads_an_agents_session_but_an_agent_never_reads_the_windows(store: SessionStore) -> None:

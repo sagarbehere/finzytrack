@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 
 from app.domain.errors import DomainError
+from app.platform.callers import Caller
 from app.platform.engine import (
     PreviewBalance,
     PreviewDelta,
@@ -35,7 +36,7 @@ from app.platform.engine import (
     PreviewSplice,
 )
 from app.platform.errors import ContractStepDetails, ErrorCode, WorkspaceNotReadyDetails, error
-from app.platform.plans import NO_BINDING, Binding, PlanCaller, PlanId, PlannedFile, PreviewHash
+from app.platform.plans import NO_BINDING, Binding, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Advise, Guard, Kinds, Previewed, Summary
@@ -616,7 +617,7 @@ def test_the_plan_binds_the_operation_the_proposer_the_reason_and_the_summary(ri
     [binding] = rig.previews.bindings
     assert binding == Binding(
         op="transactions.add@1",
-        proposer=PlanCaller("window"),
+        proposer=Caller("window"),
         reason="the user asked: add last night's dinner",
         summary="Add 1 transaction dated 2024-02-03 with 2 postings.",
     )

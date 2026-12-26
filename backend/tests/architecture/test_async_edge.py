@@ -191,6 +191,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     # S0307 fix round 1 (F9): the kernel's answer book (`app.workspaces.answers`): an ordered dict and asyncio futures
     ("app.ops.dispatcher:Dispatcher._once", "inp.model_dump"): "the validated input's one field, request_id (memory)",
     ("app.ops.dispatcher:Dispatcher._once", "partial"): "builds a callable for the worker thread (memory)",
+    ("app.ops.dispatcher:Dispatcher._once", "ctx.caller.identity"): "the caller's three fields (memory; S1035)",
     ("app.ops.dispatcher:Dispatcher._once", "inp.model_dump(include={'request_id'}).get"): "a dict's get (memory)",
     ("app.workspaces.answers:StageAnswers.once", "self._entries.get"): "the answer book's bookkeeping in memory",
     ("app.workspaces.answers:StageAnswers.once", "asyncio.ensure_future"): "schedules the call's task, no wait",

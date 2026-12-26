@@ -33,6 +33,7 @@ from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_keys import PER_HOUR_MOST, KeyEntry
+from app.platform.callers import Caller
 from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.queue import JobSpec
@@ -46,7 +47,7 @@ from app.platform.errors import (
     WritesPausedDetails,
     error,
 )
-from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PlanPolicy, PlanStore, PreviewHash
+from app.platform.plans import Binding, BrokenBalance, PlanId, PlanPolicy, PlanStore, PreviewHash
 from app.platform.trail import (
     MAX_SEQ,
     AckedError,
@@ -108,8 +109,8 @@ def key_entry(key_id: str, per_hour: int, may: str = "change") -> KeyEntry:
 
 
 OTHER_KEY = "ZyXwVuTs012"
-AGENT = PlanCaller("agent", "Claude Desktop", "conv-1", APP_KEY)
-WINDOW = PlanCaller("window")
+AGENT = Caller("agent", "Claude Desktop", "conv-1", APP_KEY)
+WINDOW = Caller("window")
 BINDING = Binding(op="transactions.add@1", proposer=AGENT, reason="lunch on Tuesday", summary="Add 1 transaction.")
 SPLICE = PreviewSplice(28, 28, "", '2026-01-02 note Assets:Cash "s0117"\n', 28)
 NET = [{"account": "Assets:Cash", "commodity": "USD", "delta": "-4.50"}]
@@ -289,7 +290,7 @@ class ApplyRig(Rig):
         *,
         acks: frozenset[str] = frozenset(),
         preview_hash: str | None = None,
-        applier: PlanCaller = WINDOW,
+        applier: Caller = WINDOW,
     ) -> Applied | DomainError:
         return self.applies.apply(W1, self.ledger, p.plan_id, preview_hash or p.preview_hash, acks, applier)
 
@@ -1916,7 +1917,7 @@ def queue_blocked(rig: ApplyRig) -> None:
     threading_wait(lambda: "block" in [op for _, op in rig.engine.calls])
 
 
-def early(rig: ApplyRig, p: Previewed, applier: PlanCaller = AGENT) -> Applied | DomainError:
+def early(rig: ApplyRig, p: Previewed, applier: Caller = AGENT) -> Applied | DomainError:
     """The apply on a thread, joined far past the wait (round 1, F3): an apply that waits for the save while the queue
     or the save is held fails here by assertion, never by hanging the run."""
     answers: list[Applied | DomainError] = []
@@ -2001,7 +2002,7 @@ def test_the_window_waits_for_the_save_whatever_the_agents_wait(rig: ApplyRig) -
 
 def test_the_assistant_waits_as_an_agent_does(rig: ApplyRig) -> None:
     waiting(rig)
-    assistant = PlanCaller("assistant")
+    assistant = Caller("assistant")
     p = rig.propose(binding=dataclasses.replace(BINDING, proposer=assistant))  # S0286: its own plan (was an agent's)
     queue_blocked(rig)
     out = early(rig, p, assistant)
@@ -2599,7 +2600,7 @@ NOT_PROPOSER: Final = "PLAN_NOT_PROPOSED_BY_CALLER"
 """The refusal's code (a text here, so these tests fail by assertion on a base without it)."""
 
 WINDOWS = dataclasses.replace(BINDING, proposer=WINDOW)
-ASSISTANT = PlanCaller("assistant", None, "thread-1")
+ASSISTANT = Caller("assistant", None, "thread-1")
 
 
 def nothing_happened(rig: ApplyRig, p: Previewed) -> None:
@@ -2629,23 +2630,23 @@ def test_an_agents_apply_of_the_windows_plan_is_refused_and_the_plan_stays_held(
 @pytest.mark.parametrize(
     ("proposer", "applier"),
     [
-        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-1", OTHER_KEY), id="another key, same name"),
-        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-1"), id="no key, the same name"),
-        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-2", APP_KEY), id="same key, another thread"),
-        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", None, APP_KEY), id="the same key, no conversation"),
-        pytest.param(PlanCaller("agent", "Claude Desktop", "conv-1"), AGENT, id="a keyed app, a keyless one's plan"),
-        pytest.param(PlanCaller("agent", "A"), PlanCaller("agent", "B"), id="keyless, another name"),
-        pytest.param(PlanCaller("agent", "A"), PlanCaller("agent", "A"), id="keyless, the same name"),
+        pytest.param(AGENT, Caller("agent", "Claude Desktop", "conv-1", OTHER_KEY), id="another key, same name"),
+        pytest.param(AGENT, Caller("agent", "Claude Desktop", "conv-1"), id="no key, the same name"),
+        pytest.param(AGENT, Caller("agent", "Claude Desktop", "conv-2", APP_KEY), id="same key, another thread"),
+        pytest.param(AGENT, Caller("agent", "Claude Desktop", None, APP_KEY), id="the same key, no conversation"),
+        pytest.param(Caller("agent", "Claude Desktop", "conv-1"), AGENT, id="a keyed app, a keyless one's plan"),
+        pytest.param(Caller("agent", "A"), Caller("agent", "B"), id="keyless, another name"),
+        pytest.param(Caller("agent", "A"), Caller("agent", "A"), id="keyless, the same name"),
         pytest.param(AGENT, ASSISTANT, id="the assistant, an agent's plan"),
         pytest.param(ASSISTANT, AGENT, id="an agent, the assistant's plan"),
-        pytest.param(ASSISTANT, PlanCaller("assistant", None, "thread-2"), id="the assistant, another thread's plan"),
+        pytest.param(ASSISTANT, Caller("assistant", None, "thread-2"), id="the assistant, another thread's plan"),
         pytest.param(WINDOW, ASSISTANT, id="the assistant, the window's plan"),
-        pytest.param(WINDOW, PlanCaller("agent"), id="a nameless agent, the window's plan"),
-        pytest.param(PlanCaller("window", "Claude Desktop", "conv-1"), AGENT, id="never matched by its fields alone"),
+        pytest.param(WINDOW, Caller("agent"), id="a nameless agent, the window's plan"),
+        pytest.param(Caller("window", "Claude Desktop", "conv-1"), AGENT, id="never matched by its fields alone"),
     ],
 )
 def test_an_ai_caller_that_did_not_propose_the_plan_is_refused(
-    rig: ApplyRig, proposer: PlanCaller, applier: PlanCaller
+    rig: ApplyRig, proposer: Caller, applier: Caller
 ) -> None:
     """D1, by key id since S1006 (K1c, design S-K §10, T4): the caller's identity (kind, key, conversation) is
     compared, for every AI applier, never the name. Another key under the same name, and an app without a key, are
@@ -2661,7 +2662,7 @@ def test_a_renamed_key_applies_the_plan_it_proposed_under_its_old_name(rig: Appl
     """S1006 (K1c, T4's rename test): the user renamed the key between the propose and the apply; the app is the same
     key, so the apply is its own. The record keeps both names as they were at each step. Must not pass: a rule that
     compares names refuses it."""
-    renamed = PlanCaller("agent", "Ledger helper", "conv-1", APP_KEY)
+    renamed = Caller("agent", "Ledger helper", "conv-1", APP_KEY)
     p = rig.propose(binding=BINDING)
     rig.script_saved()
     out = rig.apply(p, applier=renamed)
@@ -2924,7 +2925,7 @@ def test_s1008_the_window_and_the_assistant_never_count(rig: ApplyRig) -> None:
     for _ in range(2):
         rig.script_saved()
         applied(rig.apply(rig.propose(), applier=WINDOW))
-    assistant = PlanCaller("assistant", None, "t1")
+    assistant = Caller("assistant", None, "t1")
     for _ in range(2):
         rig.script_saved()
         applied(rig.apply(rig.propose(binding=dataclasses.replace(BINDING, proposer=assistant)), applier=assistant))
@@ -3097,7 +3098,7 @@ def test_s1008_a_repeat_racing_the_first_apply_at_the_limit_answers_its_change(
     first: list[Applied | DomainError] = []
     started: list[bool] = []
 
-    def reserve_after_the_first_claims(self: WorkspaceApplies, applier: PlanCaller, plan: PlanRef) -> object:
+    def reserve_after_the_first_claims(self: WorkspaceApplies, applier: Caller, plan: PlanRef) -> object:
         if not started:
             started.append(True)
             first.append(rig.apply(p, applier=AGENT))  # the first apply runs to its end now

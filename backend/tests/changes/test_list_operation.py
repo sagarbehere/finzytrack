@@ -29,9 +29,9 @@ from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.mirror.reader import Reader
 from app.ops.paging import MAX_CURSOR_CHARS
+from app.platform.callers import Caller
 from app.platform.engine import PreviewDelta
 from app.platform.errors import ErrorCode, error
-from app.platform.plans import PlanCaller
 from app.platform.trail import MAX_SEQ, Newer, ReviewMarks
 from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, PlanHeld, Summary, UndoScan
 from app.workspaces.containers import WorkspaceContainer
@@ -45,8 +45,8 @@ pytestmark = [pytest.mark.op("changes.list"), pytest.mark.inv("INV-13"), pytest.
 
 ROOT = "/books/main.beancount"
 T0 = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
-WINDOW = PlanCaller("window")
-CLAUDE = PlanCaller("agent", "Claude Desktop", "conv-1", "AbCdEfGh-_1")
+WINDOW = Caller("window")
+CLAUDE = Caller("agent", "Claude Desktop", "conv-1", "AbCdEfGh-_1")
 
 
 def cid(n: int) -> str:
@@ -63,7 +63,7 @@ def listed(
     pre: int,
     post: int,
     status: str = "applied",
-    applier: PlanCaller = WINDOW,
+    applier: Caller = WINDOW,
     deltas: int = 1,
     breaks: int | None = 0,
     accounts: tuple[str, ...] = ("Assets:Cash", "Expenses:Food"),
@@ -105,7 +105,7 @@ class FakeApplies:
         plan_id: str,
         preview_hash: str,
         acknowledged: frozenset[str],
-        applier: PlanCaller,
+        applier: Caller,
     ) -> Applied | DomainError:
         raise AssertionError
 
@@ -293,12 +293,12 @@ def test_s1006_the_key_filter_lists_one_apps_changes_under_every_name(rig: ListR
     """S1006 (K1c, design S-K §10): `key` selects every change whose proposer or applier has that key id, renamed or
     not; another key, or an app without a key, of the same name is never listed. The id is shown on each party (not a
     secret: design §3)."""
-    renamed = PlanCaller("agent", "Ledger helper", "conv-1", "AbCdEfGh-_1")
-    same_name = PlanCaller("agent", "Claude Desktop", "conv-1", "ZyXwVuTs012")
+    renamed = Caller("agent", "Ledger helper", "conv-1", "AbCdEfGh-_1")
+    same_name = Caller("agent", "Claude Desktop", "conv-1", "ZyXwVuTs012")
     rig.applies.rows = (
         made(1),
         made(2, proposer=same_name, applier=same_name),
-        made(3, proposer=PlanCaller("agent", "Claude Desktop", "conv-1"), applier=WINDOW),
+        made(3, proposer=Caller("agent", "Claude Desktop", "conv-1"), applier=WINDOW),
         made(4, proposer=renamed, applier=renamed),
     )
     assert [i["id"] for i in rig.get("changes.list", key="AbCdEfGh-_1")["data"]["items"]] == [cid(4), cid(1)]
@@ -560,14 +560,14 @@ def test_the_tool_takes_the_match_and_an_agent_filters_by_a_subtree(rig: ListRig
 
 # -- who, the flag, the names, the order (S0251, BL-0428; S-U2 B.2 item 1, T7, T10, D2, D9) ---------------------------
 
-ASSISTANT = PlanCaller("assistant", "AI Assistant")
+ASSISTANT = Caller("assistant", "AI Assistant")
 
 
 def made(
     n: int,
     *,
-    proposer: PlanCaller = CLAUDE,
-    applier: PlanCaller = WINDOW,
+    proposer: Caller = CLAUDE,
+    applier: Caller = WINDOW,
     breaks: int | None = 0,
     broken: tuple[str, ...] = (),
     net: tuple[PreviewDelta, ...] | None = None,
@@ -689,7 +689,7 @@ def test_a_cursor_of_another_kind_or_flag_is_a_mismatch(
 
 
 def test_the_first_page_names_every_client_in_the_trail_newest_first_whatever_the_filters(rig: ListRig) -> None:
-    codex = PlanCaller("agent", "Codex")
+    codex = Caller("agent", "Codex")
     rig.applies.rows = (made(1, proposer=codex), made(2), made(3, proposer=WINDOW), made(4, proposer=ASSISTANT))
     every = ["AI Assistant", "Claude Desktop", "Codex"]
     for params in ({}, {"kind": "window"}, {"client": "Codex"}, {"flagged": "true"}, {"account": "Nowhere"}):
@@ -709,7 +709,7 @@ def test_a_page_read_by_cursor_answers_no_names(rig: ListRig) -> None:
 
 
 def test_more_names_than_the_list_holds_are_counted(rig: ListRig) -> None:
-    rig.applies.rows = tuple(made(n, proposer=PlanCaller("agent", f"agent {n:03d}")) for n in range(1, 53))
+    rig.applies.rows = tuple(made(n, proposer=Caller("agent", f"agent {n:03d}")) for n in range(1, 53))
     data = rig.get("changes.list", limit=1)["data"]
     assert data["clients"] == [f"agent {n:03d}" for n in range(52, 2, -1)]
     assert (len(data["clients"]), data["clients_more"]) == (50, 2)

@@ -40,6 +40,7 @@ containers =
     app.transactions
     app.changes
     app.importing
+    app.metadata
 layers =
     operations
     (usecases)

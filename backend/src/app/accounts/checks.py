@@ -84,6 +84,7 @@ from app.ops.fields import MAX_AMOUNT_DIGITS, AmountInput, CivilDateInput
 from app.ops.guard import BALANCE_ERROR, account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import Proposal, proposal_from
+from app.platform.callers import CallerKind
 from app.platform.engine import PreviewError, PreviewPad
 from app.platform.errors import (
     AccountUnknownDetails,
@@ -93,7 +94,7 @@ from app.platform.errors import (
     PadNotOfferedDetails,
     error,
 )
-from app.platform.plans import Binding, BrokenBalance, CallerKind
+from app.platform.plans import Binding, BrokenBalance
 from app.workspaces.writes import Previewed
 
 __all__ = [
@@ -378,7 +379,7 @@ def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
         raise error(ErrorCode.INTERNAL)
     binding = Binding(
         op=f"{NAME}@{VERSION}",
-        proposer=ctx.caller.as_plan(),
+        proposer=ctx.caller,
         reason=inp.reason,
         summary=describe(inp),
     )

@@ -149,7 +149,7 @@ def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
         raise error(ErrorCode.INTERNAL)
-    binding = Binding(op=f"{NAME}@{VERSION}", proposer=ctx.caller.as_plan(), reason=inp.reason, summary=describe(inp))
+    binding = Binding(op=f"{NAME}@{VERSION}", proposer=ctx.caller, reason=inp.reason, summary=describe(inp))
     reader = pinned.reader
     kept = ctx.ws.preview(
         generation,
