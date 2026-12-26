@@ -1306,5 +1306,5 @@ Format:
 - PROCESS.md section: §8 (the load rule).
 - Why: more parallel lanes, with the next squeeze stopped before it freezes the Mac and the next freeze leaving evidence.
 - Expected effect: three heavy runs at once with no freeze; a freeze or WindowServer death now has the machine log's last lines before it. Metric: freezes and WindowServer restarts while slots are held (target 0; the owner's rule: one more and the slots go back to two); pauses per week in `machine.log`.
-- Status: new. Lanes run their own copy of the gate until they merge next; a two-slot copy looks only at slots 1 and 2, so the machine never holds more than three, and its leases are never paused.
+- Status: new. Lanes run their own copy of the gate until they merge next; a two-slot copy looks only at slots 1 and 2, so the machine never holds more than three, and its leases are never paused. Until then an older copy also starts a run while one is paused and gives it half the cores (7 on 14), so two older copies and a new one can start 7 + 7 + 4 = 18 test workers on 14 cores; this ends when every lane has merged next (S1033 fix round 1, F4).
 - Owner approval: the owner's words above (2026-12-25), relayed by the orchestrator in the S1033 dispatch.

@@ -190,14 +190,15 @@ POLL_S = 2.0  # while a heavy-run slot is held: how often the wait looks for a p
 def _wait(proc: subprocess.Popen, timeout: float | None, pauses, say, got: list[float]) -> int:
     """`proc.wait(timeout)`, except that time the heavy-run gate's watchdog held the check paused does not count, a
     paused check is never stopped as hung, and a pause and its end are said (S1033). `pauses(t0)` gives the seconds
-    paused since the wall time t0 and why it is paused now (None when it runs); `got` receives the paused seconds."""
+    paused since t0 (the monotonic clock) and why it is paused now (None when it runs); `got` receives the paused
+    seconds."""
     if pauses is None:
         return proc.wait(timeout=timeout)
-    start, t0 = time.monotonic(), time.time()
+    start = time.monotonic()  # S1033 fix round 1 (F6): the pause total is on the same clock as the limit
     shown: str | None = None
     while True:
         try:
-            paused, why = pauses(t0)
+            paused, why = pauses(start)
         except Exception:  # noqa: BLE001 (an unreadable lease: no pause known, the limit as before)
             paused, why = 0.0, None
         got[:] = [paused]
