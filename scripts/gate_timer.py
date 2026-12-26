@@ -60,6 +60,22 @@ def _load_git_env():
 
 git_env = _load_git_env()
 
+
+def _load_machine_clock():
+    """scripts/machine_clock.py beside this file (S1033 fix round 2, V2-1): the clock the heavy-run gate's monitor
+    writes pause spans on, the same in every interpreter on the machine."""
+    import importlib.util  # noqa: PLC0415
+
+    spec = importlib.util.spec_from_file_location("_gate_timer_machine_clock",
+                                                  Path(__file__).with_name("machine_clock.py"))
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+machine_clock = _load_machine_clock()
+
 K = 8  # a check over K times its usual time is treated as hung (S0034 verifier F2: concurrent runs, see the journal)
 N = 5  # usual time = the median of the last N green runs
 MIN_SAMPLES = 3  # fewer green runs than this: no limit yet
@@ -190,11 +206,11 @@ POLL_S = 2.0  # while a heavy-run slot is held: how often the wait looks for a p
 def _wait(proc: subprocess.Popen, timeout: float | None, pauses, say, got: list[float]) -> int:
     """`proc.wait(timeout)`, except that time the heavy-run gate's watchdog held the check paused does not count, a
     paused check is never stopped as hung, and a pause and its end are said (S1033). `pauses(t0)` gives the seconds
-    paused since t0 (the monotonic clock) and why it is paused now (None when it runs); `got` receives the paused
-    seconds."""
+    paused since t0 (the machine-wide clock, `machine_clock.py`) and why it is paused now (None when it runs); `got`
+    receives the paused seconds."""
     if pauses is None:
         return proc.wait(timeout=timeout)
-    start = time.monotonic()  # S1033 fix round 1 (F6): the pause total is on the same clock as the limit
+    start = machine_clock.now()  # S1033 (V2-1): the pause total and the limit on the machine-wide clock
     shown: str | None = None
     while True:
         try:
@@ -207,7 +223,7 @@ def _wait(proc: subprocess.Popen, timeout: float | None, pauses, say, got: list[
         elif why is None and shown is not None:
             say("resumed")
         shown = why
-        left = None if timeout is None else timeout + paused - (time.monotonic() - start)
+        left = None if timeout is None else timeout + paused - (machine_clock.now() - start)
         if left is not None and left <= 0 and why is None:
             raise subprocess.TimeoutExpired(proc.args, timeout or 0)
         step = POLL_S if left is None or why is not None else min(POLL_S, left)
