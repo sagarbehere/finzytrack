@@ -12,6 +12,7 @@
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
+import { shortcutKeys } from '../keys'
 import { quietDevClient } from './devClient'
 
 const WS = '0123456789abcdef'
@@ -105,8 +106,8 @@ test('[INV-33] keyboard only: the bar, the tree’s keys, Enter to Transactions,
   // type-ahead: S goes to Savings
   await page.keyboard.press('s')
   await expect(page.locator(':focus')).toContainText('Savings')
-  // `/` to the search, a bank id, Enter back to the tree
-  await page.keyboard.press('/')
+  // ⌘F to the search (S1027: the retired `/`'s place), a bank id, Enter back to the tree
+  await page.keyboard.press(`${(await shortcutKeys(page)).mod}+KeyF`)
   await page.keyboard.type('de99')
   await expect.poll(() => names(page)).toEqual(['Assets', 'Bank', 'Savings'])
   expect(url(page)['search']).toBe('de99')
