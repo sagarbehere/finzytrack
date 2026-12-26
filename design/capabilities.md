@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 31, deferred 26, partial 30, planned 274; 372 rows; release-blocking 309; writes: config 67, ledger 106, none 199.
+**Totals:** built 11, cut 32, deferred 26, partial 30, planned 273; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -467,7 +467,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DATA-SEED-REFRESH | Demo refresh: demo ledger replaced with consent and a backup | cut | cut | L-Workspaces | no | ledger |
 | CAP-DATA-DEMO-GEN | Demo ledger: one hand-written generator on a fixed calendar, date-shifted at build time (interest… | change | partial | L-Workspaces | yes | ledger |
 | CAP-DATA-RECIPE-MIGRATION | Dashboard v1 → v2 (steps) migration with backups, as a startup task | change | planned | L-B | yes | config |
-| CAP-DATA-CURRENCY-UPGRADE | Currencies vs holdings upgrade (Layer 1/2) | change | planned | L-Investments | yes | ledger |
+| CAP-DATA-CURRENCY-UPGRADE | Currencies vs holdings upgrade (Layer 1/2) | cut | cut | L-Investments | no | none |
 | CAP-DATA-NEWER-REFUSE | A workspace written by a newer app is refused, with "restore backup of run X" | new | planned | L-Workspaces | yes | ledger |
 | CAP-DATA-BOOT | Boot phases with a screen for each (unprovisioned, recovering, config invalid, needs ledger, ledger… | new | partial | Platform | yes | none |
 | CAP-DATA-BACKUPS | A timestamped backup of every file before each write, retention, atomic writes, backups during… | change | planned | L-Workspaces | yes | ledger |
