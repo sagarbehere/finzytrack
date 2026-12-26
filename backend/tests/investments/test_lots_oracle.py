@@ -98,7 +98,7 @@ def publishing(ledger: Path, root_file: str, tmp_path: Path) -> Generator[str]:
 
 
 def ledger_id(case: tuple[Path, str]) -> str:
-    return str(case[0].relative_to(CORPORA))
+    return case[0].relative_to(CORPORA).as_posix()
 
 
 @pytest.fixture(params=POPULATION, ids=ledger_id)
