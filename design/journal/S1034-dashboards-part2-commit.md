@@ -85,3 +85,10 @@ Private sources (read, not edited): draft 6 of the design, its finding map for d
 | Declare double inversion with a relative tolerance at Beancount's 28-digit precision, the figure left to BC12b | The verifier offered "28 significant digits, or declare it"; rounding both to 28 significant digits does not equal (76 against 75.99999999999999999999999998), so a tolerance is the true statement; the exact figure is the oracle slice's to pin with its fixtures |
 | The `PriceIndex` row points to the rate rule for any pair written in both directions | The design says every reader takes its rates from the one `PriceIndex` (A.1); calling it "commodities only" would contradict that |
 | F5 as TOML comments | `test_every_row_has_every_column` pins the columns; a comment is the form the file allows |
+
+## Landing
+- Verifier round 1 at 0e300ce3: FAIL (F1 meta-tests red; F2, F3 false statements about Beancount's price map; F4 a stale rule; F5-F7 Low). Fix round 1 (339293d0) changed docs, data and one test's comment only, and the meta-tests ran green at its head (1318 tests), so no fresh round (PROCESS.md §3: a fix that changes only tests or docs needs none). Rebased onto next d17fc3ea (S1032's landing) without conflict; generated, capability, invariant and retired-term checks green after the rebase. (orchestrator)
+
+## Retro
+- What worked: the verifier re-ran every Beancount claim on scratch ledgers and found two more false statements about the price map, after draft 5's two; the repo's own `kernel/vectors.md` already held the true rule.
+- Cheaper gate: a design statement about how Beancount behaves should cite the vector or test that pins it (here `vectors.md` "Prices in both directions"); a claim with no pin gets checked by a script before the commit, not after. Also: `ruff format` on a file under `scripts/` uses ruff's default width (88), not the repo's 120; format only the packages' own trees.
