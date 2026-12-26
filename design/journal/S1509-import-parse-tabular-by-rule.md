@@ -121,3 +121,35 @@ Verifier: PASS WITH FINDINGS; F9 is class (a), so a fix round under the Full rul
 | 16 header texts × 64 lines | (5,000 texts: 26 s) | 0.19 s |
 
 **Mutants, fix round 1** (every changed check, plus the verifier's four; each in a copy of the tree with `app.__file__` asserted inside it): **19 tried, 18 killed, 1 survived** (`reading-balance-row-dropped`: no operation test read a stated opening balance row); the test `test_a_stated_opening_balance_row_reaches_the_statement_check` added, and that mutant rerun: **1 tried, 1 killed.** Killed: the encoding's ValueError; the `match` bound; the rule-file size bound; duplicates unmarked; F9's fitting duplicate; a named duplicate; the run adjacency (F1); the run's kind; the shared header lines' stop, own-lines slice and width; the reader's stop (F5); the CSV body line bound; a line held whole (`tracemalloc` test); the given currency (F2); `for_statement` dropped (F2); the choice's stop uncaught; the boot's folder (F3).
+
+## Verifier round 2 (at 191577eb)
+
+PASS WITH FINDINGS, no High; F-1 and F-2 are class (a) regressions from fix round 1, so fix round 2 under the Full rules. **The owner's decision on BL-1528** (2026-12-26, question dialog, verbatim): "Cap now, page later (Rec.)"; the option: "The answer lists at most 1,000 entries per bucket, with exact counts per reason; rows past the cap are counted but not listed until I4c's row file and paged list arrive (already designed), which then replace the cap without loss." The orchestrator's note on the question: the owner's "I'd rather not keep any such limits" was about ledger content caps (S1021, Q3), not this answer listing; that premise (fix round 1's reason for not capping) is corrected.
+
+| ID | Class / severity | Finding | Handling (fix round 2) |
+|---|---|---|---|
+| F-1 | (a) Low | `Headers` pulled the row after the 64 header lines and read it strictly: a footer there the rule reads leniently (an unclosed quote, a line past the limit) made the rule "not fit" | fixed: `itertools.islice` stops at 64 rows; the verifier's test (n = 10, 62, 63, 100; both footers) |
+| F-2 | (a) Low | a header line past 131,072 characters took its quote state from its first part only, so the owner's boundary check missed a quote opened after the cut | fixed: the quotes are followed over the whole line as it streams (`_QuoteScan`, for both start states, `_Long.quote_open`); a hypothesis property holds it equal to `_quote_open` wherever the line is cut; the verifier's shape tested |
+| F-3 | (c) Low | no test killed "rejected runs merge on `why` alone" | `test_adjacent_rejected_rows_of_one_reason_at_two_columns_are_two_entries` |
+| F-4 | (d) Low | stale RT-3 docs (B.2's stated limit, choice's docstring, `HeaderLines`, `row_text`); a sheet's header written with `,` | docs corrected; **decision: a sheet's header row is now written with the rule's own separator** (cheap: the shared read is keyed by sheet and separator), so "as the window shows them" is true and a `;` rule's `account;0042` fits (test); stated: typed cells in a header line take neutral formats |
+| F-5 | (c) Low | the hypothesis property could not find RT-1 | an encoding strategy with the RT-1 shapes, surrogates and NULs; checked: with `except LookupError` alone the property fails |
+
+## Decisions, fix round 2
+
+- **The cap** (the owner's BL-1528): `reading.MAX_ENTRIES` = 1,000 entries per bucket (`Bucket`); a run still extends its last listed entry; every row counted by its reason (`buckets.counts.{not_transactions,rejected}`), the rows no listed entry covers in `buckets.unlisted`; INV-14 exact (`rows = lines + both buckets' counts`); the same for AI callers (one answer); the session keeps the facts the answer holds, so no more than it lists. BL-1528 is now the row for I4c to replace the cap with the paged list.
+- **F-2 by following the quotes, not by treating a long header line as quote-open**: the latter would list the first transaction after every long title line (a false alarm the owner accepted only for a stray unclosed quote); the scan keeps the boundary check exact.
+
+**Measured after the cap** (red team harness, capped at 3.5 GB):
+
+| Experiment | Fix round 1 | Fix round 2 |
+|---|---|---|
+| 1,000,000 alternating `x`/`1` rows (2 MB), window | 1,778 MB / 77.9 MB / 311.6 MB | 196 MB / 152 KB / 608 KB |
+| 200,000 alternating rows, window | | 125 MB / 152 KB / 608 KB |
+| 1,000,000 alternating rows, MCP | 2,215 MB / 174.8 MB / 311.6 MB | 196 MB / 342 KB / 608 KB |
+| 200,000 alternating rows, MCP | | 124 MB / 342 KB / 608 KB |
+| 1,000,000 rows of four alternating shapes | | 197 MB / 152 KB / 610 KB |
+| 1,000,000 `x` lines | 109 MB / 1 KB / 4 KB | 109 MB / 1.1 KB / 4.4 KB |
+| 100,000 good lines | 161 MB / 40 KB / 39.6 MB | 164 MB / 40 KB / 39.6 MB (the drafts) |
+| XLSX of 1,000,000 rows | 334 MB / 1 KB / 4 KB | 335 MB / 1.1 KB / 4.2 KB |
+
+**Mutants, fix round 2** (this round's changed lines): 11 tried, 9 killed, 2 survived (`scan-pending-at-end`: the property always fed a line break; `scan-opens-anywhere`: a quote right after a cut mid-cell); the property now runs with no break and with CRLF, and two pinned examples; both rerun: **2 tried, 2 killed.** Killed: the header read pulling the next row (F-1); the separator ignored in the key and in the probe; a long header line's quote state from its head (F-2); the scan's escape; the scan not fed after the line turns long; the cap loosened; the unlisted rows uncounted; the counts dropped.

@@ -2584,12 +2584,29 @@ export interface components {
             }) | null;
         };
         /**
+         * BucketCounts
+         * @description Every row of each bucket counted by its reason (`why`), listed or not.
+         */
+        BucketCounts: {
+            /** Not Transactions */
+            not_transactions: {
+                [key: string]: number;
+            };
+            /** Rejected */
+            rejected: {
+                [key: string]: number;
+            };
+        };
+        /**
          * Buckets
-         * @description Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows each `not_transactions` and
-         *     `rejected` entry covers (an entry covers `row` through `through`, or the one row `row` when `through` is null). A
-         *     run of consecutive rows of one kind is one entry, so a file of one repeated shape costs a few entries (S1509 RT-2).
+         * @description Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows `counts` counts in each bucket. A run
+         *     of consecutive rows of one kind is one entry, covering `row` through `through` (or the one row `row` when `through`
+         *     is null; S1509 RT-2); each bucket lists at most 1,000 entries (owner, 2026-12-26, BL-1528: "Cap now, page later"),
+         *     so the rows its listed entries cover plus `unlisted` are the bucket's count. The rows past the cap are listed by
+         *     I4c's paged list, which replaces the cap.
          */
         Buckets: {
+            counts: components["schemas"]["BucketCounts"];
             /** Lines */
             lines: number;
             /** Not Transactions */
@@ -2598,6 +2615,7 @@ export interface components {
             rejected: components["schemas"]["RejectedRow"][];
             /** Rows */
             rows: number;
+            unlisted: components["schemas"]["Unlisted"];
         };
         /** BusyError */
         BusyError: {
@@ -8633,6 +8651,16 @@ export interface components {
             summary: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+        };
+        /**
+         * Unlisted
+         * @description The rows of each bucket that no listed entry covers (0: every row is listed).
+         */
+        Unlisted: {
+            /** Not Transactions */
+            not_transactions: number;
+            /** Rejected */
+            rejected: number;
         };
         /**
          * UnpromotedDetails

@@ -422,7 +422,8 @@ def _skipped(row: int, source: SourceRow, rule: TabularRule, columns: int, why: 
 
 
 def row_text(source: SourceRow, rule: TabularRule) -> UntrustedText:
-    """A row as the window shows it (`_text`): the rule's header lines for its `match.header` (S1509)."""
+    """A row's text (`_text`): a cut line as the file has it, else its cells written as one CSV row with the rule's
+    separator; the header lines a rule's `match.header` is looked for in (S1509)."""
     return _text(source, rule)
 
 

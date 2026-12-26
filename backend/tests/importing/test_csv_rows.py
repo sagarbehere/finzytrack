@@ -17,6 +17,8 @@ import itertools
 from collections.abc import Iterator
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from app.importing.core.csv_rows import UnreadableFile, csv_rows
 from app.importing.core.rows import Part, SourceRow
@@ -494,3 +496,39 @@ def test_a_line_past_the_limit_is_never_held_whole() -> None:
     assert out[1].text is not None
     assert out[1].text.endswith(" [cut short]")
     assert peak < 4 * 1024 * 1024
+
+
+# --- the quote state of a line past the limit (S1509 fix round 2, verifier F-2) ------------------------------------
+
+
+@given(
+    st.text(alphabet='a,;"x', max_size=40),
+    st.lists(st.integers(min_value=0, max_value=40), max_size=4),
+    st.booleans(),
+    st.sampled_from([",", ";"]),
+    st.sampled_from(["\n", "\r\n", ""]),
+)
+@example('a"x', [1], False, ",", "\n")  # a quote mid-cell, right after a cut, is text
+@example('"a"', [3], False, ",", "")  # a quote that ends the file's last line closes its cell
+@settings(max_examples=500, deadline=None)
+def test_the_streamed_quote_state_is_the_whole_lines(
+    line: str, cuts: list[int], quoted: bool, separator: str, end: str
+) -> None:
+    """The scan over a line given in pieces agrees with `_quote_open` over the line whole, wherever it is cut."""
+    from app.importing.core import csv_rows as module
+
+    scan = module._QuoteScan(separator, quoted=quoted)  # pyright: ignore[reportPrivateUsage]
+    at = 0
+    for cut in sorted(c for c in cuts if c <= len(line)):
+        scan.feed(line[at:cut])
+        at = cut
+    scan.feed(line[at:] + end)  # the last line of a file may have no break: a quote that ends it closes its cell
+    assert scan.open() is module._quote_open(quoted, line + end, separator)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_header_line_past_the_limit_that_opens_a_quote_lists_the_next_row() -> None:
+    """The owner's boundary check (2026-12-11) holds for a header line past the limit: its quote, opened after the
+    first 131,072 characters, is followed to the line's end, so the row after the header is listed."""
+    data = ("Statement\n" + "x" * 140_000 + ',"memo that spans\n' + 'two lines",2026-03-01,5.00\n').encode()
+    out = read(data, chunk=4096, skip_start=2)
+    assert [s.quote_open for s in out[:2]] == [False, True]

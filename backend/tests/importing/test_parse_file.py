@@ -113,7 +113,14 @@ def test_an_ofx_file_is_read_into_a_new_import_with_its_facts_and_lines(rig: Ses
     )
     assert source["dates"] == {"first": "2026-03-04", "last": "2026-03-06"}
     assert source["ledger_ends"] == "2026-03-01"
-    assert source["buckets"] == {"rows": 3, "lines": 3, "not_transactions": [], "rejected": []}
+    assert source["buckets"] == {
+        "rows": 3,
+        "lines": 3,
+        "not_transactions": [],
+        "rejected": [],
+        "counts": {"not_transactions": {}, "rejected": {}},
+        "unlisted": {"not_transactions": 0, "rejected": 0},
+    }
     statement = source["statement"]
     # DTEND is DTASOF's own day, so the closed day is not proven: the bank's figure at its own date
     assert (statement["kind"], statement["closing"], statement["closing_ledger_sign"]) == ("ofx", "1234.50", "1234.50")

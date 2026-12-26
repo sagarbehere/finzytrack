@@ -22,10 +22,12 @@ one row and the workbook's shared strings and formats; the old XLS reader the fi
 (their drafts follow) and one entry per run of rows that are not lines.
 
 **The choice's cost** (`Headers`; S1509 RT-3): a rule's `match.header` is looked for in the file's first header lines,
-read once per CSV encoding, or per sheet, the rules name (a sheet's rows through one pass over the sheet for its
-extent), shared by every rule that reads the same: at most `HEADER_LINES` lines of `HEADER_WIDTH` characters each, a
-CSV line as the file has it, a sheet's row cell by cell written as one CSV row with `,`; None when they cannot be read
-in that encoding or from that sheet. The caller's stop check runs before each rule's.
+read once per CSV encoding, or per sheet and separator, the rules name (a sheet's rows through one pass over the sheet
+for its extent), shared by every rule that reads the same: at most `HEADER_LINES` lines of `HEADER_WIDTH` characters
+each, as the window shows them: a CSV line as the file has it, a sheet's row cell by cell written as one CSV row with
+the rule's separator; never the row after them (fix round 2, F-1: the probe reads that row strictly, a footer the rule
+reads leniently would hide the header); None when they cannot be read in that encoding or from that sheet. The
+caller's stop check runs before each rule's.
 
 `first_line` gives the file's first line for the window when no rule fits (`RULE_NONE_FITS`, T15): a CSV file's
 first line read as UTF-8 (a byte that is not is shown as the replacement character), a spreadsheet's first sheet's
@@ -34,6 +36,7 @@ first row written as one CSV row; at most `FIRST_LINE_LIMIT` characters, then ` 
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable, Iterator
 from typing import BinaryIO, Final
 
@@ -147,39 +150,43 @@ def _open(file: BinaryIO, kind: FileKind, rule: TabularRule) -> OpenRows:
 
 class Headers:
     """The header lines a rule's `match.header` is looked for in (module docstring, "The choice's cost"): read once per
-    CSV encoding or per sheet the rules name, shared by every rule that reads the same, at most `HEADER_LINES` lines of
-    at most `HEADER_WIDTH` characters each; the caller's stop check before each rule (`Stopped`)."""
+    CSV encoding, or per sheet and separator, the rules name, shared by every rule that reads the same, at most
+    `HEADER_LINES` lines of at most `HEADER_WIDTH` characters each; the caller's stop check before each rule
+    (`Stopped`)."""
 
     def __init__(self, file: BinaryIO, kind: FileKind, stopped: Callable[[], bool]) -> None:
         self._file = file
         self._kind: FileKind = kind
         self._stopped = stopped
-        self._read: dict[str | int, list[str] | None] = {}
+        self._read: dict[tuple[str | int, str], list[str] | None] = {}
 
     def __call__(self, rule: TabularRule) -> list[str] | None:
         """`rule`'s header lines (its first `skip_lines_start`, at most `HEADER_LINES`), or None when they cannot be
         read in its encoding or from its sheet."""
         if self._stopped():
             raise Stopped
-        key = rule.encoding if self._kind == "csv" else rule.sheet
+        key = (rule.encoding, "") if self._kind == "csv" else (rule.sheet, rule.separator)
         if key not in self._read:
             self._read[key] = self._lines(key)
         lines = self._read[key]
         return None if lines is None else lines[: min(rule.skip_start, HEADER_LINES)]
 
-    def _lines(self, key: str | int) -> list[str] | None:
-        probe = _probe(encoding=key) if isinstance(key, str) and self._kind == "csv" else _probe(sheet=key)
+    def _lines(self, key: tuple[str | int, str]) -> list[str] | None:
+        where, separator = key
+        csv = self._kind == "csv"
+        probe = _probe(encoding=str(where)) if csv else _probe(sheet=where, separator=separator)
         if probe is None:
             return None
         try:
-            lines: list[str] = []
-            for source in _open(self._file, self._kind, probe)(HEADER_LINES, 0):
-                if source.part is not Part.HEADER:
-                    break
-                lines.append(row_text(source, probe).text[:HEADER_WIDTH])
+            rows = _open(self._file, self._kind, probe)(HEADER_LINES, 0)
+            # the first lines only: never the row after them, which the probe would read strictly (fix round 2, F-1)
+            return [
+                row_text(source, probe).text[:HEADER_WIDTH]
+                for source in itertools.islice(rows, HEADER_LINES)
+                if source.part is Part.HEADER
+            ]
         except (UnreadableFile, ValueError):  # not text in this encoding, no such sheet: no rule reading it fits
             return None
-        return lines
 
 
 def outcomes(
@@ -199,11 +206,14 @@ def outcomes(
     return taken
 
 
-def _probe(*, encoding: str = "utf-8", sheet: str | int = 0) -> TabularRule | None:
-    """A rule that reads a file's lines as they are, for its header lines and first line: the given encoding or sheet,
-    nothing else of a bank's."""
+def _probe(*, encoding: str = "utf-8", sheet: str | int = 0, separator: str = ",") -> TabularRule | None:
+    """A rule that reads a file's lines as they are, for its header lines and first line: the given encoding, or sheet
+    and separator (a sheet's row is written with the rule's own separator, as the window shows it), nothing else of a
+    bank's."""
     spec: dict[str, object] = {"name": "probe", "encoding": encoding, "columns": {"date": 1, "amount": 2}}
     spec["sheet_name" if isinstance(sheet, str) else "sheet_index"] = sheet
+    if separator != ",":
+        spec["separator"] = separator
     read = read_rule(spec)
     return None if isinstance(read, RuleInvalid) else read.rule
 

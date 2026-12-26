@@ -13,9 +13,9 @@ name, and a way to read a rule's header lines from the file.
   `NoneFits`. Several: `SeveralFit` with their names, sorted: never a guess between two (owner's design, Flow 1:
   "2 rules fit this file. Choose one."). A rule with no `match` fits nothing by itself.
 
-Cost: a rule's header lines are read only for a rule whose name patterns fit (or that states none), each from the
-file's start; a CSV reads only its first lines, a spreadsheet opens its workbook (one pass over the sheet) per rule
-with a `header` text.
+Cost: a rule's header lines are read only for a rule whose name patterns fit (or that states none), through the
+caller's `HeaderLines` (`app.importing.statement_files.Headers`: read once per CSV encoding, or per sheet and
+separator, and shared, at most 64 lines of 1,024 characters; the caller's stop check before each rule).
 """
 
 from __future__ import annotations
@@ -30,8 +30,9 @@ from app.importing.rules.store import DUPLICATE, RuleFile, Unusable
 __all__ = ["Chosen", "HeaderLines", "NamedInvalid", "NamedUnknown", "NoneFits", "SeveralFit", "choose", "fits"]
 
 type HeaderLines = Callable[[TabularRule], Sequence[str] | None]
-"""The rule's header lines of the file (its first `skip_lines_start`, as the window shows them), or None when the rule
-cannot read them."""
+"""The rule's header lines of the file (its first `skip_lines_start`, at most 64: a CSV line as the file has it, a
+sheet's row written with the rule's separator, its typed cells in neutral formats), or None when the rule cannot read
+them."""
 
 
 @dataclass(frozen=True, slots=True)

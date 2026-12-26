@@ -459,13 +459,19 @@ _KEYS = [
 ]  # fmt: skip
 
 
+_ENCODINGS = st.sampled_from(["undefined", "\0", "\ud800", "utf-8", "rot_13"]) | st.text(
+    alphabet=st.characters(exclude_categories=()), max_size=8
+)  # surrogates and NULs included (S1509 verifier round 2, F-5: the property must be able to find RT-1)
+
+
 @given(
-    st.dictionaries(st.sampled_from(_KEYS), _VALUES, max_size=6),
+    st.dictionaries(st.sampled_from(_KEYS), _VALUES | _ENCODINGS, max_size=6),
     st.dictionaries(st.sampled_from(["date", "amount", "amount_debit", "payee", "balance", "dr_cr"]), _VALUES),
 )
 @settings(max_examples=400, deadline=None)
 def test_any_value_of_any_key_reads_or_is_refused_never_raised(more: dict[str, Any], columns: dict[str, Any]) -> None:
-    """S1509 RT-1: a rule file's mapping is untrusted, so `read_rule` answers a rule or a refusal for every value."""
+    """S1509 RT-1: a rule file's mapping is untrusted, so `read_rule` answers a rule or a refusal for every value (an
+    encoding Python refuses among them: fix round 1's own mutant, `except LookupError` alone, fails this)."""
     base: dict[str, Any] = {**MINIMAL, "columns": {"date": 1, "amount": 2, **columns}, "skip_lines_start": 1}
     assert isinstance(read_rule({**base, **more}), RuleRead | RuleInvalid)
 

@@ -345,16 +345,33 @@ class RejectedRow(BaseModel, frozen=True):
     message: str
 
 
+class BucketCounts(BaseModel, frozen=True):
+    """Every row of each bucket counted by its reason (`why`), listed or not."""
+
+    not_transactions: dict[str, int]
+    rejected: dict[str, int]
+
+
+class Unlisted(BaseModel, frozen=True):
+    """The rows of each bucket that no listed entry covers (0: every row is listed)."""
+
+    not_transactions: int
+    rejected: int
+
+
 class Buckets(BaseModel, frozen=True):
-    """Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows each `not_transactions` and
-    `rejected` entry covers (an entry covers `row` through `through`, or the one row `row` when `through` is null). A
-    run of consecutive rows of one kind is one entry, so a file of one repeated shape costs a few entries (S1509 RT-2).
-    """
+    """Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows `counts` counts in each bucket. A run
+    of consecutive rows of one kind is one entry, covering `row` through `through` (or the one row `row` when `through`
+    is null; S1509 RT-2); each bucket lists at most 1,000 entries (owner, 2026-12-26, BL-1528: "Cap now, page later"),
+    so the rows its listed entries cover plus `unlisted` are the bucket's count. The rows past the cap are listed by
+    I4c's paged list, which replaces the cap."""
 
     rows: int
     lines: int
     not_transactions: list[NotTransactionRow]
     rejected: list[RejectedRow]
+    counts: BucketCounts
+    unlisted: Unlisted
 
 
 class StatementBreak(BaseModel, frozen=True):

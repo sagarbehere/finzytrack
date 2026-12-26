@@ -4144,9 +4144,37 @@
         "title": "BrokenBalanceItem",
         "type": "object"
       },
-      "Buckets": {
-        "description": "Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows each `not_transactions` and\n`rejected` entry covers (an entry covers `row` through `through`, or the one row `row` when `through` is null). A\nrun of consecutive rows of one kind is one entry, so a file of one repeated shape costs a few entries (S1509 RT-2).",
+      "BucketCounts": {
+        "description": "Every row of each bucket counted by its reason (`why`), listed or not.",
         "properties": {
+          "not_transactions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Not Transactions",
+            "type": "object"
+          },
+          "rejected": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Rejected",
+            "type": "object"
+          }
+        },
+        "required": [
+          "not_transactions",
+          "rejected"
+        ],
+        "title": "BucketCounts",
+        "type": "object"
+      },
+      "Buckets": {
+        "description": "Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows `counts` counts in each bucket. A run\nof consecutive rows of one kind is one entry, covering `row` through `through` (or the one row `row` when `through`\nis null; S1509 RT-2); each bucket lists at most 1,000 entries (owner, 2026-12-26, BL-1528: \"Cap now, page later\"),\nso the rows its listed entries cover plus `unlisted` are the bucket's count. The rows past the cap are listed by\nI4c's paged list, which replaces the cap.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/BucketCounts"
+          },
           "lines": {
             "title": "Lines",
             "type": "integer"
@@ -4168,13 +4196,18 @@
           "rows": {
             "title": "Rows",
             "type": "integer"
+          },
+          "unlisted": {
+            "$ref": "#/components/schemas/Unlisted"
           }
         },
         "required": [
           "rows",
           "lines",
           "not_transactions",
-          "rejected"
+          "rejected",
+          "counts",
+          "unlisted"
         ],
         "title": "Buckets",
         "type": "object"
@@ -20790,6 +20823,25 @@
           "summary"
         ],
         "title": "Undoing",
+        "type": "object"
+      },
+      "Unlisted": {
+        "description": "The rows of each bucket that no listed entry covers (0: every row is listed).",
+        "properties": {
+          "not_transactions": {
+            "title": "Not Transactions",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "not_transactions",
+          "rejected"
+        ],
+        "title": "Unlisted",
         "type": "object"
       },
       "UnpromotedDetails": {

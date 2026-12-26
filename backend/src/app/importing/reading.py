@@ -23,6 +23,7 @@ edits (I6) add the rest of the contract's fields.
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
@@ -95,21 +96,52 @@ def statement_json(s: Statement) -> dict[str, Any]:
     }
 
 
+MAX_ENTRIES: Final = 1000
+"""The most entries a bucket lists (owner, 2026-12-26, BL-1528: "Cap now, page later (Rec.)"): the rest are counted,
+by reason, and not listed until I4c's row file and paged list replace the cap without loss."""
+
+
+class Bucket:
+    """One bucket's rows (`not_transactions` or `rejected`): at most `MAX_ENTRIES` entries, each a run of consecutive
+    rows of one kind; every row counted by its reason (`counts`); `unlisted`, the rows no listed entry covers."""
+
+    def __init__(self) -> None:
+        self.entries: list[dict[str, Any]] = []
+        self.counts: Counter[str] = Counter()
+        self.unlisted = 0
+
+    def add(self, row: int, kind: dict[str, Any]) -> None:
+        """Row `row` of `kind` (its `why` and, for a rejected row, its column and message): the last entry's run when
+        it is of that kind and ends on the row before; else a new entry while there is room; else counted only."""
+        self.counts[kind["why"]] += 1
+        last = self.entries[-1] if self.entries else None
+        if (
+            last is not None
+            and (last["through"] or last["row"]) == row - 1
+            and all(last[k] == v for k, v in kind.items())
+        ):
+            last["through"] = row
+        elif len(self.entries) < MAX_ENTRIES:
+            self.entries.append({"row": row, "through": None, **kind})
+        else:
+            self.unlisted += 1
+
+
 class SourceRows:
     """A source's outcomes taken one at a time, in row order (S1509 security red team RT-2: no list of every outcome):
     the lines (each a draft), the rows the statement check reads (`kept`: the lines and the balance-only rows, in the
-    file's order) and the bucket entries. **A run of consecutive rows of one kind is one entry**, `{row, through, why}`
-    (`through` its last row, null for a run of one): a run of not-transaction rows of one `why`, or of rejected rows of
-    one column, `why` and message. So a file of one repeated shape (a sheet's stated range of blank rows, a file of
-    `x` lines) costs a few entries, however many rows; `rows` counts every row (INV-14: `rows = lines + every row each
-    entry covers`). Raises `ValueError` when the rows are not 1, 2, 3, ... in order (a row dropped or counted twice)."""
+    file's order) and the two buckets (`Bucket`). **A run of consecutive rows of one kind is one entry**, `{row,
+    through, why}` (`through` its last row, null for a run of one): a run of not-transaction rows of one `why`, or of
+    rejected rows of one column, `why` and message; **a bucket lists at most `MAX_ENTRIES`** and counts every row by its
+    reason (owner, BL-1528), so INV-14's count stays exact: `rows = lines + the rows each bucket counts`. Raises
+    `ValueError` when the rows are not 1, 2, 3, ... in order (a row dropped or counted twice)."""
 
     def __init__(self) -> None:
         self.rows = 0
         self.lines: list[Line] = []
         self.kept: list[RowOutcome] = []
-        self.not_transactions: list[dict[str, Any]] = []
-        self.rejected: list[dict[str, Any]] = []
+        self.not_transactions = Bucket()
+        self.rejected = Bucket()
 
     def add(self, outcome: RowOutcome) -> None:
         self.rows += 1
@@ -123,22 +155,11 @@ class SourceRows:
             case NotTransaction():
                 if outcome.why is NotTransactionWhy.NO_AMOUNT and outcome.balance is not None:
                     self.kept.append(outcome)  # an opening or closing balance line: the statement check reads it
-                _entry(self.not_transactions, outcome.row, {"why": str(outcome.why)})
+                self.not_transactions.add(outcome.row, {"why": str(outcome.why)})
             case Rejected():
-                _entry(
-                    self.rejected,
-                    outcome.row,
-                    {"column": outcome.column, "why": outcome.why, "message": outcome.message},
+                self.rejected.add(
+                    outcome.row, {"column": outcome.column, "why": outcome.why, "message": outcome.message}
                 )
-
-
-def _entry(entries: list[dict[str, Any]], row: int, kind: dict[str, Any]) -> None:
-    """Row `row` of `kind` into `entries`: the last entry's run when it is of that kind and ends on the row before."""
-    last = entries[-1] if entries else None
-    if last is not None and (last["through"] or last["row"]) == row - 1 and all(last[k] == v for k, v in kind.items()):
-        last["through"] = row
-        return
-    entries.append({"row": row, "through": None, **kind})
 
 
 def source_rows(outcomes: Iterable[RowOutcome]) -> SourceRows:
@@ -179,8 +200,13 @@ def source_facts(
         "buckets": {
             "rows": rows.rows,
             "lines": len(lines),
-            "not_transactions": rows.not_transactions,
-            "rejected": rows.rejected,
+            "not_transactions": rows.not_transactions.entries,
+            "rejected": rows.rejected.entries,
+            "counts": {
+                "not_transactions": dict(sorted(rows.not_transactions.counts.items())),
+                "rejected": dict(sorted(rows.rejected.counts.items())),
+            },
+            "unlisted": {"not_transactions": rows.not_transactions.unlisted, "rejected": rows.rejected.unlisted},
         },
         "statement": statement_json(statement),
     }

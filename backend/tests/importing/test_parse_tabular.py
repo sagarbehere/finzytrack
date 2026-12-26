@@ -134,6 +134,8 @@ def test_a_csv_file_is_read_by_the_rule_that_fits_its_name(rig: SessionRig, tmp_
             {"row": 6, "through": None, "why": "blank"},
         ],
         "rejected": [],
+        "counts": {"not_transactions": {"blank": 1, "header": 2}, "rejected": {}},
+        "unlisted": {"not_transactions": 0, "rejected": 0},
     }
     statement = source["statement"]
     assert (statement["kind"], statement["opening"], statement["closing"], statement["as_of"]) == (
@@ -567,3 +569,78 @@ def test_a_stated_opening_balance_row_reaches_the_statement_check(rig: SessionRi
         "statement"
     ]
     assert (statement["opening"], statement["not_checked"], statement["breaks"]) == ("1000.00", [], [])
+
+
+# --- S1509 fix round 2 --------------------------------------------------------------------------------------------
+
+
+def statement_of(n: int, footer: str) -> str:
+    rows = [f"{(i % 28) + 1:02}/03/2026,SHOP {i},1.00,,{1000 - i}.00" for i in range(n)]
+    return "Statement of account 0042\n" + TITLE + "\n" + "\n".join(rows) + "\n" + footer
+
+
+@pytest.mark.parametrize("n", [10, 62, 63, 100])
+@pytest.mark.parametrize("footer", ['"Closing balance 1,234', "Closing " + "z" * 140_000])
+def test_a_footer_the_rule_reads_leniently_never_hides_its_header(
+    rig: SessionRig, tmp_path: Path, n: int, footer: str
+) -> None:
+    """Verifier round 2, F-1: the header lines are the file's first 64 and never the row after them, which the shared
+    read takes strictly: a footer the rule cuts and reads leniently (an unclosed quote, a line past the limit) right
+    after them never makes the rule "not fit"."""
+    common = "column_count: 5\ndefault_account: Assets:Bank:Checking\ndefault_currency: EUR\n"
+    rig.rule("ours.yaml", RULE.format(name="Ours", more=common + "skip_lines_end: 1\nmatch: {header: 'account 0042'}"))
+    data = rig.ok(
+        "import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, statement_of(n, footer))}}
+    )
+    assert data["source"]["rule"] == "Ours"
+
+
+def test_adjacent_rejected_rows_of_one_reason_at_two_columns_are_two_entries(rig: SessionRig, tmp_path: Path) -> None:
+    """Verifier round 2, F-3: a rejected run is of one column, reason and message, never of the reason alone."""
+    rig.rule("bank.yaml", CSV_RULE)
+    csv = CSV.replace("05/03/2026,PAYROLL,,2400.00", "05/03/2026,PAYROLL,,2400.0x").replace(
+        "04/03/2026,CORNER BAKERY,12.50", "04/03/2026,CORNER BAKERY,12.5x"
+    )
+    rejected = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, csv)}})["source"][
+        "buckets"
+    ]["rejected"]
+    assert [(r["row"], r["through"], r["column"]) for r in rejected] == [(3, None, 3), (4, None, 4)]
+    assert rejected[0]["why"] == rejected[1]["why"]
+
+
+@pytest.mark.parametrize("who", ["window", "agent"])
+def test_a_bucket_lists_at_most_1000_entries_and_counts_every_row(rig: SessionRig, tmp_path: Path, who: str) -> None:
+    """The owner, 2026-12-26 (BL-1528): "Cap now, page later (Rec.)": rows that alternate kinds make no run, so each
+    bucket lists its first 1,000 entries and counts the rest by reason; INV-14's count stays exact."""
+    rig.rule("bank.yaml", CSV_RULE)
+    data = "".join("x\n" if i % 2 == 0 else "1\n" for i in range(3_000)).encode()
+    path = write(tmp_path, data)
+    if who == "window":
+        b = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": path}})["source"]["buckets"]
+    else:
+        b = data_of(agent_parse(rig, path))["source"]["buckets"]
+    assert (len(b["not_transactions"]), len(b["rejected"])) == (1_000, 1_000)
+    # rows 3-3000 alternate `x` (no amount) and `1` (one cell): 1,499 each; the header's two rows are one entry
+    assert b["unlisted"] == {"not_transactions": 501, "rejected": 499}
+    assert b["counts"] == {
+        "not_transactions": {"blank": 1, "header": 2, "no_amount": 1_499},
+        "rejected": {"row_width": 1_499},
+    }
+    counted = sum(b["counts"]["not_transactions"].values()) + sum(b["counts"]["rejected"].values())
+    assert b["rows"] == b["lines"] + counted == 3_001
+    listed = sum((e["through"] or e["row"]) - e["row"] + 1 for e in b["not_transactions"])
+    assert listed + b["unlisted"]["not_transactions"] == sum(b["counts"]["not_transactions"].values())
+    assert sum(len(v) for v in rig.files().values()) < 1_000_000  # the import keeps no more than it lists
+
+
+def test_a_sheets_header_line_is_written_with_the_rules_own_separator(rig: SessionRig, tmp_path: Path) -> None:
+    """Verifier round 2, F-4: a sheet's header row is matched as the window shows it, its cells joined by the rule's
+    separator, so a header text written with that separator fits and one with another does not."""
+    rows: list[list[Any]] = [["Account", "0042"], TITLE.split(","), [date(2026, 3, 4), "X", 1.0, None, 9.0]]
+    common = "column_count: 5\ndefault_account: Assets:Bank:Checking\ndefault_currency: EUR\n"
+    rig.rule("semi.yaml", RULE.format(name="Semi", more=common + "separator: ';'\nmatch: {header: 'account;0042'}"))
+    rig.rule("comma.yaml", RULE.format(name="Comma", more=common + "match: {header: 'account;0042'}"))
+    data = rig.ok(
+        "import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, xlsx(Sheet("S", rows)), "m.xlsx")}}
+    )
+    assert data["source"]["rule"] == "Semi"
