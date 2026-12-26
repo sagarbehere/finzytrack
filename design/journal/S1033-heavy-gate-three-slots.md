@@ -111,3 +111,10 @@
 - **Fix-round 2 evidence** (through the main checkout's gate): loosening mutants on the changed lines, 6: the clock per process, no pair validation, no rollback of an empty pass, `resume_all` calling the unwrapped `reconcile`, a failed step ending the monitor, the check timer's limit without the pause: 5 killed, 1 survived (`resume_all` unwrapped: equivalent while the pair validation holds, since `reconcile` then has nothing left to raise on in the tested shapes; the wrapper is defence in depth). `TheMonitor` and `Watchdog` 30 times in a row: 30 of 30.
 
 ## Retro
+
+## Landing
+- Verifier round 1 (bedcaed3): FAIL (F1-F6); fix round 1 (c7191959); a fresh round 2 (c7191959), chosen by the orchestrator because the gate protects the owner's machine: FAIL (V2-1 to V2-4); fix round 2 (218dc2fd: one machine-wide clock helper, ledger validation, an empty pass rolled back). No third round: the tooling row's stop rule asks a fresh round only for a guard of real data or privacy (INV-23, INV-24), which this gate is not, and the owner's rule for tools is a light review (feedback, 2026-11-26); the meta-tests (1354) and 30 of 30 repeats of TheMonitor and Watchdog are green at 218dc2fd. The landing commit also brings `.claude/agents/implementer.md` and `verifier.md` and PROCESS.md §6 to three slots and a third of the cores (the two lines the slice could not touch). Landed by a fast-forward of `next` in its own checkout (the guard hook refuses a `HEAD:next` refspec). (orchestrator)
+
+## Retro
+- What worked: measuring before building (the browser sub-limit was not needed), and two adversarial rounds on a mechanism that can stop processes: both found real ways to leave a run stopped forever.
+- Cheaper gate: "record first, act second" and "one clock every process shares" are the two rules any signal-sending or cross-process timing code needs; a brief that adds such a mechanism should name both up front (process note for the next brief of this kind).
