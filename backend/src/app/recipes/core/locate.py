@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from app.recipes.core.issues import pointer
 
@@ -79,7 +80,7 @@ class _Cursor:
                 self.advance()
             self.advance()
         self.advance()
-        decoded: str = json.loads(self.text[start : self.i])
+        decoded: str = json.loads(self.text[start : self.i], parse_float=Decimal)  # a key: a string, never a number
         return decoded
 
     def skip_scalar(self) -> None:

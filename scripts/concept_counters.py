@@ -235,6 +235,10 @@ REVIEWED: dict[Site, str] = {
         "a posting line written by hand (f-string)",
     ): "the demo generator's posting lines, with its own column widths; they move to the engine's builder with BL-0063 "
     "(S1021)",
+    Site("app.recipes.format.v3", "Layout", "number-parsing", "a regex on written numbers"): (
+        "`LENGTH_PATTERN` is a dashboard grid's CSS length (`1.5rem`, `140px`; B-core B.1 \"Layout\", T29), checked "
+        "as a recipe's text; no number is read from ledger text (S2500)"
+    ),
     Site("ledger_engine.protocol.messages", "<module>", "number-parsing", "a regex on written numbers"): (
         "`Number` is the protocol schema's pattern of the mirror's plain notation (`values.number`), which the engine "
         "writes and the sidecar's decoder checks; no number is read from ledger text (S0235)"

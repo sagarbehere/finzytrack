@@ -65,7 +65,9 @@ def check_text(text: str) -> Checked:
     if len(text.encode("utf-8")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
     try:
-        value = json.loads(text, parse_constant=_no_constant)
+        # A recipe's JSON numbers are settings (grid, bounds, chart options), never money, which travels as Money text
+        # (ADR-0038); the document comes back with them as the caller wrote them (S2500's journal).
+        value = json.loads(text, parse_constant=_no_constant, parse_float=float)  # not money: a recipe's settings
     except json.JSONDecodeError as e:
         found = issue(Code.JSON_SYNTAX, "", line=e.lineno, column=e.colno, reason=_lower(e.msg))
         return Checked((_placed(found, line=e.lineno, column=e.colno),), None)
