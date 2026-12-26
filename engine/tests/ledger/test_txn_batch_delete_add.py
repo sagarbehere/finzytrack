@@ -11,7 +11,6 @@ a plan adds (`oracle_new_errors`) and for the lots a sale books, and the mirror'
 from __future__ import annotations
 
 import shutil
-import time
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
@@ -29,6 +28,7 @@ from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
 from tests.ledger.lookup import mirror_of
+from tests.ledger.scaling import measured
 from tests.ledger.test_contract import (
     CORPUS,
     LOAD_CASES,
@@ -528,26 +528,12 @@ def test_the_d1_corpus_deletes_a_transaction_and_adds_one_as_beancount_reads_the
 # ---- the scale (B.2.8: one sorted pass per file) -----------------------------------------------------------------
 
 
-def _deletes_seconds(tmp_path: Path, n: int) -> float:
-    body = "".join(f'2024-01-{1 + i % 28:02d} * "t{i}"\n  Expenses:Food  1.00 USD\n  Assets:Cash\n\n' for i in range(n))
-    lg = make(tmp_path, {"main.beancount": HEAD + body})
-    m = lg.mirror()
-    refs = [m.target(f"t{i}") for i in range(n)]
-    start = time.perf_counter()
-    made = run(lg, m.lookup, deletes=refs)
-    seconds = time.perf_counter() - start
-    assert isinstance(made, sd.Produced), made
-    assert len(made.intent.removes) == n
-    return seconds
-
-
-def test_deletes_scale_with_their_count_not_its_square(tmp_path_factory: pytest.TempPathFactory) -> None:
+def test_deletes_scale_with_their_count_not_its_square(tmp_path: Path) -> None:
     """Relative, never a fixed number of seconds (owner: relative hang detection): ten times the deletes in one file
-    take well under a hundred times as long (linear is about ten)."""
-    _deletes_seconds(tmp_path_factory.mktemp("warm"), 50)
-    small = _deletes_seconds(tmp_path_factory.mktemp("small"), 200)
-    large = _deletes_seconds(tmp_path_factory.mktemp("large"), 2000)
-    assert large / small < 40, (small, large)
+    take well under a hundred times as long (linear is about ten): under 40 times, timed in a process of its own by
+    `tests.ledger.scaling` (S1037, BL-1130)."""
+    out = measured("deletes", tmp_path)
+    assert out["linear"], f"ten times the deletes cost 40 times the time or more on every try: {out['tries']}"
 
 
 def test_the_brief_numbers_are_beancounts(tmp_path: Path) -> None:
