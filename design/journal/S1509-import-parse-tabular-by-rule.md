@@ -202,3 +202,6 @@ PASS WITH FINDINGS: two Lows, no High and no (a)/(b). The statement cap is diffe
 
 - What worked: the red team's and verifier's harnesses (one process per experiment, a memory cap) turned each memory finding into before/after numbers, and the owner's choices (the cap) were asked with those numbers; differential checks against the previous head caught nothing new in round 4.
 - Cheaper gate: a population check would have found the unbounded lists at the hand-off: every list the answer returns (buckets, breaks, not checked) should have had a size test against a file of a million rows of one hostile shape, instead of finding them one by one over three rounds. For the owner's batch: none.
+
+## Landing
+- Full weight (a security surface). Verifier rounds 1-4 and one security red team run; fix rounds 1-3 (product) and a tests-and-docs round after round 4 (b577c32d). Owner decisions on the way: "Cap now, page later (Rec.)" (BL-1528) and "Same cap (Rec.)" after the orchestrator corrected its false premise. Round 4 at 91e40b96: PASS WITH FINDINGS (two Lows, fixed in b577c32d with tests and docs only, so no fresh round). Lands on lane/import; BL-1500 done; BL-1525..BL-1528 open. (orchestrator)
