@@ -9246,6 +9246,7 @@
                 "HEADER_NAME_INVALID": "#/components/schemas/HeaderNameInvalidError",
                 "IDENTITY_KEY": "#/components/schemas/IdentityKeyError",
                 "IMPORT_SESSIONS_FULL": "#/components/schemas/ImportSessionsFullError",
+                "IMPORT_TOO_LARGE": "#/components/schemas/ImportTooLargeError",
                 "INTERNAL": "#/components/schemas/InternalError",
                 "JOB_CANCELLED": "#/components/schemas/JobCancelledError",
                 "LEDGER_CHANGING": "#/components/schemas/LedgerChangingError",
@@ -9497,6 +9498,9 @@
               },
               {
                 "$ref": "#/components/schemas/ImportSessionsFullError"
+              },
+              {
+                "$ref": "#/components/schemas/ImportTooLargeError"
               },
               {
                 "$ref": "#/components/schemas/AnchorNeededError"
@@ -10485,6 +10489,89 @@
           "correlation_id"
         ],
         "title": "ImportSessionsFullError",
+        "type": "object"
+      },
+      "ImportTooLargeDetails": {
+        "description": "An import's byte bound (S1510 fix round 2; owner, 2026-12-27: \"Same 64 MiB cap (Rec.)\"), in bytes.",
+        "properties": {
+          "bound": {
+            "title": "Bound",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bound"
+        ],
+        "title": "ImportTooLargeDetails",
+        "type": "object"
+      },
+      "ImportTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "IMPORT_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ImportTooLargeDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "ImportTooLargeError",
         "type": "object"
       },
       "InClosedAccounts": {

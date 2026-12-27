@@ -80,3 +80,11 @@ Recorded from the email import design (`design/specs/verticals/A-email-import.md
 5. **No `auth` element is written for email alerts** (Q2, Q10): alerts are always posted. The derived pending rule above is unchanged.
 - References: A-email-import B.2, B.4, B.11 item 8; A-import B.2 "The import key"; ADR-0027 amendment of 2026-12-17.
 - **Confirmed and recorded:** the owner confirmed this text, 2026-12-17: "Confirm all three (Recommended)" (with the ADR-0021, ADR-0026 and ADR-0027 amendments of the same day); appended by S1502 with the email import design.
+
+## Note (2026-12-27): `~dup` at parse (S1510 fix round 2)
+No change to this ADR's text; how item 2 of the amendment of 2026-12-17 is built. A FITID one statement file gives to
+several lines is plain on its first line and `~dup<n>` on each later one, n the lowest of 2 or more that no element
+"held in the ledger or in the import" holds: at parse, the anchor account's postings the matcher reads (30 days around
+each line) and the import's lines; revalidation checks it again against the whole ledger (BL-1529). An element with a
+`~dup<n>` never makes an exact match (owner, 2026-12-27: "Stricter exact (Rec.)", ADR-0027's amendment of that day),
+so a number changes which element a kept line is written with, never which line is left out.

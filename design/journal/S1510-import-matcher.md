@@ -327,3 +327,184 @@ added. B.2 is amended." (Rejected: "Same amount, else new" and "Keep the design"
 - **Measured at the fix** (an idle machine, 3,000 lines): `session_same` 0.88 s / 153 MB against 0.56 s / 144 MB;
   `session_long_same` 1.71 s / 167 MB against 0.78 s / 156 MB; `ledger_same` 1.20 s / 148 MB against 0.65 s /
   136 MB; `ledger_long_same` 1.48 s / 167 MB against 0.74 s / 159 MB.
+
+## Verifier round 2, data-safety red team, security red team (at e17aa5af)
+
+All three FAILED. This is the matcher's second fix round, so the orchestrator brought the owner the options (ADR-0068
+D6). The owner's answers (2026-12-27, in session), verbatim:
+- On the matcher, the owner picked **"Stricter exact (Rec.)"**, whose option text was: "Recommended and Cleanest. One
+  matching over all the import's lines and the ledger together (no file order), so no line ever loses a flag.
+  \"Already in your ledger\" needs the same ID, the same amount AND the same date. Anything near (same amount within the
+  window, ~dup keys, a changed ID scheme with a payee that looks alike, i.e. v0.3's same-day rule) becomes a possible
+  duplicate for you to review. Exact candidates are never cut by the 16-candidate bound, and legacy source_account is
+  checked against the entry's real legs. Cost: a bank re-sending a line weeks later with a new date asks for one review
+  click instead of being skipped. About 1.5 agent days, then a fresh verifier and both red teams. Recommended because
+  it removes every silent outcome found, not just these four." (Rejected: "Fix the four", "Ledger only for now".)
+- On the import session size, the owner picked **"Same 64 MiB cap (Rec.)"**: "Recommended and Cleanest. An import
+  session holds at most 64 MiB of drafts, the same fixed bound as a Transactions draft and the same mechanism
+  (`max_bytes` on the session family). That is well over 100,000 statement lines. A file that would cross it is refused
+  with its reason, and nothing already in the session is touched. Each parse's cost is then bounded by the cap."
+  (Rejected: "No cap, smarter reads", "Accept the growth".)
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 / DR-2 | High | a | Fixed (the owner's pick, and ADR-0026's amendment of 2026-12-17 item 2 as written): a `~dup` element never makes an exact match, and a FITID a file repeats is plain on its first line and `~dup<n>` on each later one, n the lowest no element held in the ledger postings the call reads or in the import holds. `test_new_lines_of_a_reused_id_bank_are_never_already_in_the_ledger` (the verifier's test, stronger), `test_a_reused_id_with_new_coffees_is_never_exact` (DR-2's probe A), `test_a_dup_element_is_never_exact`, `test_match_keys.py::test_a_dup_number_skips_what_the_ledger_or_the_import_holds`, `test_parse_match.py::test_a_dup_number_at_parse_skips_what_the_ledger_holds` (the ledger, then the import). |
+| R2-2 / DR-3 | High | a | Fixed: exact candidates have their own list (element, amount, date), and nothing a crowd of other candidates fills; a line with a candidate is never silently new (rule 7). `test_a_redownload_of_a_crowded_reused_id_is_never_silently_new` (the verifier's test, both numberings; and at parse). |
+| R2-3 / DR-1 | Medium / High | a | Fixed at the root (the owner's pick): one rank-maximal assignment over the import's lines and the ledger together; a line points at a posting or at a line of another file before it in one order (date, the file's number by its content, its place), so the order files were added changes nothing; a line left without a pair that had a candidate is a possible duplicate all the same. `test_the_import_marks_the_most_lines_across_its_files` (the verifier's test), `test_a_pending_line_keeps_its_flag_when_the_posted_line_arrives_later`, `test_a_file_added_again_never_clears_a_flag` (DR-1's re-add, every order), the property `test_the_order_files_are_added_never_changes_a_lines_match`, and at parse `test_files_added_in_any_order_give_every_line_the_same_match` (three files, three orders). |
+| R2-4 / DR-10 | Medium / Low | a | Fixed: lines that read one list on one date take their own turn of a block that overflows their room, so a crowd of like lines meets a crowd of like candidates one to one (in reconcile mode too); a line points at a candidate another line holds only when every candidate went to another line (`Found.shared`, truthful: a possible duplicate). `test_a_crowd_of_like_lines_meets_a_crowd_of_like_postings_one_to_one`, `test_a_crowd_of_like_lines_in_two_files_meets_one_to_one`, `test_an_exact_class_larger_than_the_bound_matches_every_line`. |
+| R2-5 | Low | c | Fixed by removal: `_fallback` is gone; rule 7's ranking (`_rank`) is pinned by `test_two_identical_lines_never_both_take_one_posting`, `test_a_later_files_closer_line_takes_the_posting_and_the_other_is_still_reviewed` and the property's rule-7 clause; its mutants below. |
+| R2-6 | Low | d | Fixed: "whatever their dates" is gone (an import's twins are exact only on the same date: `test_the_same_key_on_another_date_in_another_file_is_only_possible`); B.2 and the CAP-IMP-DEDUPE note rewritten. |
+| R2-7 | Low | c | Fixed: `test_match_cost.py` gains the key lists' shape (one FITID on every line, twice), the many files' shape (ten files) and the edit log's (a restatus of every earlier line, then a parse). |
+| DR-4 | High (if it occurs) | a | Fixed (the owner's pick: "legacy source_account is checked against the entry's real legs"): the ledger read returns each transaction's other legs' accounts; a legacy key is another leg's only when `source_account` names a leg of the entry. `test_a_legacy_key_whose_source_account_names_no_leg_is_this_accounts`; the other direction stays `test_a_legacy_key_of_another_account_marks_its_transfers_other_leg` (now with a real savings leg). |
+| DR-5 | Medium | a | Fixed (the owner's pick: v0.3's same-day rule): different ids, the same amount, the same date and payees at least `payee_alike` alike are a possible duplicate. `test_different_ids_on_one_date_with_one_amount_and_alike_payees_are_possible`, `test_the_alike_threshold_decides_the_same_day_rule`, at parse `test_a_changed_id_scheme_with_an_alike_payee_on_the_same_day_is_a_possible_duplicate`; must-not-pass `test_two_different_ids_of_one_kind_are_two_lines` (another date, or payees not alike). |
+| DR-6 | Medium | a | Fixed by the owner's pick: an id reused across statements with the same amount is exact only on the same date; on another date it is a possible duplicate. `test_the_same_id_and_amount_on_another_date_is_only_possible`, `test_a_resent_line_with_a_new_date_is_only_a_possible_duplicate`. |
+| DR-7 | Low | d | Fixed with R2-6 (the docs' wording). |
+| DR-8 | Low | c | Stays BL-1529 (part 2 wires `transfer_halves`), as the dispatch says. |
+| DR-9 | Low | c (latent) | Noted on the rule's `reference` column in A-import B.2 "Rules" and on `Line.reference`: a CSV reference, when that column is built, is keyed by its own kind, never `ofx` (today only the OFX reader sets it). |
+| SR-H1 | High | e | Fixed at the root: `SessionStore.drafts` reads the edit log once per parse (not per page), streams each drafts file, folds each draft's edits, and asks the stop at each draft (`StoppedRead` → `MIRROR_UNAVAILABLE {busy}`). `test_the_earlier_lines_are_read_with_the_edit_log_read_once`, `test_a_stop_while_the_earlier_lines_are_read_decides_nothing`, the cost test's `editlog` shape. |
+| SR-H2 | High | e | Fixed (the owner's pick): the import family's `max_bytes` is `MAX_DRAFT_BYTES` (64 MiB), and the bound now counts a session's drafts as well as its edit log (no change for the Transactions draft, which has no drafts); a source's drafts stop being written at the room left; a call past it is `IMPORT_TOO_LARGE {bound}`, nothing written. `test_an_import_holds_at_most_its_byte_bound` (the session's files unchanged, a file that fits still goes in), `test_a_new_import_whose_file_alone_passes_the_bound_is_refused` (the real bound pinned at 64 MiB). |
+| SR-M | Medium | e | Fixed: the ledger is read only within 30 days of each line (merged windows): the account's postings between the first and last window are scanned once, streamed, and only those inside a window kept; the other legs are read only for those kept. `test_the_ledger_is_read_only_around_each_lines_date`. Stated limit: the scan itself is the account's postings in that span (no date index in the mirror). |
+| SR-L | Low | e | Stated: a parse may give every earlier line of its account a new status (an edit each); each edit counts toward the import's 64 MiB and a fold keeps them compact, so it is bounded by the cap. |
+
+## Decisions, fix round 2
+- **Exact needs the same id, amount and date** (owner, 2026-12-27, above): everywhere a shared plain element is found
+  (an `import-key` element, a legacy key, the import's own lines). The same id on another date within 30 days is a
+  possible duplicate (reconcile mode: a pair to check, JA-16's mapping of a shared id that fails a check, as fix round
+  1 did for another amount). **A bank reference alone** follows the same rule: exact only on the same date, where
+  ADR-0027's amendment of 2026-12-17 said "the date within the narrow window"; the owner's words name no exception
+  ("needs the same ID, the same amount AND the same date"), so the stricter rule is applied and noted on ADR-0027
+  (flagged in the hand-off report: A-email-import's alerts dated a day from the statement become reviews).
+- **`~dup` follows ADR-0026's amendment as written** (no conflict with the owner's pick: a `~dup` element never makes an
+  exact match, so its number changes no outcome, only which element a kept line is written with): a FITID's first line
+  in a file is plain, each later one takes the lowest n of 2 or more that no element "held in the ledger or in the
+  import" holds. "Held in the ledger" is what the call reads: the anchor account's postings within 30 days of a line;
+  the import's lines of the account. A posting outside those (another account, or further away) may hold the same
+  element: no outcome reads it (it is never in a line's window), and BL-1529 (4) checks the number again against the
+  whole ledger when it revalidates; I7 writes. Round 1's "numbered by the file alone" is withdrawn: it was what let a
+  saved `0~dup2` and a new line's `0~dup2` look like one line (R2-1).
+- **One order, the files by their content** (agent; the owner's "no file order"): the matcher takes the lines by date,
+  then by the number the caller gives each file, then by their place in their file, and a line points only at a line
+  of another file before it. Import numbers the files by a digest of their lines' dates, amounts, currencies, payees
+  and key bases (`matching.signature`; never a `~dup` number, which depends on what the import held when the file was
+  read), so the numbers, and every match, do not depend on the order the files were added. Two files of one content
+  cannot be told apart; they keep the order they were added (only which copy is kept differs, never what is marked).
+- **One assignment** (the owner's pick): the round-1 stages (twins, then the ledger, then the import's possible pairs)
+  are one rank-maximal matching over the lines and the targets "the ledger's postings and the lines before each line".
+  Twins no longer need to come first: an earlier copy's line and a later copy's are both marked by the most exact pairs
+  (`test_twins_and_a_ledger_posting_are_all_marked`, either file first).
+- **Never silently new** (agent, reading the owner's "removes every silent outcome" and the dispatch's "a line is never
+  silently new when a same-amount candidate within the window exists"): a line left without a pair that had a
+  candidate (by any rule, in the ledger or any other file) is a possible duplicate of its best candidate (`shared`).
+  Two exclusions keep it from marking what is marked: a line whose chain of pairs ends at this one (the twin that
+  points at it, or a line that points at that twin), and, as each such mark is added, any line whose chain would come
+  back to it (a union-find over the chains; the lines are taken from the last in the one order to the first, so of two
+  lines left without a pair the later points at the earlier). No chain of pairs ever comes back on itself (the
+  property checks it), so two lines are never each other's "possible duplicate" and a user cannot drop both. The cost
+  is noise in one shape: two files of identical lines of one amount with different texts mark the earlier file's lines
+  too (each line's own pair is marked as well). **In reconcile mode** only a crowded line left over is marked (a pair
+  to check, as round 1): any other line left over is "missing from your ledger", Reconcile's finding.
+- **Crowds take turns** (agent; R2-4): when a block of one list on one date (the ledger's, or one file's on the line's
+  own date, or the other files' on another date) holds more than the room a line has left, the lines that read that
+  list on that date take `room` entries each from `turn × room` round the block; a crowd of like lines then meets a
+  crowd of like candidates one to one (a regular bipartite graph has a perfect matching). Of the import's lines on its
+  own date, a line reads the nearest files first, so a line held in many files chains file to file.
+- **"Exact candidates are never cut"** (the owner's words) is met by the exact list: it holds only exact candidates
+  (one line per file, and the ledger's postings of that element, amount and date), so no crowd of other candidates
+  takes its room; in the one case it holds more than 16 (an import holding one line in more than 16 files, or a ledger
+  repeating one key on one day), each line reads its own turn and chains, so every line of the list still finds an
+  exact partner (`test_an_exact_class_larger_than_the_bound_matches_every_line`, 40 files). Reading every one would
+  make that case quadratic.
+- **Each rule's window in one place** (agent, from the mutants: two guards on one rule each made the other's mutant
+  survive): a shared id's 30 days are the id lists' read window (`_edge` does not check them again); rule 5's "same
+  date" is `_edge`'s check, and other ids are read in rule 4's amount lists, nearest dates first, so a crowd reads the
+  line's own date first (stated limit: beyond 16 such candidates on its date the likeness is read for 16).
+- **The transfer counterpart is unchanged** (T11, the design's own outcome, "the other half of a transfer already in
+  your ledger", left out by default on the amount within the narrow window and a keyed other leg). The owner's pick
+  speaks of "already in your ledger" by id; whether a transfer counterpart should become a review too is not settled by
+  it: flagged in the hand-off report with options.
+- **The byte bound counts the drafts** (the owner's "at most 64 MiB of drafts ... the same mechanism"): a session's
+  bytes are its edit log and its sources' current drafts files (`FamilyBound.max_bytes`, now set on the import family to
+  `MAX_DRAFT_BYTES`); the Transactions draft has no sources, so its bound is unchanged. A source's drafts stop being
+  written as soon as they pass the room left (`_write_source`'s `room`), and the call is refused before its line;
+  nothing of it stays. The refusal is a new code, `IMPORT_TOO_LARGE {bound}`, with the generic outcome text
+  ("so this file was not added", IMP-0078).
+- **The earlier lines are read in one pass** (SR-H1): `SessionStore.drafts` reads the unfolded edits once, keeping each
+  draft target's edits as the bytes written (never every parsed value), streams each named source's drafts file and
+  folds each draft; the matcher's view of each earlier line is kept with its status as canonical JSON text, not dicts.
+- **The ledger read** (SR-M, DR-4): `listing.match_candidates` takes the merged windows, streams the account's postings
+  of the span and keeps those inside a window, then reads the kept transactions' other legs once (their accounts, and
+  whether one carries an `import-key`); `MatchRow.legs` carries the accounts for DR-4.
+- **A draft's id is made before matching** (agent): a line may now point at a line of the file being read, so the ids
+  are made first and given to `draft_of`.
+
+## Hand-off, fix round 2
+- **Checks changed, each with its must-not-pass test** (`backend/tests/domain/test_match.py` unless named):
+  - exact needs the same id, amount and date → `test_the_same_id_and_amount_on_another_date_is_only_possible` (1, 4,
+    30 days either side; legacy; reconcile), `test_a_reference_alone_otherwise_is_only_possible` (one and three days
+    now), `test_a_shared_key_past_the_wide_window_is_no_match`, `test_parse_match.py::test_a_resent_line_with_a_new_date_is_only_a_possible_duplicate`;
+  - a `~dup` element is never exact → `test_a_dup_element_is_never_exact`, `test_a_reused_id_with_new_coffees_is_never_exact`,
+    `test_new_lines_of_a_reused_id_bank_are_never_already_in_the_ledger`;
+  - the `~dup` number skips what is held → `test_match_keys.py::test_a_dup_number_skips_what_the_ledger_or_the_import_holds`,
+    `test_parse_match.py::test_a_dup_number_at_parse_skips_what_the_ledger_holds` (the ledger, then the import);
+  - rule 5, the same-day rule → `test_different_ids_on_one_date_with_one_amount_and_alike_payees_are_possible`,
+    `test_the_alike_threshold_decides_the_same_day_rule`; must-not-pass `test_two_different_ids_of_one_kind_are_two_lines`
+    (another date; payees not alike), `test_a_legacy_id_that_differs_is_another_line_too`;
+  - one assignment, the one order, the files by content → the property `test_the_order_files_are_added_never_changes_a_lines_match`,
+    `test_a_pending_line_keeps_its_flag_when_the_posted_line_arrives_later`, `test_a_file_added_again_never_clears_a_flag`,
+    `test_twins_and_a_ledger_posting_are_all_marked`, `test_a_chain_of_twins_ends_at_one_kept_line`,
+    `test_the_import_marks_the_most_lines_across_its_files`, `test_ties_go_to_the_earlier_line_in_the_one_order`,
+    `test_a_line_reads_only_other_files`, `test_two_lines_of_one_file_are_never_matched_with_each_other`; at parse
+    `test_files_added_in_any_order_give_every_line_the_same_match`, `test_an_overlapping_second_file_is_matched_within_the_import`;
+  - never silently new, never a cycle → `test_two_identical_lines_never_both_take_one_posting` (and reconcile mode's
+    leftover), `test_a_possible_pair_never_takes_an_exact_pairs_place`, `test_a_later_files_closer_line_takes_the_posting_and_the_other_is_still_reviewed`,
+    `test_in_reconcile_mode_only_a_crowded_line_left_over_is_a_pair_to_check`, and the brute-force property's rule-7
+    clause (every line left with no match has no candidate but lines whose chain ends at it; no chain comes back on
+    itself);
+  - crowds and the exact list → `test_a_crowd_of_like_lines_meets_a_crowd_of_like_postings_one_to_one` (both modes),
+    `test_a_crowd_of_like_lines_in_two_files_meets_one_to_one`, `test_an_exact_class_larger_than_the_bound_matches_every_line`,
+    `test_an_exact_partner_is_found_behind_a_crowd_of_its_ids_other_lines`, `test_a_redownload_of_a_crowded_reused_id_is_never_silently_new`
+    (and at parse), `test_a_crowded_line_still_reads_its_nearest_candidates`, `test_a_line_with_few_candidates_is_never_shared`;
+  - the legacy key's leg (DR-4) → `test_parse_match.py::test_a_legacy_key_whose_source_account_names_no_leg_is_this_accounts`,
+    `test_a_legacy_key_of_another_account_marks_its_transfers_other_leg`;
+  - the windowed ledger read → `test_parse_match.py::test_the_ledger_is_read_only_around_each_lines_date`;
+  - the one-pass read of the earlier lines → `test_parse_match.py::test_the_earlier_lines_are_read_with_the_edit_log_read_once`,
+    `test_a_stop_while_the_earlier_lines_are_read_decides_nothing`;
+  - the import's 64 MiB → `test_parse_match.py::test_an_import_holds_at_most_its_byte_bound`,
+    `test_the_bound_counts_the_drafts_held_and_the_files_own` (one byte over refused, exactly at it accepted),
+    `test_a_new_import_whose_file_alone_passes_the_bound_is_refused` (the real bound pinned);
+  - the cost → `tests/importing/test_match_cost.py` (seven shapes against their plain twins).
+- **The brute-force oracle** (`_brute` and `_check` in `test_match.py`): extended to the import's files (a line may take
+  a line of another file before it in the one order), `~dup` elements (`v1:ofx:A~dup2` in the pool), the same-day rule
+  (payees `P` and `Q`, not alike), transfer legs; it checks the tiers' counts against the best assignment, every pair's
+  kind against the spec written out in the test, one to one, the orientation, never silently new and no cycles; 400
+  examples, and the file-order property 200.
+- **Self-mutation** (`scripts/mutants.py`, plans `s1510-fix2/mutants*.toml` in the session scratchpad, under the heavy
+  gate, each run on its copy's own `backend/src`, asserted by the command), on the lines this round changed, at least
+  one per changed check. First run, 25 mutants: 18 killed, 7 survived. Survivors and what was done: `id-list-wider` and
+  `shared-id-any-distance` (the 30 days checked twice, in the read and in `_edge`: each guard hid the other's mutant)
+  and `same-day-rule-any-day` (the same date checked twice, in the read and in `_edge`): each rule's window now lives
+  in one place (decision above), and the re-seeded mutants are killed; `exact-list-not-read` (the exact candidate
+  also reached through the id, relatives and amount lists): `test_an_exact_partner_is_found_behind_a_crowd_of_its_ids_other_lines`
+  crowds all three; `one-order-ignores-date` (ties): `test_ties_go_to_the_earlier_line_in_the_one_order`;
+  `bound-counts-log-only` and `bound-ignores-new-drafts`: `test_the_bound_counts_the_drafts_held_and_the_files_own`
+  (one byte over, exactly at). Second and third runs (the survivors, the changed lines, and `drafts-stream-unbounded`,
+  killed by the bytes-written assertion in `test_a_new_import_whose_file_alone_passes_the_bound_is_refused`): 10
+  tried, 10 killed. Fourth run, the two lines changed after the first: `shared-id-no-date-for-exact` killed;
+  `amount-lists-wider` survived, **equivalent**: the narrow window is `_edge`'s check (`days > t.window_days` → no
+  pair), the amount lists' read window only bounds the cost. Overall: 36 tried, 35 killed or answered by a test, one
+  equivalent.
+- **Base-commit runs** (`PYTHONPATH=<git archive of e17aa5af>/backend/src`, `app.__file__` printed inside the tree; the
+  two Import helpers `file_numbers` and `signature` copied into the test for that run, the base having none): 56 of the
+  195 tests of `test_match.py`, `test_match_keys.py` and `test_parse_match.py` fail there: every test this round
+  adds for a finding, and every changed test whose expectation the owner's rules change. The ones that pass there
+  guard behaviour this round keeps, rewritten for the new fixtures or names: the narrow and wide windows' edges, the
+  reference reversal and other-amount cases, two different ids on other dates or with unalike payees, a legacy key on
+  its date, the rank-maximal cases that keep their exact pairs, a line never reading its own file, the import's twin
+  and near line on one date, the transfer rules, and at parse the matched shapes the ledger's moved F-1 keeps exact.
+  Some fail there only on the renamed field `shared` (was `crowded`). The three new cost shapes pass at the base too
+  (they guard against a regression; SR-H1's own guard is the read-once test, which fails there).
+- **Measured** (3,000 lines; times on a loaded machine): `session_same` 0.96 s / 162 MB against 0.55 s / 152 MB;
+  `ledger_same` 0.74 s / 154 MB against 0.39 s / 144 MB; `keylist_same` 0.79 s / 160 MB against 0.51 s / 150 MB (base
+  0.96 s / 158 MB against 0.43 s / 139 MB); `files_same` 0.64 s / 174 MB against 0.36 s / 158 MB (base 0.65 s / 165 MB
+  against 0.43 s / 149 MB); `editlog_same` 1.19 s / 223 MB against 0.39 s / 169 MB (base 1.04 s / 215 MB against
+  0.42 s / 154 MB). All within 1.5 times the memory and 5 times the time.

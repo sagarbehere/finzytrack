@@ -6,13 +6,16 @@ is invented).
 Spec, from the design: each draft carries its import key elements (`keys`: `v1:ofx:<FITID>`, else `v1:h:` over the
 date, amount, currency, the payee or, when the rule maps none, the narration, and the ordinal) and, when the matcher
 finds one, `status.match {kind, against, matches: [{target | draft_id, date, payee, amount, account, days_apart,
-payee_likeness}]}`: `exact` (a shared key element, or a legacy `ofx_id`/`external_id`, within 30 days: already in your
-ledger, left out by default), `transfer_counterpart` (the unkeyed leg of a transfer whose other leg carries the other
-statement's key), `possible` (the same amount within `match_window_days`: `needs` gains `review`). Matching is
-against the ledger's postings on the anchor account at the call's generation, then against the import's earlier files
-of the same account (`against: session`), one to one across them. A posting on another account, a legacy
-`content_hash` and a line with no candidate change nothing. A repeat answers its first answer; a fault or a stop in
-the matcher stages nothing.
+payee_likeness}]}`: `exact` (a shared key element, or a legacy `ofx_id`/`external_id`, with the same amount and the
+same date: already in your ledger, left out by default; owner, 2026-12-27: "Stricter exact (Rec.)"),
+`transfer_counterpart` (the unkeyed leg of a transfer whose other leg carries the other statement's key), `possible`
+(the same id otherwise within 30 days, the same amount within `match_window_days`, or other ids the same day with
+alike payees: `needs` gains `review`). Matching is against the ledger's postings on the anchor account at the call's
+generation and the import's other files of the same account (`against: session`), one assignment whatever the order
+the files were added; a line left without a pair that had a candidate is a possible duplicate all the same. A posting
+on another account, a legacy `content_hash` and a line with no candidate change nothing. A repeat answers its first
+answer; a fault or a stop in the matcher stages nothing; an import holds at most 64 MiB (owner, 2026-12-27: "Same 64
+MiB cap (Rec.)").
 """
 
 from __future__ import annotations
@@ -25,12 +28,13 @@ from typing import Any
 
 import pytest
 
-from app.domain.match import h_element
+from app.domain.match import KeyRow, h_element
+from app.domain.match import line_keys as domain_line_keys
 from tests.api.support import body
 from tests.importing.ofx_files import bank, trn, v1
-from tests.importing.session_support import SessionRig, uid
+from tests.importing.session_support import WINDOW, SessionRig, uid
 from tests.mcp.support import data_of
-from tests.transactions.support import GEN2, K, P, T
+from tests.transactions.support import GEN1, GEN2, K, P, T
 
 pytestmark = [
     pytest.mark.op("import.parse_file"),
@@ -53,7 +57,7 @@ LEDGER = [
     T("2026-03-01", "Opening", "", (P(CHK, "1000.00"), P("Equity:Opening", "-1000.00"))),
     # saved by an earlier import of this account: its key is on the anchor posting (ADR-0026)
     T(
-        "2026-03-02",
+        "2026-03-04",
         "Corner Bakery",
         "",
         (P(CHK, "-12.50", meta={"import-key": "v1:ofx:F-1"}), P("Expenses:Food", "12.50")),
@@ -136,11 +140,11 @@ def test_each_line_is_matched_against_the_ledger_before_it_is_staged(rig: Sessio
         {
             "target": {"id": "k:v1:ofx:F-1", "content_hash": exact["match"]["matches"][0]["target"]["content_hash"]},
             "draft_id": None,
-            "date": "2026-03-02",
+            "date": "2026-03-04",
             "payee": "Corner Bakery",
             "amount": "-12.50",
             "account": CHK,
-            "days_apart": 2,
+            "days_apart": 0,
             "payee_likeness": 100,
         }
     ]
@@ -167,12 +171,17 @@ def test_each_line_is_matched_against_the_ledger_before_it_is_staged(rig: Sessio
 
 
 def test_a_legacy_key_of_another_account_marks_its_transfers_other_leg(rig: SessionRig, tmp_path: Path) -> None:
-    # v0.2.x imported the savings statement: the FITID and `source_account` name savings, the checking leg is unkeyed
+    # v0.2.x imported the savings statement: the FITID and `source_account` name savings, a leg is on savings, and
+    # the checking leg is unkeyed
     con = sqlite3.connect(rig.folder / GEN2)
     try:
         con.execute(
             "UPDATE m_postings SET transaction_metadata_json = json_set(transaction_metadata_json, '$.source_account',"
             " 'Assets:Bank:Savings') WHERE transaction_id = 'legacy-5'"
+        )
+        con.execute(
+            "UPDATE m_postings SET account = 'Assets:Bank:Savings' WHERE transaction_id = 'legacy-5'"
+            " AND account = 'Expenses:Food'"
         )
         con.commit()
     finally:
@@ -185,7 +194,6 @@ def test_a_legacy_key_of_another_account_marks_its_transfers_other_leg(rig: Sess
 
 def test_an_overlapping_second_file_is_matched_within_the_import(rig: SessionRig, tmp_path: Path) -> None:
     first = parse(rig, write(tmp_path, ofx(*LINES)))
-    earlier = by_ref(first)
     second = rig.ok(
         "import.parse_file",
         {
@@ -197,15 +205,30 @@ def test_an_overlapping_second_file_is_matched_within_the_import(rig: SessionRig
         },
     )
     drafts = by_ref(second)
-    # F-1 is already in the ledger, but the first file's F-1 holds that transaction (one to one across the import):
-    # it is already in this import
+    earlier = by_ref(listed(rig, first))
+    assert earlier["F-1"]["draft_id"] == by_ref(first)["F-1"]["draft_id"]
+    # F-1 is in the ledger and in both files: one copy is already in your ledger, the other already in this import
+    # (it points at the first), whichever file was added first; F-3 is in both files only
     for ref in ("F-1", "F-3"):
-        match = drafts[ref]["status"]["match"]
-        assert (match["kind"], match["against"]) == ("exact", "session")
-        assert match["matches"][0]["draft_id"] == earlier[ref]["draft_id"]
-        assert match["matches"][0]["target"] is None
-    # F-8 has another OFX id than every earlier line: a line of its own
+        pair = sorted(
+            [(earlier[ref]["status"]["match"], earlier[ref]), (drafts[ref]["status"]["match"], drafts[ref])],
+            key=lambda m: m[0] is not None and m[0]["against"] == "session",
+        )
+        (kept_match, kept), (match, _twin) = pair
+        assert (match["kind"], match["against"], match["matches"][0]["target"]) == ("exact", "session", None)
+        assert match["matches"][0]["draft_id"] == kept["draft_id"]
+        assert (kept_match and kept_match["against"]) == ("ledger" if ref == "F-1" else None)
+    # F-8 has another OFX id than every other line, and another date: a line of its own
     assert drafts["F-8"]["status"] == {"needs": ["category"], "match": None}
+
+
+def listed(rig: SessionRig, parsed: dict[str, Any]) -> dict[str, Any]:
+    """The source's drafts as `import.drafts.list` reads them now (an earlier file's, after a later parse)."""
+    return {
+        "drafts_page": rig.get(
+            "import.drafts.list", session_id=parsed["session_id"], source_id=parsed["source"]["source_id"]
+        )["data"]
+    }
 
 
 def test_another_accounts_file_in_the_same_import_is_not_matched_against(rig: SessionRig, tmp_path: Path) -> None:
@@ -334,13 +357,13 @@ def late(*lines: str) -> bytes:
 
 
 def test_a_reused_id_with_another_amount_is_a_possible_duplicate(rig: SessionRig, tmp_path: Path) -> None:
-    # V-1 (owner, 2026-12-26: "Same amount, else review (Rec.)"): the bank reused F-1 for the rent 18 days after the
+    # V-1 (owner, 2026-12-26: "Same amount, else review (Rec.)"): the bank reused F-1 for the rent 16 days after the
     # bakery's -12.50 saved with it: never "already in your ledger" (left out), flagged for review instead
     drafts = by_ref(parse(rig, write(tmp_path, late(trn("-1450.00", "LANDLORD RENT", "20260320", "F-1")))))
     status = drafts["F-1"]["status"]
     assert status["needs"] == ["category", "review"]
     assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "k:v1:ofx:F-1")
-    assert status["match"]["matches"][0]["days_apart"] == 18
+    assert status["match"]["matches"][0]["days_apart"] == 16
 
 
 def test_an_id_repeated_in_one_file_gives_each_line_its_own_key(rig: SessionRig, tmp_path: Path) -> None:
@@ -378,7 +401,8 @@ def test_transfer_counterparts_are_matched_the_most_at_parse(tmp_path: Path) -> 
 
 def test_a_later_files_closer_line_takes_the_hand_typed_posting(tmp_path: Path) -> None:
     # V-3: one assignment over the import's lines: the second file's line, one day from the hand-typed -50.00, takes
-    # it from the first file's line (two days), whose draft is marked again (nothing now) in the same call
+    # it from the first file's line (two days), whose draft is marked again in the same call: a possible duplicate of
+    # it all the same (S1510 fix round 2: never silently new)
     ledger = [T("2026-03-20", "Grocer", "", (P(CHK, "-50.00"), P("Expenses:Food", "50.00")), id="hand-1")]
     rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
     first = parse(rig, write(tmp_path, late(trn("-50.00", "GROCER", "20260318", "A-1")), "a.ofx"))
@@ -392,11 +416,11 @@ def test_a_later_files_closer_line_takes_the_hand_typed_posting(tmp_path: Path) 
         "hand-1",
         ["category", "review"],
     )
-    listed = rig.get("import.drafts.list", session_id=first["session_id"], source_id=first["source"]["source_id"])[
-        "data"
-    ]
-    assert listed["session_revision"] == second["session_revision"]
-    assert [d["status"] for d in listed["items"]] == [{"needs": ["category"], "match": None}]
+    now = listed(rig, first)["drafts_page"]
+    assert now["session_revision"] == second["session_revision"]
+    (status,) = [d["status"] for d in now["items"]]  # the first file's line is still reviewed: never silently new
+    assert status["needs"] == ["category", "review"]
+    assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "hand-1")
 
 
 def test_an_earlier_files_matches_stay_when_a_later_file_is_far_away(rig: SessionRig, tmp_path: Path) -> None:
@@ -406,5 +430,363 @@ def test_an_earlier_files_matches_stay_when_a_later_file_is_far_away(rig: Sessio
     later = v1(bank(trn("-5.00", "KIOSK", "20260520", "F-90"), acct="CHK-0042", end="20260531"))
     second = parse(rig, write(tmp_path, later, "may.ofx"), session_id=first["session_id"])
     assert by_ref(second)["F-90"]["status"]["match"] is None
-    listed = rig.get("import.drafts.list", session_id=first["session_id"], source_id=first["source"]["source_id"])
-    assert [d["status"] for d in listed["data"]["items"]] == [d["status"] for d in first["drafts_page"]["items"]]
+    now = listed(rig, first)["drafts_page"]
+    assert [d["status"] for d in now["items"]] == [d["status"] for d in first["drafts_page"]["items"]]
+
+
+# --- fix round 2 (the verifier's R2-*, the data-safety red team's DR-*, the security red team's SR-*) ---------------
+
+
+def test_a_resent_line_with_a_new_date_is_only_a_possible_duplicate(rig: SessionRig, tmp_path: Path) -> None:
+    # owner, 2026-12-27 ("Stricter exact (Rec.)"): the bank sent F-1 again two days later: one review click, never
+    # left out as "already in your ledger"
+    drafts = by_ref(parse(rig, write(tmp_path, ofx(trn("-12.50", "CORNER BAKERY", "20260306", "F-1")))))
+    status = drafts["F-1"]["status"]
+    assert status["needs"] == ["category", "review"]
+    assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "k:v1:ofx:F-1")
+    assert status["match"]["matches"][0]["days_apart"] == 2
+
+
+CSV_RULE = RULE.format(text="payee", more="")
+
+
+def _everything(rig: SessionRig, session_id: str, names: dict[str, str]) -> dict[tuple[str, int], Any]:
+    """Every line of the import by (its file's name, its row): its match, the target named by a ledger id or by the
+    (file name, row) of the line it points at."""
+    drafts: dict[str, tuple[str, int]] = {}
+    out: dict[tuple[str, int], Any] = {}
+    rows: list[tuple[tuple[str, int], Any]] = []
+    for source_id, name in names.items():
+        for d in rig.get("import.drafts.list", session_id=session_id, source_id=source_id)["data"]["items"]:
+            drafts[d["draft_id"]] = (name, d["row"])
+            rows.append(((name, d["row"]), d["status"]))
+    for who, status in rows:
+        m = status["match"]
+        if m is None:
+            out[who] = (None, status["needs"])
+            continue
+        e = m["matches"][0]
+        target = e["target"]["id"] if e["target"] is not None else drafts[e["draft_id"]]
+        out[who] = (m["kind"], m["against"], target, e["days_apart"], status["needs"])
+    return out
+
+
+def test_files_added_in_any_order_give_every_line_the_same_match(tmp_path: Path) -> None:
+    # the owner's pick (2026-12-27: "One matching over all the import's lines and the ledger together (no file
+    # order), so no line ever loses a flag"): a CSV with a pending text, an OFX of the same month, and the CSV
+    # downloaded again later with a new line, added in three orders, against a hand-typed posting
+    ledger = [T("2026-03-20", "Grocer", "", (P(CHK, "-50.00"), P("Expenses:Food", "50.00")), id="hand-1")]
+    files = {
+        "bank_old.csv": "Date,Description,Amount\n19/03/2026,POS PENDING GROCER,-50.00\n18/03/2026,KIOSK,-4.00\n",
+        "march.ofx": ofx_late(trn("-50.00", "GROCER", "20260320", "X-1"), trn("-4.00", "KIOSK", "20260318", "X-0")),
+        "bank_new.csv": (
+            "Date,Description,Amount\n19/03/2026,POS PENDING GROCER,-50.00\n18/03/2026,KIOSK,-4.00\n"
+            "22/03/2026,BAKERY,-7.00\n"
+        ),
+    }
+    seen: list[dict[tuple[str, int], Any]] = []
+    for k, order in enumerate(
+        (
+            ("bank_old.csv", "march.ofx", "bank_new.csv"),
+            ("bank_new.csv", "bank_old.csv", "march.ofx"),
+            ("march.ofx", "bank_new.csv", "bank_old.csv"),
+        )
+    ):
+        folder = tmp_path / str(k)
+        folder.mkdir()
+        rig = SessionRig(folder, ledger, ACCOUNTS, META)
+        rig.rule("bank.yaml", CSV_RULE)
+        session: str | None = None
+        names: dict[str, str] = {}
+        for name in order:
+            data = files[name]
+            more = {} if session is None else {"session_id": session}
+            out = parse(rig, write(folder, data, name), **more)
+            session = out["session_id"]
+            names[out["source"]["source_id"]] = name
+        assert session is not None
+        seen.append(_everything(rig, session, names))
+    assert seen[1] == seen[0]
+    assert seen[2] == seen[0]
+    got = seen[0]
+    # nothing is silently new: of the grocer's three copies none is (the hand-typed posting holds it), of the kiosk's
+    # three one is kept and the two others point at it; the bakery line is new
+    kept = {who for who, v in got.items() if v[0] is None}
+    assert ("bank_new.csv", 4) in kept
+    assert len(kept) == 2
+    assert all(got[who][0] is not None for who in (("bank_old.csv", 2), ("march.ofx", 1), ("bank_new.csv", 2)))
+
+
+def ofx_late(*lines: str) -> bytes:
+    return v1(bank(*lines, acct="CHK-0042", end="20260330"))
+
+
+def test_a_legacy_key_whose_source_account_names_no_leg_is_this_accounts(tmp_path: Path) -> None:
+    # DR-4: v0.2.x wrote `source_account` on the transaction; the account was renamed since, so it names no leg of
+    # the entry: the legacy id is this account's (a duplicate is "already in your ledger", never new or a transfer)
+    ledger = [
+        T(
+            "2026-03-02",
+            "Bakery",
+            "",
+            (P(CHK, "-12.50"), P("Expenses:Food", "12.50")),
+            id="l1",
+            meta={"external_id": "L-1", "external_id_type": "OFX", "source_account": "Assets:OldBank:Checking"},
+        ),
+        T(
+            "2026-03-10",
+            "Grocer",
+            "",
+            (P(CHK, "-7.00"), P("Expenses:Food", "7.00")),
+            id="l2",
+            meta={"external_id": "L-2", "external_id_type": "OFX", "source_account": "Assets:OldBank:Checking"},
+        ),
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    drafts = by_ref(
+        parse(
+            rig,
+            write(tmp_path, ofx(trn("-12.50", "BAKERY", "20260302", "L-1"), trn("-7.00", "GROCER", "20260311", "L-2"))),
+        )
+    )
+    one = drafts["L-1"]["status"]["match"]
+    assert (one["kind"], one["matches"][0]["target"]["id"]) == ("exact", "l1")
+    two = drafts["L-2"]["status"]["match"]
+    assert (two["kind"], two["matches"][0]["target"]["id"]) == ("possible", "l2")  # the same id a day later
+
+
+def test_a_changed_id_scheme_with_an_alike_payee_on_the_same_day_is_a_possible_duplicate(tmp_path: Path) -> None:
+    # DR-5 (v0.3's same-day rule): the bank changed its FITIDs between two downloads
+    ledger = [
+        T(
+            "2026-03-12",
+            "Albert Heijn",
+            "",
+            (P(CHK, "-48.20", meta={"import-key": "v1:ofx:OLD-12"}), P("Expenses:Food", "48.20")),
+            id="ah",
+        ),
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    drafts = by_ref(parse(rig, write(tmp_path, ofx(trn("-48.20", "ALBERT HEIJN 1043", "20260312", "NEW-12")))))
+    status = drafts["NEW-12"]["status"]
+    assert status["needs"] == ["category", "review"]
+    assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "ah")
+
+
+def test_a_dup_number_at_parse_skips_what_the_ledger_holds(tmp_path: Path) -> None:
+    # R2-1 (ADR-0026 amendment of 2026-12-17, item 2): the ledger holds F-9 and F-9~dup2; a file reusing F-9 twice
+    # numbers its second line ~dup3, and neither new line is "already in your ledger"
+    ledger = [
+        T("2026-03-01", "A", "", (P(CHK, "-4.00", meta={"import-key": "v1:ofx:F-9"}), P("Expenses:Food", "4.00"))),
+        T(
+            "2026-03-01",
+            "B",
+            "",
+            (P(CHK, "-60.00", meta={"import-key": "v1:ofx:F-9~dup2"}), P("Expenses:Food", "60.00")),
+        ),
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    first = parse(
+        rig, write(tmp_path, late(trn("-5.00", "C", "20260320", "F-9"), trn("-61.00", "D", "20260321", "F-9")))
+    )
+    items = first["drafts_page"]["items"]
+    assert [d["keys"] for d in items] == [["v1:ofx:F-9"], ["v1:ofx:F-9~dup3"]]
+    assert all(d["status"]["match"] is None or d["status"]["match"]["kind"] == "possible" for d in items)
+    # and what the import holds: a second file reusing F-9 twice takes the next number no line holds
+    again = parse(
+        rig,
+        write(tmp_path, late(trn("-8.00", "E", "20260325", "F-9"), trn("-9.00", "F", "20260326", "F-9")), "e.ofx"),
+        session_id=first["session_id"],
+    )
+    assert [d["keys"] for d in again["drafts_page"]["items"]] == [["v1:ofx:F-9"], ["v1:ofx:F-9~dup4"]]
+
+
+def test_a_redownload_of_a_crowded_reused_id_is_never_silently_new(tmp_path: Path) -> None:
+    # R2-2 (the verifier's test at parse): 20 lines of one day sharing FITID X, saved before, read again
+    rows = [(f"-{k + 1}.00", f"SHOP {k}") for k in range(20)]
+    keys = domain_line_keys([KeyRow(date(2026, 3, 20), Decimal(a), "EUR", p, ofx="X") for a, p in rows])
+    ledger = [
+        T("2026-03-20", p, "", (P(CHK, a, meta={"import-key": k[0]}), P("Expenses:Food", a[1:])), id=f"t{n}")
+        for n, ((a, p), k) in enumerate(zip(rows, keys, strict=True))
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    items = parse(rig, write(tmp_path, late(*(trn(a, p, "20260320", "X") for a, p in rows))))["drafts_page"]["items"]
+    assert len(items) == 20
+    assert [d["keys"] for d in items if d["status"]["match"] is None] == []
+    assert items[0]["status"]["match"]["kind"] == "exact"
+
+
+def test_an_import_holds_at_most_its_byte_bound(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # SR-H2 (owner, 2026-12-27: "Same 64 MiB cap (Rec.)": "A file that would cross it is refused with its reason, and
+    # nothing already in the session is touched"): the bound made small here to reach it
+    from app.platform import staged
+
+    def size() -> int:  # what the bound counts: the edit log and the drafts
+        return sum(len(v) for k, v in rig.files().items() if k.endswith(".jsonl"))
+
+    first = parse(rig, write(tmp_path, ofx(*LINES[:2])))
+    before = size()
+    parse(rig, write(tmp_path, ofx(LINES[5]), "c.ofx"), session_id=first["session_id"])
+    step = size() - before  # what one more one-line file adds
+    bound = size() + step + 100
+    bounds = tuple(
+        staged.FamilyBound(b.family, b.window, b.per_ai_client, bound) if b.family == "import" else b
+        for b in staged.BOUNDS
+    )
+    monkeypatch.setattr(staged, "BOUNDS", bounds)
+    held = rig.files()
+    r = rig.post(
+        "import.parse_file",
+        {
+            "request_id": uid(),
+            "session_id": first["session_id"],
+            "file": {"path": write(tmp_path, ofx(*LINES), "b.ofx")},
+        },
+    )
+    assert r.status_code == 409, r.text
+    err = body(r)["error"]
+    assert (err["code"], err["details"]) == ("IMPORT_TOO_LARGE", {"bound": bound})
+    assert rig.files() == held  # nothing already in the session is touched, no file of the call is left
+    fits = parse(rig, write(tmp_path, ofx(LINES[6]), "d.ofx"), session_id=first["session_id"])
+    assert fits["session_revision"] == first["session_revision"] + 2
+    assert size() <= bound
+
+
+def test_the_bound_counts_the_drafts_held_and_the_files_own(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # SR-H2: the bound is the session's edit log and its drafts, the file's own included: a file that would pass it by
+    # one byte is refused, one that reaches it exactly goes in
+    from app.platform import staged
+
+    def size() -> int:
+        return sum(len(v) for k, v in rig.files().items() if k.endswith(".jsonl"))
+
+    def bound(n: int) -> None:
+        bounds = tuple(
+            staged.FamilyBound(b.family, b.window, b.per_ai_client, n) if b.family == "import" else b
+            for b in staged.BOUNDS
+        )
+        monkeypatch.setattr(staged, "BOUNDS", bounds)
+
+    first = parse(rig, write(tmp_path, ofx(*LINES[:2])))
+    before = size()
+    rid = "00000000-0000-4000-8000-000000000001"
+    payload = {"request_id": rid, "session_id": first["session_id"]}
+    rig.ok(
+        "import.parse_file",
+        {**payload, "file": {"path": write(tmp_path, ofx(trn("-3.00", "CAFE", "20260311", "F-6")), "c.ofx")}},
+    )
+    step = size() - before  # what this one-line file added
+    payload["request_id"] = "00000000-0000-4000-8000-000000000002"
+    nxt = {**payload, "file": {"path": write(tmp_path, ofx(trn("-4.00", "CAFE", "20260311", "F-8")), "d.ofx")}}
+    bound(size() + step - 1)
+    held = rig.files()
+    assert body(rig.post("import.parse_file", nxt))["error"]["code"] == "IMPORT_TOO_LARGE"
+    assert rig.files() == held
+    bound(size() + step)
+    rig.ok("import.parse_file", nxt)
+    assert size() == before + 2 * step
+
+
+def test_a_new_import_whose_file_alone_passes_the_bound_is_refused(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.platform import staged
+
+    assert staged.bytes_bound("import") == staged.MAX_DRAFT_BYTES == 64 * 1024 * 1024  # the owner's 64 MiB
+    bounds = tuple(
+        staged.FamilyBound(b.family, b.window, b.per_ai_client, 2000) if b.family == "import" else b
+        for b in staged.BOUNDS
+    )
+    monkeypatch.setattr(staged, "BOUNDS", bounds)
+    from app.platform import sessions
+
+    written: list[int] = []  # the drafts' bytes handed to the file: they stop at the bound, never the whole file's
+    real = sessions.files.write_new
+
+    def counted(folder: Path, name: str, chunks: Any, stop: Any = None) -> None:
+        def each() -> Any:
+            for chunk in chunks:
+                if name.startswith("drafts-") and name.endswith(".jsonl"):
+                    written.append(len(chunk))
+                yield chunk
+
+        real(folder, name, each(), *(() if stop is None else (stop,)))
+
+    monkeypatch.setattr(sessions.files, "write_new", counted)
+    many = ofx(*(trn(f"-{k + 1}.00", f"SHOP {k}", "20260310", f"M-{k}") for k in range(200)))
+    r = rig.post("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, many)}})
+    assert body(r)["error"]["code"] == "IMPORT_TOO_LARGE"
+    assert rig.files() == {}
+    assert 0 < sum(written) <= 2000
+
+
+def test_the_earlier_lines_are_read_with_the_edit_log_read_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # SR-H1: a page read per hundred drafts read the whole edit log each time; the earlier lines are read in one pass
+    from app.platform.sessions import SessionStore
+
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    rig.rule("bank.yaml", CSV_RULE)
+    rows = "".join(f"{1 + k % 28:02d}/03/2026,SHOP {k},-{k + 1}.00\n" for k in range(250))
+    first = parse(rig, write(tmp_path, "Date,Description,Amount\n" + rows, "bank_a.csv"))
+    one = "Date,Description,Amount\n01/03/2026,SHOP 0,-1.00\n"
+    parse(rig, write(tmp_path, one, "bank_b.csv"), session_id=first["session_id"])  # an edit: line 1 restatused
+    reads: list[str] = []
+    real = SessionStore._lines  # pyright: ignore[reportPrivateUsage]
+
+    def counted(self: SessionStore, folder: Path, *, after: int) -> Any:
+        reads.append(str(folder))
+        return real(self, folder, after=after)
+
+    def no_page(*_a: object, **_k: object) -> object:
+        msg = "a page read"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(SessionStore, "_lines", counted)
+    monkeypatch.setattr(SessionStore, "_page", no_page)
+    parse(rig, write(tmp_path, one.replace("SHOP 0", "SHOP X"), "bank_c.csv"), session_id=first["session_id"])
+    assert len(reads) <= 2  # the drafts' one pass, and a fold the call may make after its commit point
+
+
+def test_a_stop_while_the_earlier_lines_are_read_decides_nothing(tmp_path: Path) -> None:
+    # SR-H1: the one-pass read asks the stop at each draft
+    from app.platform.sessions import StoppedRead
+
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    first = parse(rig, write(tmp_path, ofx(*LINES)))
+    source = {first["source"]["source_id"]}
+    got = rig.store.drafts(WINDOW, first["session_id"], source, lambda d: d["draft_id"], lambda: False)
+    assert got == [d["draft_id"] for d in first["drafts_page"]["items"]]
+    with pytest.raises(StoppedRead):
+        rig.store.drafts(WINDOW, first["session_id"], source, lambda d: d, lambda: True)
+
+
+def test_the_ledger_is_read_only_around_each_lines_date(rig: SessionRig) -> None:
+    # SR-M: a file of two lines years apart read every posting between them; only 30 days around each line are read
+    from app.importing.matching import windows
+    from app.mirror import listing
+
+    assert windows([date(1995, 1, 1), date(2030, 1, 1), date(1995, 1, 20)]) == [
+        ("1994-12-02", "1995-02-19"),
+        ("2029-12-02", "2030-01-31"),
+    ]
+    assert windows([date(2026, 3, 1), date(2026, 5, 1)]) == [("2026-01-30", "2026-05-31")]  # touching: one
+    assert windows([date(2026, 3, 1), date(2026, 5, 3)]) == [("2026-01-30", "2026-03-31"), ("2026-04-03", "2026-06-02")]
+    con = sqlite3.connect(rig.folder / GEN1)
+    try:
+        got = listing.match_candidates(con, CHK, "EUR", [("2026-02-02", "2026-03-03"), ("2026-03-09", "2026-04-08")])
+        assert [(r.date, r.transaction_id) for r in got][1:] == [("2026-03-10", "legacy-5"), ("2026-03-25", "legacy-7")]
+        assert got[0].date == "2026-03-01"  # the opening; nothing of 03-04 to 03-08
+        assert {r.transaction_id: r.legs for r in got}["legacy-5"] == frozenset({"Expenses:Food"})
+        near = listing.match_candidates(con, CHK, "EUR", [("2026-03-06", "2026-03-06")])
+        assert [(r.transaction_id, r.other_leg_keyed, r.legs) for r in near] == [
+            ("k:v1:ofx:S-9", True, frozenset({"Assets:Bank:Savings"}))
+        ]
+        assert listing.match_candidates(con, CHK, "EUR", []) == []
+    finally:
+        con.close()

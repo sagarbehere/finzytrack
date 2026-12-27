@@ -67,6 +67,26 @@ Owner, 2026-12-19, in session, on the AI Assistant design's Q4 (where your rules
 - **Read by the categorizer** through a port that answers an empty list until the rules' store exists (L-assistant CR1), so the categorizer is built without waiting for it.
 - References: `verticals/L-assistant.md` §A.3.1 Categories, CR1-CR3; A-import IC6, B.2 "Categorization", I9a; A-transactions Δ17.
 
+## Amendment (2026-12-27, owner, in session): exact needs the same id, amount and date; one assignment over the import
+Recorded by S1510 fix round 2 (the matcher's second fix round; the verifier's R2-1 to R2-7, the data-safety red team's
+DR-1 to DR-10). The owner picked **"Stricter exact (Rec.)"**: "Recommended and Cleanest. One matching over all the
+import's lines and the ledger together (no file order), so no line ever loses a flag. "Already in your ledger" needs the
+same ID, the same amount AND the same date. Anything near (same amount within the window, ~dup keys, a changed ID scheme
+with a payee that looks alike, i.e. v0.3's same-day rule) becomes a possible duplicate for you to review. Exact
+candidates are never cut by the 16-candidate bound, and legacy source_account is checked against the entry's real legs.
+Cost: a bank re-sending a line weeks later with a new date asks for one review click instead of being skipped. About
+1.5 agent days, then a fresh verifier and both red teams. Recommended because it removes every silent outcome found,
+not just these four." (Rejected: "Fix the four", "Ledger only for now".)
+- **Exact** (an `ofx`, `email`, `h` element, a legacy key, or a reference alone) needs the same element without `~dup`,
+  the same signed amount and the same date; the amendment of 2026-12-17's "the date within the narrow window" for a
+  reference alone, and its "keep the wide window" for the other elements, now name where a shared id is a **possible
+  duplicate** (another amount or another date within 30 days), never where it is exact.
+- **Possible** also when two lines carry different ids of one kind on the same date with the same amount and payees
+  alike (`payee_alike`), and a line left without a pair that had a candidate is a possible duplicate all the same.
+- **One assignment** over the import's lines and the ledger together, its answer independent of the order the files were
+  added (A-import B.2 "Matching" and its As built).
+- **Not changed:** the transfer counterpart (T11) and the outcomes.
+
 ## References
 
 review:12 §1, §2, §3, §6; review:28 §4.1; review:19 §4 Q5; ADR-0008, ADR-0026, ADR-0028, ADR-0043; INV-14, INV-15; `design/specs/verticals/A-import.md` (D7).

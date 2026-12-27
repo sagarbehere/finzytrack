@@ -186,10 +186,11 @@ class Reader:
         return self._read(lambda m: listing.last_posting_date(m.con, account))
 
     def match_candidates(
-        self, account: str, currency: str, first: str, last: str
+        self, account: str, currency: str, windows: Sequence[tuple[str, str]]
     ) -> list[listing.MatchRow] | MirrorUnavailable:
-        """The postings the import matcher may match on `account` (`listing.match_candidates`; A-import I5; S1510)."""
-        return self._read(lambda m: listing.match_candidates(m.con, account, currency, first, last))
+        """The postings the import matcher may match on `account` within `windows` (`listing.match_candidates`;
+        A-import I5; S1510)."""
+        return self._read(lambda m: listing.match_candidates(m.con, account, currency, windows))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)

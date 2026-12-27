@@ -6,7 +6,9 @@ Spec: A-import B.2's As built (S1510): each line is compared with at most `MAX_P
 (the nearest by date, found by bisection in indexes by amount and by key), the likeness reads at most `LIKENESS_CHARS`
 characters and is computed only where it orders pairs, and the earlier files' drafts are kept as their few matched
 fields, a page at a time. So a parse whose lines all share one amount and one day costs about what a parse of as many
-lines with no candidates costs.
+lines with no candidates costs. Fix round 2 (R2-7, SR-H1) adds three shapes: one FITID on every line of a file read
+twice (its key lists), ten files of one amount on one day, and a parse after a restatus of every earlier line (its
+edit log, read once per parse).
 
 Each shape runs in a child process of its own (its peak memory is its own) and is held to its plain twin, the same
 numbers of lines and postings with amounts that match nothing, never to a fixed time:
@@ -35,6 +37,7 @@ N = 3000
 CHILD = r"""
 import json, resource, sys, tempfile, time
 from pathlib import Path
+from tests.importing.ofx_files import bank, trn, v1
 from tests.importing.session_support import SessionRig, uid
 from tests.transactions.support import P, T
 
@@ -58,27 +61,51 @@ def amount(i: int, base: int) -> str:
     return "-1.00" if same else f"-{base + i}.00"
 
 ledger = []
-if shape.startswith("ledger"):
+if shape.startswith(("ledger", "editlog")):
     ledger = [
         T("2026-03-04", f"Shop {i}{pad}", "", (P(CHK, amount(i, 10000)), P("Expenses:Food", amount(i, 10000)[1:])))
         for i in range(n)
     ]
 with tempfile.TemporaryDirectory() as tmp:
     tmp_path = Path(tmp)
-    rig = SessionRig(tmp_path, ledger, ACCOUNTS, {})
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, {"Assets:Bank:Checking": {"ofx-bank-id": "CHK-1"}})
     rig.rule("bank.yaml", RULE)
 
-    def csv(name: str, tag: str, base: int) -> str:
+    def csv(name: str, tag: str, base: int, rows: int = n, day: str = "04/03/2026") -> str:
         p = tmp_path / name
-        rows = "".join(f"04/03/2026,{tag} {i}{pad},{amount(i, base)}\n" for i in range(n))
-        p.write_text("Date,Payee,Amount\n" + rows)
+        text = "".join(f"{day},{tag} {i}{pad},{amount(i, base)}\n" for i in range(rows))
+        p.write_text("Date,Payee,Amount\n" + text)
         return str(p)
 
+    def ofx(name: str, tag: str, base: int) -> str:
+        # a bank that gives every line one FITID (the key lists' shape), or one each (its plain twin)
+        p = tmp_path / name
+        lines = (trn(amount(i, base), f"{tag} {i}", "20260304", "0" if same else f"{tag}{i}") for i in range(n))
+        p.write_bytes(v1(bank(*lines, acct="CHK-1", end="20260310")))
+        return str(p)
+
+    def add(path: str, session: str | None) -> str:
+        payload = {"request_id": uid(), "file": {"path": path}}
+        if session is not None:
+            payload["session_id"] = session
+        return rig.ok("import.parse_file", payload)["session_id"]
+
     session = None
+    measured = csv("bank_b.csv", "B", 40000)
     if shape.startswith("session"):
-        first = {"request_id": uid(), "file": {"path": csv("bank_a.csv", "A", 20000)}}
-        session = rig.ok("import.parse_file", first)["session_id"]
-    payload = {"request_id": uid(), "file": {"path": csv("bank_b.csv", "B", 40000)}}
+        session = add(csv("bank_a.csv", "A", 20000), None)
+    elif shape.startswith("keylist"):  # the same reused-FITID file twice
+        session = add(ofx("a.ofx", "A", 20000), None)
+        measured = ofx("b.ofx", "B", 40000)
+    elif shape.startswith("files"):  # nine earlier files of n/10 lines, then a tenth
+        for f in range(9):
+            session = add(csv(f"bank_{f}.csv", f"F{f}", 100000 * (f + 1), n // 10), session)
+        measured = csv("bank_last.csv", "B", 40000, n // 10)
+    elif shape.startswith("editlog"):  # a file two days off, then one on the day: every earlier line restatused
+        session = add(csv("bank_a.csv", "A", 20000, day="02/03/2026"), None)
+        session = add(csv("bank_c.csv", "C", 60000), session)
+        measured = csv("bank_b.csv", "B", 900000, rows=n // 10)  # a small file: what is measured is the read
+    payload = {"request_id": uid(), "file": {"path": measured}}
     if session is not None:
         payload["session_id"] = session
     start = time.perf_counter()
@@ -109,13 +136,17 @@ def _run(shape: str) -> dict[str, float]:
         ("session_long_same", "session_long_plain"),  # and with 1,000-character payees
         ("ledger_same", "ledger_plain"),  # V-5: 3,000 postings of -1.00 on that day
         ("ledger_long_same", "ledger_long_plain"),
+        ("keylist_same", "keylist_plain"),  # R2-7: one FITID on every line, twice (its key lists 2-4 times plain)
+        ("files_same", "files_plain"),  # ten files of one amount on one day
+        ("editlog_same", "editlog_plain"),  # SR-H1: a restatus of every earlier line, then a parse
     ],
 )
 def test_many_lines_of_one_amount_cost_about_what_lines_with_no_candidates_cost(hostile: str, plain: str) -> None:
     if sys.platform == "win32":
         raise pytest.skip.Exception(NO_RUSAGE_MATCH)
     bad, base = _run(hostile), _run(plain)
-    assert bad["marked"] > 0  # the shape matched (the first page's lines)
+    if not hostile.startswith("editlog"):  # the edit log's measured file matches nothing in either: its cost is reading
+        assert bad["marked"] > 0  # the shape matched (the first page's lines)
     assert base["marked"] == 0
     assert bad["rss"] <= 1.5 * base["rss"], (bad, base)
     assert bad["spent"] <= 5 * base["spent"], (bad, base)

@@ -173,9 +173,8 @@ def test_an_ofx_line_takes_its_id_and_counts_in_no_ordinal() -> None:
 
 
 def test_an_id_a_file_repeats_is_numbered_so_each_line_has_its_own() -> None:
-    # V-1: a bank that reuses a FITID inside one file: the second line is `~dup2`, the third `~dup3` (ADR-0026's
-    # suffix, numbered here by the line's place in its file alone, so a second download of the file gives the same
-    # keys); another source counts again from the first
+    # V-1: a bank that reuses a FITID inside one file: the first line keeps the id, the second is `~dup2`, the third
+    # `~dup3` when nothing holds them (ADR-0026's suffix); another source counts again from the first
     hashed = "v1:ofx:" + hashlib.sha256(b"F 1").hexdigest()[:32]
     rows = [
         KeyRow(D, Decimal("-1.00"), "EUR", "A", ofx="X"),
@@ -192,6 +191,17 @@ def test_an_id_a_file_repeats_is_numbered_so_each_line_has_its_own() -> None:
         hashed + "~dup2",
     ]
     assert [k[0] for k in line_keys(rows[1:2])] == ["v1:ofx:X"]
+
+
+def test_a_dup_number_skips_what_the_ledger_or_the_import_holds() -> None:
+    # R2-1 (ADR-0026 amendment of 2026-12-17, item 2): "n is the lowest number of 2 or more that no element with that
+    # base holds in the ledger or in the import"; the first line keeps the plain id, whatever holds it
+    rows = [KeyRow(D, Decimal("-3.00"), "EUR", "COFFEE", ofx="0") for _ in range(4)]
+    held = frozenset({"v1:ofx:0", "v1:ofx:0~dup2", "v1:ofx:0~dup4", "v1:ofx:0~dup9", "v1:ofx:7~dup3"})
+    assert [k[0] for k in line_keys(rows, held)] == ["v1:ofx:0", "v1:ofx:0~dup3", "v1:ofx:0~dup5", "v1:ofx:0~dup6"]
+    hashed = "v1:ofx:" + hashlib.sha256(b"F 1").hexdigest()[:32]
+    two = [KeyRow(D, Decimal("-1.00"), "EUR", "A", ofx="F 1"), KeyRow(D, Decimal("-1.00"), "EUR", "B", ofx="F 1")]
+    assert [k[0] for k in line_keys(two, frozenset({hashed + "~dup2"}))] == [hashed, hashed + "~dup3"]
 
 
 def test_a_bank_reference_follows_the_lines_own_element_never_first() -> None:

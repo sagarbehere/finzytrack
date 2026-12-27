@@ -231,17 +231,19 @@ def draft_of(
     currency: str,
     keys: Sequence[str] = (),
     match: Mapping[str, Any] | None = None,
+    draft_id: str | None = None,
 ) -> dict[str, Any]:
-    """One line's draft (the module's docstring); a fresh id, never reused in its session (the store's contract).
-    `keys` are the line's import key elements and `match` its `status.match` (the matcher's, I5;
-    `app.importing.matching`): a possible duplicate needs review."""
+    """One line's draft (the module's docstring); a fresh id (`draft_id`, made by the caller when another line's match
+    names this one before it is written), never reused in its session (the store's contract). `keys` are the line's
+    import key elements and `match` its `status.match` (the matcher's, I5; `app.importing.matching`): a possible
+    duplicate needs review."""
     memo = _text(line.memo)
     status: dict[str, Any] = {
         "needs": ["category", "review"] if match and match["kind"] == "possible" else ["category"]
     }
     status["match"] = None if match is None else dict(match)
     return {
-        "draft_id": str(uuid.uuid4()),
+        "draft_id": draft_id or str(uuid.uuid4()),
         "source_id": source_id,
         "row": line.row,
         "date": line.date.isoformat(),
