@@ -99,8 +99,8 @@ Terms are grouped by area and sorted inside each group. Where a term is decided 
 - **Pending (invariant).** The only exemption a check gets: an invariant whose enforcement does not exist yet, tied to an open backlog item and a milestone.
 - **Principle (EP-nn).** A "should" rule of `design/ENGINEERING.md`; deviations are allowed with a recorded reason.
 - **Red team.** A standing adversarial agent with a fixed mandate (data safety, finance correctness, security, UX) whose findings become permanent tests.
-- **Risk class.** High, Medium or Low, named in a slice brief; the verifier may raise it, never lower it.
 - **Seeded defect.** A known bug planted on a throwaway branch to measure whether the verifiers catch it.
 - **Slice.** The smallest change that delivers one verifiable behaviour, with a brief, tests first, a verifier pass and docs in the same change.
 - **Spike.** A timeboxed experiment with a pass/fail verdict (for example S13, which measured two frontend frameworks in WebKit and decided Vue 3, ADR-0053).
 - **Verifier.** A fresh-context agent that tries to break a slice and reports findings with IDs and repros.
+- **Weight.** Full or Light, named in a slice brief by what the code does (PROCESS.md §3.5); the only risk classification of a slice; the verifier may raise it, never lower it. The old risk classes (High, Medium, Low) are retired (ADR-0044); High, Medium and Low remain the severities of findings.

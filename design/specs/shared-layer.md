@@ -659,7 +659,7 @@ Changing an existing shared file is a shared slice.
 
 **Added by the Investments design** (S0339; I-investments [JR2-Q5], [JR2-T9], [JR2-T13], [JR2-T17], [R15-T5], [R15-T9]): the domain modules `app/domain/investments`, `app/domain/prices` and `app/domain/institution` (ADR-0077: defined by I-investments B.2a, each built by the slice B.2a names; pure under `.importlinter`'s `domain-pure` contract); **a new layer `app.builders`** in the kernel-layers contract, between the slices' line and `app.ops` ("app.status | app.query | app.accounts | … | app.investments" above "app.builders" above "app.ops"), holding the `txn.batch` step encoder moved from Transactions' slice and Accounts' `open`, `balance` and `close` builders, added by the integrator's slice that moves the first of them (the name is the design's; the integrator may rename it); **LP1** (`useLivePreview` and `summary_changed`, BL-0662) is a shared slice, the integrator's.
 
-**Neighbours per mechanism** (PROCESS §3 step 2, T7). Each mechanism's brief and verifier check these; "bytes" is what a write path may change.
+**Neighbours per mechanism** (PROCESS §3.2, T7). Each mechanism's brief and verifier check these; "bytes" is what a write path may change.
 
 | Mechanism | Neighbours | Bytes it protects |
 |---|---|---|

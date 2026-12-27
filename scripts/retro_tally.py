@@ -28,7 +28,7 @@ counted. Check names are matched to the known checks only through the explicit a
 quotes, spacing and a leading "the", "and" or "plus" aside); any other name is kept as written and marked unknown,
 so a typo is never merged into another check.
 
-The report states its inventory (PROCESS.md §3 step 4): the files read, the non-slice journals left outside (exit
+The report states its inventory (PROCESS.md §3.4): the files read, the non-slice journals left outside (exit
 records, reviews), the slices out of range, and for the slices in range those with no Retro section, an empty one,
 the four fields (build, fix, rounds, findings) parsed with no problem ("full"), some or a check count ("partial"),
 or nothing ("unparsed"); every total says over how many slices it was summed; then every item not counted and

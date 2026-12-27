@@ -356,7 +356,7 @@ TS_TEST_FIXME = re.compile(r"\.\s*fixme\(\s*(?:'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n
 # WebKit on Linux: `fixmeOnLinuxWebkit({ id: '…', due: '…', until: 'YYYY-MM-DD', reason: '…' }, browserName)`, the
 # condition fixed in the helper (`frontend/e2e/fixme.ts`), the engine passed as the `browserName` fixture, never
 # another value. `until` is no later than 7 days ahead and not past (IMP-0123); never in a file that names an
-# invariant (INV-tagged tests are never quarantined, PROCESS.md §3 step 7). Stated limit: that it is the test body's
+# invariant (INV-tagged tests are never quarantined, PROCESS.md §9.5). Stated limit: that it is the test body's
 # first statement is not checked.
 TS_PLATFORM_USE = re.compile(r"(?<![\w$.])fixmeOnLinuxWebkit\b")
 TS_PLATFORM_CALL = re.compile(r"fixmeOnLinuxWebkit\(\s*\{\s*id:\s*'([^'\n]*)',\s*due:\s*'([^'\n]*)',"

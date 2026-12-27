@@ -4,7 +4,7 @@ Current rules; their reasons and the owner's words are in the cited ADR or IMP e
 
 ## 1. Goals
 
-Catch a defect in the change that introduces it. Agents decide, an independent agent verifies; the owner sets the invariants (`../INVARIANTS.md`) and answers high-stakes questions (§5). Executable tests; docs never drift from the code (§7).
+Catch a defect in the change that introduces it. Agents decide, an independent agent verifies; the owner sets the invariants (`../INVARIANTS.md`) and answers high-stakes questions (§5). Docs and tests never drift (§7).
 
 ## 2. Where things live
 
@@ -35,32 +35,32 @@ The first section of `design/journal/<slice-id>.md` (template: `design/journal/R
 
 ### 3.3 Tests first
 
-Acceptance and golden tests fail on the base commit (`@characterization`, `@regression-guard` exempt). Behaviour v0.3 has gets characterization tests against the legacy app first (`scripts/oracle/launch_legacy.py`, copies only). Run old code as old code: `PYTHONPATH` at the other tree's `backend/src` and `engine/src`, and record where imports resolved (IMP-0128). Unknown UI shape: spike, then pin it.
+Acceptance and golden tests fail on the base commit (`@characterization`, `@regression-guard` exempt). Behaviour v0.3 has gets characterization tests against the legacy app first (`scripts/oracle/launch_legacy.py`, copies only). Run old code as old code (IMP-0128; the command is in the agent files). Unknown UI shape: spike, then pin it.
 
 ### 3.4 Build
 
 1. Follow `ENGINEERING.md`; record a deviation with its reason.
 2. Write the journal's **Hand-off section** (ADR-0057): each accepting, tagging or refusing check with its must-not-pass test (EP-29); loosening mutants (`scripts/mutants.py`) on each check guarding ledger data, finance, real-data privacy or security (optional on tooling), each survivor a test or an "equivalent" reason, in a fix round only on changed lines (IMP-0096); a population claim's inventory, built by behaviour, with counts in and out.
 3. Report gates from the committed, clean HEAD as `<check> green at <sha>` (IMP-0099).
-4. The implementer never starts an agent: its definition denies the agent tools; `.claude/hooks/guard_agent.py` refuses them.
+4. The implementer never starts an agent: its definition and `.claude/hooks/guard_agent.py` refuse it.
 
 ### 3.5 Verify: the review budget
 
-The orchestrator starts the verifier (range, slice ID, brief only). Full rigour only where bytes, money or security are at stake: weight by the table strictly (a screen showing amounts the engine computes is Light); re-weight a vertical's plan before its first slice (ADR-0072 d5, IMP-0120).
+The orchestrator starts the verifier (range, slice ID, brief only). Full rigour only for bytes, money or security: weight by the table strictly (a screen showing amounts the engine computes is Light); re-weight a vertical's plan before its first slice (ADR-0072 d5, IMP-0120).
 
 | Weight | Kind | Reviews |
 |---|---|---|
 | Full | New write path or outcome; hardening one (its red team then only on an (a) finding) | verifier + data-safety red team; mutants |
 | Full | Computes money: a new finance meaning or input | verifier + finance red team; mutants |
 | Full | Security surface: network, authentication, secrets, a reader of untrusted content (injection, escapes, paths, data leaving the machine) | verifier + security red team; mutants |
-| Light | Resource bounds of a local input (slow or memory-hungry shapes past or under its cap; IMP-0146) | verifier, one round: the cap holds; more is a stated limit and a row for the area's hardening red team; High only if it could lose or corrupt data |
+| Light | Resource bounds of a local input (slow or memory-hungry shapes past or under its cap; IMP-0146) | verifier, one round: the cap holds; more is a stated limit and a row for that area's one security red team at hardening; High only if it could lose or corrupt data |
 | Light | Other product code; one-off tools; tooling and gates; docs | verifier, one round |
 
 A Full row gets a fresh round after any product-code fix; a Light one none, but tooling that changed a guard of real data or privacy does.
 
 1. Classes (IMP-0069): (a) bytes or a false outcome, (b) a wrong number, (c) a gap in our checks, (d) docs or wording, (e) other. The outcome is exact, its cause best effort: a refusal's reason is (d), one generic honest text unless the owner asks more (IMP-0078).
 2. Round 1: fix every High; a Medium is fixed or gets a row; a Low is fixed or dropped with a reason, never a row when (c)/(d); a test- or docs-only fix needs no new round (IMP-0075).
-3. Full fresh round: fix only High and (a)/(b); the rest become rows. Simplify before a second fix round (EP-30); a second fix round on one mechanism needs the owner's options note (ADR-0068 D6).
+3. Full fresh round: fix only High and (a)/(b); the rest become rows, but Low (c)/(d) is fixed in tests or docs or dropped with a reason. Simplify before a second fix round (EP-30); a second fix round on one mechanism needs the owner's options note (ADR-0068 D6).
 4. Light: a fix round only for a High or a false outcome; on tooling and docs that is a shape the check promises to refuse, a false statement, or a finding in a guard of real data or privacy; other missed shapes are stated limits (IMP-0066). A one-off tool's High is only harm to the owner's files or ledger content leaving the machine (IMP-0079). At the first High outside product code, offer "accept as a stated limit" first.
 5. A slice with parts of several kinds takes each part's row. Structure checks stay strict at every weight (ADR-0072 d5). The safety core never lightens: the verifier on every slice, red teams and fresh rounds on Full rows, mutants on safety checks, the High exceptions of INV-01, INV-22, INV-32. **No write path is built happy-path-first** (IMP-0146): full rigour stays unchanged for anything that writes the ledger or computes money.
 
@@ -93,16 +93,16 @@ Durability only (EP-19). A modelled design goes to code after a simplification p
 
 1. Agents run locally in Claude Code; CI runs only deterministic gates.
 2. Verifier: fresh context, never the implementer's reasoning; tries to break the change (at least 5 attacks on Full, 3 on Light product code); reviews each new test against the spec (EP-29); gives repros. Executable evidence beats argument; a disputed High goes to the owner. It may raise the weight, the only risk class, never lower it (IMP-0136).
-3. Red teams per §3.5, scoped to the new part, a second run only after a High fix; a red team's High is class (a), ours or another program's bytes (IMP-0049, IMP-0067). The finance red team also once per area; the security red team once per area and, per slice, only for changes touching §3.5's security surfaces; a local input's resource bounds get one run per area at hardening (IMP-0146); the UX red team before a vertical's parity. No red team attacks the gates.
-4. Broad review at every fourth weekly lane merge or milestone exit, whichever first: one reviewer per area and an agreement reviewer; integrity, security and wrong-number findings become slices at once, the rest rows (IMP-0136). Spot audits by a fresh context, with seeded-defect plants (≥ 20 in ≥ 4 classes) for the catch rate, run at G2, after M8 and at M11 (ADR-0044).
+3. Red teams per §3.5, scoped to the new part, a second run only after a High fix; a red team's High is ledger bytes lost, torn or overwritten, ours or another program's, or a false "saved", "undone" or "unchanged" (IMP-0049, IMP-0067). The finance red team also once per area; the security red team once per area and, per slice, only for changes touching §3.5's security surfaces; a local input's resource bounds get that area's one security red team at hardening (IMP-0146); the UX red team before a vertical's parity. No red team attacks the gates.
+4. Broad review at every fourth weekly lane merge or milestone exit, whichever first: one reviewer per area and an agreement reviewer; integrity, security and wrong-number findings become slices at once, the rest rows (IMP-0136). Spot audits by a fresh context, with seeded-defect plants (≥ 20 in ≥ 4 classes), run at G2, after M8 and at M11 (ADR-0044).
 5. Every reviewer reports every finding, ranked; a High is never dropped (IMP-0136).
 
 ## 5. Owner questions
 
 1. `escalation-rubric.md` alone decides what is the owner's.
-2. First run `orient` on the topic; when an ADR decides it, the first option is "keep ADR-nnnn"; any other names the amendment and every capability it cuts (IMP-0094).
+2. Run `orient` first; when an ADR decides it, the first option is "keep ADR-nnnn"; any other names the amendment and every capability it cuts (IMP-0094).
 3. An escalation is `design/inbox/<id>.md`: options, a plain recommendation, a `blocks:` line. Mark **Cheapest**, **Cleanest** and one **Recommended** by judgement, with one line why (IMP-0114); cheapest first, with the recommended mechanism's review history; for a forbiddable setup the policy first (IMP-0071). Options notes are for (a)/(b) findings and policy questions (IMP-0075). The verifier judges whether an ADR covers a change.
-4. A rubric question goes to the inbox at once, before coding, and its slice parks; other confirmations in a daily batch.
+4. A rubric question goes to the inbox before coding and its slice parks; other confirmations in a daily batch.
 5. Approvals are given in session and recorded with the owner's words verbatim, the date and the commit; an owner's rule binds once the approval of its exact text is quoted.
 6. Owner-reported bugs: diagnosis (cause, evidence, fix), agreement, edit.
 7. A backlog row may move to its first consumer's milestone by citing exactly `moves with <ID> (IMP-0070)`; parking, deferring or removing a row needs a decision.
@@ -113,10 +113,10 @@ What each tier runs, its modes and limits: `GATES.md`.
 1. Install the hooks once per clone (`git config core.hooksPath .githooks`). Never skip or route around a hook or guard: a refusal stops that approach and is reported.
 2. T0 runs on each commit (≤ 30 s) and push; a `Gate: mid-slice` HEAD gets the light set (§3.6).
 3. A check is stopped only by its hang detector: over 8× the median of its last 5 green runs in the clone (at least 60 s); with fewer than 3 green runs it has no limit. Slowness alone never fails.
-4. CI runs nightly on `next` and each lane with new commits, with the deep write-path profiles and the mutation run (IMP-0137); until it runs (BL-1024), the orchestrator starts `ci.yml` on each landing and integration merge (IMP-0111).
+4. CI runs nightly on `next` and each lane with new commits, with deep write-path profiles and mutants (IMP-0137); until it runs (BL-1024), the orchestrator starts `ci.yml` on each landing and integration merge (IMP-0111).
 5. The orchestrator also starts a full run before each lane merge, milestone exit and release, and at once after a landing that changes a workflow, packaging, the shell or sidecar build, a lockfile or OS-specific code, or fixes a CI red. Implementers never start runs.
-6. **A red run is the next session's first item on that branch**, fixed before any other landing there. Only a costly non-safety test failing only on Linux or Windows may become a `fixme` with a row (ADR-0061; WebKit on Linux: `fixmeOnLinuxWebkit` in a file naming no invariant, IMP-0144). Safety, INV-tagged, integrity-core and write-path tests are never deferred. No merge or milestone exit on red.
-7. Safety outranks every number: no target is met by weakening, skipping or sampling a safety check. Thresholds catch regressions against a baseline; the owner sets the absolutes (ADR-0008) and ceilings (30 s T0, per-change cost); raising another threshold is agent-approved with a reason. Structural checks fail CI, size thresholds report; no transitional allowlist.
+6. **A red run is the next session's first item on that branch**, fixed before any other landing there. Only a costly non-safety test failing only on Linux or Windows may become a `fixme` with a row (ADR-0061; WebKit on Linux: IMP-0144, GATES.md). Safety, INV-tagged, integrity-core and write-path tests are never deferred. No merge or milestone exit on red.
+7. Safety outranks every number: no target is met by weakening, skipping, sampling or deferring past its guarantee a safety check; an agent that cannot meet a user-facing absolute escalates with the measured numbers. Thresholds catch regressions against a baseline; the owner sets the absolutes (ADR-0008) and ceilings (30 s T0, per-change cost); raising another threshold is agent-approved with a reason. Structural checks fail CI, size thresholds report; no transitional allowlist.
 
 ## 7. Docs that cannot drift
 
@@ -125,15 +125,15 @@ What each tier runs, its modes and limits: `GATES.md`.
 3. **Current-state documents state the current state;** slice IDs, rounds and dated quotes go in journals, ADRs and `IMPROVEMENTS.md`. A `CLAUDE.md` holds pointers and working rules (IMP-0138).
 4. ADRs are append-only; a new decision supersedes explicitly.
 5. User docs (`finzytrack-docs`, branch `v0.4`): one Light docs slice per vertical; a safety or behaviour note changes in the slice that changes it (IMP-0122).
-6. **Project memory:** capability map ("did we do X?"), ADRs ("why?"), the journal ("when and how?"), then `git log`. The capability check refuses a `built` row without a real tagged test.
+6. **Project memory:** capability map ("did we do X?"), ADRs ("why?"), the journal ("when and how?"), then `git log`. A `built` row needs a real tagged test (GATES.md).
 
 ## 8. Real data, privacy and the machine
 
-1. **INV-24:** never read the owner's live data folder, never write into the legacy or release/0.2.x worktree, never run `git clean -x/-X`. Real-ledger copies run only in T-local, outside the repo, printing counts and IDs only. Tests and agent UI sessions use copies, isolated dirs and ports, a demo workspace, the LLM stub and their own git (`scripts/git_env.py`), never the owner's browser profile or real ledgers.
+1. **INV-24:** never read the owner's live data folder, never write into the legacy or release/0.2.x worktree, never run `git clean -x/-X`. Real-ledger copies run only in T-local, outside the repo, printing counts and IDs only. Tests and agent UI sessions use copies, isolated dirs and ports, a demo workspace, the LLM stub and their own git, never the owner's browser profile or real ledgers.
 2. The owner's running app: never stop, start or call it; ask the owner when it is in the way (ADR-0065).
 3. **Privacy gate (INV-23):** nothing private enters the repo. The privacy scan and staged-file guard run on every commit and push. Only the owner adds `corpora/MANIFEST.tsv` rows (the guards refuse agent writes); real exports enter only anonymized, after the owner's review. A scan rule changes only with the owner; each false-positive workaround is a journal line.
 4. Oracles before opinions: Beancount, `bean-query`, the legacy app on copies, hand-checked fixtures. A changed expected output needs a journal reason and the verifier's side-by-side verdict.
-5. **Load rule:** start a test run or push only when the 1-minute load is below 12 and free memory at least 30%, read twice 30 s apart. Heavy runs only through `scripts/heavy_gate.py run -- <cmd>` (three at once machine-wide; `-n auto`), other runs after `heavy_gate.py load --max-wait 540`. A run started outside the rule is rerun, never reported (IMP-0113, IMP-0145).
+5. **Load rule:** start a test run or push only when the 1-minute load is below 12 and free memory at least 30%, read twice 30 s apart. Heavy runs only through `scripts/heavy_gate.py run -- <cmd>` (three at once; `-n auto`), other runs after `heavy_gate.py load --max-wait 540`. A run started outside the rule is rerun, never reported (IMP-0113, IMP-0145).
 6. Bounded waits (IMP-0131): wait on a PID or a completion notice, with a deadline; never a log-grep loop or a self-matching `pgrep`. Stop all you started before handing back, and say so.
 7. Security repros against a released version stay private until a fix ships; `next` gets a neutral regression test.
 
@@ -141,9 +141,9 @@ What each tier runs, its modes and limits: `GATES.md`.
 
 1. Every escape becomes a gate: name the gate that should have caught it; the fix carries the prevention; a class never escapes twice.
 2. A retro line per slice, plus at most one for the owner's daily batch, in the journal template's countable forms: each check that fired with its catches and false positives, counted on a committed tree (IMP-0073, IMP-0093, IMP-0098, IMP-0141).
-3. Reflection at each weekly lane merge and milestone exit: `scripts/retro_tally.py`, then a cost-against-reward row per process step, in `design/process/reflections/`. A step with no catch in its last 10 runs, or cost rising without catches, is offered to the owner to cut, cheapest first; never the data guards or the safety core (IMP-0103).
+3. Reflection at each weekly lane merge and milestone exit: `scripts/retro_tally.py`, then a cost-against-reward row per step, in `design/process/reflections/`. A step with no catch in its last 10 runs, or cost rising without catches, is offered to the owner to cut, cheapest first; never the data guards or the safety core (IMP-0103).
 4. Guardrails: tightenings are agent-approved and logged; loosening, reverting a gate, narrowing the verifier, or changing an invariant or the rubric is the owner's. No hardening against deliberate bypass; a new check script only after a real escape or for an invariant's due enforcement (IMP-0045, IMP-0055).
-5. Flaky tests: name a pass-on-rerun at first sighting, with the load; a second sighting is fixed or quarantined with a row, as is a fault outside the slice's code. A quarantine lasts at most 7 days; a lane's are fixed in one batch slice before the oldest runs out; INV-tagged and integrity-core tests are never quarantined (IMP-0095, IMP-0120, IMP-0123).
+5. Flaky tests: name a pass-on-rerun at first sighting, with the load; a second sighting is fixed or quarantined with a row, as is a fault outside the slice's code. A quarantine lasts at most 7 days; a lane's are fixed in one batch slice before the oldest runs out; INV-tagged and integrity-core tests are never quarantined (IMP-0095, IMP-0123).
 6. A process change is an `IMPROVEMENTS.md` entry and the edit here, in one commit; invariant and rubric changes are ADRs.
 
 ## 10. Branches, lanes and releases
