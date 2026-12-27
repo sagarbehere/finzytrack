@@ -310,7 +310,10 @@ backend/src/app/
                  `rules/model.py` (v0.3's rule format read from its mapping, with `match`), `rules/store.py`
                  (the RuleStore's read half: `.finzytrack/rules/`; S1509), `rules/choice.py` (the rule that fits
                  a file), `statement_files.py` (a statement file's type, head check and rows by rule); the parsers are
-                 the kernel's (`domain/parse.py`).
+                 the kernel's (`domain/parse.py`). The email import's pure core (S1512, EM1): `email/core/mime.py`
+                 (`read_email`: one email's bytes to its headers and its own text, or a reason; the caps of 2 MiB
+                 and 100 MIME parts), `email/core/html_text.py` (HTML to the text its reader sees, hardened),
+                 `email/core/keys.py` (the frozen `email` element of the import key, ADR-0026).
                  Planned (ADR-0077, EP-32; BL-0637 A-11; S0339): every finance calculation with one correct
                  answer is a pure domain module here, never in a presentation package: `domain/prices`
                  (the price lookup, `price_asof`, the rate rule and `convert`, the I Bond rule; BL-0651,

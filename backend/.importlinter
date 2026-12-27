@@ -55,6 +55,7 @@ name = Every slice core is pure (ARCHITECTURE.md §2.4 rule 3, EP-01)
 type = forbidden
 source_modules =
     app.importing.core
+    app.importing.email.core
 forbidden_modules =
     fastapi
     pydantic
