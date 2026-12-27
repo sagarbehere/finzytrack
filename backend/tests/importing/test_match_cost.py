@@ -17,8 +17,10 @@ numbers of lines and postings with amounts that match nothing, never to a fixed 
   gains one, so the stored statuses are about five times round 4's; measured 1.0-1.5 times, and 2.3 for the edit log's
   shape, whose fold parses the whole edit log at once, BL-1543. A quadratic cost is still caught: round 1's V-4 was 19
   times, round 5's re-copying tail read 7 times);
-- **time**: the parse at most 5 times the plain twin's (a hang detector: the matched shapes read, rank and list
-  their candidates).
+- **time**: the parse's CPU time (user and system; since fix round 5, as S1043 made the backend's linear-time checks)
+  at most 5 times the plain twin's, a hang detector: the matched shapes read, rank and list their candidates, and the
+  edit log's shape folds its session (the fold rewrites the drafts files: 1.9 s of wall-clock writes on a busy disk,
+  6.1 times its twin in a loaded suite run, 3.5 times alone).
 POSIX only (`resource`; `tests/windows_pending.py`).
 """
 
@@ -112,9 +114,9 @@ with tempfile.TemporaryDirectory() as tmp:
     payload = {"request_id": uid(), "file": {"path": measured}}
     if session is not None:
         payload["session_id"] = session
-    start = time.perf_counter()
+    start = time.process_time()  # CPU time: a disk busy with other work is not the parse's cost (S1043, BL-0521)
     out = rig.ok("import.parse_file", payload)
-    spent = time.perf_counter() - start
+    spent = time.process_time() - start
     marked = sum(d["status"]["match"] is not None for d in out["drafts_page"]["items"])
 print(json.dumps({"spent": spent, "rss": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, "marked": marked}))
 """

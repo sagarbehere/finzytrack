@@ -656,7 +656,11 @@ date for all", "Same 64 MiB cap".
   restatused when it gains one, the stored statuses are about five times round 4's. Measured after the changes above
   (3,000 lines): `editlog_same` 2.33 times (351 MB against 151 MB; its fold parses the whole edit log at once, filed as
   BL-1543), `files_same` 1.50, `session_long_same` 1.28, `session_same` 1.11, `keylist_same` 1.13, `ledger_same` 1.00.
-  2.5 still catches a quadratic cost (round 1's V-4 was 19 times, this round's tail read 7 times). Time stays 5 times.
+  2.5 still catches a quadratic cost (round 1's V-4 was 19 times, this round's tail read 7 times). Time stays 5 times,
+  now in CPU time (`time.process_time`, as S1043 made the backend's linear-time checks): the edit log's shape folds its
+  session in the measured parse, and the fold's rewrite of the drafts files was 1.86 s of `write` calls in 3.8 s
+  (profiled), 6.1 times its twin in a loaded full-suite run at f80cc4d1 and 3.5 times alone; wall-clock time measured
+  the disk the other lanes were using, not the parse.
 - **Each window in its read only** (agent, round 2's lesson): `_evidence` no longer re-checks the windows the reads
   enforce (a second guard hides the first's mutants).
 - **A consequence to state** (for the owner, via the orchestrator): at a bank that gives one FITID to several lines,
