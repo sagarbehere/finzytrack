@@ -2,7 +2,7 @@
 
 This record decides how heavy the per-change process is, and how often the wider reviews run.
 
-- **Status:** Accepted. **Amended 2026-12-18 (below): the three lanes retired; the broad review every fourth weekly lane merge; the reflection, UI tour and mutation cadences.**
+- **Status:** Accepted. **Amended 2026-12-18 (below): the three lanes retired; the broad review every fourth weekly lane merge; the reflection, UI tour and mutation cadences. Note of 2026-12-27 (ADR-0072 amendment, IMP-0146): a local input's resource bounds get one cap per input and one security red team per area at hardening.**
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** process
@@ -49,6 +49,7 @@ The broad review of 2026-12-18 (`design/journal/G2-broad-review.md`), the first 
 - Unchanged: the owner-only ceilings, the triage (integrity, security and wrong-number findings become slices at once), the cap on findings per review run (the owner, 2026-10-26: a standing rule for all reviewers; design reviews excepted by IMP-0102's amendment of 2026-12-09), the spot audits and the seeded-defect catch rate.
 - **Pending the owner (asked 2026-12-19), not decided here:** three changes the rewrite's draft proposed under "merged with a change of meaning", which were not put to the owner on 2026-12-18: (1) every reviewer reports every finding, with no cap on any review; (2) the risk classes High, Medium and Low merged into the Full and Light weight (the verifier's attack counts mapped from the weight); (3) seeded-defect plants in the broad review at G2 and before the release. Each stays as today until the owner answers.
 - **In force with P2 (BL-1022), when PROCESS.md is rewritten:** the broad review's cadence, the retirement of the three lanes, and the reflection's and the UI tour's cadences; until then PROCESS.md's text binds. The nightly mutation run is in force when the nightly first runs (BL-1024).
+- **2026-12-27** (ADR-0072 amendment of 2026-12-27, IMP-0146): "the security red team … for changes that add a new input" no longer covers an input's resource bounds when the input is local (the user, a file the user picks, an AI app on this computer): each such input carries one blunt cap from its first slice, and its bounds are attacked once per area in the hardening stage. Network inputs keep the per-input run.
 
 ## References
 

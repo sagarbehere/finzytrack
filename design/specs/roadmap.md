@@ -7,7 +7,40 @@
 - **Keeping it current:** a slice that finishes an item in §1 updates §1 in the same commit; a slice that changes the order or a milestone's exit cites an ADR and edits §3–§5. Milestone sizes are relative (S < M < L < XL, an XL about two to three times an L), not dates.
 - **Invariants that shape the order:** INV-01 and INV-22 (no write capability before the write-safety contract, so nothing writes before G1), INV-24 (real ledgers only as copies until promotion), INV-17 (never write a newer format, so no format bump before M3).
 
-## 1. Where we are (updated 2026-12-18, S1017: Phase S closed; G2's broad review triaged; the themes land first)
+## 1. Where we are (updated 2026-12-27, S1040: usable core first; lane/accounts in `next`; Θ1 K1-K2, Θ2 P2 and P1 part 1 landed)
+
+The current state, per lane. Its history is §1.1 below. Only the integrator (`next`) edits this section (shared-layer §7.2).
+
+**The plan** (ADR-0072, ADR-0073; `design/specs/shared-layer.md`): parity with v0.3 without its review findings, on macOS, Windows, Linux and headless; v0.3 is evidence, not a template. Operations with tests, then MCP, then the human UI; a feature is done when the AI path and the manual path both work. **Since 2026-12-27, usable core first** (ADR-0072 amendment of 2026-12-27; §5): U1 read-only on a copy, U2 first writes, U3 file import, U4 the switch (v0.4 becomes the owner's book of record for the daily loop); then breadth; then hardening. Review weight by what the code does: Full for ledger bytes, money and security; a local input's resource bounds get one cap now and one red team per area at hardening (IMP-0146). Git is never required. v0.4 runs on copies of the owner's ledger until the switch (§3.1).
+
+**Since 2026-12-18 on `next`:** S1018 and S1019 (Θ1 K1 and K2, BL-1033, BL-1034); S1020 (Windows plants); S1021 (`txn.add` over the one builder, no caps, BL-0493); S1022 (error entries stored once); S1023 (a table opens at its top); S1024 (mirror JSON numbers plain, A-8); S1025 ("Looks right?" before an AI saves, BL-1068); S1026 (the AI Assistant and Workspaces designs); S1027 (Activity UX batch, BL-1067); S1028 (the retro tally, BL-1025); S1029 (Linux WebKit quarantine, IMP-0144); S1030 and S1032 (the DataTable's size change and place, BL-1075, BL-1076); S1031 (flakes: BL-0521, BL-1020); S1033 (three heavy slots, IMP-0145); S1034 (Dashboards part 2 and Budgets design); S1035 (one caller identity, Θ2 P2, BL-1037); S1036 (the user-docs structure and the Platform and shell design, BL-1110 to BL-1124); S1037 (the engine's scaling tests in CPU time, BL-1130); S1038 (Θ2 P1 part 1, BL-1036; parts 2 and 3 are BL-1133, BL-1134). **`lane/accounts` merged into `next`** on 2026-12-26 (`274f6fe0`), with S2000-S2005 (AC4's first half and `balance.add`, promoted in S2001; an AI's balance check only when the ledger agrees; Reconcile's From AI contract) and **engine protocol v7** (S2000 fix round 3).
+
+**Lanes:**
+
+| Branch | State (2026-12-27) | In flight | Next (§5) |
+|---|---|---|---|
+| `next` (integrator; S1000-S1499) | at `2c981de0`. Transactions TS1-TS4, TS6, TS8, TS32 built; Accounts' reads (AC1a-AC1d, RC1, UI0a-c, UI1a, UI1b), AC2b and AC4 built; pages: Accounts, Activity, Settings (AI apps) | S1039 (BL-1005: the drain test's count, not a drain gap) landed in its side checkout (`7e51ece0`), to be merged; S1040 (this record) | P2 (BL-1022) with IMP-0146's text by 2027-01-03 (D12); U1: BL-1048, TS11, TS12; then U2's chain |
+| `lane/import` (S1500-S1999) | S1500-S1509 and S1511 landed (OFX by path; exact amounts; EM0, the secret store; AI0a1, AI0a2; CSV, XLS, XLSX by rule, BL-1500; Windows ids); 91 commits not on `next`, 138 behind; CI green at `3d310e6e` | S1510 (I5, the matcher): fix round 2 (owner: "Same amount, else review (Rec.)", "Stricter exact (Rec.)", "Same 64 MiB cap (Rec.)") | merge `next`; I6, I7, I8 (U3); a second implementer for EM1-EM3 and I9a (BL-1140, D3) |
+| `lane/accounts` (S2000-S2499) | in `next` since 2026-12-26; continues from `next` | none | AC4b (BL-2001), UI1c, UI2b's and UI2c's balance-check parts (U2) |
+| `lane/dashboards` (S2500-S2999) | B-core and B-boards designed; Dashboards part 2 and Budgets designed (S1034) | S2500 (BC1, recipe format 3's checker, weight Security): fix round 3 at `ea855d6a` (owner: "Count limits (Rec.)"), its verifier round 4 and landing under way | BC2, BC5, then B-boards Part 1 (U4) |
+| `lane/investments` (S3000-S3499) | S3000 (D1, lots at a date, Full) landed; `next` merged (`d4acac7c`) | S3001 (D2, holdings reads; D2b is BL-3002) handed off (`ae6defda`, `fa86ad84`) | D3, U1 (read-only holdings); writes in breadth |
+| Platform | designed (S1036; `specs/platform-shell.md`) | none | U4: SPK (BL-1110), SH1b-1, SH1b-2, SH2, SH3, SH3w, after U1 (D10); HL1 (BL-1118) when a checkout is free |
+| Later lanes | the AI Assistant and Settings (`verticals/L-assistant.md`), Workspaces (`verticals/L-workspaces.md`), designed (S1026) | none | breadth (§5); the chat's route reserved in BL-1133 and BL-1043 (BL-1139, D9) |
+
+**Process now:** P2-P9 of the rewrite are BL-1022 to BL-1027; IMP-0146's text lands with P2 (D12). The orchestrator runs CI after each landing (IMP-0111); lanes merge `next` weekly (IMP-0135).
+
+**Next actions:**
+1. Finish what is in flight under its own rules: S1510's fix round 2, S2500's verifier round 4, S3001's verifier round, S1039's merge into `next`.
+2. `next`: P2 (BL-1022) by 2027-01-03; BL-1048, TS11, TS12 (U1).
+3. `lane/import`: merge `next`, then I6, I7, I8; the second implementer's checkout for EM1-EM3 and I9a (D3). `lane/accounts`: AC4b, UI1c.
+4. The owner: the macOS acceptance run; the docs skeleton review (BL-1124).
+
+**User docs per vertical** (owner, 2026-12-12; IMP-0122): the structure is designed (S1036, 2026-12-26; `specs/user-docs.md`); the skeleton slice (BL-1124) comes first; the vertical docs slices are BL-1061 (Activity, Undo, AI apps), EM16, BC22, BU7, AS16, WS11 and BL-1125 to BL-1129.
+
+**Pace gate:** re-project at U1, U2, U3 and U4 from the slices measured since G1 (ADR-0046 amendment of 2026-11-28), and at each lane's exit.
+
+### 1.1 History of this section
+**As written on 2026-12-18 (S1017)** (the heading then read: "1. Where we are (updated 2026-12-18, S1017: Phase S closed; G2's broad review triaged; the themes land first)"):
 
 The current state, per phase and lane. Its history, as §1 was written up to 2026-12-17, is §1.1 below. Only the integrator (`next`) edits this section (shared-layer §7.2).
 
@@ -41,7 +74,7 @@ The current state, per phase and lane. Its history, as §1 was written up to 202
 
 **Pace gate:** re-project at the first weekly lane merge after the retro tally (BL-1025) lands (Phase S's data is in its exit record), and again at lane A's A3.
 
-### 1.1 History of this section (as written up to 2026-12-17)
+**As written up to 2026-12-17:**
 (The heading then read: "1. Where we are (updated 2026-11-29, M1b closed; G1 passed; M2 under way)".)
 
 **Re-plan under way (owner, 2026-12-03; ADR-0072):** v0.4.0 is re-scoped to parity with v0.3. Review weight is set by kind of change, and verticals run in parallel lanes after a thin shared layer. The plan below stays as written until the new plan replaces it. No slice starts meanwhile; S0214 is parked.
@@ -226,8 +259,10 @@ Since S0150 (BL-0087) the product writes on Windows: the engine selects the Wind
 | M8 | Investments and prices | XL | Holdings, gains, prices, quick actions, booking methods, "compare with broker", one-upload sync | Promoted investment and price writes only |
 | M9 | Assistant | L | The AI assistant: analysis, rule and dashboard proposals, ledger proposals, reconcile from chat | Through promoted writes only |
 | M10 | Settings and completion | M | Every settings section, Report a problem | Yes, every write promoted |
-| M11 | Release hardening | L | An auto-updating release candidate on three OSes; the 4-week dogfood window | Yes, as your only finance app |
+| M11 | Release hardening | L | An auto-updating release candidate on three OSes, in your daily use (no dogfood window: ADR-0043 amendment of 2026-12-03) | Yes, as your only finance app |
 | M12 | Release | M | v0.4.0 is out; docs `v0.4` merged | — |
+
+**Usable points** (§5; ADR-0072 amendment of 2026-12-27): **U1** read-only on a copy; **U2** first writes on a copy, promoted; **U3** file import; **U4** the switch, v0.4 the book of record for the daily loop. They cut across M2-M10 above, which stay as the source of the capability rows and exits.
 
 **Rough size (ADR-0057):** about 180–270 slices for the rest of M0 through M12 (170–256 for M1–M12 alone; ADR-0057's table labels the total "M1–M12" but includes M0's remaining 12–16), very roughly 550–1,350 agent hours. An order of magnitude only; the G1 evidence pack replaces it with the pace measured through M1b.
 
@@ -236,7 +271,7 @@ Since S0150 (BL-0087) the product writes on Windows: the engine selects the Wind
 - **Platforms** (ADR-0007, ADR-0056): Apple-silicon macOS (macOS 14+, ad-hoc signed, not notarized), Windows 10/11 x64 (unsigned), Linux x64 (AppImage and .deb). Identifier `com.finzytrack.desktop`.
 - **Stack:** Vue 3 frontend (ADR-0053); a GPLv3 main sidecar that never imports Beancount, and a GPL-2.0-only ledger engine process that holds it (ADR-0054); Python 3.13 with Beancount 3.2.3 (ADR-0004, amended 2026-12-03, S0213), moving to Python 3.14 in the first slice after v0.4.0.
 - **Agents run locally; CI is deterministic only; direct commits on `next`** (ADR-0045).
-- **Shortest path to a releasable v0.4.0, not early visibility** (owner steering, review:27 "Owner steering" 1). A re-order that shows things earlier is welcome only if it costs no time.
+- **Usable core first, then breadth, then hardening** (owner, 2026-12-27; ADR-0072 amendment of 2026-12-27; it replaces review:27 "Owner steering" 1, "shortest path to a releasable v0.4.0, not early visibility"): the daily loop is built first to the accepted designs (U1-U4, §5), so the owner's daily use, which clears promotions in place of a dogfood window (ADR-0043 amendment of 2026-12-03), starts early. Write paths keep full rigour; a local input's resource bounds get one cap now and one red team per area at hardening (IMP-0146).
 
 ## 3. Rules every milestone inherits
 
@@ -254,7 +289,7 @@ Since S0150 (BL-0087) the product writes on Windows: the engine selects the Wind
 ### 3.2 Exit gates every milestone includes
 Not repeated per milestone (review:27 §0.5): every slice met the definition of done (PROCESS.md §3); the milestone's release-blocking capability rows are `built` (or `cut` with the absence verified; the rows for ADR-0043's four deferred capabilities are built if time allows and never hold a milestone exit), with tagged tests and a user-doc page; demo fragments for its rows; generated artifacts current; T1 and the full acceptance suite green in Chromium and WebKit, with no flow of this or an earlier milestone still `fixme`; a green manual full CI run (T1 and T2) at the milestone exit, including performance and memory against the baseline (ADR-0060); an **area review** by a fresh reviewer; the **UX red team** session on every vertical with UI; a **reflection cycle** with `IMPROVEMENTS.md` entries; the milestone's journal entry with owner time and process metrics; refresh the architecture explainer (link in `design/README.md`) from the current documents (IMP-0047). **From M2 on, a pace gate** (ADR-0046 amendment of 2026-11-28): the exit record states the milestone's slices and days against ADR-0057's estimate and the projection to v0.4.0 redone from the milestones since G1 only, and the owner chooses continue, adjust (scope, platforms, process) or stop.
 
-**Platforms (ADR-0061):** an exit needs **macOS green** (the T0 pre-push gate on the owner's Mac at the exit commit, pushed unmarked so the whole gate runs (no `Gate: mid-slice` trailer, S0141), and the acceptance suite run locally on macOS through the harness, recorded in the milestone's journal entry) and a green manual CI run, where a test that fails only on Linux or Windows, is not cheap to fix and is not a safety test is marked `fixme` due **the next milestone** with a backlog row citing ADR-0061 (safety, write-path, INV-26 and integrity-core tests are never deferred), so Linux and Windows are never more than one milestone behind (ADR-0061 amendment of 2026-11-14). From M1b on, every exit also needs the engine's write-contract tests green on a Windows runner and a Linux runner. The sessions on real Linux and Windows machines run in M11, before its dogfood window, or earlier when the owner has a machine.
+**Platforms (ADR-0061):** an exit needs **macOS green** (the T0 pre-push gate on the owner's Mac at the exit commit, pushed unmarked so the whole gate runs (no `Gate: mid-slice` trailer, S0141), and the acceptance suite run locally on macOS through the harness, recorded in the milestone's journal entry) and a green manual CI run, where a test that fails only on Linux or Windows, is not cheap to fix and is not a safety test is marked `fixme` due **the next milestone** with a backlog row citing ADR-0061 (safety, write-path, INV-26 and integrity-core tests are never deferred), so Linux and Windows are never more than one milestone behind (ADR-0061 amendment of 2026-11-14). From M1b on, every exit also needs the engine's write-contract tests green on a Windows runner and a Linux runner. The sessions on real Linux and Windows machines run in M11, before its release candidate, or earlier when the owner has a machine.
 
 **Run before declaring an exit:** `FT_MILESTONE_EXIT=<exit> python3 scripts/check_invariants.py` must pass: no invariant still pending and no backlog item (review finding or `BL-`) still open or in progress that is due by that exit (S0023). Since S0275 (IMP-0116) the exits are the plan's of §1: `S` (Phase S), a lane (`L-A`, `L-B`, `L-Accounts`, `L-Investments`, `L-Assistant`, `L-Settings`, `L-Workspaces`; a lane's exit also needs Phase S's items closed), `Platform`, and `v0.4` for the release (every item not due `post-v0.4`); the M0-M2 exits above were run with the old values. The plain pre-push run checks only the backlog's shape. The manual CI run does the same check when started with the `milestone_exit` input (S0031).
 
@@ -349,15 +384,41 @@ After M4's first replace, delete and multi-entry promotions: promoted mutators s
 - **Dogfood:** yes, with every mutator promoted. You may move your book of record to v0.4 if you choose; never both apps writing.
 
 ### M11: Release hardening (L)
-- **Built:** the updater statechart with a signed manifest (stable channel; beta deferred); `release.yml` for three OSes (ad-hoc signing on macOS, sidecar and engine signed too); the user-facing performance and accessibility enforcement (INV-20, INV-18); the whole-system review; the server-only Linux package for headless self-hosting (BL-0362; owner, 2026-12-01, S0201); the Linux and Windows sessions on real machines before the dogfood window (ADR-0061: installers, platform UX, hands-on testing; since its amendment of 2026-11-14 platform-only `fixme` rows are due the next milestone, not M11).
-- **Exit:** every acceptance flow green, none `fixme`, in both engines and on packaged builds; all four red teams once more; the spot audit with the seeded-defect catch rate. The dogfood window starts.
-- **Dogfood:** the release candidate is your only finance app for **4 weeks**, with one month-end reconciliation and one broker sync, zero reconciliation mismatches, and the ledger under git.
+- **Built:** the updater statechart with a signed manifest (stable channel; beta deferred); `release.yml` for three OSes (ad-hoc signing on macOS, sidecar and engine signed too); the user-facing performance and accessibility enforcement (INV-20, INV-18); the whole-system review; the server-only Linux package for headless self-hosting (BL-0362; owner, 2026-12-01, S0201); the Linux and Windows sessions on real machines before the release candidate (no dogfood window since ADR-0043's amendment of 2026-12-03) (ADR-0061: installers, platform UX, hands-on testing; since its amendment of 2026-11-14 platform-only `fixme` rows are due the next milestone, not M11).
+- **Exit:** every acceptance flow green, none `fixme`, in both engines and on packaged builds; all four red teams once more; the spot audit with the seeded-defect catch rate.
+- **Dogfood:** no window (ADR-0043 amendment of 2026-12-03): the owner's own daily use on his ledger, from the switch (U4, §5), clears the promotions; the release candidate replaces the switch build in that use.
 
 ### M12: Release (M)
-The release gate (ADR-0043): every release-blocking row built; every mutator promoted; the real-ledger write corpus on copies; the dogfood window passed; the upgrade matrix from v0.2.0–v0.2.2 (adoption twice and interrupted, old install byte-identical and still starting); packaged builds and the updater on three OSes; architecture checks with no exemptions; the mutation-score floor; complete release notes, including everything removed relative to v0.2.2; legal advice on the licence applied. Then `next` merges into `main`, tag `v0.4.0`, docs `v0.4` merges into docs `main`. If the dogfood window surfaces a write-path fix, the window restarts.
+The release gate (ADR-0043): every release-blocking row built; every mutator promoted; the real-ledger write corpus on copies; the owner's own daily use on his ledger in place of the dogfood window (ADR-0043 amendment of 2026-12-03); the upgrade matrix from v0.2.0–v0.2.2 (adoption twice and interrupted, old install byte-identical and still starting); packaged builds and the updater on three OSes; architecture checks with no exemptions; the mutation-score floor; complete release notes, including everything removed relative to v0.2.2; legal advice on the licence applied. Then `next` merges into `main`, tag `v0.4.0`, docs `v0.4` merges into docs `main`. (The dogfood window and its restart rule went with ADR-0043's amendment of 2026-12-03.)
 
 ## 5. Sequencing
 
+**Usable core first** (owner, 2026-12-27; ADR-0072 amendment of 2026-12-27; IMP-0146). Four usable points, then breadth, then hardening. The full order per lane, with weights, dependencies and estimates, is the queue of 2026-12-27 in `design/journal/S1040-usable-core-first.md` ("The queue"); its decisions D0-D12 are quoted in ADR-0072's amendment of 2026-12-27, and the dependency review's findings T1-T13 are listed in the same journal. Dependencies are the designs' own (A-transactions B.2.9, A-import B.7, A-email-import B.9 (on `lane/import`), A-accounts B.10, B-core B.15, B-boards B.9, platform-shell §7, L-assistant B.10, L-workspaces B.7, I-investments B.10). A design slice split to fit the cut is marked **split**; its later part keeps the design's full content, and its brief names the split.
+
+| Point | The owner can then | Slices (lane) |
+|---|---|---|
+| U1 | open a copy of his ledger with the dev launcher (`scripts/dev_launch.py`) and browse accounts and transactions, read-only, with exact totals | built: S-L, Accounts UI1a and UI1b, Activity; then Θ4 F3 (BL-1048), TS11, TS12 (`next`). The Transactions page comes before the desktop app (D10) |
+| U2 | edit, delete and add transactions by hand (cost and price included, D7) and add or change balance checks, first on a test copy, then promoted on his copy (R2a) | `is_ai_caller` (BL-1138, T11), Θ4 F1 (BL-1046), TS14-TS17, Θ3 W1 and W3 (BL-1041, BL-1043), TS18, LP1 after TS18 (BL-0662, T7), Θ5 T2 (BL-1050), TS5, TS19, TS20, BL-1013, BL-0621, the trail read port's design pass (BL-1136, T4), the preview-time size refusal (BL-1137, T6), TS23a with the part gate (BL-1135, T1; **split** of TS23, D2) (`next`); AC4b (BL-2001), UI1c, UI2b's and UI2c's balance-check parts (**split**; the review says it cannot list a balance check until AC8, D6) (`lane/accounts`) |
+| U3 | import a CSV, XLS or OFX statement end to end, duplicates found, categories suggested, saved and undone | I5 (S1510), I6, I7, I8 (BL-1146), I9a whole (D8), I9, I11, I10, I10b, then `import.commit` promoted (`lane/import`); TS37, TS21 (`next`) |
+| U4 | **the switch** (D0): v0.4 (the desktop app) becomes his book of record for the daily loop: email import, hand edits, balance checks with one account read like a statement (D4), the Year and Month dashboards, accounts opened and closed | SPK, SH1b-1, SH1b-2, BL-1133, SH2, SH3 (with BL-0355), SH3w, BL-1134 (the one config write path, several files in one plan; T3), BL-1042, TS33, TS34 (BL-1141), BL-0638 A-1, BL-0631 (`next` and side checkouts); I12 (Import's rules on BL-1134's path; T3), I13's backend half (**split**), I4c, EM1-EM4, EM6, AI0b, EM9, EM12 (`lane/import`, with a second implementer for EM1-EM3 and I9a, BL-1140, D3); AC2a, AC3, UI2a, UI2d, UI2b's Close and Reopen (`lane/accounts`); B-boards Part 1 with B-core's part (`lane/dashboards`) |
+| Breadth | Reconcile first (D4); the Assistant's chat (its route reserved, BL-1139, D9); Workspaces; Dashboards part 2 and Budgets; the rest of Investments; Settings; the rest of Transactions (TS7, TS22, details, receipts and attach); EM5 (an email and a statement line for one purchase stay a possible duplicate until then, D5), EM10, the email rule editor; rename, merge and delete of accounts | by their designs' order |
+| Hardening | each area's security red team on resource bounds (BL-1145); every cap row revisited (BL-1143, BL-1144, BL-2004; I4c replaces `lane/import`'s BL-1528 at U4); TS9 and TS10 (records of any size, BL-1142, D1), then TS23b and AC8, AC8b (D6), which wait for them; the scale tests (TS38, I17, SC1, BC21); P6 (TS13); HL3, installers, the status checks, OFF | `platform-shell.md` §7 step 9 and the cap rows |
+
+**At the switch** (§1.1's "Real ledger until the switch", unchanged in substance, earlier in time): the v0.4 workspace becomes the live ledger, the guards and INV-24 extend to its folder with the owner's approval, R5 holds (v0.3 never writes it). What the switch build does not yet do waits, or is done by an AI app through promoted operations, or by editing the ledger's text. Until the release, v0.4 is the owner's alone (D11; asked again at U4).
+
+**Can run alongside:** each lane in its checkout, one writer each; `lane/import`'s second implementer in its own checkout, merged into `lane/import` (D3); `next`'s Light slices in side checkouts landed by `git merge --ff-only` (shared-layer §7.2 orders the shared versioned records: mirror DDL, engine protocol, trail format).
+
+**Cannot run alongside:**
+- no write capability unpromoted on a real ledger (R2); a promotion covers a plan's parts, not only its mutator (T1, BL-1135);
+- a theme row before the slice it names (G2 broad review, the owner's option B);
+- Investments' M1-M4 after lane B's BC13 (M1 after BC11 too), each atom built by the slice I-investments B.2a names (ADR-0077 (4)); Investments' reconcile after Import's matcher; the assistant's ledger proposals after the mutators they call are promoted;
+- Import's I10 before Transactions' TS15, TS17, TS18 and TS37 (B-J22); Import's I8 and I10b do not wait for TS9 and TS10, since the 32 MiB trail record stays the cap until hardening (D1; BL-1137's refusal at preview);
+- **the core's trail-format order** (T2): TS5 (the format-2 record's metadata, cost and price fields) → I8 (`review_reasons`, the counts) → BL-1134 with I12 (`target: config`), each new field's shape fixed when it lands, so TS9 and TS10 change only how a record is framed in parts; the numbers' owner is the integrator (shared-layer §7.2: a lane slice that changes the trail format is a shared slice for that part and takes the next number when it lands on `next`), so `lane/import` lands on `next` after I8 and before BL-1134;
+- **the core's engine-protocol order** (T9): TS5 → I7 (`import.commit`) → BL-1013 if its answer changes, the integrator confirming each against §7.2 as it lands;
+- new core code reads the trail only through `app.changes` operations or `app.workspaces` helpers, never `PendingRecord.entries` or `.files` directly (T4, BL-1136);
+- these orders: BL-0631 before BC6c; BL-0638 A-1 before BC12a; BL-1133 before SH2 (its quit is the window's operation); BL-1134 before I12.
+
+### 5.1 The sequencing as written before 2026-12-27 (history)
 **Critical path:** M0 → M1a → {M1b → G1, M2} → M3 → M4 → G2 → M5 → M6 → M7 → M8 → M9 → M10 → M11 (dogfood window) → M12. The write path dominates: every write vertical waits for its promotions. Clearance runs once per kind of edit (four kinds), so its waiting periods start as soon as the first mutator of a kind exists and overlap the next milestone's build.
 
 **Can run alongside:**
