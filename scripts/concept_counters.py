@@ -317,6 +317,18 @@ REVIEWED: dict[Site, str] = {
         "totals (S0231) and the Activity list's net effect (S0251); `PERIOD_KINDS` the two the Accounts tree totals "
         "over a period (S0324); the kind itself is the mirror's `account_kind`, never derived from a root here"
     ),
+    Site(
+        "app.importing.email.core.html_text",
+        "_hides",
+        "account-grammar",
+        "an account name taken apart by hand (.partition)",
+    ): "splits an inline CSS declaration (`display: none`) at its colon (S1512), not an account name",
+    Site(
+        "app.importing.email.core.keys",
+        "_split",
+        "account-grammar",
+        "an account name taken apart by hand (.partition)",
+    ): "splits an email header field (`Message-ID: <...>`) at its colon, RFC 5322 (S1512), not an account name",
 }
 """(module, function, concept, shape) -> why the shape there is not a second implementation."""
 
