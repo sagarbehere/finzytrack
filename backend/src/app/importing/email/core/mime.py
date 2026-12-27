@@ -115,9 +115,6 @@ class _Refused(Exception):
         self.why = why
 
 
-_MISSING = object()
-
-
 def _ascii_param(value: object, why: Why) -> str:
     """A parameter's value as its text: an RFC 2231 value's text part (never decoded through the codec it names);
     one that is not ASCII is refused with `why` (charset names, boundaries and Content-IDs are ASCII)."""
@@ -136,8 +133,8 @@ class _Message(Message):
     def get_boundary[T](self, failobj: T) -> str | T: ...
     @override
     def get_boundary(self, failobj: object = None) -> object:
-        value: object = self.get_param("boundary", _MISSING)
-        if value is _MISSING:
+        value: object = self.get_param("boundary")
+        if value is None:
             return failobj
         if isinstance(value, tuple):
             raise _Refused(Why.MALFORMED)  # a boundary in RFC 2231 form: no mailer writes one
