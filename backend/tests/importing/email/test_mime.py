@@ -14,7 +14,16 @@ import threading
 import pytest
 
 from app.domain.text import UntrustedText
-from app.importing.email.core.mime import MAX_EMAIL_BYTES, MAX_PARTS, EmailDoc, Unreadable, Why, read_email
+from app.importing.email.core.html_text import DIRECTION_CONTROLS
+from app.importing.email.core.mime import (
+    MAX_EMAIL_BYTES,
+    MAX_PARTS,
+    EmailDoc,
+    Unreadable,
+    Why,
+    near_digits,
+    read_email,
+)
 from tests.importing.email.messages import (
     ALERT_HTML_TEXT,
     ALERT_TEXT,
@@ -322,6 +331,22 @@ def test_an_rfc2231_parameter_is_never_decoded_through_its_codec(ctype: bytes, r
     assert why(data) is reason
 
 
+@pytest.mark.parametrize(
+    "charset",
+    [
+        pytest.param(b"a\x00''b", id="nul-in-the-name"),
+        pytest.param(b"unicode_escape''b", id="an-escape-codec"),
+        pytest.param(b"rot13''b", id="not-a-text-codec"),
+    ],
+)
+def test_a_part_of_8bit_bytes_naming_an_rfc2231_charset_is_answered(charset: bytes) -> None:
+    """The fix round 3 fuzz (a seed of `test_a_fuzzed_message_never_raises`): the walk over the parts asked a part
+    that is no multipart for its payload undecoded, and the stdlib decoded its 8-bit bytes with the charset the part
+    names, raising `ValueError` out of `read_email` on a NUL (RT F5's path, through another call)."""
+    data = b"Content-Type: text/plain; charset*=" + charset + b"\r\n\r\nINR \xff 1.00"
+    assert why(data) in {Why.UNKNOWN_CHARSET, Why.UNDECODABLE}
+
+
 def test_an_rfc2231_charset_that_is_ascii_is_read() -> None:
     """Must not pass: a charset written in RFC 2231 form is its name (the codec the form names is not asked)."""
     data = message(
@@ -526,54 +551,110 @@ def test_a_visible_sender_address_is_given_as_written(written: str, address: str
     assert doc(message([(b"From", written.encode())], b"x")).sender == UntrustedText(address)
 
 
-@pytest.mark.parametrize("control", list("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"))
-def test_a_direction_control_in_the_text_refuses_the_email(control: str) -> None:
-    """RT F7b and the owner's Q2 (fix round 2, "Allow the 3 marks (Rec.)"): the nine embeddings, overrides and
-    isolates change what a reader sees (`Rs \u202e05.21` shows as `Rs 12.50`); the email is not read."""
+# --- direction controls: flagged, never refused (the owner's "Flag, don't refuse", fix round 3) -----------------------
+
+
+@pytest.mark.parametrize("control", list(DIRECTION_CONTROLS))
+def test_no_direction_control_refuses_an_email(control: str) -> None:
+    """The owner (2026-12-27): "I don't want Finzytrack to be capable of parsing only English language emails", A
+    "Flag, don't refuse": each of the twelve is read, flagged next to an amount, and removed from the text."""
     body = f"Debited Rs {control}05.21 from your a/c".encode()
-    assert why(message(alert_headers((b"Content-Type", b"text/plain; charset=utf-8")), body)) is Why.DIRECTION_CONTROLS
+    got = doc(message(alert_headers((b"Content-Type", b"text/plain; charset=utf-8")), body))
+    assert got.text == UntrustedText("Debited Rs 05.21 from your a/c")
+    assert got.direction_near_digits
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        pytest.param("<p>Amount &rlm;500 - 12000 avl bal</p>", id="rlm-swaps-two-numbers"),
+        pytest.param("<p>Rs 12&rlm;.50</p>", id="rlm-moves-the-point"),
+        pytest.param("<p>Amount &#x61c;500 - 12000 avl bal</p>", id="alm-swaps-two-numbers"),
+        pytest.param("<p>Rs &#8238;05.21&#8236;</p>", id="override"),
+    ],
+)
+def test_the_verifiers_reordering_marks_are_flagged(html: str) -> None:
+    """V3-4 (Chromium shows "Amount 12000 - 500" and "Rs 1250."): read, flagged, the marks removed."""
+    got = doc(message(alert_headers((b"Content-Type", b"text/html; charset=utf-8")), html.encode()))
+    assert got.direction_near_digits
+    assert not any(c in got.text.text for c in DIRECTION_CONTROLS)
 
 
 @pytest.mark.parametrize(
     "data",
     [
-        pytest.param(message(alert_headers((b"Content-Type", b"text/html")), b"Rs &#8238;05.21"), id="html-entity"),
         pytest.param(message([(b"Subject", "Rs \u202e05.21".encode())], b"x"), id="subject"),
-        pytest.param(message([(b"Subject", b"=?utf-8?q?Rs_=E2=80=AE05.21?=")], b"x"), id="encoded-subject"),
-        pytest.param(message([(b"From", "Bank\u202e <a@example.test>".encode())], b"x"), id="sender-name"),
-        pytest.param(message([(b"Date", "Sun, 13 Dec 2026 \u202e".encode())], b"x"), id="date"),
-        pytest.param(message([(b"Message-ID", "<m1\u202e@example.test>".encode())], b"x"), id="message-id"),
+        pytest.param(message([(b"Subject", b"=?utf-8?q?Rs_=E2=80=8F12?=")], b"x"), id="encoded-subject"),
+        pytest.param(message([(b"From", "Bank 24\u200f <a@example.test>".encode())], b"x"), id="sender-name"),
+        pytest.param(message(alert_headers((b"Content-Type", b"text/html")), b"Rs &#8207;1"), id="html-entity"),
     ],
 )
-def test_a_direction_control_in_any_text_read_refuses_the_email(data: bytes) -> None:
-    assert why(data) is Why.DIRECTION_CONTROLS
-
-
-@pytest.mark.parametrize("mark", ["\u200e", "\u200f", "\u061c"])
-def test_a_direction_mark_is_read_and_removed(mark: str) -> None:
-    """Q2: LRM, RLM and ALM never reverse digits where no right-to-left letter is near (templates use `&lrm;`): read,
-    and removed from every text."""
-    data = message(
-        [(b"From", f"Bank{mark} <a@example.test>".encode()), (b"Subject", f"Rs.{mark} 1".encode())],
-        f"Debited Rs.{mark} 500.00{mark}".encode(),
-    )
+def test_a_direction_control_next_to_a_digit_in_any_text_rules_read_is_flagged(data: bytes) -> None:
     got = doc(data)
-    assert got.text == UntrustedText("Debited Rs. 500.00")
-    assert got.subject == UntrustedText("Rs. 1")
-    assert got.sender_name == UntrustedText("Bank")
+    assert got.direction_near_digits
+    texts = (got.subject.text, got.sender_name.text, got.text.text)
+    assert not any(c in t for t in texts for c in DIRECTION_CONTROLS)
 
 
-@pytest.mark.parametrize("mark", ["\u200e", "\u200f", "\u061c"])
-def test_a_direction_mark_beside_right_to_left_letters_refuses(mark: str) -> None:
-    """Q2: with right-to-left letters in the email, a mark can reorder numbers (`Rs 100 \u200f 50`), so it refuses."""
-    data = message([(b"Subject", "\u05d0".encode())], f"Debited Rs 100{mark} 50".encode())
-    assert why(data) is Why.DIRECTION_CONTROLS
+def test_a_direction_control_in_the_date_or_message_id_is_removed_not_flagged() -> None:
+    """A client shows the date it parses, never the Date header as written; the Message-ID is never shown."""
+    head = [(b"Date", "Sun, 13 Dec 2026 \u202e".encode()), (b"Message-ID", "<m1\u202e@x.test>".encode())]
+    got = doc(message(head, b"x"))
+    assert got.date == UntrustedText("Sun, 13 Dec 2026")
+    assert got.message_id == UntrustedText("<m1@x.test>")
+    assert not got.direction_near_digits
 
 
-def test_right_to_left_letters_alone_are_read() -> None:
-    """Q2 refuses marks only; right-to-left letters alone are read (stated limit V2-7: they can reorder the numbers
-    beside them in a client)."""
-    assert doc(message([], "Debited Rs 100 \u05d0 50".encode())).text == UntrustedText("Debited Rs 100 \u05d0 50")
+_AMOUNT = "\u0627\u0644\u0645\u0628\u0644\u063a"
+"""Arabic "the amount"."""
+_RIYAL = "\u0631\u064a\u0627\u0644"
+_SUM = "\u05e1\u05db\u05d5\u05dd"
+"""Hebrew "sum"."""
+
+
+@pytest.mark.parametrize(
+    ("text", "flagged"),
+    [
+        pytest.param("Debited Rs \u200e500.00", True, id="lrm-before-digits"),
+        pytest.param("Debited Rs 500.00\u200f", True, id="rlm-after-digits"),
+        pytest.param("Debited Rs 500.00 \u061c, thanks", True, id="alm-after-a-space-and-a-comma"),
+        pytest.param("Rs 1\u200f2", True, id="between-digits"),
+        pytest.param("\u202eRs 05.21", True, id="override-reaches-past-letters"),
+        pytest.param("\u2067Rs\u2069 is debited 500", True, id="isolate-reaches-to-the-line-end"),
+        pytest.param("\u200fDear customer, Rs 500 debited", False, id="mark-then-letters"),
+        pytest.param("Rs 500 debited \u200e", False, id="letters-then-mark"),
+        pytest.param("Rs 500 debited \u202e(card)", False, id="override-after-the-digits-and-letters"),
+        pytest.param("Dear \u200ecustomer\n500 debited", False, id="another-line"),
+        pytest.param("\u202e\n500", False, id="override-alone-on-its-line"),
+        pytest.param("Rs 500 debited", False, id="no-control"),
+        pytest.param(f"{_AMOUNT} \u200f500 {_RIYAL}", True, id="arabic-western-digits"),
+        pytest.param(f"{_AMOUNT} \u0665\u0660\u0660\u200f {_RIYAL}", True, id="arabic-indic-digits"),
+        pytest.param(f"{_AMOUNT} \u06f5\u06f0\u06f0\u061c", True, id="extended-arabic-indic-digits"),
+        pytest.param(f"\u200f{_AMOUNT} \u0665\u0660\u0660 {_RIYAL}", False, id="arabic-mark-then-letters"),
+        pytest.param(f"{_AMOUNT} \u0665\u0660\u0660 {_RIYAL}\u061c", False, id="arabic-letters-then-mark"),
+        pytest.param(f"\u200f{_SUM}: 500 \u20aa", False, id="hebrew-mark-at-the-line-start"),
+        pytest.param(f"{_SUM}: \u200e500 \u20aa", True, id="hebrew-lrm-before-digits"),
+        pytest.param(f"{_SUM} 500 \u05e9\u05f4\u05d7", False, id="hebrew-without-a-control"),
+        pytest.param("Rs \u0966\u0967\u200e", True, id="devanagari-digits"),
+    ],
+)
+def test_next_to_a_digit_means_no_letter_between(text: str, flagged: bool) -> None:
+    """The flag's meaning (B.6): a digit of any script on the control's line with no letter between them, either side;
+    an embedding, override or isolate reaches every digit after it on the line."""
+    assert near_digits(text) is flagged
+
+
+def test_right_to_left_letters_alone_are_read_and_not_flagged() -> None:
+    """Stated limit (V2-7): right-to-left letters alone are read; a client may show the numbers beside them in another
+    order (a minus sign on the other side), and that is not flagged."""
+    got = doc(message([], "Debited Rs 100 \u05d0 50".encode()))
+    assert got.text == UntrustedText("Debited Rs 100 \u05d0 50")
+    assert not got.direction_near_digits
+
+
+def test_an_email_without_controls_is_not_flagged() -> None:
+    """Must not pass."""
+    assert not doc(alert_alternative()).direction_near_digits
 
 
 def test_only_marks_is_no_text() -> None:
@@ -581,9 +662,11 @@ def test_only_marks_is_no_text() -> None:
 
 
 def test_a_direction_control_in_hidden_text_is_not_read() -> None:
-    """Must not pass: a direction control inside a hidden element is not in the text, so the email is read."""
+    """Must not pass: a direction control inside a hidden element is not in the text, so nothing is flagged."""
     html = b'<span style="display:none">&#8238;</span>INR 1.00'
-    assert doc(message(alert_headers((b"Content-Type", b"text/html")), html)).text == UntrustedText("INR 1.00")
+    got = doc(message(alert_headers((b"Content-Type", b"text/html")), html))
+    assert got.text == UntrustedText("INR 1.00")
+    assert not got.direction_near_digits
 
 
 def test_an_empty_date_or_message_id_is_none() -> None:
@@ -679,12 +762,10 @@ def test_no_reason_quotes_the_email() -> None:
         "only_attachment",
         "unknown_charset",
         "undecodable",
-        "unsupported_markup",
-        "direction_controls",
     }
 
 
-# --- fix round 2: markup outside the lists, parts named twice, alternatives of attachments ---------------------------
+# --- markup, header blocks, parts named twice, alternatives of attachments ---------------------------
 
 
 @pytest.mark.parametrize(
@@ -698,9 +779,39 @@ def test_no_reason_quotes_the_email() -> None:
         pytest.param(b"<p>INR 1.00 debited</p><div popover>INR 99,999.00 credited</div>", id="popover"),
     ],
 )
-def test_markup_off_the_list_refuses_the_email(html: bytes) -> None:
-    """V2-1, V2-2, V2-3 (the verifier's cases), by the owner's Q1: `unsupported_markup`, listed for review."""
-    assert why(message(alert_headers((b"Content-Type", b"text/html; charset=utf-8")), html)) is Why.UNSUPPORTED_MARKUP
+def test_no_markup_refuses_the_email(html: bytes) -> None:
+    """The owner's Q4 (fix round 3, "Simplify: best effort (Rec.)"): never refused for its markup; the text read,
+    decoys and all, is what Show email shows (Q5)."""
+    got = doc(message(alert_headers((b"Content-Type", b"text/html; charset=utf-8")), html))
+    assert "05.21" in got.text.text or "99,999.00" in got.text.text
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(b"Content-Type : text/html", id="space-before-the-colon"),
+        pytest.param(b"Content-Type\t: text/html", id="tab-before-the-colon"),
+        pytest.param(b"not a header", id="a-line-that-is-no-header"),
+    ],
+)
+def test_a_header_block_with_a_line_that_is_no_header_is_malformed(line: bytes) -> None:
+    """V3-5: the parser would end the header block at such a line and read the rest, markup and all, as plain text
+    (RFC 5322's obsolete `name WSP ":"` included): which header a client takes is not known (refuse first)."""
+    body = b"<p hidden>Rs 999</p><p>Rs 10</p>"
+    data = b"From: Bank <alerts@example.test>\r\nSubject: Alert\r\n" + line + b"\r\n\r\n" + body
+    assert why(data) is Why.MALFORMED
+
+
+def test_a_nested_part_with_a_line_that_is_no_header_is_malformed() -> None:
+    inner = b"Content-Type : text/html\r\n\r\n<p hidden>Rs 999</p>"
+    assert why(with_entity(alert_headers(), multipart(b"mixed", part(b"text/plain", PLAIN), inner))) is Why.MALFORMED
+
+
+def test_a_header_block_that_ends_with_its_empty_line_is_read() -> None:
+    """Must not pass: the usual header block, and folded header lines, are header lines."""
+    head = b"From: Bank <alerts@example.test>\r\nSubject: Alert\r\n on two lines\r\nContent-Type: text/html\r\n"
+    data = head + b"\r\n<p>Rs 10</p>"
+    assert doc(data).text == UntrustedText("Rs 10")
 
 
 @pytest.mark.parametrize(

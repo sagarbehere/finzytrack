@@ -5,7 +5,7 @@ this file's.
 `V03` is what v0.3's own `html_to_text` gave (`backend/app/email_import/html_extractor.py`, legacy HEAD 0b2f855d, read
 with `git show`), run under CPython 3.13 with v0.3's pinned BeautifulSoup 4.14.3 and soupsieve 2.8.3 in a scratch
 environment, on the inputs below (S1512, 2026-12-27; the cells of "lines" and "source-lines" put in a table in fix round
-2, where a cell outside a table refuses, and v0.3 run again on them: the same text).
+2, and v0.3 run again on them: the same text).
 
 v0.4 gives v0.3's text wherever v0.3 showed what the email shows. Every other case is a listed difference with the
 spec line behind it:

@@ -122,7 +122,10 @@ SHAPES: dict[str, Callable[[int], bytes]] = {
     "html-style-sheet": lambda n: html(1, b"<style>") + b".a{color:red;padding:0}" * n + b"</style>x",
     "html-inline-styles": lambda n: html(n, b"<b style=color:#333>a</b>"),
     "html-table-rows": lambda n: html(1, b"<table>") + b"<tr><td>a</td></tr>" * n + b"</table>",
-    "html-refused-late": lambda n: html(n, b"<p>a</p>") + b"<bdo>x</bdo>",
+    "html-unknown-element-late": lambda n: html(n, b"<p>a</p>") + b"<bdo>x</bdo>",
+    "direction-controls": lambda n: message(
+        [(b"Content-Type", b"text/plain; charset=utf-8")], "\u200fab ".encode() * n
+    ),
     "split-words": lambda n: message([(b"From", b"a@example.test"), (b"Subject", b"=?utf-8?b?4oK5?= " * n)], b"x"),
 }
 """Each shape at its size `n` (repeated units, under the cap at four times the size)."""
@@ -204,10 +207,10 @@ def test_a_fuzzed_message_never_raises(data: st.DataObject) -> None:
 @settings(max_examples=200, deadline=None)
 @given(st.text(alphabet=st.sampled_from(list("<>/=\"' &;#!?-abdivhspty:0\n\u00a0\u200b")), max_size=300))
 def test_any_html_is_read_as_text(text: str) -> None:
-    """The HTML walk's property: any text is read or refused (None), never raised; a text read has no empty first or
-    last line."""
+    """The HTML walk's property: any text is read, never refused or raised (the owner's Q4 of fix round 3); the text
+    has no empty first or last line."""
     out = html_to_text(text)
-    assert out is None or out == out.strip()
+    assert out == out.strip()
 
 
 # --- linear time (Light row, IMP-0146) -------------------------------------------------------------------------------

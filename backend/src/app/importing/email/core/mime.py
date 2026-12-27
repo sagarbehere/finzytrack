@@ -19,7 +19,9 @@ decode it with any codec, raising or warning with the email's bytes). The four h
 module: unfolded, raw bytes as UTF-8 (RFC 6532) or `undecodable`, RFC 2047 encoded words (Q and B; adjacent words of
 one charset decoded together, so a character split between them reads) in a charset of `charsets` or
 `unknown_charset`, then `plain_text`'s clean-up on one line. A part that names its `Content-Type`,
-`Content-Disposition` or `Content-Transfer-Encoding` twice is `malformed` (which one a client takes is not known).
+`Content-Disposition` or `Content-Transfer-Encoding` twice is `malformed` (which one a client takes is not known), and
+so is a part whose header block has a line that is not a header (such as `Content-Type : text/html`, a space before
+the colon: the parser would end the header block there and read the rest, markup and all, as plain text).
 
 **The body** is the text a mail client shows (B.6, Q7; RFC 2046, RFC 2183, RFC 2387), found by a flat walk:
 - never read: a `message/*` part (an attached email), a part whose `Content-Disposition` is not `inline` (an
@@ -30,7 +32,7 @@ one charset decoded together, so a character split between them reads) in a char
 - `multipart/related`: its root (the part `start` names, else the first);
 - every other multipart (`mixed` and the subtypes this reader does not know, RFC 2046): each inline text part in
   order, their texts one after the other with an empty line between, as a client shows them;
-- an HTML part goes through `html_to_text` (markup outside its lists is `unsupported_markup`), a plain one through
+- an HTML part goes through `html_to_text` (best effort, never refused for its markup), a plain one through
   `plain_text` (with `format=flowed` undone first, RFC 3676, `delsp` honoured); `from_html` says a part read was HTML.
 With nothing to read, the reason says why: `only_attached_email` when the email holds an attached email, else
 `only_attachment` when it holds an attachment, else `no_text`; an empty text is `no_text` too (F-E17).
@@ -43,12 +45,17 @@ that do not decode are `undecodable`. No charset (or an empty one) and the ASCII
 from the standard's windows-1252 that changes no ASCII character, so no digit. A transfer encoding is undone as the
 stdlib does it (lenient on damaged base64: stated limit).
 
-**Direction controls** (the owner's Q2 of fix round 2, "Allow the 3 marks (Rec.)"): an embedding, override or isolate
-(nine of `DIRECTION_CONTROLS`) in any text read makes the email `direction_controls`: they change the order a reader
-sees (`Rs \\u202e05.21` shows as `Rs 12.50`); the three marks (ALM, LRM, RLM) do too where the email has right-to-left
-letters, and are otherwise removed from every text (templates write `&lrm;`; a mark reverses no digit among
-left-to-right letters). Stated limit (V2-7): right-to-left letters alone are read, though a client may show the numbers
-beside them in another order.
+**Direction controls** (the owner, 2026-12-27, S1512 fix round 3: "Yes, A", "Flag, don't refuse"): every language and
+every one of the twelve `DIRECTION_CONTROLS` is read; none refuses an email. A direction control can make a client show
+digits in another order than they are written (`Rs \\u202e05.21` shows as `Rs 12.50`; `Rs 12\\u200f.50` as
+`Rs 1250.`), so `EmailDoc.direction_near_digits` says one stood next to a digit in the sender's name, the subject or
+the text (`near_digits`): a digit of any script on its line with no letter between them, on either side, and for the
+nine that embed, override or isolate (whose reach runs to the end of the line) any digit after it on the line. EM2 and
+EM4 turn it into the line's review flag ("This email may display the amount differently; check it with Show email",
+BL-1544). Then the controls are removed from every text, so the rules, the AI and Show email read one text: the
+characters in the order they are written, never reordered by the window's own display of the controls. Stated limit:
+right-to-left letters alone are read and not flagged, though a client may show the numbers beside them in another
+order (a minus sign on the other side).
 
 **The sender** is the one address of the one `From` field, as written: with two fields, two addresses or none, or an
 address that is not written whole in the field (folded or split), holds no single `@`, or holds a space, a control or
@@ -62,7 +69,7 @@ import binascii
 import re
 import unicodedata
 from dataclasses import dataclass
-from email import policy
+from email import errors, policy
 from email.feedparser import BytesFeedParser
 from email.message import Message
 from email.utils import getaddresses, unquote
@@ -73,7 +80,7 @@ from app.domain.text import UntrustedText
 from app.importing.email.core.charsets import codec_of
 from app.importing.email.core.html_text import DIRECTION_CONTROLS, INVISIBLE, html_to_text, plain_text
 
-__all__ = ["MAX_EMAIL_BYTES", "MAX_PARTS", "EmailDoc", "Unreadable", "Why", "read_email"]
+__all__ = ["MAX_EMAIL_BYTES", "MAX_PARTS", "EmailDoc", "Unreadable", "Why", "near_digits", "read_email"]
 
 MAX_EMAIL_BYTES = 2 * 1024 * 1024
 """The size cap (IMP-0146): the bytes of one email handed to the reader."""
@@ -92,8 +99,6 @@ class Why(StrEnum):
     ONLY_ATTACHMENT = "only_attachment"
     UNKNOWN_CHARSET = "unknown_charset"
     UNDECODABLE = "undecodable"
-    DIRECTION_CONTROLS = "direction_controls"
-    UNSUPPORTED_MARKUP = "unsupported_markup"
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +109,9 @@ class Unreadable:
 @dataclass(frozen=True, slots=True)
 class EmailDoc:
     """One email as read. `sender` is its one address (None without exactly one); `date` and `message_id` are the
-    headers as written (None when missing); `text` is its own text; `from_html` says a part read was HTML."""
+    headers as written (None when missing); `text` is its own text; `from_html` says a part read was HTML;
+    `direction_near_digits` says a direction control stood next to a digit (the module's docstring), so the email may
+    show an amount in another order than its text reads."""
 
     sender: UntrustedText | None
     sender_name: UntrustedText
@@ -113,6 +120,7 @@ class EmailDoc:
     message_id: UntrustedText | None
     text: UntrustedText
     from_html: bool
+    direction_near_digits: bool
 
 
 class _Refused(Exception):
@@ -174,11 +182,11 @@ _ASCII = frozenset({"us-ascii", "ascii", "ansi_x3.4-1968"})
 """ASCII's labels, read as UTF-8 (its superset; S1512 D6), where the WHATWG standard reads windows-1252: the two differ
 only on bytes that are no ASCII character, so never on a digit."""
 _BOMS = ((b"\xef\xbb\xbf", "utf_8"), (b"\xff\xfe", "utf_16_le"), (b"\xfe\xff", "utf_16_be"))
-_MARKS = "\u061c\u200e\u200f"
-"""The three direction marks (ALM, LRM, RLM): read, and removed, unless the email has right-to-left letters."""
-_REORDERING = re.compile("[" + "".join(c for c in DIRECTION_CONTROLS if c not in _MARKS) + "]")
-"""The nine embeddings, overrides and isolates, which reverse or embed text: always refused."""
-_MARK = re.compile("[" + _MARKS + "]")
+_REACHING = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+"""The nine embeddings, overrides and isolates (and their ends): their reach runs to the end of the line."""
+_CONTROL = re.compile("[" + DIRECTION_CONTROLS + "]")
+_STRONG = frozenset({"L", "R", "AL"})
+"""The bidirectional classes of letters, which end a mark's reach over the digits beside it."""
 
 
 def _decode(data: bytes, charset: str | None) -> str:
@@ -305,6 +313,10 @@ def _first(found: dict[str, list[str]], name: str) -> UntrustedText | None:
 
 
 def _children(part: Message) -> list[Message]:
+    """A multipart's parts. A part that is not one is never asked for its payload undecoded: the stdlib then decodes
+    8-bit bytes with the charset the part names, through any codec, raising on a NUL in an RFC 2231 name."""
+    if not part.is_multipart():
+        return []
     payload: object = part.get_payload()
     if not isinstance(payload, list):
         return []
@@ -357,13 +369,16 @@ def _root(part: Message, children: list[Message]) -> Message | None:
 _SINGLE = ("content-type", "content-disposition", "content-transfer-encoding")
 
 
-def _each_part_single(message: Message) -> None:
-    """Every part names its type, disposition and transfer encoding at most once: with two, which one a client takes
-    is not known here (`malformed`, refuse first)."""
+def _each_part_sound(message: Message) -> None:
+    """Every part names its type, disposition and transfer encoding at most once, and its header block holds only
+    header lines: else which header a client takes, or where its body starts, is not known here (`malformed`, refuse
+    first)."""
     stack = [message]
     while stack:
         part = stack.pop()
-        if any(len(part.get_all(name) or []) > 1 for name in _SINGLE):
+        if any(len(part.get_all(name) or []) > 1 for name in _SINGLE) or any(
+            isinstance(defect, errors.MissingHeaderBodySeparatorDefect) for defect in part.defects
+        ):
             raise _Refused(Why.MALFORMED)
         stack.extend(_children(part))
 
@@ -451,10 +466,7 @@ def _body_text(payload: bytes, charset: str | None) -> str:
 def _text(part: Message) -> str:
     text = _body_text(_payload(part), _charset(part))
     if part.get_content_type() == "text/html":
-        shown = html_to_text(text)
-        if shown is None:
-            raise _Refused(Why.UNSUPPORTED_MARKUP)
-        return shown
+        return html_to_text(text)
     if _flag(part, "format") == "flowed":
         text = _unflow(text.replace("\r\n", "\n"), _flag(part, "delsp") == "yes")
     return plain_text(text)
@@ -469,56 +481,57 @@ def read_email(data: bytes) -> EmailDoc | Unreadable:
         found = _headers(message)
         sender, sender_name = _sender(found.get("from", []))
         subject = found.get("subject")
-        _each_part_single(message)
+        _each_part_sound(message)
         parts = _body(message)
         text = "\n\n".join(t for t in (_text(part) for part in parts) if t)
         if not text:
             return Unreadable(Why.NO_TEXT)
+        subject_text = _one_line(_words(_raw(subject[0]))) if subject else ""
         doc = EmailDoc(
             sender=sender,
-            sender_name=sender_name,
-            subject=UntrustedText(_one_line(_words(_raw(subject[0]))) if subject else ""),
-            date=_first(found, "date"),
-            message_id=_first(found, "message-id"),
-            text=UntrustedText(text),
+            sender_name=_unmarked(sender_name.text) or UntrustedText(""),
+            subject=_unmarked(subject_text) or UntrustedText(""),
+            date=_unmarked_field(_first(found, "date")),
+            message_id=_unmarked_field(_first(found, "message-id")),
+            text=_unmarked(text, one_line=False) or UntrustedText(""),
             from_html=any(part.get_content_type() == "text/html" for part in parts),
+            direction_near_digits=any(near_digits(t) for t in (sender_name.text, subject_text, text)),
         )
     except _Refused as refused:
         return Unreadable(refused.why)
-    return _directions(doc)
+    return doc if doc.text.text else Unreadable(Why.NO_TEXT)
 
 
-def _right_to_left(text: str) -> bool:
-    return any(unicodedata.bidirectional(c) in {"R", "AL"} for c in _MARK.sub("", text))
+def near_digits(text: str) -> bool:
+    """Whether a direction control stands next to a digit in a text (the module's docstring): a digit of any script
+    (Unicode's `Nd`) on its line with no letter (a character of a strong direction) between them, on either side;
+    for an embedding, override or isolate, any digit after it on the line. One pass, linear."""
+    if not _CONTROL.search(text):
+        return False
+    for line in text.split("\n"):
+        digit_before = control_before = reaching = False
+        for char in line:
+            if char in DIRECTION_CONTROLS:
+                if digit_before:
+                    return True
+                control_before = True
+                reaching = reaching or char in _REACHING
+            elif char.isdecimal():
+                if control_before or reaching:
+                    return True
+                digit_before = True
+            elif unicodedata.bidirectional(char) in _STRONG:
+                digit_before = control_before = False
+    return False
 
 
-def _directions(doc: EmailDoc) -> EmailDoc | Unreadable:
-    """The owner's rule on direction controls (S1512 fix round 2, Q2): an embedding, override or isolate in any text
-    read refuses; a mark (ALM, LRM, RLM) refuses where the email also has right-to-left letters (there a mark can
-    reorder numbers), and is otherwise removed."""
-    read = [f.text for f in (doc.sender_name, doc.subject, doc.date, doc.message_id, doc.text) if f is not None]
-    if any(_REORDERING.search(text) for text in read):
-        return Unreadable(Why.DIRECTION_CONTROLS)
-    if not any(_MARK.search(text) for text in read):
-        return doc
-    if any(_right_to_left(text) for text in read):
-        return Unreadable(Why.DIRECTION_CONTROLS)
+def _unmarked(text: str, *, one_line: bool = True) -> UntrustedText | None:
+    """A text without its direction controls, cleaned again; None when nothing is left."""
+    if _CONTROL.search(text):
+        text = plain_text(_CONTROL.sub("", text))
+        text = _one_line(text) if one_line else text
+    return UntrustedText(text) if text else None
 
-    def unmarked(field: UntrustedText | None, one_line: bool) -> UntrustedText | None:
-        if field is None:
-            return None
-        text = plain_text(_MARK.sub("", field.text))
-        return UntrustedText(_one_line(text) if one_line else text) if text else None
 
-    text = unmarked(doc.text, False)
-    if text is None:
-        return Unreadable(Why.NO_TEXT)
-    return EmailDoc(
-        sender=doc.sender,
-        sender_name=unmarked(doc.sender_name, True) or UntrustedText(""),
-        subject=unmarked(doc.subject, True) or UntrustedText(""),
-        date=unmarked(doc.date, True),
-        message_id=unmarked(doc.message_id, True),
-        text=text,
-        from_html=doc.from_html,
-    )
+def _unmarked_field(field: UntrustedText | None) -> UntrustedText | None:
+    return None if field is None else _unmarked(field.text)

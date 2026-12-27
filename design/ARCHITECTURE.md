@@ -312,8 +312,8 @@ backend/src/app/
                  a file), `statement_files.py` (a statement file's type, head check and rows by rule); the parsers are
                  the kernel's (`domain/parse.py`). The email import's pure core (S1512, EM1): `email/core/mime.py`
                  (`read_email`: one email's bytes to its headers and its own text, or a reason; the caps of 2 MiB
-                 and 100 MIME parts), `email/core/html_text.py` (HTML to the text its reader sees, read only
-                 from listed markup, else refused), `email/core/charsets.py` (the WHATWG charset labels),
+                 and 100 MIME parts), `email/core/html_text.py` (HTML to its text, best effort: what HTML
+                 never shows and the simple hiding rules dropped, never refused), `email/core/charsets.py` (the WHATWG charset labels),
                  `email/core/keys.py` (the frozen `email` element of the import key, ADR-0026).
                  Planned (ADR-0077, EP-32; BL-0637 A-11; S0339): every finance calculation with one correct
                  answer is a pure domain module here, never in a presentation package: `domain/prices`
