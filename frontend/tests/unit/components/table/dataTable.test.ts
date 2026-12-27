@@ -13,6 +13,7 @@ import DataTable from '../../../../src/components/app/table/DataTable.vue'
 import DataTableBlock from '../../../../src/components/app/table/DataTableBlock.vue'
 import { createKeyRegistry, provideKeyGroups, type KeyRegistry } from '../../../../src/components/app/keyGroups'
 import { RENDER_PROBE } from '../../../../src/components/app/table/probe'
+import { provideClipboard, type CopyText } from '../../../../src/components/app/clipboard'
 import { provideTablePort, type TablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
@@ -37,7 +38,7 @@ interface Mounted {
 
 function mountTable(
   props: Record<string, unknown> = {},
-  port: Partial<TablePort> = {},
+  port: Partial<TablePort> & { copy?: CopyText } = {},
   registry: KeyRegistry | null = null,
   slots: Record<string, () => unknown> = {},
   errors: unknown[] | null = null,
@@ -48,14 +49,15 @@ function mountTable(
     props: { tableProps: { type: Object, required: true } },
     setup(hostProps) {
       if (registry !== null) provideKeyGroups(registry)
-      provideTablePort({
-        copy: (text) => {
-          copied.push(text)
-          return Promise.resolve(true)
-        },
-        apple: true,
-        ...port,
-      })
+      const { copy, ...rest } = port
+      provideClipboard(
+        copy ??
+          ((text) => {
+            copied.push(text)
+            return Promise.resolve(true)
+          }),
+      )
+      provideTablePort({ apple: true, ...rest })
       // A generic component's props through `h`: the test passes them whole, as a page's template would.
       // the ⋯ button's tooltip needs the provider the shell gives
       return () => h(TooltipProvider, null, () => h(DataTable as never, hostProps.tableProps, slots))

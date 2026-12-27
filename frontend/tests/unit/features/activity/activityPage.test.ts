@@ -18,6 +18,7 @@ import { createActivityServer, type ActivityServer } from '../../../../src/app/g
 import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import ConfirmHost from '../../../../src/components/app/ConfirmHost.vue'
+import { provideClipboard } from '../../../../src/components/app/clipboard'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
@@ -101,12 +102,10 @@ async function page(server: ActivityServer, path = `/w/${WS}/activity`): Promise
   const Root = defineComponent({
     setup() {
       qc = useQueryClient()
-      provideTablePort({
-        copy: (t) => {
-          copied.push(t)
-          return Promise.resolve(true)
-        },
-        apple: true,
+      provideTablePort({ apple: true })
+      provideClipboard((t) => {
+        copied.push(t)
+        return Promise.resolve(true)
       })
       return () => h(TooltipProvider, null, () => [h('main', [h(RouterView)]), h(ConfirmHost)])
     },
@@ -120,6 +119,8 @@ async function page(server: ActivityServer, path = `/w/${WS}/activity`): Promise
           install(app: App) {
             const f = installFoundations(app, {
               api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond },
+              // a zone this machine is not in: times are the app's zone's (BL-1048)
+              ports: { timeZone: () => 'Asia/Tokyo' },
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
@@ -221,6 +222,12 @@ function holdReads(server: ActivityServer) {
 }
 
 describe('a filled list (board 1)', () => {
+  it('[BL-1048] each change’s time is in the app’s time zone, never the computer’s', async () => {
+    const { w } = await page(createActivityServer({ count: 12 }))
+    // c0 was saved at 2026-11-28T23:59:00Z: 08:59 the next day in Tokyo (UTC+9)
+    expect(text(w)).toContain('2026-11-29 08:59')
+    expect(text(w)).not.toContain('2026-11-28 23:59')
+  })
   it('draws each change: who, its markers, the review pill, the outside row; and the Who field’s names', async () => {
     const { w } = await page(createActivityServer({ count: 12 }))
     const t = text(w)

@@ -26,7 +26,7 @@
 //   Activity), another error (ErrorState, Try again), a record by a newer Finzytrack, a record that cannot be read
 //   (the status alone), Cannot tell with D10's "Check the ledger: show these transactions".
 import { useQuery } from '@tanstack/vue-query'
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { readQuery, useApi } from '../../api/client'
@@ -36,15 +36,16 @@ import { factsOf } from '../../components/app/errorFacts'
 import ErrorState from '../../components/app/ErrorState.vue'
 import { useDrillLink } from '../../components/app/filters/useDrillLink'
 import { KEYS } from '../../components/app/keyActions'
-import { actionFor, ariaKeys, keysText, useKeyGroup } from '../../components/app/keyGroups'
+import { ariaKeys, keysText, useKeyGroup } from '../../components/app/keyGroups'
+import { useClipboard } from '../../components/app/clipboard'
+import { usePageKeys } from '../../components/app/pageKeys'
 import { useTablePort } from '../../components/app/table/tablePort'
-import { imeKey, isTypingTarget } from '../../components/app/typing'
+import { useTimeZone } from '../../components/app/timeZone'
 import { useLoadingLook } from '../../components/app/useLoadingLook'
 import { showToast } from '../../components/app/useToasts'
 import { Button } from '../../components/ui/button'
 import { localMinute } from '../../domain/dates'
 import { nowMs } from '../../platform/clock'
-import { systemTimeZone } from '../../platform/timeZone'
 import { changeRoute } from './changeRoute'
 import { requestUndo, tellUndoBlocked, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
 import { detailStatus, NOT_FOUND, undoneStatus, whoLines } from './detail'
@@ -65,7 +66,8 @@ const route = useRoute()
 const router = useRouter()
 const api = useApi()
 const port = useTablePort()
-const zone = systemTimeZone()
+const zone = useTimeZone()()
+const copyText = useClipboard()
 const ws = String(route.params['ws'] ?? '')
 const changeId = computed(() => String(route.params['changeId'] ?? ''))
 
@@ -204,7 +206,7 @@ const transactionsTo = computed((): RouteLocationRaw | null => {
 })
 async function copyLink(): Promise<void> {
   const href = router.resolve(changeRoute(ws, changeId.value)).href
-  const done = await port.copy(new URL(href, window.location.origin).toString())
+  const done = await copyText(new URL(href, window.location.origin).toString())
   showToast(
     done
       ? { tone: 'success', title: 'Copied the link to this change.' }
@@ -229,32 +231,22 @@ useKeyGroup(() => ({
   rows: PAGE_KEYS.map((a) => ({ what: a.words, keys: keysText(a, port.apple) })),
 }))
 const root = useTemplateRef<HTMLElement>('root')
-function onKey(e: KeyboardEvent): void {
-  if (e.defaultPrevented || e.isComposing || imeKey(e) || isTypingTarget(e.target)) return
-  // focus on the page (or nowhere): never in a dialog, a menu or the shell's bars
-  const onPage = e.target === document.body || (e.target instanceof Node && root.value?.contains(e.target) === true)
-  if (!onPage) return
-  const action = actionFor(e, PAGE_KEYS, port.apple)
-  if (action === K.looks_right) {
-    e.preventDefault()
-    looksRight()
-  } else if (action === K.next_not_reviewed) {
-    e.preventDefault()
-    nextOne()
-  } else if (action === K.undo) {
-    e.preventDefault()
-    undo()
-  }
-}
+// run by the shell's one key listener (BL-1048): with focus on the page or on nothing, never in a field, a dialog, a
+// menu or the shell's bars
+usePageKeys(
+  PAGE_KEYS,
+  (action) => {
+    if (action === K.looks_right) looksRight()
+    else if (action === K.next_not_reviewed) nextOne()
+    else undo()
+  },
+  root,
+)
 onMounted(() => {
-  window.addEventListener('keydown', onKey)
   // a page opened from outside it (the band's Review, the list, a link): focus to its title, so its keys work at once
   void nextTick(() => {
     if (root.value?.contains(document.activeElement) !== true) heading.value?.focus()
   })
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey)
 })
 const heading = useTemplateRef<HTMLElement>('heading')
 watch(changeId, () => {

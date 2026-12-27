@@ -55,7 +55,7 @@ async function draw(props: { verb?: 'save' | 'undo'; saidAbove?: boolean }): Pro
   await router.push('/w/0123456789abcdef/activity')
   const Root = defineComponent({
     setup() {
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      provideTablePort({ apple: true })
       return () => h(ChangeView, { change: CHANGE, outcome: 'proposed', readKey: 'plan-1', ...props })
     },
   })

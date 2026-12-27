@@ -1,7 +1,9 @@
-// What ChangeView draws (S0263, S-U2 U2-6; Part A "ChangeView", B.4 `components/app/change/`): a change as its record
-// holds it, in the field names `changes.get` answers (the API's `ChangeRecord` fits it as it is). components/app reaches
-// no API types (the layer map, INV-12), so the shape is written here; ProposalReview (U2-8) will give a proposal in the
-// same shape. Every text is ledger or caller text, drawn only as text (INV-09); every amount is the server's `Money`,
+// What ChangeView draws (S0263, S-U2 U2-6; Part A "ChangeView", B.4 `components/app/change/`): ChangeView's input, in
+// the field names `changes.get` answers. Two answers fill it: a saved change's record (the API's `ChangeRecord`, given
+// as it is) and a proposal (`Proposal`, mapped by `features/changes/reviewWords.ts`'s `shownOfProposal`), so it is
+// the view's own contract, not a copy of one schema: a type generated from the record would not type the proposal's
+// path (BL-1048, R-65; journal S1041). vue-tsc checks both call sites, so a contract change that either answer no
+// longer fits fails the build. components/app reaches no API types (the layer map, INV-12). Every text is ledger or caller text, drawn only as text (INV-09); every amount is the server's `Money`,
 // drawn as it is (EP-23: nothing here adds, compares or rounds an amount).
 import type { Money } from '../../../domain/money'
 

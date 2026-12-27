@@ -23,6 +23,8 @@ import {
 import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import ConfirmHost from '../../../../src/components/app/ConfirmHost.vue'
+import { useShortcuts } from '../../../../src/app/shell/useShortcuts'
+import { provideClipboard } from '../../../../src/components/app/clipboard'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
@@ -109,7 +111,8 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
     expect(mark?.getAttribute('aria-hidden')).toBe('true')
     expect(mark?.nextElementSibling?.classList.contains('sr-only')).toBe(true)
     expect(mark?.nextElementSibling?.textContent).toBe(' (agent)')
-    expect(field(w, 'When')).toMatch(/^2026-11-\d\d \d\d:\d\d$/)
+    // 2026-11-28T23:59:00Z in the app's time zone (Tokyo, UTC+9; BL-1048), never the computer's
+    expect(field(w, 'When')).toBe('2026-11-29 08:59')
     expect(field(w, 'Status')).toBe('Saved Not reviewed')
     expect(w.find('blockquote').text()).toBe('Import my November card statement')
     expect(t).toContain('The agent’s own words.')
@@ -174,6 +177,13 @@ describe('[CAP-ACT-REVIEWED] Looks right and Next not reviewed on the page', () 
     expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(1)
     expect(text(w)).not.toContain('Not reviewed')
     expect(w.findAll('button').some((b) => b.text().startsWith('Looks right'))).toBe(false)
+  })
+
+  it('[BL-1048] must not pass: with no shell listener, the page binds no key of its own', async () => {
+    const { w, server } = await openWith(createActivityServer({ count: 12 }), `/w/${WS}/activity/c0`, false)
+    await altKey(w, 'KeyR')
+    expect(server.marked()).toEqual([])
+    expect(w.findAll('button').some((b) => b.text().startsWith('Looks right'))).toBe(true)
   })
 
   it('a reviewed change offers no Looks right', async () => {
@@ -362,7 +372,7 @@ describe('the link, and the ways in', () => {
   })
 })
 
-async function openWith(server: ActivityServer, path: string): Promise<Mounted> {
+async function openWith(server: ActivityServer, path: string, shell = true): Promise<Mounted> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -374,13 +384,13 @@ async function openWith(server: ActivityServer, path: string): Promise<Mounted> 
   const copied: string[] = []
   const Root = defineComponent({
     setup() {
-      provideTablePort({
-        copy: (t) => {
-          copied.push(t)
-          return Promise.resolve(true)
-        },
-        apple: true,
+      provideTablePort({ apple: true })
+      provideClipboard((t) => {
+        copied.push(t)
+        return Promise.resolve(true)
       })
+      // the shell's one key listener runs the page's keys (BL-1048); without it the page binds none of its own
+      if (shell) useShortcuts(true, () => undefined)
       return () => h(TooltipProvider, null, () => [h('main', [h(RouterView)]), h(ConfirmHost)])
     },
   })
@@ -393,6 +403,8 @@ async function openWith(server: ActivityServer, path: string): Promise<Mounted> 
           install(app: App) {
             const f = installFoundations(app, {
               api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond },
+              // a zone this machine is not in: times are the app's zone's (BL-1048)
+              ports: { timeZone: () => 'Asia/Tokyo' },
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)

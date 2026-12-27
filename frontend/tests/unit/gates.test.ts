@@ -177,9 +177,10 @@ describe('[INV-06][INV-07] lint bans', () => {
 
   // @regression-guard (S0092): the must-pass beside the bans above (a field `.now`, a shadowing parameter).
   // @regression-guard (S0092 round 1): the must-pass beside the format-of-now ban.
-  it('accepts formatting a given date', async () => {
+  // BL-1048 (R-61): a date formatter is src/platform's only (times are domain/dates.ts's elsewhere, oneWay.test.ts)
+  it('accepts formatting a given date in src/platform', async () => {
     const code = "declare const when: number\nexport const t = new Intl.DateTimeFormat('en-CA').format(when)\n"
-    expect(await ruleIds(code)).toEqual([])
+    expect(await ruleIds(code, 'timeZone.ts', 'src/platform')).toEqual([])
   })
 
   it('accepts a field or a local of the same name', async () => {
@@ -354,9 +355,11 @@ describe('[EP-23] [L3-08] numbers are parsed and formatted in one home each (ADR
     expect(await ruleIds(code, 'App.vue')).toContain('vue/no-restricted-syntax')
   })
 
-  it('accepts a number formatter in domain/format.ts, and the date formatter anywhere', async () => {
+  // @regression-guard (S0222; narrowed by BL-1048): the must-pass beside the number and time-format bans.
+  it('accepts a number formatter in domain/format.ts, and the date formatter in src/platform (BL-1048)', async () => {
     expect(await ruleIds("export const f = new Intl.NumberFormat('en-IN')\n", 'format.ts', 'src/domain')).toEqual([])
-    expect(await ruleIds("export const f = new Intl.DateTimeFormat(undefined, { hour: '2-digit' })\n")).toEqual([])
+    const date = "export const f = new Intl.DateTimeFormat(undefined, { hour: '2-digit' })\n"
+    expect(await ruleIds(date, 'timeZone.ts', 'src/platform')).toEqual([])
   })
 
   it('lifts the number-parsing ban in domain/money.ts only, and keeps the other EP-23 bans there', async () => {

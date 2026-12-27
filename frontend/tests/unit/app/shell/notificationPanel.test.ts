@@ -10,7 +10,7 @@ import { h, nextTick } from 'vue'
 import { createNotices, installNotices, type Notices } from '../../../../src/app/notices'
 import NotificationPanel from '../../../../src/app/shell/NotificationPanel.vue'
 import NotificationsButton from '../../../../src/app/shell/NotificationsButton.vue'
-import { clockTime } from '../../../../src/components/app/clockTime'
+import { provideTimeZone } from '../../../../src/components/app/timeZone'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 
 const T0 = 1_764_686_000_000
@@ -44,6 +44,8 @@ function mountWith(component: object, notices: Notices) {
         {
           install: (app) => {
             installNotices(app, notices)
+            // a zone this machine is not in: the time is the app's zone's, never the computer's (BL-1048, R-61/R-62)
+            provideTimeZone(app, () => 'Asia/Tokyo')
           },
         },
       ],
@@ -67,7 +69,7 @@ describe('[CAP-NOTIFY-PANEL] the entries', () => {
       'Diagnostics copied',
     ])
     expect(e[0]?.querySelector('span')?.getAttribute('class')).toContain('font-semibold')
-    expect(e[0]?.querySelector('time')?.textContent).toBe(clockTime(T0 + 60_000))
+    expect(e[0]?.querySelector('time')?.textContent).toBe('23:34')
     expect(e[0]?.querySelector('svg.text-destructive')).not.toBeNull()
     expect(e[1]?.querySelector('svg.text-success')).not.toBeNull()
   })

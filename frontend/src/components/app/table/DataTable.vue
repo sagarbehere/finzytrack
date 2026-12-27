@@ -178,6 +178,7 @@ import {
   type Selection,
 } from './selection'
 import { Button } from '../../ui/button'
+import { useClipboard } from '../clipboard'
 import { useTablePort } from './tablePort'
 import { moveColumn, resizeColumn, setDensity, toggleColumn, WIDTH_STEP, widthOf, type Density } from './tableSettings'
 import type {
@@ -315,6 +316,7 @@ const CARD_PADDING_PX = 30
 const OVERSCAN = 6
 
 const port = useTablePort()
+const copyText = useClipboard()
 const registry = useKeyRegistry()
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const head = useTemplateRef<HTMLElement>('head')
@@ -1278,7 +1280,7 @@ async function copy(): Promise<void> {
     props.nounOf ?? undefined,
   )
   if (plan === null) return
-  const ok = await port.copy(tsv(copyColumns.value, plan.blocks))
+  const ok = await copyText(tsv(copyColumns.value, plan.blocks))
   if (ok) showToast({ tone: 'info', title: plan.copied })
   else showToast({ tone: 'error', title: COPY_REFUSED })
 }

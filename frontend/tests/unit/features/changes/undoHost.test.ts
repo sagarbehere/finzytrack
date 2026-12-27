@@ -27,6 +27,7 @@ import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installFoundations } from '../../../../src/app/install'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import ConfirmHost from '../../../../src/components/app/ConfirmHost.vue'
+import { useShortcuts } from '../../../../src/app/shell/useShortcuts'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
@@ -126,7 +127,9 @@ async function open(
   const Root = defineComponent({
     setup() {
       qc = useQueryClient()
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      provideTablePort({ apple: true })
+      // the shell's one key listener runs the page's keys (BL-1048)
+      useShortcuts(true, () => undefined)
       return () =>
         h(TooltipProvider, null, () => [
           h('main', [h(RouterView)]),

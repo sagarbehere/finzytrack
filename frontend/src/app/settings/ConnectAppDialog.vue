@@ -22,11 +22,12 @@ import { useFieldErrors } from '../../components/app/useFieldErrors'
 import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
-import { copyText } from '../../platform/clipboard'
+import { useClipboard } from '../../components/app/clipboard'
 import { useErrors } from '../errors'
 import { INITIAL, keyProblems, keyRequest, LEVELS, PER_HOUR_MOST, type KeyValues } from './keys'
 import { copyNote } from './view'
 
+const copyText = useClipboard()
 const open = defineModel<boolean>('open', { default: false })
 
 const FIELDS: readonly (keyof KeyValues)[] = ['name', 'may', 'perHour']

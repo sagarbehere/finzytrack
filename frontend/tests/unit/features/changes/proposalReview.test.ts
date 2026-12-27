@@ -156,7 +156,7 @@ async function open(
   }
   const Root = defineComponent({
     setup() {
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      provideTablePort({ apple: true })
       return () => h(TooltipProvider, null, () => [h('main', [h(Host), h(RouterView)]), h(ConfirmHost)])
     },
   })

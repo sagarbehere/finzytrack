@@ -1,17 +1,17 @@
 // Copy diagnostics in the state parts and the error dialog (S0203; the owner's pick E9a). The app provides the port
-// (`app/errors/diagnostics.ts`: the summary's fixed fields and the platform's clipboard), since src/components reaches
+// (`app/errors/diagnostics.ts`: the summary's fixed fields; the copy goes through the app's one clipboard,
+// `clipboard.ts`, BL-1048), since src/components reaches
 // neither the platform nor the app's facts. The text is built once per error shown, so the text the user sees in
 // Details, or selected after a refused copy, is exactly the text copied.
 import { computed, inject, provide, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
 
 import type { ErrorFacts } from './errorFacts'
 import { showToast } from './useToasts'
+import { useClipboard } from './clipboard'
 
 export interface DiagnosticsPort {
   /** The summary Copy diagnostics copies for `error`, which happened at `at` (ms since the epoch) if known. */
   text(error: ErrorFacts, at: number | null): string
-  /** Puts `text` on the clipboard; false when the system refused (nothing is claimed then). */
-  copy(text: string): Promise<boolean>
   /** The copy shortcut's name: "⌘C" or "Ctrl+C". */
   readonly copyKey: string
 }
@@ -35,6 +35,7 @@ export interface CopyDiagnostics {
  * takes focus); a refused copy sets `refused`. A new error clears `refused`. */
 export function useCopyDiagnostics(error: () => { facts: ErrorFacts; at: number | null } | null): CopyDiagnostics {
   const port = inject(portKey, null)
+  const copyText = useClipboard()
   const refused = shallowRef(false)
   const shown = computed(error)
   watch(shown, () => {
@@ -50,7 +51,7 @@ export function useCopyDiagnostics(error: () => { facts: ErrorFacts; at: number 
     async copy() {
       const t = text.value
       if (port === null || t === null) return
-      if (await port.copy(t)) {
+      if (await copyText(t)) {
         refused.value = false
         showToast({ tone: 'info', title: 'Diagnostics copied' })
       } else refused.value = true

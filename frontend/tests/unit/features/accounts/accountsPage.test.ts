@@ -83,7 +83,7 @@ async function page(server: AccountsServer, path = `/w/${WS}/accounts`): Promise
   const Root = defineComponent({
     setup() {
       qc = useQueryClient()
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      provideTablePort({ apple: true })
       return () => h(TooltipProvider, null, () => [h('main', [h(RouterView)])])
     },
   })
