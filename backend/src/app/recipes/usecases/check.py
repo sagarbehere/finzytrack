@@ -1,4 +1,4 @@
-"""The checker's stages 1-3 over a recipe's text or parsed value (B-core B.3; S2500).
+"""The checker's stages 1-4 over a recipe's text or parsed value (B-core B.3; S2500, S2502).
 
 1. **Parse and version**: JSON syntax (`JSON_SYNTAX` with line and column); `schemaVersion` 1 refused
    (`FORMAT_TOO_OLD`), 2 not read yet (`FORMAT_NOT_YET_READ`, interim until the upgrader, BC3a; BL-2500), 3 read, a
@@ -7,6 +7,8 @@
    in a version 3 document, F18), missing keys and wrong values, each at its JSON Pointer.
 3. **References** (`app.recipes.core.references`), on the parsed value whatever stage 2 found, so a shape error in one
    widget never hides a reference error in another.
+4. **Catalog** (`app.recipes.usecases.stage4`, S2502): the functions, generators, sources and link pages a recipe names,
+   and their arguments, from the catalog (`app.recipes.catalog.registry`), also whatever stage 2 found.
 
 The issues come errors first, then warnings, then notes, each level in the document's order; an issue's `line` and
 `column` are given when the caller sent text. The answer's `document` is the version 3 document when stage 2 passed.
@@ -34,16 +36,17 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any, Final, cast
 
-from pydantic import BaseModel, Field, ValidationError
-from pydantic_core import ErrorDetails
+from pydantic import BaseModel, Field
 
+from app.recipes.catalog.registry import catalog
 from app.recipes.core.issues import SEVERITIES, Code, Issue, Parts, cut, issue
 from app.recipes.core.limits import over_limits
 from app.recipes.core.locate import Places, places
-from app.recipes.core.nearmiss import near_miss
 from app.recipes.core.references import references
 from app.recipes.core.walk import texts
 from app.recipes.format import v3
+from app.recipes.usecases.shape import Reader, lower
+from app.recipes.usecases.stage4 import stage4
 
 __all__ = [
     "MAX_DEPTH",
@@ -103,7 +106,7 @@ def check_text(text: str) -> Checked:
         # (ADR-0038); the document comes back with them as the caller wrote them (S2500's journal).
         value = json.loads(text, parse_constant=_no_constant, parse_float=_finite, parse_int=_whole)
     except json.JSONDecodeError as e:
-        found = issue(Code.JSON_SYNTAX, (), line=e.lineno, column=e.colno, reason=_lower(e.msg))
+        found = issue(Code.JSON_SYNTAX, (), line=e.lineno, column=e.colno, reason=lower(e.msg))
         return Checked((_placed(found, line=e.lineno, column=e.colno),), None, 1)
     except NotFinite:
         line, column = _line_column(text, _too_large_at(text))
@@ -181,10 +184,6 @@ def _no_constant(name: str) -> object:
     raise ValueError(msg)
 
 
-def _lower(text: str) -> str:
-    return text[:1].lower() + text[1:]
-
-
 def _line_column(text: str, at: int) -> tuple[int, int]:
     return text.count("\n", 0, at) + 1, at - (text.rfind("\n", 0, at) + 1) + 1
 
@@ -227,7 +226,9 @@ def _check(value: object, text: str | None) -> Checked:
             listing.add(one)
         return _done(listing, doc, text, None)
     shaped = _shape(doc, listing.add)
-    references(doc, listing.add)
+    cat = catalog()
+    references(doc, listing.add, theme_tokens=frozenset(e.name for e in cat.section("theme_tokens")))
+    stage4(doc, listing.add, cat)
     return _done(listing, doc, text, doc if shaped else None)
 
 
@@ -365,48 +366,6 @@ def _depth(value: object) -> int:
 # -- stage 2 -----------------------------------------------------------------------------------------------------------
 
 
-def _model_of(shape: tuple[str, ...]) -> type[BaseModel] | None:
-    """The model whose keys may stand at a parent's place (indexes as "#"); a generator object and a visualization
-    take any key here (stage 4's), so they have none."""
-    match shape:
-        case ():
-            return v3.Dashboard
-        case ("layout",):
-            return v3.Layout
-        case ("origin",):
-            return v3.Origin
-        case ("metadataHint",):
-            return v3.MetadataHint
-        case ("period",) | ("widgets", "#", "period"):
-            return v3.Period
-        case ("params", "#"):
-            return v3.Param
-        case ("widgets", "#", "params", "#"):
-            return v3.WidgetParam
-        case ("params", "#", "showWhen") | ("widgets", "#", "params", "#", "showWhen"):
-            return v3.ShowWhen
-        case ("params", "#", "options", "#") | ("widgets", "#", "params", "#", "options", "#"):
-            return v3.Option
-        case ("widgets", "#"):
-            return v3.Widget
-        case _:
-            return None
-
-
-def _step_model(kind: object) -> type[BaseModel] | None:
-    match kind:
-        case "sql":
-            return v3.SqlStep
-        case "bql":
-            return v3.BqlStep
-        case "ledger":
-            return v3.LedgerStep
-        case "fn":
-            return v3.FnStep
-        case _:
-            return None
-
-
 class _DashboardPart(v3.Dashboard, frozen=True):
     """The dashboard without its parameters', shared steps' and widgets' insides, each read on its own (`_shape`)."""
 
@@ -423,166 +382,32 @@ class _WidgetPart(v3.Widget, frozen=True):
 
 
 class _OneStep(BaseModel, extra="forbid", strict=True, frozen=True):
-    """One step of either list, read through the models' union (its place: `step`, dropped from each error)."""
+    """One step of either list, read through the models' union."""
 
     step: v3.Step
 
 
 def _shape(doc: dict[str, Any], add: Callable[[Issue], None]) -> bool:
     """Stage 2, a part at a time (the module's docstring): whether the document has the right shape."""
-    reader = _Reader(doc, add)
+    reader = Reader(add)
     reader.read(_DashboardPart, doc, ())
-    for key, model in (("params", v3.Param), ("steps", None)):
-        for i, item in _items(doc.get(key)):
-            reader.read(model, item, (key, i))
+    for i, item in _items(doc.get("params")):
+        reader.read(v3.Param, item, ("params", i))
+    for i, item in _items(doc.get("steps")):
+        reader.read(_OneStep, item, ("steps", i), field="step")
     for i, widget in _items(doc.get("widgets")):
         reader.read(_WidgetPart, widget, ("widgets", i))
         if isinstance(widget, dict):
-            for key, model in (("params", v3.WidgetParam), ("steps", None)):
-                for j, item in _items(cast("dict[str, object]", widget).get(key)):
-                    reader.read(model, item, ("widgets", i, key, j))
+            inner = cast("dict[str, object]", widget)
+            for j, item in _items(inner.get("params")):
+                reader.read(v3.WidgetParam, item, ("widgets", i, "params", j))
+            for j, item in _items(inner.get("steps")):
+                reader.read(_OneStep, item, ("widgets", i, "steps", j), field="step")
     return reader.shaped
 
 
 def _items(value: object) -> list[tuple[int, object]]:
     return list(enumerate(cast("list[object]", value))) if isinstance(value, list) else []
-
-
-class _Reader:
-    def __init__(self, doc: dict[str, Any], add: Callable[[Issue], None]) -> None:
-        self.doc = doc
-        self.add = add
-        self.shaped = True
-
-    def read(self, model: type[BaseModel] | None, value: object, at: Parts) -> None:
-        """`value` (at `at`) read by `model`, or as a step when None; each error an issue, a union's branches failing
-        at one place one issue."""
-        try:
-            if model is None:
-                _OneStep.model_validate({"step": value})
-            else:
-                model.model_validate(value)
-        except ValidationError as e:
-            self.shaped = False
-            last: tuple[Code, Parts] | None = None
-            for error in e.errors(include_url=False, include_input=False):
-                loc = error["loc"][1:] if model is None else error["loc"]
-                one = _from_pydantic(error, (*at, *loc), self.doc)
-                if (one.code, one.at) != last:
-                    self.add(one)
-                last = (one.code, one.at)
-
-
-UNION_TAGS: Final = frozenset({"sql step", "bql step", "ledger step", "fn step", "gen", "value", "list"})
-"""The branch labels of the models' unions (`app.recipes.format.v3`), as pydantic puts them in an error's place."""
-
-
-def _union_at(previous: int | str, parts: Sequence[str | int]) -> bool:
-    """Whether the place just walked holds a union's value: a step in a list of steps, or a parameter's `default` or
-    `options`."""
-    if isinstance(previous, int):
-        return len(parts) >= 2 and parts[-2] == "steps"
-    return previous in ("default", "options") and len(parts) >= 3 and parts[-3] == "params"
-
-
-def _walk(loc: Sequence[int | str], doc: object, *, keep_last: bool) -> list[str | int]:
-    """The data's own path for pydantic's `loc`: a part the data has is followed; a union's branch label is not. A
-    label stands right after the place of the union's value (a list's index for a step, `default` or `options` for a
-    parameter) and is dropped there even when the data has a key of that name (V2-L2: a step's key `"sql step"`)."""
-    parts: list[str | int] = []
-    node = doc
-    for n, part in enumerate(loc):
-        last = n == len(loc) - 1
-        if n > 0 and part in UNION_TAGS and _union_at(loc[n - 1], parts):
-            continue
-        if isinstance(node, dict) and isinstance(part, str) and part in node:
-            parts.append(part)
-            node = cast("dict[str, object]", node)[part]
-        elif isinstance(node, list) and isinstance(part, int) and 0 <= part < len(cast("list[object]", node)):
-            parts.append(part)
-            node = cast("list[object]", node)[part]
-        elif last and keep_last:
-            parts.append(part)
-    return parts
-
-
-def _model_at(parts: Sequence[str | int], doc: object) -> type[BaseModel] | None:
-    shape = tuple("#" if isinstance(p, int) else p for p in parts)
-    if shape in (("steps", "#"), ("widgets", "#", "steps", "#")):
-        node = _at(parts, doc)
-        return _step_model(cast("dict[str, object]", node).get("kind") if isinstance(node, dict) else None)
-    return _model_of(shape)
-
-
-def _at(parts: Sequence[str | int], doc: object) -> object:
-    node = doc
-    for part in parts:
-        node = cast("Any", node)[part]
-    return node
-
-
-def _keys(model: type[BaseModel]) -> list[str]:
-    return [field.alias or name for name, field in model.model_fields.items()]
-
-
-def _from_pydantic(error: ErrorDetails, loc: Sequence[int | str], doc: dict[str, Any]) -> Issue:
-    kind = error["type"]
-    if kind == "extra_forbidden":
-        parts = _walk(loc, doc, keep_last=True)
-        key = str(parts[-1])
-        model = _model_at(parts[:-1], doc)
-        suggestion = near_miss(key, _keys(model)) if model is not None else None
-        return issue(Code.UNKNOWN_KEY, tuple(parts), key=key, suggestion=suggestion)
-    if kind == "missing":
-        parts = _walk(loc, doc, keep_last=True)
-        return issue(Code.MISSING_KEY, tuple(parts), key=str(parts[-1]))
-    parts = _walk(loc, doc, keep_last=False)
-    if kind == "step_kind":
-        step = _at(parts, doc)
-        if isinstance(step, dict) and "kind" not in step:
-            return issue(Code.MISSING_KEY, (*parts, "kind"), key="kind")
-        return issue(Code.BAD_VALUE, (*parts, "kind"), rule=error["msg"])
-    return issue(Code.BAD_VALUE, tuple(parts), rule=_rule(error, parts))
-
-
-def _plain_rule(kind: str) -> str | None:
-    """Our words for a wrong type (pydantic's name the rule in its own terms)."""
-    match kind:
-        case "string_type":
-            return "it should be text"
-        case "int_type" | "int_from_float":
-            return "it should be a whole number"
-        case "float_type":
-            return "it should be a number"
-        case "bool_type":
-            return "it should be true or false"
-        case "list_type":
-            return "it should be a list"
-        case "dict_type" | "model_type" | "model_attributes_type":
-            return "it should be an object"
-        case _:
-            return None
-
-
-def _rule(error: ErrorDetails, parts: Sequence[str | int]) -> str:
-    kind = error["type"]
-    ctx = error.get("ctx") or {}
-    last = parts[-1] if parts else ""
-    if kind == "string_pattern_mismatch":
-        if last in ("gap", "rowHeight"):
-            return "a length is a number with px, rem or em, such as 1.5rem"
-        return "an id uses only a-z, 0-9 and -, and starts and ends with a letter or a digit"
-    if kind == "too_short":
-        return "it needs at least one"
-    if kind == "string_too_short":
-        return "it cannot be empty"
-    if kind in ("greater_than_equal",):
-        return f"it should be at least {ctx.get('ge')}"
-    if kind == "literal_error":
-        return "it should be " + str(ctx.get("expected", "one of the allowed values"))
-    if kind == "value_error":
-        return str(error["msg"]).removeprefix("Value error, ")
-    return _plain_rule(kind) or _lower(str(error["msg"]))
 
 
 def _placed(found: Issue, *, line: int | None, column: int | None) -> Issue:

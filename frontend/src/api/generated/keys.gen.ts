@@ -32,6 +32,9 @@ export const operations = {
   '/api/ops/agents.keys.revoke': {
     post: { scope: 'app', writes: 'config' },
   },
+  '/api/ops/dashboards.catalog': {
+    get: { scope: 'app', writes: 'none' },
+  },
   '/api/ops/guide.get': {
     get: { scope: 'app', writes: 'none' },
   },

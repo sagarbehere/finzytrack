@@ -33,13 +33,14 @@ def test_b1s_example_is_a_format_3_dashboard_with_no_issue_and_comes_back_as_its
     [
         LEDGER_STEP,
         {"id": "main", "kind": "bql", "bql": "SELECT account, sum(position)", "columns": {"x": "number"}},
-        {"id": "main", "kind": "fn", "fn": "budget_for_range", "args": {"from": "{{period.from}}", "n": 2}},
+        {"id": "main", "kind": "fn", "fn": "firstRow", "inputs": ["base"]},
         {"id": "main", "kind": "sql", "sql": "SELECT 1 AS n", "inputs": []},
     ],
     ids=["ledger", "bql", "fn", "sql"],
 )
 def test_each_step_kind_is_read(step: dict[str, Any]) -> None:
     doc = month()
+    doc["steps"] = [{"id": "base", "kind": "sql", "sql": "SELECT 1"}]
     doc["widgets"][0]["steps"] = [step]
     assert found(doc) == []
 
@@ -177,7 +178,8 @@ def test_the_distance_is_levenshteins() -> None:
     ]
 
 
-def test_a_visualizations_own_keys_are_left_to_the_catalog_stage() -> None:
+def test_a_visualizations_own_keys_are_checked() -> None:
+    """S2500 left them to BC2's option schemas; since S2502 they are the format's (`tests/recipes/test_viz.py`)."""
     doc = month()
-    doc["widgets"][0]["visualization"]["anyKey"] = {"x": 1}  # BC2's option schemas judge these
-    assert found(doc) == []
+    doc["widgets"][0]["visualization"]["anyKey"] = {"x": 1}
+    assert found(doc) == [("UNKNOWN_KEY", "/widgets/0/visualization/anyKey")]

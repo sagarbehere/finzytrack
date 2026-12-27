@@ -2346,7 +2346,7 @@ id = "CAP-DASH-VALIDATION"
 area = "Runtime, authoring and format"
 capability = "Recipe validation (dashboard, widget and step rules; id-conflict detection) on save and for the AI"
 v04 = "change"
-v04_note = "one strict backend checker (`dashboards.validate`, and `dashboards.run {check_only}` for frames); unknown keys and arguments refused in format 3; located structured issues; a 0.2/0.3 file runs as 0.3 ran it, with near-miss warnings (review:14 §0, §1) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.3; BC1, BC2, BC5, BC6a). **S2500 (BC1):** `dashboards.validate` with stages 1-3 (parse and version, shape with the near-miss rule, references and the step graph), issues as code, template and values with their place; stages 4-7, `{id}` and the version 2 rule come with BC2, BC5, BC4 and BC3a (BL-2500)"
+v04_note = "one strict backend checker (`dashboards.validate`, and `dashboards.run {check_only}` for frames); unknown keys and arguments refused in format 3; located structured issues; a 0.2/0.3 file runs as 0.3 ran it, with near-miss warnings (review:14 §0, §1) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.3; BC1, BC2, BC5, BC6a). **S2500 (BC1):** `dashboards.validate` with stages 1-3 (parse and version, shape with the near-miss rule, references and the step graph), issues as code, template and values with their place; stages 4-7, `{id}` and the version 2 rule come with BC2, BC5, BC4 and BC3a (BL-2500). **S2502 (BC2):** stage 4 (`app.recipes.usecases.stage4`): functions, generators, option sources and link pages named from the catalog, their arguments checked, dropped and deprecated functions named; a visualization's texts and `select` links checked in stage 3"
 status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
@@ -2356,15 +2356,15 @@ legacy_entry = "`helpers/recipe_validation.py`; `composables/useRecipeValidator.
 demo = "no"
 backlog = ["L5-03", "L5-08", "L5-10"]
 adrs = ["ADR-0029"]
-code = ["backend/src/app/recipes/usecases/check.py", "backend/src/app/recipes/core/references.py", "backend/src/app/recipes/operations.py"]
-tests = ["backend/tests/recipes/test_shape.py", "backend/tests/recipes/test_references.py", "backend/tests/recipes/test_parse.py", "backend/tests/recipes/test_validate_op.py"]
+code = ["backend/src/app/recipes/usecases/check.py", "backend/src/app/recipes/usecases/stage4.py", "backend/src/app/recipes/core/references.py", "backend/src/app/recipes/operations.py"]
+tests = ["backend/tests/recipes/test_shape.py", "backend/tests/recipes/test_references.py", "backend/tests/recipes/test_parse.py", "backend/tests/recipes/test_validate_op.py", "backend/tests/recipes/test_stage4.py"]
 
 [[capability]]
 id = "CAP-DASH-SCHEMA"
 area = "Runtime, authoring and format"
 capability = "Recipe format v2 (`schemaVersion: 2`, steps/DAG), one JSON Schema with generated TS, enums and AI appendix"
 v04 = "change"
-v04_note = "Recipe format v3 (`schemaVersion: 3`; kinds `sql`, `bql`, `ledger`, `fn`), strict, one JSON Schema with generated TS, the catalog for the AI (`dashboards.catalog`); v2 read and upgraded; catalogs generated from the registries into the docs and the AI's view (review:14 §0 #1; review:20 §7; RESUME 1(e)) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.1, B.8; BC1, BC2). **S2500 (BC1):** the format 3 models (`app.recipes.format.v3`) and the generated `contracts/recipe.v3.schema.json`; a visualization's own keys, the step specs and the TS types are BC2's"
+v04_note = "Recipe format v3 (`schemaVersion: 3`; kinds `sql`, `bql`, `ledger`, `fn`), strict, one JSON Schema with generated TS, the catalog for the AI (`dashboards.catalog`); v2 read and upgraded; catalogs generated from the registries into the docs and the AI's view (review:14 §0 #1; review:20 §7; RESUME 1(e)) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.1, B.8; BC1, BC2). **S2500 (BC1):** the format 3 models (`app.recipes.format.v3`) and the generated `contracts/recipe.v3.schema.json`; a visualization's own keys, the step specs and the TS types are BC2's. **S2502 (BC2):** the visualizations' keys in the models (`app.recipes.format.viz`), the count limits stated in the schema, the catalog (`app.recipes.catalog`), `dashboards.catalog` (scope `app`) and the generated `contracts/dashboard-catalog.json`; the `ledger` spec's schema is BC12a's, T15's keys BC2b's (BL-2504), the frontend's generated types wait for their first consumer (BL-2505)"
 status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
@@ -2374,8 +2374,8 @@ legacy_entry = "`frontend/src/types/recipe.schema.json`"
 demo = "no"
 backlog = ["L5-10", "L5-14", "L5-15"]
 adrs = ["ADR-0029"]
-code = ["backend/src/app/recipes/format/v3.py", "contracts/recipe.v3.schema.json"]
-tests = ["backend/tests/recipes/test_shape.py"]
+code = ["backend/src/app/recipes/format/v3.py", "backend/src/app/recipes/format/viz.py", "backend/src/app/recipes/catalog/registry.py", "contracts/recipe.v3.schema.json", "contracts/dashboard-catalog.json"]
+tests = ["backend/tests/recipes/test_shape.py", "backend/tests/recipes/test_viz.py", "backend/tests/recipes/test_catalog.py", "backend/tests/recipes/test_catalog_op.py"]
 
 [[capability]]
 id = "CAP-DASH-OPTIONS-SAFE"
@@ -3084,18 +3084,18 @@ id = "CAP-VIZ-REGISTRY"
 area = "Catalog: visualization types"
 capability = "Viz types declared in six places (schema, `vizRegistry.ts`, chart part lists, renderer chain, per-chart field defaults, parameter sources)"
 v04 = "change"
-v04_note = "one self-describing registry (input frame contract, config schema, link slots, allowed options, formats) served by the backend and generated into docs and the AI guide; a contract test per entry (review:14 §0 #1, L5-14; review:L8 §1.4 #12)"
-status = "planned"
+v04_note = "one self-describing registry (input frame contract, config schema, link slots, allowed options, formats) served by the backend and generated into docs and the AI guide; a contract test per entry (review:14 §0 #1, L5-14; review:L8 §1.4 #12) **S2502 (B-core BC2):** the backend registry: each visualization's keys as a model (`app.recipes.format.viz`) and its catalog entry with the option schema and input grain (`app.recipes.catalog.registry`), served by `dashboards.catalog` and generated into `contracts/dashboard-catalog.json`; the frontend's renderer registry and its test against the catalog are B-boards' (BL-2505)"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
 doc = "reference/dashboard-recipes.md#visualizations"
 legacy_entry = "`recipes/vizRegistry.ts`; `RecipeWidgetRenderer.vue`"
 demo = "no"
-backlog = ["L5-14", "L5-15"]
-adrs = []
-code = []
-tests = []
+backlog = ["L5-14", "L5-15", "BL-2505"]
+adrs = ["ADR-0029"]
+code = ["backend/src/app/recipes/format/viz.py", "backend/src/app/recipes/catalog/registry.py"]
+tests = ["backend/tests/recipes/test_viz.py", "backend/tests/recipes/test_catalog.py"]
 
 [[capability]]
 id = "CAP-VIZ-KPI"

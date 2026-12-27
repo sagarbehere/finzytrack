@@ -13,7 +13,9 @@ shape error elsewhere (stage 2 never sees it).
 from __future__ import annotations
 
 import copy
+import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -28,6 +30,7 @@ SPEC = Path(__file__).resolve().parents[3] / "design/specs/verticals/B-dashboard
 
 KEYS = 100
 TOKENS = 50
+ENTRIES = 200
 
 
 def full() -> dict[str, Any]:
@@ -180,16 +183,90 @@ def test_a_closed_object_of_at_most_100_keys_is_read_and_one_more_is_refused(pat
     ]
 
 
-def test_the_open_parts_are_not_counted() -> None:
-    """A visualization's own keys, a generator's arguments, a `ledger` spec and an `fn` step's `args` are stage 4's
-    (BC2); stages 1-3 do no work per entry there beyond reading their texts once."""
+MENU_ENTRY: dict[str, Any] = {"label": "x", "link": {"select": {"year": "1"}}}
+STAGE4: list[tuple[str, str, int, Callable[[int], object]]] = [
+    ("/widgets/0/visualization", "keys", KEYS, lambda n: {"type": "kpi", **{f"k{i}": i for i in range(n - 1)}}),
+    ("/widgets/0/visualization/noteTexts", "keys", KEYS, lambda n: {f"C{i}": "x" for i in range(n)}),
+    ("/widgets/0/visualization/clickLink/query", "keys", KEYS, lambda n: {f"q{i}": "x" for i in range(n)}),
+    ("/widgets/0/visualization/links", "entries", ENTRIES, lambda n: [MENU_ENTRY] * n),
+    ("/params/0/default", "keys", KEYS, lambda n: {"$gen": "currentYear", **{f"a{i}": i for i in range(n - 1)}}),
+    ("/widgets/0/steps/1/args", "keys", KEYS, lambda n: {f"a{i}": i for i in range(n)}),
+    ("/widgets/0/steps/1/args/in", "entries", ENTRIES, lambda n: list(range(n))),
+]
+"""What stage 4 reads entry by entry (BL-2500, S2500 fix round 3: "when stage 4's schemas (BC2) read them entry by
+entry, BC2 counts what that multiplies"): every object in a visualization, a generator's arguments and an `fn` step's
+`args` holds at most 100 keys, every list in them at most 200 entries (S2502)."""
+
+
+def _stage4(path: str, value: Any) -> dict[str, Any]:
     doc = full()
-    doc["widgets"][0]["visualization"].update({f"k{i}": i for i in range(1_000)})
-    doc["params"][0]["default"] = {"$gen": "currentYear", **{f"a{i}": i for i in range(1_000)}}
-    doc["widgets"][0]["steps"].append(
-        {"id": "f", "kind": "fn", "fn": "f", "args": {f"a{i}": [0] * 300 for i in range(300)}}
-    )
+    w = doc["widgets"][0]
+    w["steps"].append({"id": "f", "kind": "fn", "fn": "where", "inputs": ["main"], "args": {"field": "a", "in": []}})
+    w["visualization"]["clickLink"] = {"page": "transactions", "query": {}}
+    _set(doc, path, value)
+    return doc
+
+
+@pytest.mark.parametrize(("path", "what", "limit", "make"), STAGE4, ids=[p for p, *_ in STAGE4])
+def test_what_stage_4_reads_entry_by_entry_is_counted(
+    path: str, what: str, limit: int, make: Callable[[int], object]
+) -> None:
+    assert _too_many(_stage4(path, make(limit))) == []
+    over = _stage4(path, make(limit + 1))
+    assert [(i.code.value, i.path, dict(i.args)) for i in check_value(over).issues] == [
+        ("TOO_MANY", path, {"count": limit + 1, "limit": limit, "what": what})
+    ]
+
+
+def test_a_ledger_spec_and_chart_options_are_not_counted_here() -> None:
+    """The `ledger` spec is the ledger step's (BC12a) and a chart's `options` the allow-list's (BC5): stages 1-4 read
+    their texts once and judge no entry of them."""
+    doc = full()
+    doc["widgets"][0]["visualization"] = {
+        "type": "chart",
+        "chartType": "bar",
+        "options": {f"k{i}": [0] * 300 for i in range(300)},
+    }
+    doc["widgets"][0]["steps"].append({"id": "l", "kind": "ledger", "ledger": {f"a{i}": [0] * 300 for i in range(300)}})
     assert _too_many(doc) == []
+
+
+UNCOUNTED = ("options", "ledger")
+"""A chart's `options` and a `ledger` spec (above)."""
+
+
+def test_the_generated_schema_states_every_count_limit() -> None:
+    """BL-2500 (S2500 V4-F6): `contracts/recipe.v3.schema.json` states B.1's count limits, so an editor or an AI app
+    reading it sees them: every list has `maxItems` and every open map `maxProperties`, but the two open parts named
+    above."""
+    schema = json.loads((SPEC.parents[3] / "contracts/recipe.v3.schema.json").read_text(encoding="utf-8"))
+    missing: list[str] = []
+    seen: dict[str, int] = {}
+
+    def walk(node: Any, at: str) -> None:
+        if isinstance(node, dict):
+            node = cast("dict[str, Any]", node)
+            if node.get("type") == "array" and "maxItems" not in node:
+                missing.append(at)
+            open_map = node.get("type") == "object" and node.get("additionalProperties", True) is not False
+            if open_map and "maxProperties" not in node and not any(f"/properties/{k}" in at for k in UNCOUNTED):
+                missing.append(at)
+            for key in ("maxItems", "maxProperties"):
+                if key in node:
+                    seen[at] = node[key]
+            for k, v in node.items():
+                walk(v, f"{at}/{k}")
+        elif isinstance(node, list):
+            for i, v in enumerate(cast("list[Any]", node)):
+                walk(v, f"{at}/{i}")
+
+    walk(schema, "")
+    assert missing == []
+    assert seen["/properties/widgets"] == 200
+    assert seen["/properties/steps/anyOf/0"] == 200
+    assert seen["/properties/actions/anyOf/0"] == 10
+    assert seen["/$defs/Widget/properties/steps/anyOf/0"] == 50
+    assert seen["/$defs/Gen"] == 100
 
 
 def test_the_limits_wait_for_the_version() -> None:
@@ -227,11 +304,16 @@ def test_an_issue_over_a_limit_is_placed_at_its_list_in_the_text() -> None:
 def test_a_text_holds_at_most_50_tokens_and_one_more_is_one_issue_with_its_count(where: str) -> None:
     doc = month()
     w = doc["widgets"][0]
-    path = {"title": "/widgets/0/title", "helpText": "/widgets/0/helpText", "args": "/widgets/0/steps/1/args/a"}[where]
+    path = {"title": "/widgets/0/title", "helpText": "/widgets/0/helpText", "args": "/widgets/0/steps/1/args/field"}[
+        where
+    ]
 
     def put(text: str) -> None:
         if where == "args":
-            w["steps"] = [w["steps"][0], {"id": "f", "kind": "fn", "fn": "f", "inputs": ["main"], "args": {"a": text}}]
+            w["steps"] = [
+                w["steps"][0],
+                {"id": "f", "kind": "fn", "fn": "pluck", "inputs": ["main"], "args": {"field": text}},
+            ]
         else:
             w[where] = text
 
@@ -263,6 +345,8 @@ def test_b1_states_these_limits() -> None:
         ("Actions", 10),
         ("Keys of an object of the format", KEYS),
         ("`{{…}}` tokens in one text", TOKENS),
+        ("Keys of an object in a visualization, an `fn` step's `args` or a generator's arguments", KEYS),
+        ("Entries of a list in a visualization, an `fn` step's `args` or a generator's arguments", ENTRIES),
     }
     assert stated == held
 

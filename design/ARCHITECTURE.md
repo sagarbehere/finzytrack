@@ -322,7 +322,13 @@ backend/src/app/
                  strict models; `contracts/recipe.v3.schema.json` generated from them), `core/` (pure: the
                  issue codes and their templates, the near-miss rule, the text locator, stage 3's references,
                  step graph, tokens and grid), `usecases/check.py` (stages 1-3), `operations.py`
-                 (`dashboards.validate`, scope `config`: no mirror opened). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
+                 (`dashboards.validate`, scope `config`: no mirror opened). Built (S2502, BC2):
+                 `format/viz.py` (each visualization's keys as a model), `catalog/` (the registry of
+                 step kinds, functions, visualizations, chart types, formats, generators, sources, link
+                 pages and theme tokens, with the arguments' models; its version a digest of its content;
+                 `contracts/dashboard-catalog.json` generated), `usecases/stage4.py` (the checker's stage
+                 4), `usecases/shape.py` (a part read with a model, each error located), and
+                 `dashboards.catalog` (scope `app`). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
                  dashboards, Budgets and Investments; `PriceIndex`, the budget resolver and the balance fold

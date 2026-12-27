@@ -23,6 +23,8 @@ export const serverErrorClasses = {
   APP_CONFIG_UNREADABLE: 'conflict',
   BUSY: 'unavailable',
   CALLER_NOT_ALLOWED: 'forbidden',
+  CATALOG_ENTRY_UNKNOWN: 'not_found',
+  CATALOG_SECTION_UNKNOWN: 'not_found',
   CHANGE_ALREADY_UNDONE: 'conflict',
   CHANGE_CHANGED_OUTSIDE: 'conflict',
   CHANGE_FOLLOWED_BY_NEWER: 'conflict',

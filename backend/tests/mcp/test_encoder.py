@@ -63,6 +63,7 @@ META = Meta(request_id="r", workspace_id="k", ledger_version="v", config_version
 
 LIVE: dict[str, dict[str, Any]] = {
     "workspaces_current": {},
+    "dashboards_catalog": {"section": "functions", "name": "groupBy"},  # S2502: our own text, a schema and an example
     "query_schema": {},
     "query_sql": {"workspace": K, "sql": "SELECT * FROM r_postings"},
     "ledger_errors": {"workspace": K},
@@ -700,7 +701,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S0333: guide_get; S2000: reconcile_propose_check
     # S1012: transactions_drafts_stage, _get, _discard
     # S0307: import_sessions_list, _get, _discard; S1013: four transactions tools; S2500: dashboards_validate
-    assert len(listed.tools) == 31
+    # S2502: dashboards_catalog
+    assert len(listed.tools) == 32
 
 
 def test_tool_results_are_mcp_models() -> None:

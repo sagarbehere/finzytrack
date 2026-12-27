@@ -1,7 +1,13 @@
-"""The dashboards slice's operations (B-core B.11; ADR-0073: an operation first, its MCP tool from the registry; S2500).
+"""The dashboards slice's operations (B-core B.11; ADR-0073: an operation first, its MCP tool from the registry; S2500,
+S2502).
 
-`dashboards.validate` checks a recipe before it is saved: the checker's stages 1-3 now (`app.recipes.usecases.check`),
-stages 4, 6 and 7 as BC2 and BC5 add them. Scope `config`: it reads no ledger and opens no mirror (F19), so its answer
+`dashboards.catalog` (S2502, BC2) answers what a recipe can use: an index of the catalog's sections with each entry's
+name and one line, a section's index, or one entry whole with its schema and example, so an AI app fetches only what it
+needs (B.8). Scope `app`: it reads nothing of a workspace and answers with none open (F19). Its one cap: a section or
+entry name is at most 64 characters (`MAX_NAME`), refused before anything is looked up. Every text it answers is ours.
+
+`dashboards.validate` checks a recipe before it is saved: the checker's stages 1-4 now (`app.recipes.usecases.check`),
+stages 6 and 7 as BC5 adds them. Scope `config`: it reads no ledger and opens no mirror (F19), so its answer
 carries no `ledger_version`; stage 5, which needs the ledger, runs only in `dashboards.run {check_only}` (BC6a). It
 takes the recipe as `text` (the editor's, so issues carry line and column) or as `document` (an AI's object); `{id}`, a
 stored dashboard, comes with the store (BC4; BL-2500).
@@ -24,16 +30,26 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import BaseModel, Field, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
 
 from app.ops.context import OpContext
 from app.ops.fields import Untrusted
 from app.ops.op import Op
 from app.platform.errors import ErrorCode, error
+from app.recipes.catalog.registry import SECTIONS, Entry, catalog
 from app.recipes.core.issues import Code, Issue
 from app.recipes.usecases.check import Checked, FormatNewer, RecipeTooLarge, check_text, check_value
 
-__all__ = ["OPERATIONS", "VALIDATE", "RecipeIssue", "ValidateInput", "ValidateOutput"]
+__all__ = [
+    "CATALOG",
+    "OPERATIONS",
+    "VALIDATE",
+    "CatalogInput",
+    "CatalogOutput",
+    "RecipeIssue",
+    "ValidateInput",
+    "ValidateOutput",
+]
 
 
 class ValidateInput(BaseModel, frozen=True, extra="forbid"):
@@ -123,4 +139,114 @@ VALIDATE = Op(
     use_for=("dashboards.check",),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (VALIDATE,)
+# -- dashboards.catalog ------------------------------------------------------------------------------------------------
+
+MAX_NAME: Final = 64
+"""The longest section or entry name taken: every name of the catalog is far shorter."""
+Name = Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
+
+
+class CatalogInput(BaseModel, frozen=True, extra="forbid"):
+    """Nothing for the index of every section; a `section` for its index; a `section` and a `name` for one entry."""
+
+    section: Name | None = None
+    name: Name | None = None
+
+    @model_validator(mode="after")
+    def _name_needs_section(self) -> Self:
+        if self.name is not None and self.section is None:
+            msg = "a name needs its section: one name may be in two sections (pivot is a function and a chart)"
+            raise ValueError(msg)
+        return self
+
+
+class EntryIndex(BaseModel, frozen=True):
+    name: str
+    summary: str
+    status: Literal["current", "deprecated", "dropped"]
+
+
+class SectionIndex(BaseModel, frozen=True):
+    name: str
+    entries: list[EntryIndex]
+
+
+class InputSpec(BaseModel, frozen=True):
+    """A frame an entry reads: its shape and the columns it needs with their types."""
+
+    shape: str
+    needs: dict[str, str]
+
+
+class CatalogEntry(BaseModel, frozen=True):
+    """One entry whole (B-core B.8's fields): `args` is the JSON Schema of its arguments (of a visualization: its keys;
+    of a page: its query keys); `replaced_by` says what to use instead of a dropped or deprecated one."""
+
+    name: str
+    section: str
+    since: int
+    status: Literal["current", "deprecated", "dropped"]
+    replaced_by: str | None
+    removed_after: str | None
+    summary: str
+    description: str
+    args: dict[str, JsonValue] | None
+    inputs: list[InputSpec]
+    output: str | None
+    reads_ledger: bool
+    example: JsonValue
+    docs: str
+
+
+class CatalogOutput(BaseModel, frozen=True):
+    """The catalog's `version` (it changes whenever an entry does), and either `sections` (the index) or `entry`."""
+
+    version: str
+    sections: list[SectionIndex] | None
+    entry: CatalogEntry | None
+
+
+def _whole(entry: Entry) -> CatalogEntry:
+    return CatalogEntry.model_validate({**entry.as_json(), "section": entry.section})
+
+
+def read_catalog(ctx: OpContext, inp: CatalogInput) -> CatalogOutput:
+    """The index, a section's index, or one entry; `ctx` is not read: nothing of a workspace is (F19)."""
+    cat = catalog()
+    if inp.section is not None and inp.section not in SECTIONS:
+        raise error(ErrorCode.CATALOG_SECTION_UNKNOWN)
+    if inp.section is not None and inp.name is not None:
+        entry = cat.entry(inp.section, inp.name)
+        if entry is None:
+            raise error(ErrorCode.CATALOG_ENTRY_UNKNOWN)
+        return CatalogOutput(version=cat.version, sections=None, entry=_whole(entry))
+    names = SECTIONS if inp.section is None else (inp.section,)
+    sections = [
+        SectionIndex(
+            name=name,
+            entries=[EntryIndex(name=e.name, summary=e.summary, status=e.status) for e in cat.section(name)],
+        )
+        for name in names
+    ]
+    return CatalogOutput(version=cat.version, sections=sections, entry=None)
+
+
+CATALOG = Op(
+    name="dashboards.catalog",
+    version=1,
+    kind="query",
+    scope="app",
+    summary=(
+        "What a dashboard recipe can use: step kinds, functions, visualizations and their keys, chart types, formats,"
+        " generators, option sources, link pages and theme colours. No input: the index; a section: its entries; a"
+        " section and a name: one entry with its schema and an example."
+    ),
+    input=CatalogInput,
+    output=CatalogOutput,
+    errors=(ErrorCode.CATALOG_SECTION_UNKNOWN, ErrorCode.CATALOG_ENTRY_UNKNOWN),
+    run=read_catalog,
+    use_for=("dashboards.learn",),
+    not_for=("query.views", "guide.recipes"),
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (VALIDATE, CATALOG)

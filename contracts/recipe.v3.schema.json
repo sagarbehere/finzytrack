@@ -28,6 +28,7 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "maxProperties": 100,
               "type": "object"
             },
             {
@@ -46,9 +47,401 @@
       "title": "BqlStep",
       "type": "object"
     },
+    "BudgetProgress": {
+      "additionalProperties": false,
+      "description": "One bar per budget row (inv 2.16).",
+      "properties": {
+        "type": {
+          "const": "budget-progress",
+          "title": "Type",
+          "type": "string"
+        },
+        "accountField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accountfield"
+        },
+        "budgetField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Budgetfield"
+        },
+        "actualField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actualfield"
+        },
+        "remainingField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remainingfield"
+        },
+        "pctUsedField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pctusedfield"
+        },
+        "currencyField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currencyfield"
+        },
+        "directionField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Directionfield"
+        },
+        "accountFormat": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accountformat"
+        },
+        "warnAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Warnat"
+        },
+        "colors": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatusColors"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "link": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PageLink"
+                },
+                {
+                  "$ref": "#/$defs/SelectLink"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        },
+        "emptyText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emptytext"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "BudgetProgress",
+      "type": "object"
+    },
+    "Chart": {
+      "additionalProperties": false,
+      "description": "An ECharts chart (inv 2.12; B.1's `emptyText`; B-boards B.8 items 6, 18 (b), 22).",
+      "properties": {
+        "type": {
+          "const": "chart",
+          "title": "Type",
+          "type": "string"
+        },
+        "chartType": {
+          "enum": [
+            "bar",
+            "line",
+            "pie",
+            "area",
+            "scatter",
+            "treemap",
+            "funnel",
+            "gauge",
+            "calendar",
+            "sankey",
+            "radar",
+            "sunburst"
+          ],
+          "title": "Charttype",
+          "type": "string"
+        },
+        "options": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Options"
+        },
+        "clickLink": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PageLink"
+                },
+                {
+                  "$ref": "#/$defs/SelectLink"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clicklink"
+        },
+        "seriesClickLinks": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/PageLink"
+                  },
+                  {
+                    "$ref": "#/$defs/SelectLink"
+                  },
+                  {
+                    "$ref": "#/$defs/SeriesMenu"
+                  }
+                ]
+              },
+              "maxProperties": 100,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seriesclicklinks"
+        },
+        "seriesLabelFormat": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Serieslabelformat"
+        },
+        "yAxisLabelFormat": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaxislabelformat"
+        },
+        "xAxisLabelFormat": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Xaxislabelformat"
+        },
+        "emptyText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emptytext"
+        },
+        "readoutLinks": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/MenuEntry"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Readoutlinks"
+        },
+        "labelsWhereTheyFit": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labelswheretheyfit"
+        }
+      },
+      "required": [
+        "type",
+        "chartType"
+      ],
+      "title": "Chart",
+      "type": "object"
+    },
     "FnStep": {
       "additionalProperties": false,
-      "description": "One catalog function over earlier frames or parameters; its `args` are checked by the catalog (BC2).",
+      "description": "One catalog function over earlier frames or parameters; its `args` are checked by the catalog (stage 4).",
       "properties": {
         "id": {
           "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
@@ -72,6 +465,7 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "maxItems": 50,
               "type": "array"
             },
             {
@@ -87,6 +481,7 @@
               "additionalProperties": {
                 "$ref": "#/$defs/JsonValue"
               },
+              "maxProperties": 100,
               "type": "object"
             },
             {
@@ -107,7 +502,8 @@
     },
     "Gen": {
       "additionalProperties": true,
-      "description": "A generator, resolved on the backend at run time (`{\"$gen\": name, …args}`; B.1 \"Generators\"); its name and\narguments are the generators catalog's (BC2).",
+      "description": "A generator, resolved on the backend at run time (`{\"$gen\": name, …args}`; B.1 \"Generators\"); its name and\narguments are the generators catalog's (stage 4).",
+      "maxProperties": 100,
       "properties": {
         "$gen": {
           "minLength": 1,
@@ -122,6 +518,276 @@
       "type": "object"
     },
     "JsonValue": {},
+    "KindRef": {
+      "additionalProperties": false,
+      "description": "A link's account given as a kind's root: the window writes the kind's root account, or the kind (BC6d).",
+      "properties": {
+        "$kind": {
+          "enum": [
+            "Assets",
+            "Liabilities",
+            "Equity",
+            "Income",
+            "Expenses"
+          ],
+          "title": "$Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "$kind"
+      ],
+      "title": "KindRef",
+      "type": "object"
+    },
+    "Kpi": {
+      "additionalProperties": false,
+      "description": "One figure, or one line per currency (inv 2.11; B-boards B.8 items 6, 14).",
+      "properties": {
+        "type": {
+          "const": "kpi",
+          "title": "Type",
+          "type": "string"
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Icon"
+        },
+        "iconColor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Iconcolor"
+        },
+        "valueField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valuefield"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Format"
+        },
+        "showTrend": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Showtrend"
+        },
+        "trendField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trendfield"
+        },
+        "multiCurrency": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Multicurrency"
+        },
+        "amountField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amountfield"
+        },
+        "currencyField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currencyfield"
+        },
+        "colorBySign": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Colorbysign"
+        },
+        "secondaryField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secondaryfield"
+        },
+        "secondaryLabel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Secondarylabel"
+        },
+        "emptyText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emptytext"
+        },
+        "clickLink": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PageLink"
+                },
+                {
+                  "$ref": "#/$defs/SelectLink"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clicklink"
+        },
+        "links": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/MenuEntry"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Links"
+        },
+        "noteField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notefield"
+        },
+        "noteTexts": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "maxProperties": 100,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notetexts"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Kpi",
+      "type": "object"
+    },
     "Layout": {
       "additionalProperties": false,
       "description": "The dashboard's grid (B.1 \"Layout\").",
@@ -166,7 +832,7 @@
     },
     "LedgerStep": {
       "additionalProperties": false,
-      "description": "Finzytrack's finance measures on the kernel (B.4); the spec is checked by the catalog (BC2).",
+      "description": "Finzytrack's finance measures on the kernel (B.4); the spec's schema is the ledger step's (BC12a), not counted\nhere (B.1 \"Count limits\").",
       "properties": {
         "id": {
           "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
@@ -192,6 +858,34 @@
         "ledger"
       ],
       "title": "LedgerStep",
+      "type": "object"
+    },
+    "MenuEntry": {
+      "additionalProperties": false,
+      "description": "One entry of a small menu of links.",
+      "properties": {
+        "label": {
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "link": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/PageLink"
+            },
+            {
+              "$ref": "#/$defs/SelectLink"
+            }
+          ],
+          "title": "Link"
+        }
+      },
+      "required": [
+        "label",
+        "link"
+      ],
+      "title": "MenuEntry",
       "type": "object"
     },
     "MetadataHint": {
@@ -272,6 +966,42 @@
       "title": "Origin",
       "type": "object"
     },
+    "PageLink": {
+      "additionalProperties": false,
+      "description": "Opens a page with its query (`{{…}}` tokens filled from the clicked record).",
+      "properties": {
+        "page": {
+          "enum": [
+            "transactions",
+            "accounts",
+            "dashboard"
+          ],
+          "title": "Page",
+          "type": "string"
+        },
+        "query": {
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/KindRef"
+              }
+            ]
+          },
+          "maxProperties": 100,
+          "title": "Query",
+          "type": "object"
+        }
+      },
+      "required": [
+        "page",
+        "query"
+      ],
+      "title": "PageLink",
+      "type": "object"
+    },
     "Param": {
       "additionalProperties": false,
       "description": "A dashboard parameter (B.1 \"Parameter\"): `name` is the SQL `:name`.",
@@ -333,6 +1063,7 @@
                   "items": {
                     "$ref": "#/$defs/Option"
                   },
+                  "maxItems": 200,
                   "type": "array"
                 }
               ]
@@ -516,6 +1247,252 @@
       "title": "Period",
       "type": "object"
     },
+    "Pivot": {
+      "additionalProperties": false,
+      "description": "A pivot frame drawn as a table (inv 2.15; B-boards B.8 item 22).",
+      "properties": {
+        "type": {
+          "const": "pivot",
+          "title": "Type",
+          "type": "string"
+        },
+        "rowHeader": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rowheader"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Format"
+        },
+        "showRowTotals": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Showrowtotals"
+        },
+        "showColumnTotals": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Showcolumntotals"
+        },
+        "colorByValue": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Colorbyvalue"
+        },
+        "warnAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Warnat"
+        },
+        "colors": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatusColors"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "valueLink": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PageLink"
+                },
+                {
+                  "$ref": "#/$defs/SelectLink"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valuelink"
+        },
+        "tree": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotTree"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pin": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "rowHeader",
+                  "rowTotal"
+                ],
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pin"
+        },
+        "columnFormat": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Columnformat"
+        },
+        "rowTotalLink": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PageLink"
+                },
+                {
+                  "$ref": "#/$defs/SelectLink"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rowtotallink"
+        },
+        "columnTotalLink": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PageLink"
+                },
+                {
+                  "$ref": "#/$defs/SelectLink"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Columntotallink"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Pivot",
+      "type": "object"
+    },
+    "PivotTree": {
+      "additionalProperties": false,
+      "description": "The pivot's rows as a tree (the `ledger` step's `tree` gives the rows; B-boards B.8 item 22).",
+      "properties": {
+        "expandDepth": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expanddepth"
+        }
+      },
+      "title": "PivotTree",
+      "type": "object"
+    },
     "Scalar": {
       "anyOf": [
         {
@@ -531,6 +1508,113 @@
           "type": "boolean"
         }
       ]
+    },
+    "SelectLink": {
+      "additionalProperties": false,
+      "description": "Sets the named parameters instead of opening a page (master-detail).",
+      "properties": {
+        "select": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "maxProperties": 100,
+          "minProperties": 1,
+          "title": "Select",
+          "type": "object"
+        }
+      },
+      "required": [
+        "select"
+      ],
+      "title": "SelectLink",
+      "type": "object"
+    },
+    "SeriesMenu": {
+      "additionalProperties": false,
+      "description": "A series whose click offers a menu of links (B-boards B.8 item 6).",
+      "properties": {
+        "links": {
+          "items": {
+            "$ref": "#/$defs/MenuEntry"
+          },
+          "maxItems": 200,
+          "title": "Links",
+          "type": "array"
+        }
+      },
+      "required": [
+        "links"
+      ],
+      "title": "SeriesMenu",
+      "type": "object"
+    },
+    "Share": {
+      "additionalProperties": false,
+      "description": "A column of each row's share of its total or its parent, with a bar.",
+      "properties": {
+        "column": {
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "base": {
+          "anyOf": [
+            {
+              "enum": [
+                "total",
+                "parent"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base"
+        },
+        "hidden": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hidden"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        }
+      },
+      "required": [
+        "column"
+      ],
+      "title": "Share",
+      "type": "object"
     },
     "ShowWhen": {
       "additionalProperties": false,
@@ -578,6 +1662,7 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "maxItems": 50,
               "type": "array"
             },
             {
@@ -594,6 +1679,7 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "maxProperties": 100,
               "type": "object"
             },
             {
@@ -612,27 +1698,488 @@
       "title": "SqlStep",
       "type": "object"
     },
-    "Visualization": {
-      "additionalProperties": true,
-      "description": "What the widget draws. Its `type` is checked here; its other keys by the type's option schema (BC2).",
+    "StatusColors": {
+      "additionalProperties": false,
+      "description": "The status colours of a budget bar or a pivot cell (each a colour or a theme token).",
+      "properties": {
+        "under": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Under"
+        },
+        "approaching": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approaching"
+        },
+        "exact": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exact"
+        },
+        "over": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Over"
+        }
+      },
+      "title": "StatusColors",
+      "type": "object"
+    },
+    "Table": {
+      "additionalProperties": false,
+      "description": "Rows and columns (inv 2.13).",
       "properties": {
         "type": {
-          "enum": [
-            "kpi",
-            "chart",
-            "table",
-            "tree-table",
-            "pivot",
-            "budget-progress"
-          ],
+          "const": "table",
           "title": "Type",
           "type": "string"
+        },
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/TableColumn"
+          },
+          "maxItems": 200,
+          "title": "Columns",
+          "type": "array"
+        },
+        "emptyText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emptytext"
         }
       },
       "required": [
-        "type"
+        "type",
+        "columns"
       ],
-      "title": "Visualization",
+      "title": "Table",
+      "type": "object"
+    },
+    "TableColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "minLength": 1,
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Format"
+        },
+        "align": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Align"
+        },
+        "currencyField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currencyfield"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PageLink"
+                },
+                {
+                  "$ref": "#/$defs/SelectLink"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "title": "TableColumn",
+      "type": "object"
+    },
+    "TreeColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "minLength": 1,
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "enum": [
+                "currency",
+                "percent",
+                "number",
+                "units",
+                "compact",
+                "signedCurrency",
+                "date",
+                "dateShort",
+                "accountName",
+                "accountName2",
+                "monthShort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Format"
+        },
+        "align": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Align"
+        },
+        "currencyField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currencyfield"
+        },
+        "aggregate": {
+          "anyOf": [
+            {
+              "enum": [
+                "sum",
+                "max",
+                "min"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aggregate"
+        },
+        "hidden": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hidden"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "leafOnly": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Leafonly"
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "title": "TreeColumn",
+      "type": "object"
+    },
+    "TreeTable": {
+      "additionalProperties": false,
+      "description": "A tree of rows by a path such as an account (inv 2.14).",
+      "properties": {
+        "type": {
+          "const": "tree-table",
+          "title": "Type",
+          "type": "string"
+        },
+        "pathField": {
+          "minLength": 1,
+          "title": "Pathfield",
+          "type": "string"
+        },
+        "separator": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Separator"
+        },
+        "skipLevels": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skiplevels"
+        },
+        "groupBy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Groupby"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "labelField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labelfield"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PageLink"
+                },
+                {
+                  "$ref": "#/$defs/SelectLink"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        },
+        "expandDepth": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expanddepth"
+        },
+        "foldSingleChildren": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Foldsinglechildren"
+        },
+        "share": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Share"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "dimField": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dimfield"
+        },
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/TreeColumn"
+          },
+          "maxItems": 200,
+          "title": "Columns",
+          "type": "array"
+        },
+        "emptyText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emptytext"
+        }
+      },
+      "required": [
+        "type",
+        "pathField",
+        "columns"
+      ],
+      "title": "TreeTable",
       "type": "object"
     },
     "Widget": {
@@ -692,6 +2239,7 @@
               "items": {
                 "$ref": "#/$defs/WidgetParam"
               },
+              "maxItems": 100,
               "type": "array"
             },
             {
@@ -731,6 +2279,7 @@
                   }
                 ]
               },
+              "maxItems": 50,
               "type": "array"
             },
             {
@@ -754,7 +2303,27 @@
           "title": "Output"
         },
         "visualization": {
-          "$ref": "#/$defs/Visualization"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Kpi"
+            },
+            {
+              "$ref": "#/$defs/Chart"
+            },
+            {
+              "$ref": "#/$defs/Table"
+            },
+            {
+              "$ref": "#/$defs/TreeTable"
+            },
+            {
+              "$ref": "#/$defs/Pivot"
+            },
+            {
+              "$ref": "#/$defs/BudgetProgress"
+            }
+          ],
+          "title": "Visualization"
         }
       },
       "required": [
@@ -826,6 +2395,7 @@
                   "items": {
                     "$ref": "#/$defs/Option"
                   },
+                  "maxItems": 200,
                   "type": "array"
                 }
               ]
@@ -1034,6 +2604,7 @@
             "const": "update-prices",
             "type": "string"
           },
+          "maxItems": 10,
           "type": "array"
         },
         {
@@ -1049,6 +2620,7 @@
           "items": {
             "$ref": "#/$defs/Param"
           },
+          "maxItems": 100,
           "type": "array"
         },
         {
@@ -1088,6 +2660,7 @@
               }
             ]
           },
+          "maxItems": 200,
           "type": "array"
         },
         {
@@ -1104,6 +2677,7 @@
       "items": {
         "$ref": "#/$defs/Widget"
       },
+      "maxItems": 200,
       "minItems": 1,
       "title": "Widgets",
       "type": "array"

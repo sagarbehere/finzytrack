@@ -66,6 +66,9 @@ class Code(StrEnum):
     AREA_OVERLAP = "AREA_OVERLAP"
     NOT_SHOWN = "NOT_SHOWN"
     TOO_MANY = "TOO_MANY"
+    UNKNOWN_NAME = "UNKNOWN_NAME"
+    DROPPED = "DROPPED"
+    DEPRECATED = "DEPRECATED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +147,27 @@ def spec_for(code: Code) -> CodeSpec:
                 "error",
                 "Too many {what} here: {count}. At most {limit} are allowed in this place.",
                 "Remove some. If you need them all, split this part into two, such as two widgets or two dashboards.",
+            )
+        case Code.UNKNOWN_NAME:
+            # S2502 (BC2, stage 4): a function, generator, source or theme colour the catalog does not have
+            return CodeSpec(
+                code,
+                "error",
+                '"{name}" is not a {what} Finzytrack knows.',
+                "Use a name from the catalog (dashboards_catalog), or the suggested one.",
+            )
+        case Code.DROPPED:
+            # S2502 (B.3 stage 4; owner Q3): `instead` is the catalog entry's `replaced_by`, our words
+            return CodeSpec(
+                code, "error", '"{name}" is no longer in Finzytrack. {instead}', "Change the step as the words say."
+            )
+        case Code.DEPRECATED:
+            # S2502 (B.3 stage 4; ADR-0048): still runs; Part A 1's words
+            return CodeSpec(
+                code,
+                "warning",
+                '"{name}" still works in Finzytrack 0.4 and will be removed in a later version. {instead}',
+                "Change the step as the words say before a later version removes it.",
             )
 
 

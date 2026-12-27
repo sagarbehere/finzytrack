@@ -161,6 +161,9 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S2500 (B-core B.3, B.11): a recipe refused as a whole by `dashboards.validate`
         "RECIPE_TOO_LARGE": ErrorClass.INVALID,
         "FORMAT_NEWER": ErrorClass.INVALID,
+        # S2502 (B-core B.11): `dashboards.catalog`'s unknown section or entry
+        "CATALOG_SECTION_UNKNOWN": ErrorClass.NOT_FOUND,
+        "CATALOG_ENTRY_UNKNOWN": ErrorClass.NOT_FOUND,
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,

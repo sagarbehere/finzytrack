@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 32, deferred 26, partial 36, planned 265; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 13, cut 32, deferred 26, partial 37, planned 264; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -243,7 +243,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-VIZ-REGISTRY | Viz types declared in six places (schema, `vizRegistry.ts`, chart part lists, renderer chain… | change | planned | L-B | yes | none |
+| CAP-VIZ-REGISTRY | Viz types declared in six places (schema, `vizRegistry.ts`, chart part lists, renderer chain… | change | partial | L-B | yes | none |
 | CAP-VIZ-KPI | `kpi`: one metric with icon and color, format, trend, secondary value, `multiCurrency` stack… | change | planned | L-B | yes | none |
 | CAP-VIZ-CHART | `chart`: ECharts with `chartType`, `options`, `encode`, series/axis label formats, click and… | change | planned | L-B | yes | none |
 | CAP-VIZ-TABLE | `table`: columns with formats, alignment, per-row currency, column links, `emptyText` | change | planned | L-B | yes | none |

@@ -1,0 +1,136 @@
+"""The checker's stage 4: what a recipe names from the catalog (B-core B.3 stage 4; S2502, BC2).
+
+Every `fn` step's function exists (`UNKNOWN_NAME`, with its near-miss among the functions that run); a dropped one is an
+error naming what to use (`DROPPED`), a deprecated one a warning (`DEPRECATED`) that still has its arguments checked; a
+function's `args` are read with its model (`app.recipes.catalog.args`: unknown, missing and wrong arguments located,
+each unknown one with its near-miss) and its `inputs` are as many as it reads. Every generator object (`{"$gen": …}`) of
+a parameter names a generator, of the kind its place takes (a value in `default`, a list in `options`), with its
+arguments read by its model. Every `optionsFrom` names a source. Every link to a page takes that page's query keys (the
+`transactions` page the Transactions URL's names, `dashboard` its `tab`). The visualizations' own keys, chart types and
+formats are the models' (stage 2), theme colours stage 3's (`app.recipes.core.references`), with the catalog's names.
+
+Like stage 3, it reads the parsed document as plain JSON and passes over what has the wrong shape (stage 2 reports it),
+within the count limits (`app.recipes.core.limits`, which count what this stage reads entry by entry). Nothing is kept:
+each issue goes to `add`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import cast
+
+from app.recipes.catalog.args import page_query
+from app.recipes.catalog.registry import Catalog
+from app.recipes.core.issues import Code, Issue, Parts, issue
+from app.recipes.core.links import links
+from app.recipes.core.nearmiss import near_miss
+from app.recipes.usecases.shape import Reader
+
+__all__ = ["stage4"]
+
+type Add = Callable[[Issue], None]
+
+
+def stage4(doc: Mapping[str, object], add: Add, cat: Catalog) -> None:
+    """Stage 4's issues for a parsed version 3 document (the module's docstring), each given to `add`."""
+    check = _Stage4(add, cat)
+    check.params(doc.get("params"), ("params",))
+    check.steps(doc.get("steps"), ("steps",))
+    widgets = doc.get("widgets")
+    for i, widget in _dicts(widgets):
+        check.params(widget.get("params"), ("widgets", i, "params"))
+        check.steps(widget.get("steps"), ("widgets", i, "steps"))
+        check.links(widget.get("visualization"), ("widgets", i, "visualization"))
+
+
+def _dicts(value: object) -> list[tuple[int, dict[str, object]]]:
+    if not isinstance(value, list):
+        return []
+    return [(i, cast("dict[str, object]", v)) for i, v in enumerate(cast("list[object]", value)) if isinstance(v, dict)]
+
+
+class _Stage4:
+    def __init__(self, add: Add, cat: Catalog) -> None:
+        self.add = add
+        self.cat = cat
+        self.reader = Reader(add)
+
+    def steps(self, value: object, at: Parts) -> None:
+        for i, step in _dicts(value):
+            name = step.get("fn")
+            if step.get("kind") == "fn" and isinstance(name, str):
+                self.function(name, step, (*at, i))
+
+    def function(self, name: str, step: dict[str, object], at: Parts) -> None:
+        entry = self.cat.entry("functions", name)
+        if entry is None:
+            running = [e.name for e in self.cat.section("functions") if e.status != "dropped"]
+            found = issue(
+                Code.UNKNOWN_NAME, (*at, "fn"), suggestion=near_miss(name, running), name=name, what="function"
+            )
+            self.add(found)
+            return
+        if entry.status == "dropped":
+            self.add(issue(Code.DROPPED, (*at, "fn"), name=name, instead=entry.replaced_by or ""))
+            return
+        if entry.status == "deprecated":
+            self.add(issue(Code.DEPRECATED, (*at, "fn"), name=name, instead=entry.replaced_by or ""))
+        given = step.get("args")
+        args: object = {} if given is None else given  # no arguments: the required ones are missing
+        if entry.model is not None and isinstance(args, dict):
+            self.reader.read(entry.model, cast("dict[str, object]", args), (*at, "args"))
+        inputs = step.get("inputs")
+        count = len(cast("list[object]", inputs)) if isinstance(inputs, list) else 0
+        wanted = len(entry.inputs)
+        if count != wanted and (isinstance(inputs, list) or inputs is None):
+            if inputs is None:
+                self.add(issue(Code.MISSING_KEY, (*at, "inputs"), key="inputs"))
+            else:
+                reads = "no input; it reads the ledger" if wanted == 0 else f"{wanted} input{'s' if wanted > 1 else ''}"
+                self.add(issue(Code.BAD_VALUE, (*at, "inputs"), rule=f'"{name}" reads {reads}'))
+
+    def params(self, value: object, at: Parts) -> None:
+        for i, param in _dicts(value):
+            for key, gives in (("default", "value"), ("options", "options")):
+                gen = param.get(key)
+                if isinstance(gen, dict) and isinstance(cast("dict[str, object]", gen).get("$gen"), str):
+                    self.generator(cast("dict[str, object]", gen), (*at, i, key), gives)
+            source = param.get("optionsFrom")
+            if isinstance(source, str) and self.cat.entry("sources", source) is None:
+                names = [e.name for e in self.cat.section("sources")]
+                found = issue(
+                    Code.UNKNOWN_NAME,
+                    (*at, i, "optionsFrom"),
+                    suggestion=near_miss(source, names),
+                    name=source,
+                    what="source of options",
+                )
+                self.add(found)
+
+    def generator(self, gen: dict[str, object], at: Parts, gives: str) -> None:
+        name = cast("str", gen["$gen"])
+        entry = self.cat.entry("generators", name)
+        if entry is None:
+            names = [e.name for e in self.cat.section("generators")]
+            found = issue(
+                Code.UNKNOWN_NAME, (*at, "$gen"), suggestion=near_miss(name, names), name=name, what="generator"
+            )
+            self.add(found)
+            return
+        if entry.output != gives:
+            rule = (
+                f'"{name}" gives a list of options, which goes in "options"'
+                if gives == "value"
+                else f'"{name}" gives one value, which goes in "default"'
+            )
+            self.add(issue(Code.BAD_VALUE, (*at, "$gen"), rule=rule))
+        if entry.model is not None:
+            self.reader.read(entry.model, gen, at)
+
+    def links(self, viz: object, at: Parts) -> None:
+        for where, link in links(viz, at):
+            page, query = link.get("page"), link.get("query")
+            model = page_query(page) if isinstance(page, str) else None
+            if model is not None and isinstance(query, dict) and "select" not in link:
+                query = cast("dict[str, object]", query)
+                self.reader.read(model, query, (*where, "query"))

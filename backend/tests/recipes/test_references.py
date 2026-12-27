@@ -24,14 +24,15 @@ pytestmark = pytest.mark.cap("CAP-DASH-VALIDATION")
 
 
 def step(sid: str, *inputs: str) -> dict[str, Any]:
-    return {"id": sid, "kind": "fn", "fn": "groupBy", "inputs": list(inputs)}
+    """A step reading `inputs` (an `sql` step reads any number; a function reads as many as the catalog says)."""
+    return {"id": sid, "kind": "sql", "sql": "SELECT 1", "inputs": list(inputs)}
 
 
 def widget(wid: str, area: str | None = "2 / 1 / 3 / 5", **extra: Any) -> dict[str, Any]:
     w: dict[str, Any] = {
         "id": wid,
         "title": wid.title(),
-        "visualization": {"type": "table"},
+        "visualization": {"type": "table", "columns": []},
         "steps": [{"id": "main", "kind": "sql", "sql": "SELECT 1"}],
         **extra,
     }
@@ -177,7 +178,12 @@ def test_a_period_token_needs_a_period() -> None:
     doc = month()
     del doc["period"]
     doc["widgets"][0]["title"] = "Since {{period.from}}"
-    assert errors(doc) == [("BAD_VALUE", "/widgets/0/title")]
+    link = "/widgets/0/visualization/clickLink/query"  # a link's values too (S2502: stage 3 reads a visualization)
+    assert errors(doc) == [
+        ("BAD_VALUE", "/widgets/0/title"),
+        ("BAD_VALUE", f"{link}/dateFrom"),
+        ("BAD_VALUE", f"{link}/dateTo"),
+    ]
     doc["widgets"][0]["period"] = {"year": "year"}
     assert errors(doc) == []
 
@@ -189,8 +195,10 @@ def test_args_and_a_ledger_spec_take_params_and_period_tokens_never_a_steps_toke
         {"id": "f", "kind": "fn", "fn": "x", "args": {"year": "{{params.year}}", "deep": [{"x": "{{steps.main}}"}]}},
         {"id": "g", "kind": "fn", "fn": "x", "args": {"y": "{{params.gone}}"}},
     ]
-    assert errors(doc) == [
+    assert errors(doc) == [  # "x" is no function (stage 4, S2502); its args' tokens are still stage 3's
+        ("UNKNOWN_NAME", "/widgets/0/steps/1/fn"),
         ("BAD_VALUE", "/widgets/0/steps/1/args/deep/0/x"),
+        ("UNKNOWN_NAME", "/widgets/0/steps/2/fn"),
         ("UNKNOWN_REF", "/widgets/0/steps/2/args/y"),
     ]
 

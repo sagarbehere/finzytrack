@@ -12,8 +12,9 @@ realistic baseline and these shapes."
 
 Every hostile shape of the repro sets (the red team's two runs and the verifier's rounds 2 and 3), sized near the recipe
 cap, runs in a child process of its own and is held to the cost of **a plain recipe of about the same size whose parse
-has the same structure** (a step's `args` holding a flat list of numbers: one small value per two bytes, as the hostile
-shapes have; red team run 2's `plain_ints_shallow`), never to a fixed time:
+has the same structure** (a step's spec holding a flat list of numbers: one small value per two bytes, as the hostile
+shapes have; red team run 2's `plain_ints_shallow`; in a `ledger` spec since S2502, the one part still open), never to
+a fixed time:
 - **the answer** over HTTP is at most 4 times the recipe's bytes plus 4 times the issues' byte budget, and as the MCP
   server writes it (the wrapped data and its JSON text) at most 4 times that HTTP bound. B.3's "about three times the
   HTTP one" is not asserted: a recipe text of quotes is sent at 2.97 times its HTTP answer (each quote written two bytes
@@ -115,8 +116,11 @@ def _compact(doc: object) -> str:
 
 
 def _fn_args(args: object) -> str:
+    """A recipe whose one step holds `args` in a `ledger` spec: the one part still open and uncounted (stage 3 walks
+    its texts, as it walked an `fn`'s `args` before S2502 counted and typed those; BC12a, which closes the spec, moves
+    these shapes to whatever stays open)."""
     return _compact(
-        _base(widgets=[{**_base()["widgets"][0], "steps": [{"id": "s", "kind": "fn", "fn": "f", "args": args}]}])
+        _base(widgets=[{**_base()["widgets"][0], "steps": [{"id": "s", "kind": "ledger", "ledger": args}]}])
     )
 
 
@@ -128,7 +132,7 @@ WIDGET = '{"id":"w","title":"W","area":"1/1/2/2","visualization":{"type":"kpi"}'
 
 
 def _plain_ints() -> str:
-    """A valid recipe: a step's `args` holding a flat list of zeros, near the cap."""
+    """A valid recipe: a step's spec holding a flat list of zeros, near the cap."""
     return _fn_args({"a": [0] * (CAP // 2)})
 
 
@@ -143,7 +147,7 @@ def _long_key_over_values() -> str:
 
 def _long_key_over_bad_tokens() -> str:
     doc = _base()
-    doc["widgets"][0]["steps"] = [{"id": "s", "kind": "fn", "fn": "f", "args": {"k" * 64_000: "{{x}}" * 80_000}}]
+    doc["widgets"][0]["steps"] = [{"id": "s", "kind": "ledger", "ledger": {"k" * 64_000: "{{x}}" * 80_000}}]
     return _compact(doc)
 
 
@@ -162,7 +166,7 @@ def _long_title_and_its_tokens() -> str:
 def _long_step_id_and_bad_tokens() -> str:
     doc = _base()
     args = {"a": "".join(f"{{{{params.x{i}}}}}" for i in range(20_000))}
-    doc["widgets"][0]["steps"] = [{"id": "a" * 100_000, "kind": "fn", "fn": "f", "args": args}]
+    doc["widgets"][0]["steps"] = [{"id": "a" * 100_000, "kind": "ledger", "ledger": args}]
     return _compact(doc)
 
 
@@ -393,7 +397,7 @@ def _deep_flat_ints_in_viz() -> str:
 
 
 def _deep_flat_strings_in_args() -> str:
-    head = HEAD + '"widgets":[' + WIDGET + ',"steps":[{"id":"s","kind":"fn","fn":"f","args":{"a":'
+    head = HEAD + '"widgets":[' + WIDGET + ',"steps":[{"id":"s","kind":"ledger","ledger":{"a":'
     return head + "[" * 56 + '"a",' * ((CAP - 300) // 4) + '"a"' + "]" * 56 + "}}]}]}"
 
 

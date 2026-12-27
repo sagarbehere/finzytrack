@@ -143,6 +143,8 @@ class ErrorCode(StrEnum):
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     RECIPE_TOO_LARGE = "RECIPE_TOO_LARGE"
     FORMAT_NEWER = "FORMAT_NEWER"
+    CATALOG_SECTION_UNKNOWN = "CATALOG_SECTION_UNKNOWN"
+    CATALOG_ENTRY_UNKNOWN = "CATALOG_ENTRY_UNKNOWN"
     INTERNAL = "INTERNAL"
 
 
@@ -1331,6 +1333,25 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This dashboard was saved by a newer version of Finzytrack.",
             data_safe=True,  # a check: nothing is read or written
             next_step="Update Finzytrack to run or edit it.",
+            details=None,
+        ),
+        # S2502 (B-core B.11 `dashboards.catalog`): a section or an entry the catalog does not have
+        ErrorSpec(
+            ErrorCode.CATALOG_SECTION_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="The dashboard catalog has no section of that name.",
+            data_safe=True,  # a read of our own catalog
+            next_step="Ask for the catalog without a section to see its sections.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CATALOG_ENTRY_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="That section of the dashboard catalog has no entry of that name.",
+            data_safe=True,  # a read of our own catalog
+            next_step="Ask for the section without a name to see its entries.",
             details=None,
         ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,

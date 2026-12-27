@@ -15,7 +15,14 @@ shape error in one widget never hides a reference error in another ("each stage 
   `{{period.from}}` and `{{period.to}}`; its `helpText` also `{{lines.negated}}`; strings in a step's `args` and
   `ledger` spec may hold the params and period tokens and never `{{steps.x}}` (M12: frames travel in `inputs`); SQL and
   BQL hold no token at all (they take `:name`); the dashboard's title, a parameter's label and options' labels and the
-  metadata hint hold none. The tokens of links, colours and `emptyText` live in a visualization's keys (BC2's stage 4).
+  metadata hint hold none.
+- **A visualization's texts** (S2502, BC2; B.1 "Templates", B-boards B.8 item 22), by where they stand: a link's query
+  and `select` values may also hold `{{row.x}}`, `{{column.key}}`, `{{column.from}}`, `{{column.to}}` and `{{value}}`;
+  `noteTexts` and a read-out link's `label` also `{{row.x}}`; `emptyText` and a menu entry's `label` the params and
+  period tokens only; a colour setting (`iconColor`, `colors`) only `{{theme.…}}` tokens, each one the catalog knows
+  (`UNKNOWN_NAME` with its near-miss); every other text of a visualization none (a field's name, a column's label). A
+  chart's `options` is the allow-list's (BC5): nothing in it is judged here.
+- **`select` links** (S2502; S2500 V1-F9): each parameter a `{select: {param: value}}` link sets is one in scope.
 - **The grid**: `area` is `row-start / col-start / row-end / col-end`, each a positive integer or `span n`, inside
   `layout.columns`; two widgets whose places overlap get a warning each; a widget with no `area` is not shown (a note).
 
@@ -37,6 +44,8 @@ from typing import Final, cast
 
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.limits import MAX_TOKENS
+from app.recipes.core.links import LINK_KEYS, MENU_KEYS
+from app.recipes.core.nearmiss import near_miss
 from app.recipes.core.walk import texts
 
 __all__ = ["AUTO", "MAX_CYCLE_NAMES", "Area", "parse_area", "references"]
@@ -148,10 +157,19 @@ def _strs(value: Json) -> list[tuple[int, str]]:
     return [(i, v) for i, v in enumerate(cast("list[Json]", value)) if isinstance(v, str)]
 
 
+LINK_TOKENS: Final = frozenset({"row.", "column.key", "column.from", "column.to", "value"})
+"""What a link's value may name besides the params and the period (a name ending in "." is a prefix)."""
+ROW_TOKENS: Final = frozenset({"row."})
+COLOUR_KEYS: Final = frozenset({"iconColor"})
+"""A visualization's keys that hold one colour (and `colors`, a map of them)."""
+COLOUR_RULE: Final = "a colour setting takes a colour or one {{theme.…}} token"
+
+
 class _Checker:
-    def __init__(self, doc: Mapping[str, Json], add: Add) -> None:
+    def __init__(self, doc: Mapping[str, Json], add: Add, theme_tokens: frozenset[str] = frozenset()) -> None:
         self.doc = doc
         self.sink = add
+        self.theme_tokens = theme_tokens
 
     def add(self, found: Issue, *, widget: str | None = None, step: str | None = None) -> None:
         self.sink(
@@ -294,6 +312,108 @@ class _Checker:
             else:
                 self.add(issue(Code.BAD_VALUE, at, rule=rule), widget=widget, step=step)
 
+    # -- a visualization -----------------------------------------------------------------------------------------------
+
+    def viz(self, value: Json, at: Parts, scope: _Scope, widget: str | None) -> None:
+        """A visualization's texts by where they stand, and its `select` links (the module's docstring)."""
+        viz = _obj(value)
+        if viz is None:
+            return
+        for key, item in viz.items():
+            where: Parts = (*at, key)
+            if key in ("options", "type"):
+                continue  # the allow-list's (BC5); an enum
+            if key in LINK_KEYS:
+                self.link(item, where, scope, widget)
+            elif key == "seriesClickLinks":
+                for name, one in (_obj(item) or {}).items():
+                    menu = _obj(one)
+                    if menu is not None and "links" in menu:
+                        self.menu(menu.get("links"), (*where, name, "links"), scope, widget, frozenset())
+                    else:
+                        self.link(one, (*where, name), scope, widget)
+            elif key in MENU_KEYS:
+                self.menu(item, where, scope, widget, ROW_TOKENS if key == "readoutLinks" else frozenset())
+            elif key == "columns":
+                for i, column in _dicts(item):
+                    for ckey, cvalue in column.items():
+                        if ckey == "link":
+                            self.link(cvalue, (*where, i, ckey), scope, widget)
+                        else:
+                            self.plain(cvalue, (*where, i, ckey), widget)
+            elif key in COLOUR_KEYS:
+                self.colour(item, where, widget)
+            elif key == "colors":
+                for name, colour in (_obj(item) or {}).items():
+                    self.colour(colour, (*where, name), widget)
+            elif key == "emptyText" and (text := _str(item)) is not None:
+                self.tokens(text, _place(where, ()), scope, widget, None, allowed=frozenset())
+            elif key == "noteTexts":
+                for name, note in (_obj(item) or {}).items():
+                    if (text := _str(note)) is not None:
+                        self.tokens(text, _place((*where, name), ()), scope, widget, None, allowed=ROW_TOKENS)
+            else:
+                self.plain(item, where, widget)
+
+    def link(self, value: Json, at: Parts, scope: _Scope, widget: str | None) -> None:
+        link = _obj(value)
+        if link is None:
+            return
+        for key, item in link.items():
+            values = _obj(item)
+            if key in ("query", "select") and values is not None:
+                for name, one in values.items():
+                    if key == "select" and not scope.has_param(name):
+                        path = (*at, key, name)
+                        self.add(issue(Code.UNKNOWN_REF, path, name=name, what="parameter"), widget=widget)
+                    if (text := _str(one)) is not None:
+                        self.tokens(text, _place((*at, key, name), ()), scope, widget, None, allowed=LINK_TOKENS)
+                    else:
+                        self.plain(one, (*at, key, name), widget)
+            else:
+                self.plain(item, (*at, key), widget)
+
+    def menu(self, value: Json, at: Parts, scope: _Scope, widget: str | None, label: frozenset[str]) -> None:
+        for i, entry in _dicts(value):
+            for key, item in entry.items():
+                if key == "link":
+                    self.link(item, (*at, i, key), scope, widget)
+                elif key == "label" and (text := _str(item)) is not None:
+                    self.tokens(text, _place((*at, i, key), ()), scope, widget, None, allowed=label)
+                else:
+                    self.plain(item, (*at, i, key), widget)
+
+    def plain(self, value: Json, at: Parts, widget: str | None) -> None:
+        """Every text in `value` holds no token (a field's name, a label shown as written)."""
+        for inner, text, _ in texts(value):
+            if "{{" in text and TOKEN.search(text):
+                rule = "this text is shown as written and holds no {{…}} token"
+                self.add(issue(Code.BAD_VALUE, (*at, *inner), rule=rule), widget=widget)
+
+    def colour(self, value: Json, at: Parts, widget: str | None) -> None:
+        """A colour: a colour as written (its grammar is BC5's) or `{{theme.…}}` tokens the catalog knows."""
+        text = _str(value)
+        if text is None or "{{" not in text:
+            return
+        count = sum(1 for _ in TOKEN.finditer(text))
+        if count > MAX_TOKENS:
+            self.add(issue(Code.TOO_MANY, at, count=count, limit=MAX_TOKENS, what="{{…}} tokens"), widget=widget)
+            return
+        seen: set[str] = set()
+        for match in TOKEN.finditer(text):
+            inner = match.group(1).strip()
+            if inner in seen:
+                continue
+            seen.add(inner)
+            name = inner.removeprefix("theme.")
+            if name == inner:
+                self.add(issue(Code.BAD_VALUE, at, rule=COLOUR_RULE), widget=widget)
+            elif name not in self.theme_tokens:
+                found = issue(
+                    Code.UNKNOWN_NAME, at, suggestion=near_miss(name, self.theme_tokens), name=name, what="theme colour"
+                )
+                self.add(found, widget=widget)
+
     # -- the grid ------------------------------------------------------------------------------------------------------
 
     def grid(self, widgets: Json) -> None:
@@ -383,8 +503,8 @@ def _token_rule(inner: str, scope: _Scope, allowed: frozenset[str], *, args: boo
         return None if scope.has_param(name) else (name,)
     if inner in _PERIOD_TOKENS:
         return None if scope.has_period else 'a "{{period.…}}" token needs a period ("period") here'
-    if inner in allowed:
-        return None
+    if any(inner.startswith(a) and len(inner) > len(a) if a.endswith(".") else inner == a for a in allowed):
+        return None  # a name ending in "." is a prefix, needing a field after it
     root = inner.split(".", 1)[0]
     if args and root in ("steps", "dashboard"):
         return 'a step\'s frame is named in "inputs", never as a {{steps.…}} token'
@@ -403,10 +523,10 @@ def _place(start: Parts, inner: Sequence[str | int]) -> Callable[[], Parts]:
     return lambda: (*start, *inner)
 
 
-def references(doc: Mapping[str, Json], add: Add) -> None:
+def references(doc: Mapping[str, Json], add: Add, *, theme_tokens: frozenset[str]) -> None:
     """Stage 3's issues for a parsed version 3 document within the count limits, each given to `add` (the module's
-    docstring)."""
-    check = _Checker(doc, add)
+    docstring); `theme_tokens` are the catalog's theme colour names."""
+    check = _Checker(doc, add, theme_tokens)
     dash_params = check.param_names(doc.get("params"), ("params",), None)
     dash_period = check.check_period(doc.get("period"), ("period",), _Scope(frozenset(), dash_params, False), None)
     shared = check.step_ids(doc.get("steps"), ("steps",), frozenset(), None)
@@ -444,4 +564,5 @@ def references(doc: Mapping[str, Json], add: Add) -> None:
         for key, allowed in (("title", frozenset[str]()), ("helpText", frozenset({"lines.negated"}))):
             if (text := _str(widget.get(key))) is not None:
                 check.tokens(text, _place((*at, key), ()), scope, title, None, allowed=allowed)
+        check.viz(widget.get("visualization"), (*at, "visualization"), scope, title)
     check.grid(widgets)

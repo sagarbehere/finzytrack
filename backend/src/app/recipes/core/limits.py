@@ -12,10 +12,12 @@ with at most 200 widgets every pair of places is compared (19,900 pairs), and ea
 **Counted** (the inventory, by what the checker does with each, S2500's journal): every list of the format's own keys
 (widgets, shared steps, a widget's steps, the dashboard's and a widget's parameters, a parameter's literal options, a
 step's inputs, actions), a step's `columns` map, and the keys of every closed object (one per model of
-`app.recipes.format.v3`, each place a model stands). **Not counted:** the open parts, whose keys and values stages 1-3
-read only once each and give no issue per entry: a visualization's own keys, a generator's arguments, an `fn` step's
-`args` and a `ledger` spec (stage 4's, BC2, which counts what it multiplies). The tokens of one text are limited where
-the text is read (`app.recipes.core.references`).
+`app.recipes.format.v3`, each place a model stands). **What stage 4 reads entry by entry** (S2502, BC2; BL-2500): in a
+visualization, a generator object (its name and arguments) and an `fn` step's `args`, every object holds at most
+`MAX_KEYS` keys and every list at most `MAX_ENTRIES` entries, whatever its key (a table's columns, a menu of links, a
+map of series links or note texts, a link's query, a function's list of fields). **Not counted:** a chart's `options`
+(the allow-list's, B.6, BC5) and a `ledger` spec (the ledger step's, BC12a): stages 1-4 read their texts once and judge
+no entry of them. The tokens of one text are limited where the text is read (`app.recipes.core.references`).
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from app.recipes.core.issues import Code, Issue, Parts, issue
 __all__ = [
     "MAX_ACTIONS",
     "MAX_COLUMNS",
+    "MAX_ENTRIES",
     "MAX_INPUTS",
     "MAX_KEYS",
     "MAX_OPTIONS",
@@ -55,6 +58,8 @@ MAX_KEYS: Final = 100
 """The keys of an object of the format (the largest model has 14)."""
 MAX_TOKENS: Final = 50
 """The `{{…}}` tokens in one text (`app.recipes.core.references`)."""
+MAX_ENTRIES: Final = 200
+"""The entries of a list stage 4 reads (S2502): the largest in 0.3's shipped dashboards is 11 (a table's columns)."""
 
 
 def over_limits(doc: Mapping[str, object]) -> list[Issue]:
@@ -103,6 +108,7 @@ class _Counter:
                 self.closed(widget.get("period"), ("widgets", i, "period"))
                 self.params(widget.get("params"), ("widgets", i, "params"))
                 self.steps(widget.get("steps"), ("widgets", i, "steps"), MAX_STEPS, "steps")
+                self.open_part(widget.get("visualization"), ("widgets", i, "visualization"), skip="options")
         return self.out
 
     def params(self, value: object, at: Parts) -> None:
@@ -111,6 +117,9 @@ class _Counter:
             if param is None:
                 continue
             self.closed(param.get("showWhen"), (*at, i, "showWhen"))
+            for key in ("default", "options"):
+                if isinstance(param.get(key), dict):  # a generator object: its name and arguments (stage 4)
+                    self.open_part(param.get(key), (*at, i, key))
             for j, option in enumerate(self.listed(param.get("options"), (*at, i, "options"), MAX_OPTIONS, "options")):
                 self.closed(option, (*at, i, "options", j))
 
@@ -122,3 +131,26 @@ class _Counter:
             self.listed(step.get("inputs"), (*at, i, "inputs"), MAX_INPUTS, "inputs")
             if isinstance(step.get("columns"), dict):
                 self.within(step.get("columns"), (*at, i, "columns"), MAX_COLUMNS, "column types")
+            if step.get("kind") == "fn":
+                self.open_part(step.get("args"), (*at, i, "args"))
+
+    def open_part(self, value: object, at: Parts, *, skip: str | None = None) -> None:
+        """Every object in `value` within `MAX_KEYS` and every list within `MAX_ENTRIES`, its top-level key `skip` (a
+        chart's `options`, the allow-list's) passed over; an object or a list over its limit is not read inside.
+        Iterative: the depth is bounded before (`app.recipes.usecases.check.MAX_DEPTH`)."""
+        stack: list[tuple[object, Parts]] = [(value, at)]
+        while stack:
+            node, where = stack.pop()
+            if isinstance(node, dict):
+                obj = cast("dict[str, object]", node)
+                if self.within(obj, where, MAX_KEYS, "keys"):
+                    stack.extend(
+                        (v, (*where, k)) for k, v in obj.items() if _container(v) and (where != at or k != skip)
+                    )
+            elif isinstance(node, list) and self.within(cast("list[object]", node), where, MAX_ENTRIES, "entries"):
+                entries = enumerate(cast("list[object]", node))
+                stack.extend((v, (*where, j)) for j, v in entries if _container(v))
+
+
+def _container(value: object) -> bool:
+    return isinstance(value, dict | list)

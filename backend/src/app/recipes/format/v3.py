@@ -5,10 +5,15 @@ A format 3 document is a closed object (ADR-0038's B-core amendment): every mode
 (`app.recipes.usecases.check`). The keys are B.1's, each with its meaning there. `contracts/recipe.v3.schema.json` is
 generated from `Dashboard` (EP-16; `backend/scripts/export_recipe_schema.py`).
 
-**Left to the catalog's stage 4** (B-core BC2): a visualization's own keys (each viz's option schema; here a
-visualization is its `type` and keys stage 4 checks), a `ledger` step's spec, an `fn` step's `args`, a column type's
-words, a generator's name and arguments, `optionsFrom`'s sources. **Left to stage 6** (BC5): the colour grammar and
-INV-09's scan of option strings. Stage 3 checks what the keys here name (`app.recipes.core.references`).
+A visualization's own keys are models too (`app.recipes.format.viz`, S2502). **Left to the catalog's stage 4**
+(`app.recipes.usecases.stage4`): an `fn` step's function and `args`, a generator's name and arguments, `optionsFrom`'s
+sources, a link's query keys per page. **Left to their own slices:** a `ledger` step's spec (BC12a), a column type's
+words (BC6a), and the colour grammar and INV-09's scan of option strings (stage 6, BC5). Stage 3 checks what the keys
+here name (`app.recipes.core.references`).
+
+**The count limits are stated in the schema** (B.1 "Count limits"; BL-2500): every list has its `maxItems` and every
+open map its `maxProperties`, from `app.recipes.core.limits`, so an editor or an AI app reading the schema sees them;
+the checker refuses an over-limit place before this shape check, with one `TOO_MANY` issue.
 
 **Unions** pick their branch by the value's own shape (`Discriminator`), so a wrong value gets one issue at its place,
 never one per branch: a step by its `kind`, a default or an options list by whether it is a generator object.
@@ -21,13 +26,26 @@ from typing import Annotated, Final, Literal, Self, cast
 
 from pydantic import BaseModel, Discriminator, Field, JsonValue, Tag, model_validator
 
+from app.recipes.core.limits import (
+    MAX_ACTIONS,
+    MAX_COLUMNS,
+    MAX_INPUTS,
+    MAX_KEYS,
+    MAX_OPTIONS,
+    MAX_PARAMS,
+    MAX_SHARED_STEPS,
+    MAX_STEPS,
+    MAX_WIDGETS,
+)
+from app.recipes.format.viz import Visualization
+
 __all__ = [
     "ID_PATTERN",
     "Dashboard",
     "Layout",
     "Param",
     "Step",
-    "Visualization",
+    "StepKind",
     "Widget",
     "WidgetParam",
 ]
@@ -40,9 +58,9 @@ Id = Annotated[str, Field(pattern=ID_PATTERN)]
 Text = Annotated[str, Field(min_length=1)]
 
 
-class Gen(BaseModel, extra="allow", strict=True, frozen=True):
+class Gen(BaseModel, extra="allow", strict=True, frozen=True, json_schema_extra={"maxProperties": MAX_KEYS}):
     """A generator, resolved on the backend at run time (`{"$gen": name, …args}`; B.1 "Generators"); its name and
-    arguments are the generators catalog's (BC2)."""
+    arguments are the generators catalog's (stage 4)."""
 
     gen: Text = Field(alias="$gen")
 
@@ -79,7 +97,7 @@ Default = Annotated[
     Discriminator(_gen_or("value")),
 ]
 Options = Annotated[
-    Annotated[Gen, Tag("gen")] | Annotated[list[Option], Tag("list")],
+    Annotated[Gen, Tag("gen")] | Annotated[list[Option], Field(max_length=MAX_OPTIONS), Tag("list")],
     Discriminator(_gen_or("list")),
 ]
 
@@ -141,8 +159,8 @@ class SqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
     id: Id
     kind: Literal["sql"]
     sql: Text
-    inputs: list[Text] | None = None
-    columns: dict[str, Text] | None = None
+    inputs: Annotated[list[Text], Field(max_length=MAX_INPUTS)] | None = None
+    columns: Annotated[dict[str, Text], Field(max_length=MAX_COLUMNS)] | None = None
 
 
 class BqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
@@ -151,11 +169,12 @@ class BqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
     id: Id
     kind: Literal["bql"]
     bql: Text
-    columns: dict[str, Text] | None = None
+    columns: Annotated[dict[str, Text], Field(max_length=MAX_COLUMNS)] | None = None
 
 
 class LedgerStep(BaseModel, extra="forbid", strict=True, frozen=True):
-    """Finzytrack's finance measures on the kernel (B.4); the spec is checked by the catalog (BC2)."""
+    """Finzytrack's finance measures on the kernel (B.4); the spec's schema is the ledger step's (BC12a), not counted
+    here (B.1 "Count limits")."""
 
     id: Id
     kind: Literal["ledger"]
@@ -163,13 +182,13 @@ class LedgerStep(BaseModel, extra="forbid", strict=True, frozen=True):
 
 
 class FnStep(BaseModel, extra="forbid", strict=True, frozen=True):
-    """One catalog function over earlier frames or parameters; its `args` are checked by the catalog (BC2)."""
+    """One catalog function over earlier frames or parameters; its `args` are checked by the catalog (stage 4)."""
 
     id: Id
     kind: Literal["fn"]
     fn: Text
-    inputs: list[Text] | None = None
-    args: dict[str, JsonValue] | None = None
+    inputs: Annotated[list[Text], Field(max_length=MAX_INPUTS)] | None = None
+    args: Annotated[dict[str, JsonValue], Field(max_length=MAX_KEYS)] | None = None
 
 
 def _kind(value: object) -> str | None:
@@ -177,6 +196,10 @@ def _kind(value: object) -> str | None:
         cast("dict[str, object]", value).get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
     )
     return f"{kind} step" if kind in ("sql", "bql", "ledger", "fn") else None
+
+
+StepKind = Literal["sql", "bql", "ledger", "fn"]
+"""The step kinds (B.1 "Step kinds"): the catalog's `step_kinds`."""
 
 
 # The tags differ from every key, so an error's place in the data is never read through a tag (`check._walk`).
@@ -193,12 +216,6 @@ Step = Annotated[
 ]
 
 
-class Visualization(BaseModel, extra="allow", strict=True, frozen=True):
-    """What the widget draws. Its `type` is checked here; its other keys by the type's option schema (BC2)."""
-
-    type: Literal["kpi", "chart", "table", "tree-table", "pivot", "budget-progress"]
-
-
 class Widget(BaseModel, extra="forbid", strict=True, frozen=True):
     """One card of the dashboard (B.1 "Widget")."""
 
@@ -207,9 +224,9 @@ class Widget(BaseModel, extra="forbid", strict=True, frozen=True):
     description: str | None = None
     helpText: str | None = None
     area: Text | None = None
-    params: list[WidgetParam] | None = None
+    params: Annotated[list[WidgetParam], Field(max_length=MAX_PARAMS)] | None = None
     period: Period | None = None
-    steps: list[Step] | None = None
+    steps: Annotated[list[Step], Field(max_length=MAX_STEPS)] | None = None
     output: Text | None = None
     visualization: Visualization
 
@@ -238,9 +255,9 @@ class Dashboard(BaseModel, extra="forbid", strict=True, frozen=True):
     description: str | None = None
     origin: Origin | None = None
     metadataHint: MetadataHint | None = None
-    actions: list[Literal["update-prices"]] | None = None
-    params: list[Param] | None = None
+    actions: Annotated[list[Literal["update-prices"]], Field(max_length=MAX_ACTIONS)] | None = None
+    params: Annotated[list[Param], Field(max_length=MAX_PARAMS)] | None = None
     period: Period | None = None
-    steps: list[Step] | None = None
+    steps: Annotated[list[Step], Field(max_length=MAX_SHARED_STEPS)] | None = None
     layout: Layout
-    widgets: Annotated[list[Widget], Field(min_length=1)]
+    widgets: Annotated[list[Widget], Field(min_length=1, max_length=MAX_WIDGETS)]

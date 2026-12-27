@@ -5147,6 +5147,295 @@
       "description": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.\nUse for: move damaged change records aside so the activity list and saving work again."
     },
     {
+      "name": "dashboards.catalog",
+      "mcp_name": "dashboards_catalog",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "GET",
+      "path": "/api/ops/dashboards.catalog",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Nothing for the index of every section; a `section` for its index; a `section` and a `name` for one entry.",
+        "properties": {
+          "section": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Section"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        "title": "CatalogInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "CatalogEntry": {
+            "description": "One entry whole (B-core B.8's fields): `args` is the JSON Schema of its arguments (of a visualization: its keys;\nof a page: its query keys); `replaced_by` says what to use instead of a dropped or deprecated one.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "section": {
+                "title": "Section",
+                "type": "string"
+              },
+              "since": {
+                "title": "Since",
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "current",
+                  "deprecated",
+                  "dropped"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "replaced_by": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Replaced By"
+              },
+              "removed_after": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Removed After"
+              },
+              "summary": {
+                "title": "Summary",
+                "type": "string"
+              },
+              "description": {
+                "title": "Description",
+                "type": "string"
+              },
+              "args": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "$ref": "#/$defs/JsonValue"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Args"
+              },
+              "inputs": {
+                "items": {
+                  "$ref": "#/$defs/InputSpec"
+                },
+                "title": "Inputs",
+                "type": "array"
+              },
+              "output": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Output"
+              },
+              "reads_ledger": {
+                "title": "Reads Ledger",
+                "type": "boolean"
+              },
+              "example": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "docs": {
+                "title": "Docs",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "section",
+              "since",
+              "status",
+              "replaced_by",
+              "removed_after",
+              "summary",
+              "description",
+              "args",
+              "inputs",
+              "output",
+              "reads_ledger",
+              "example",
+              "docs"
+            ],
+            "title": "CatalogEntry",
+            "type": "object"
+          },
+          "EntryIndex": {
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "summary": {
+                "title": "Summary",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "current",
+                  "deprecated",
+                  "dropped"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "summary",
+              "status"
+            ],
+            "title": "EntryIndex",
+            "type": "object"
+          },
+          "InputSpec": {
+            "description": "A frame an entry reads: its shape and the columns it needs with their types.",
+            "properties": {
+              "shape": {
+                "title": "Shape",
+                "type": "string"
+              },
+              "needs": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "object"
+              }
+            },
+            "required": [
+              "shape",
+              "needs"
+            ],
+            "title": "InputSpec",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "SectionIndex": {
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "entries": {
+                "items": {
+                  "$ref": "#/$defs/EntryIndex"
+                },
+                "title": "Entries",
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "entries"
+            ],
+            "title": "SectionIndex",
+            "type": "object"
+          }
+        },
+        "description": "The catalog's `version` (it changes whenever an entry does), and either `sections` (the index) or `entry`.",
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "sections": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/SectionIndex"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CatalogEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "sections",
+          "entry"
+        ],
+        "title": "CatalogOutput",
+        "type": "object"
+      },
+      "errors": [
+        "CATALOG_ENTRY_UNKNOWN",
+        "CATALOG_SECTION_UNKNOWN",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "What a dashboard recipe can use: step kinds, functions, visualizations and their keys, chart types, formats, generators, option sources, link pages and theme colours. No input: the index; a section: its entries; a section and a name: one entry with its schema and an example.\nUse for: learn what a dashboard recipe can use: steps, functions, charts, formats and their settings.\nNot for: learn which ledger views and columns a custom query can read, and how to read their values (use query_schema); learn the steps of a job that takes several tools (use guide_get)."
+    },
+    {
       "name": "dashboards.validate",
       "mcp_name": "dashboards_validate",
       "version": 1,
@@ -5209,7 +5498,10 @@
               "CYCLE",
               "AREA_OVERLAP",
               "NOT_SHOWN",
-              "TOO_MANY"
+              "TOO_MANY",
+              "UNKNOWN_NAME",
+              "DROPPED",
+              "DEPRECATED"
             ],
             "title": "Code",
             "type": "string"

@@ -143,9 +143,10 @@ def test_an_ai_caller_gets_recipe_text_wrapped(rig: Rig) -> None:
 
 def test_V1_F4_a_hostile_key_in_the_document_reaches_an_ai_only_inside_the_wrapped_text(rig: Rig) -> None:
     doc = month()
-    doc["widgets"][0]["visualization"][HOSTILE] = 1  # a visualization takes any key at stage 2 (BC2's)
+    # the maps whose keys are the author's (S2502: a visualization's and a generator's keys are closed since BC2)
+    doc["widgets"][0]["visualization"]["noteTexts"] = {HOSTILE: "x"}
     doc["widgets"][0]["steps"][0]["columns"] = {HOSTILE: "money:currency"}
-    doc["params"][0]["default"] = {"$gen": "currentYear", HOSTILE: 1}
+    doc["steps"] = [{"id": "l", "kind": "ledger", "ledger": {HOSTILE: 1}}]
     data = data_of(rig.agent().call("dashboards_validate", {"workspace": K, "document": doc}))
     assert data["issues"] == []
     assert set(data["document"]) == {"untrusted"}

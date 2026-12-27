@@ -3600,6 +3600,303 @@
         "title": "CallerNotAllowedError",
         "type": "object"
       },
+      "CatalogEntry": {
+        "description": "One entry whole (B-core B.8's fields): `args` is the JSON Schema of its arguments (of a visualization: its keys;\nof a page: its query keys); `replaced_by` says what to use instead of a dropped or deprecated one.",
+        "properties": {
+          "args": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Args"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "docs": {
+            "title": "Docs",
+            "type": "string"
+          },
+          "example": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/InputSpec"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "reads_ledger": {
+            "title": "Reads Ledger",
+            "type": "boolean"
+          },
+          "removed_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed After"
+          },
+          "replaced_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced By"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "since": {
+            "title": "Since",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "current",
+              "deprecated",
+              "dropped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "section",
+          "since",
+          "status",
+          "replaced_by",
+          "removed_after",
+          "summary",
+          "description",
+          "args",
+          "inputs",
+          "output",
+          "reads_ledger",
+          "example",
+          "docs"
+        ],
+        "title": "CatalogEntry",
+        "type": "object"
+      },
+      "CatalogEntryUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CATALOG_ENTRY_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "CatalogEntryUnknownError",
+        "type": "object"
+      },
+      "CatalogOutput": {
+        "description": "The catalog's `version` (it changes whenever an entry does), and either `sections` (the index) or `entry`.",
+        "properties": {
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sections": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SectionIndex"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "sections",
+          "entry"
+        ],
+        "title": "CatalogOutput",
+        "type": "object"
+      },
+      "CatalogSectionUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CATALOG_SECTION_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "CatalogSectionUnknownError",
+        "type": "object"
+      },
       "ChangeAlreadyUndoneDetails": {
         "description": "The applied undo that undid the change asked for (S0267, `changes.propose_undo`).",
         "properties": {
@@ -5125,7 +5422,10 @@
           "CYCLE",
           "AREA_OVERLAP",
           "NOT_SHOWN",
-          "TOO_MANY"
+          "TOO_MANY",
+          "UNKNOWN_NAME",
+          "DROPPED",
+          "DEPRECATED"
         ],
         "title": "Code",
         "type": "string"
@@ -7511,6 +7811,34 @@
         ],
         "type": "string"
       },
+      "EntryIndex": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "current",
+              "deprecated",
+              "dropped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "summary",
+          "status"
+        ],
+        "title": "EntryIndex",
+        "type": "object"
+      },
       "EntryOld": {
         "additionalProperties": false,
         "description": "A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`\nnames the fields that changed (never none), and only those hold their earlier value; the others are null (every\nfield is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`\nwith \"payee\" and `payee` null.",
@@ -7803,6 +8131,22 @@
           "meta"
         ],
         "title": "Envelope[BootData]",
+        "type": "object"
+      },
+      "Envelope_CatalogOutput_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CatalogOutput"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[CatalogOutput]",
         "type": "object"
       },
       "Envelope_ChangeAnswer_": {
@@ -8311,6 +8655,8 @@
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
                 "BUSY": "#/components/schemas/BusyError",
                 "CALLER_NOT_ALLOWED": "#/components/schemas/CallerNotAllowedError",
+                "CATALOG_ENTRY_UNKNOWN": "#/components/schemas/CatalogEntryUnknownError",
+                "CATALOG_SECTION_UNKNOWN": "#/components/schemas/CatalogSectionUnknownError",
                 "CHANGE_ALREADY_UNDONE": "#/components/schemas/ChangeAlreadyUndoneError",
                 "CHANGE_CHANGED_OUTSIDE": "#/components/schemas/ChangeChangedOutsideError",
                 "CHANGE_FOLLOWED_BY_NEWER": "#/components/schemas/ChangeFollowedByNewerError",
@@ -8588,6 +8934,12 @@
               },
               {
                 "$ref": "#/components/schemas/FormatNewerError"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogSectionUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogEntryUnknownError"
               },
               {
                 "$ref": "#/components/schemas/SessionUnknownError"
@@ -9516,6 +9868,28 @@
         "title": "InClosedAccounts",
         "type": "object"
       },
+      "InputSpec": {
+        "description": "A frame an entry reads: its shape and the columns it needs with their types.",
+        "properties": {
+          "needs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "object"
+          },
+          "shape": {
+            "title": "Shape",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape",
+          "needs"
+        ],
+        "title": "InputSpec",
+        "type": "object"
+      },
       "InternalError": {
         "properties": {
           "class": {
@@ -9789,6 +10163,7 @@
         "title": "JobCancelledProblem",
         "type": "object"
       },
+      "JsonValue": {},
       "KeepAction": {
         "additionalProperties": false,
         "description": "Reverses a delete of the same rows (Keep, R2-D15).",
@@ -15933,6 +16308,27 @@
         ],
         "type": "string"
       },
+      "SectionIndex": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryIndex"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "entries"
+        ],
+        "title": "SectionIndex",
+        "type": "object"
+      },
       "SeenEntry": {
         "description": "What stands at a path now: its kind (`file`, `dir`, `link`, `other`) and size; null when nothing does.",
         "properties": {
@@ -20420,6 +20816,74 @@
         "summary": "Revoke an AI app's key: it stops working at once. The window's alone.",
         "x-ft-scope": "app",
         "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/dashboards.catalog": {
+      "get": {
+        "operationId": "dashboards_catalog",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Section"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CatalogOutput_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "What a dashboard recipe can use: step kinds, functions, visualizations and their keys, chart types, formats, generators, option sources, link pages and theme colours. No input: the index; a section: its entries; a section and a name: one entry with its schema and an example.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
       }
     },
     "/api/ops/guide.get": {

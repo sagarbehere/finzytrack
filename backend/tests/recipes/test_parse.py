@@ -147,10 +147,9 @@ def test_an_issue_names_its_widget_by_title_and_its_step_by_id() -> None:
 
 def test_issues_come_errors_first_then_warnings_then_notes_each_in_file_order() -> None:
     doc = month()
-    doc["widgets"].append({"id": "b", "title": "B", "visualization": {"type": "table"}, "output": "x"})  # no area
-    doc["widgets"].append(
-        {"id": "c", "title": "C", "area": "1 / 1 / 2 / 3", "visualization": {"type": "table"}, "output": "y"}
-    )
+    table: dict[str, Any] = {"type": "table", "columns": []}
+    doc["widgets"].append({"id": "b", "title": "B", "visualization": table, "output": "x"})  # no area
+    doc["widgets"].append({"id": "c", "title": "C", "area": "1 / 1 / 2 / 3", "visualization": table, "output": "y"})
     doc["zz"] = 1
     issues = check_text(text_of(doc)).issues
     assert [(i.severity, i.path) for i in issues] == [
@@ -334,10 +333,11 @@ def test_RT_H2_the_listed_issues_stop_at_their_byte_budget() -> None:
         child: dict[str, object] = {}
         node[f"{i}" + "k" * 100] = child
         node = child
-    node["v"] = [f"{{{{params.p{i}}}}}" for i in range(2_000)]
+    for k in range(10):  # lists of 200, a list's limit (S2502)
+        node[f"v{k}"] = [f"{{{{params.p{k}x{i}}}}}" for i in range(200)]
     doc["widgets"][0]["steps"] = [{"id": "s", "kind": "fn", "fn": "f", "args": args}]
     checked = check_value(doc)
-    assert checked.total == 2_000
+    assert checked.total == 2_001  # and "f" is no function (S2502)
     assert 50 < len(checked.issues) < MAX_ISSUES
     assert MAX_ISSUE_BYTES - 8_000 < sent_bytes(checked) <= MAX_ISSUE_BYTES  # the budget is spent, never passed
 
@@ -353,11 +353,12 @@ def test_V3_F4_the_listed_issues_are_at_most_256_KiB_as_sent(char: str) -> None:
         child: dict[str, object] = {}
         node[char * 62 + f"{i:02d}"] = child
         node = child
-    node["v"] = [f"{{{{params.p{i}}}}}" for i in range(3_000)]
+    for k in range(15):  # lists of 200, a list's limit (S2502)
+        node[f"v{k}"] = [f"{{{{params.p{k}x{i}}}}}" for i in range(200)]
     doc["widgets"][0]["title"] = char * 200
     doc["widgets"][0]["steps"] = [{"id": "s", "kind": "fn", "fn": "f", "args": args}]
     for checked in (check_text(json.dumps(doc, separators=(",", ":"))), check_value(doc)):
-        assert checked.total == 3_000
+        assert checked.total == 3_001  # and "f" is no function (S2502)
         assert 0 < len(checked.issues) < MAX_ISSUES
         assert MAX_ISSUE_BYTES - 40_000 < sent_bytes(checked) <= MAX_ISSUE_BYTES
 
@@ -499,7 +500,7 @@ def test_V3_F2_the_walks_hold_one_place_not_one_per_value() -> None:
         assert check._surrogate_at(doc) is None  # pyright: ignore[reportPrivateUsage] - the walk under test
         walked = tracemalloc.get_traced_memory()[1]
         tracemalloc.reset_peak()
-        references(doc, found.append)
+        references(doc, found.append, theme_tokens=frozenset({"series.income"}))
         staged = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
