@@ -2017,13 +2017,6 @@ def lot_postings(
     return tuple(out)
 
 
-def _amount(value: object) -> str:
-    text = _text(value)
-    if _AMOUNT.fullmatch(text) is None:
-        raise _bad(text)
-    return text
-
-
 def _day(value: object) -> dt.date:
     text = _text(value)
     if _ISO_DAY.fullmatch(text) is None:
