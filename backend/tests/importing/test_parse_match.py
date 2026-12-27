@@ -616,6 +616,7 @@ def test_a_redownload_of_a_crowded_reused_id_is_never_silently_new(tmp_path: Pat
     assert items[0]["status"]["match"]["kind"] == "exact"
 
 
+@pytest.mark.error_code("IMPORT_TOO_LARGE")
 def test_an_import_holds_at_most_its_byte_bound(
     rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -654,6 +655,7 @@ def test_an_import_holds_at_most_its_byte_bound(
     assert size() <= bound
 
 
+@pytest.mark.error_code("IMPORT_TOO_LARGE")
 def test_the_bound_counts_the_drafts_held_and_the_files_own(
     rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -691,6 +693,7 @@ def test_the_bound_counts_the_drafts_held_and_the_files_own(
     assert size() == before + 2 * step
 
 
+@pytest.mark.error_code("IMPORT_TOO_LARGE")
 def test_a_new_import_whose_file_alone_passes_the_bound_is_refused(
     rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
