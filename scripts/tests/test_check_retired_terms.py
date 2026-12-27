@@ -35,6 +35,7 @@ EXPECTED_FIXED = (
     # S0055: the files agents read first, which the frontend sweep covered
     "design/README.md",
     "design/process/PROCESS.md",
+    "design/process/GATES.md",  # S1042 (BL-1022): what each gate runs, a current-state document
     "CLAUDE.md",
     "backend/CLAUDE.md",
     "engine/CLAUDE.md",

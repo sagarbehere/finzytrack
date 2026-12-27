@@ -407,6 +407,8 @@ No protected [P] rule is dropped. Two [P] rules change in substance, both on the
 
 (S1017 verifier V-1: the owner's "Yes, I approve the process rewrite answers" of 2026-12-18 covered Q1-Q5, drops 1-8 and the two tightenings; this table was not shown. Only the rows marked approved are.)
 
+(S1042, P2: the owner answered two rows on 2026-12-19, in session: the cap, "Drop it"; the risk classes, "Weight only" (IMPROVEMENTS.md IMP-0134 and IMP-0136, ADR-0044). The seeded plants are still pending; P2 keeps today's spot audits and plants, PROCESS.md §4.4.)
+
 | Rule today | Becomes | Change |
 |---|---|---|
 | Lens reviews at G1, G2, after M8, M11; whole-system review at M11; spot audits at gates (ADR-0044) | The broad review (§4.4), with seeded plants at G2 and the release | Cadence: question Q2, approved (Q2 B). **The seeded plants: pending the owner (asked 2026-12-19).** M8/M11 are retired milestone names (S0275). |

@@ -68,7 +68,17 @@ Stated limits (S0139; the guard is a safety net, PROCESS.md §11; written while 
   the meta-tests, one pyright and vitest are not heavy.
 - Deleting or changing a folder that holds a protected one (`rm -rf ~`, `rm -rf ~/experiments`, `chmod -R 000 ~`) is
   not refused: the live-data and read-only rules check "under", never "ancestor of"; only `find` checks ancestors
-  (S0217 verifier V2, pre-existing; BL-0381).
+  (S0217 verifier V2, pre-existing; BL-0381). The stricter check for this shape and for the `--remove-section` one
+  above is BL-0155, parked until a real escape.
+- Code given to `sh -c` or `eval`, and code an interpreter runs (a `-c` or `-e` argument, a heredoc it reads), is not
+  parsed. A heredoc body is parsed as commands only when a shell word stands on its opener's line, so a message may
+  name a refused command; a script written to a file by a heredoc or by the Write tool and run by a later line or
+  command is not inspected, and a `<<EOF` inside quotes or a comment is taken as a heredoc opener. Any mention of the
+  live data folder is still refused (IMP-0045).
+- A `cd` right after `(` is not seen, so `(cd <legacy> && rm ...)` passes (the parser splits on `)`, not `(`).
+- A lone `&` (a command sent to the background) does not split a command, so `git commit -m x & git clean -x` passes;
+  only the agents' rule (INV-24) and the permission deny rules on `git clean -x` are left for that shape (BL-0253,
+  closed as this limit; owner, 2026-11-26: "Close both as limits (Recommended)").
 """
 
 from __future__ import annotations

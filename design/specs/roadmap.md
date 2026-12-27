@@ -27,7 +27,7 @@ The current state, per lane. Its history is §1.1 below. Only the integrator (`n
 | Platform | designed (S1036; `specs/platform-shell.md`) | none | U4: SPK (BL-1110), SH1b-1, SH1b-2, SH2, SH3, SH3w, after U1 (D10); HL1 (BL-1118) when a checkout is free |
 | Later lanes | the AI Assistant and Settings (`verticals/L-assistant.md`), Workspaces (`verticals/L-workspaces.md`), designed (S1026) | none | breadth (§5); the chat's route reserved in BL-1133 and BL-1043 (BL-1139, D9) |
 
-**Process now:** P2-P9 of the rewrite are BL-1022 to BL-1027; IMP-0146's text lands with P2 (D12). The orchestrator runs CI after each landing (IMP-0111); lanes merge `next` weekly (IMP-0135).
+**Process now:** the rulebook (P2, BL-1022, S1042) carries IMP-0146's text; P3-P9 are BL-1023 to BL-1027. Until the nightly runs (BL-1024), the orchestrator runs CI after each landing (IMP-0111); lanes merge `next` weekly (IMP-0135), and at once after the rulebook lands.
 
 **Next actions:**
 1. Finish what is in flight under its own rules: S1510's fix round 2, S3001's verifier round.
@@ -295,7 +295,7 @@ Not repeated per milestone (review:27 §0.5): every slice met the definition of 
 
 **Where the green manual CI run is recorded:** in the milestone's journal entry (the run's link and the commit it tested), not as a backlog row. A backlog row due by the milestone whose subject is the exit run would keep that run red while the row is open, since the run itself checks for open rows. BL-0076 is the M0 exception, written before this rule: it is closed on a green run started without `milestone_exit`, and the exit check then runs locally (S0036).
 
-**Lanes** (ADR-0044): the full process for anything that writes the ledger; finance and security red teams once per area unless a change alters what a number means or adds an input; a light lane for read-only screens and catalogue entries, whose user docs are written at milestone end. Cross-cutting lens reviews run at G1, G2, after M8 and at M11 only, each with a spot audit by a fresh context and the seeded-defect catch rate (ADR-0044, ADR-0045); one whole-system review runs at M11.
+**Reviews** (PROCESS.md §3.5, §4; ADR-0044 as amended 2026-12-18 and 2026-12-27): each slice's weight, Full or Light, decides its reviews; the finance red team runs once per area, the security red team once per area and per slice on the network, authentication, secrets and readers of untrusted content, a local input's resource bounds once per area at hardening (IMP-0146); a broad review runs at every fourth weekly lane merge and each milestone exit; spot audits with seeded-defect plants run at G2, after M8 and at M11.
 
 ### 3.3 A design step opens every vertical with UI
 (Owner, 2026-11-28: "I like your suggestions."; ADR-0035 amendment of 2026-11-28; S0170.) The look is fixed (`visual-language.md`); what each screen shows is decided per vertical. The vertical's brief starts with a design step: the owner sees two versions of its screens on a canvas, **faithful** (v0.3's information in the new look) and **re-imagined** (the same capabilities, presented anew, ADR-0043), and picks per screen. Restyling changes presentation only: no information element v0.3 shows is dropped without the owner ("I'll need all the information elements"). The pick is quoted in the vertical's journal.
