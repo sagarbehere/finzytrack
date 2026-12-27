@@ -160,5 +160,16 @@ export function localClock(epochMs: number, timeZone: string): string {
   return hourMinute(Temporal.Instant.fromEpochMilliseconds(epochMs).toZonedDateTimeISO(timeZone))
 }
 
+/** Whether Temporal knows `timeZone` (an IANA name such as `Europe/Berlin`, or `UTC`): `localClock` and `localMinute`
+ * throw for one it does not (S1041 verifier V4). */
+export function knownTimeZone(timeZone: string): boolean {
+  try {
+    Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(timeZone)
+    return true
+  } catch {
+    return false
+  }
+}
+
 const two = (n: number) => String(n).padStart(2, '0')
 const hourMinute = (t: Temporal.ZonedDateTime) => `${two(t.hour)}:${two(t.minute)}`

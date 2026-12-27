@@ -95,6 +95,7 @@ const numberFormat = 'EP-23: numbers are formatted by src/domain/format.ts only 
 const platformFormatters = '/^(toLocaleString|toPrecision|toExponential)$/'
 const timeFormat = 'BL-1048: one time format: src/domain/dates.ts (localMinute, localClock)'
 const localeTimes = '/^(toLocaleDateString|toLocaleTimeString)$/'
+const oneClipboard = 'BL-1048: one clipboard route: useClipboard() (components/app/clipboard.ts)'
 const kernelConcepts = [
   // account grammar: a regex on account names, a name taken apart or joined by hand
   {
@@ -221,9 +222,19 @@ const kernelConcepts = [
 // BL-1048 (G2 broad review R-61): times have one format, src/domain/dates.ts (`localMinute`, `localClock`, through
 // Temporal in the app's time zone port); the computer's locale formatters of dates and times are refused outside
 // src/platform (where the system's zone is read), by name or by a literal key. Stated limits as numberFormat's.
-const timeFormatSyntax = [
-  { selector: "MemberExpression[property.name='DateTimeFormat']", message: timeFormat },
-  { selector: "MemberExpression[property.value='DateTimeFormat']", message: timeFormat },
+// S1041 verifier V3: also `Intl.RelativeTimeFormat`, and either taken out of `Intl` by destructuring.
+// BL-1048 (S1041 verifier V2): the clipboard has one route, `components/app/clipboard.ts` over `platform/clipboard.ts`;
+// `navigator.clipboard` (by name or a literal key) is refused outside src/platform.
+const oneWaySyntax = [
+  { selector: 'MemberExpression[property.name=/^(DateTimeFormat|RelativeTimeFormat)$/]', message: timeFormat },
+  { selector: 'MemberExpression[property.value=/^(DateTimeFormat|RelativeTimeFormat)$/]', message: timeFormat },
+  {
+    selector:
+      "VariableDeclarator[init.name='Intl'] > ObjectPattern > Property[key.name=/^(DateTimeFormat|RelativeTimeFormat)$/]",
+    message: timeFormat,
+  },
+  { selector: "MemberExpression[property.name='clipboard']", message: oneClipboard },
+  { selector: "MemberExpression[property.value='clipboard']", message: oneClipboard },
   { selector: `MemberExpression[property.name=${localeTimes}]`, message: timeFormat },
   { selector: `MemberExpression[property.value=${localeTimes}]`, message: timeFormat },
 ]
@@ -401,7 +412,7 @@ const appSyntax = [
   ...systemTime,
   ...appClock,
   ...kernelConcepts,
-  ...timeFormatSyntax,
+  ...oneWaySyntax,
   ...unboundedCache,
   ...networkSyntax,
   ...nativeDialogSyntax,

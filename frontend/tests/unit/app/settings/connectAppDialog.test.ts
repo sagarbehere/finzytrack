@@ -10,6 +10,7 @@ import { defineComponent, h, ref } from 'vue'
 import { installApi } from '../../../../src/api/client'
 import { installErrors } from '../../../../src/app/errors'
 import ConnectAppDialog from '../../../../src/app/settings/ConnectAppDialog.vue'
+import { installClipboard } from '../../../../src/components/app/clipboard'
 import ConfirmHost from '../../../../src/components/app/ConfirmHost.vue'
 
 const KEY = 'ftk_AAAAAAAAAAA_' + 'S'.repeat(43)
@@ -37,7 +38,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function rig(post: () => Promise<unknown>) {
+async function rig(post: () => Promise<unknown>, copy: (t: string) => Promise<boolean> = () => Promise.resolve(true)) {
   const open = ref(true)
   const posts: unknown[] = []
   const api = {
@@ -61,6 +62,8 @@ async function rig(post: () => Promise<unknown>) {
             install: (app) => {
               installApi(app, api as never)
               installErrors(app, { present: () => undefined } as never)
+              // the app's one clipboard route, faked (BL-1048, S1041 verifier V2)
+              installClipboard(app, copy)
             },
           },
         ],
@@ -201,5 +204,38 @@ describe('[CAP-MCP-KEYS] Create calls the window-only operation (S1038, BL-1036)
     expect(params).toEqual({})
     expect(body).toMatchObject({ name: 'Tallyfox', may: 'read' })
     expect(body['request_id']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  })
+})
+
+describe('[BL-1048] Copy key and Copy config go through the app’s one clipboard', () => {
+  it('a copy the system allows says "Copied."; the port got exactly the key, then the config', async () => {
+    const copied: string[] = []
+    await rig(
+      () => Promise.resolve(ANSWER),
+      (t) => {
+        copied.push(t)
+        return Promise.resolve(true)
+      },
+    )
+    await fillAndCreate()
+    button('Copy key')?.click()
+    await flushPromises()
+    expect(document.querySelector('[role="status"]')?.textContent).toBe('Copied.')
+    button('Copy config')?.click()
+    await flushPromises()
+    expect(copied).toEqual([KEY, ANSWER.data.desktop_config])
+  })
+
+  it('must not pass: a refused copy claims nothing and says how to copy by hand', async () => {
+    await rig(
+      () => Promise.resolve(ANSWER),
+      () => Promise.resolve(false),
+    )
+    await fillAndCreate()
+    button('Copy key')?.click()
+    await flushPromises()
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      'Finzytrack could not copy it. Select the text above and copy it.',
+    )
   })
 })

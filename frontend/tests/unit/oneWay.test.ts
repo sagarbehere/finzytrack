@@ -50,7 +50,30 @@ describe('[INV-33] must not pass: a key listener outside the shell’s', () => {
     )
   })
 
+  // S1041 verifier V1: @vueuse/core (a direct dependency) listens for keys too
   it.each([
+    [
+      'vueuse useEventListener on the window',
+      "import { useEventListener } from '@vueuse/core'\nuseEventListener(window, 'keydown', () => undefined)\n",
+    ],
+    [
+      'vueuse useEventListener with no target',
+      "import { useEventListener } from '@vueuse/core'\nuseEventListener('keyup', () => undefined)\n",
+    ],
+    ['vueuse onKeyStroke', "import { onKeyStroke } from '@vueuse/core'\nonKeyStroke('r', () => undefined)\n"],
+    ['vueuse useMagicKeys', "import { useMagicKeys } from '@vueuse/core'\nexport const keys = useMagicKeys()\n"],
+  ])('refuses %s in a page', async (_label, code) => {
+    expect(await messages(code, 'src/features/activity/view.ts')).toEqual(
+      expect.arrayContaining([expect.stringMatching(ONE_LISTENER)]),
+    )
+  })
+
+  it.each([
+    [
+      'vueuse useEventListener for a click',
+      "import { useEventListener } from '@vueuse/core'\nuseEventListener(window, 'click', () => undefined)\n",
+      'src/features/activity/view.ts',
+    ],
     ['a click listener', "window.addEventListener('click', () => undefined)\n", 'src/features/activity/view.ts'],
     [
       'the shell’s one listener',
@@ -78,6 +101,9 @@ describe('[INV-07] must not pass: a time written in the computer’s locale', ()
     ['DateTimeFormat by a literal key', "export const f = Intl['DateTimeFormat']\n"],
     ['toLocaleTimeString', 'export const t = (d: { toLocaleTimeString(): string }) => d.toLocaleTimeString()\n'],
     ['toLocaleDateString', 'export const t = (d: { toLocaleDateString(): string }) => d.toLocaleDateString()\n'],
+    // S1041 verifier V3
+    ['DateTimeFormat taken out of Intl', 'const { DateTimeFormat } = Intl\nexport const f = new DateTimeFormat()\n'],
+    ['Intl.RelativeTimeFormat', 'export const f = new Intl.RelativeTimeFormat()\n'],
   ])('refuses %s in a component', async (_label, code) => {
     expect(await messages(code, 'src/components/app/roving.ts')).toEqual(
       expect.arrayContaining([expect.stringMatching(ONE_FORMAT)]),
@@ -87,6 +113,23 @@ describe('[INV-07] must not pass: a time written in the computer’s locale', ()
   it('passes it in src/platform, where the system’s zone is read', async () => {
     const code = 'export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone\n'
     expect((await messages(code, 'src/platform/timeZone.ts')).filter((m) => ONE_FORMAT.test(m))).toEqual([])
+  })
+})
+
+describe('must not pass: a copy outside the one clipboard route (S1041 verifier V2)', () => {
+  const ONE_CLIPBOARD = /^no-restricted-syntax: BL-1048: one clipboard route/
+  it.each([
+    ['navigator.clipboard.writeText', 'export const c = (t: string) => navigator.clipboard.writeText(t)\n'],
+    ['by a literal key', "export const c = (t: string) => navigator['clipboard'].writeText(t)\n"],
+  ])('refuses %s in a page', async (_label, code) => {
+    expect(await messages(code, 'src/features/activity/view.ts')).toEqual(
+      expect.arrayContaining([expect.stringMatching(ONE_CLIPBOARD)]),
+    )
+  })
+
+  it('passes it in src/platform', async () => {
+    const code = 'export const c = (t: string) => navigator.clipboard.writeText(t)\n'
+    expect((await messages(code, 'src/platform/timeZone.ts')).filter((m) => ONE_CLIPBOARD.test(m))).toEqual([])
   })
 })
 

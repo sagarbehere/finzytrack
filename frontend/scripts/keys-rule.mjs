@@ -122,8 +122,12 @@ const rule = {
 // (eslint.config.js), refuses a call of `addEventListener` (by name, or by a string or template-literal computed name)
 // whose first argument is `'keydown'`, `'keyup'` or `'keypress'` (a string or a template literal without an
 // expression), on any object: the window, the document or an element (a part's own keys are a template `@keydown`).
+// It also refuses (S1041 verifier V1) @vueuse/core's key listeners: an import of `onKeyStroke`, `onKeyDown`,
+// `onKeyUp`, `onKeyPressed`, `useMagicKeys` or `useKeyModifier`, and a `useEventListener` call with a key event as its
+// first or second argument.
 // Stated limits (left to review): an event name held in a variable or built from an expression, `addEventListener`
-// reached through a variable or `Reflect`, and `onkeydown =` assignments are not seen.
+// reached through a variable or `Reflect`, a vueuse function reached through a namespace import, and `onkeydown =`
+// assignments are not seen.
 
 /** The files that may add a key listener (paths relative to frontend/): the shell's one listener; ProposalReview,
  * whose ⌘S and ⌘↵ are the open dialog's own and must run before any page's (a capture listener only while it is
@@ -144,6 +148,9 @@ const literalText = (node) =>
       ? node.quasis[0].value.cooked
       : null
 
+/** @vueuse/core's functions that listen for keys. */
+const VUEUSE_KEYS = new Set(['onKeyStroke', 'onKeyDown', 'onKeyUp', 'onKeyPressed', 'useMagicKeys', 'useKeyModifier'])
+
 const listenerRule = {
   meta: {
     type: 'problem',
@@ -154,14 +161,26 @@ const listenerRule = {
     },
   },
   create(context) {
+    const isKey = (arg) => {
+      const event = literalText(arg)
+      return event !== null && KEY_EVENTS.has(event)
+    }
     return {
+      ImportDeclaration(node) {
+        if (node.source.value !== '@vueuse/core') return
+        for (const spec of node.specifiers)
+          if (spec.type === 'ImportSpecifier' && VUEUSE_KEYS.has(spec.imported.name ?? spec.imported.value))
+            context.report({ node: spec, messageId: 'listener' })
+      },
       CallExpression(node) {
         const callee = node.callee
+        if (callee.type === 'Identifier' && callee.name === 'useEventListener') {
+          if (isKey(node.arguments[0]) || isKey(node.arguments[1])) context.report({ node, messageId: 'listener' })
+          return
+        }
         if (callee.type !== 'MemberExpression') return
         const name = callee.computed ? literalText(callee.property) : callee.property.name
-        if (name !== 'addEventListener') return
-        const event = literalText(node.arguments[0])
-        if (event !== null && KEY_EVENTS.has(event)) context.report({ node, messageId: 'listener' })
+        if (name === 'addEventListener' && isKey(node.arguments[0])) context.report({ node, messageId: 'listener' })
       },
     }
   },
