@@ -22,6 +22,7 @@
 - Agent: besides M11's dogfood line, four other roadmap mentions of the retired window were stale (§2's M11 row, M11's Built, the platform sessions line, M12's gate and its restart sentence): all corrected to ADR-0043's amendment of 2026-12-03.
 - Agent: the notes for slices whose designs a lane owns (`lane/import`'s I8 in `A-import.md`, `lane/dashboards`' BC1 and BB1a) are backlog rows on `next` (BL-1146, BL-1147), not edits of `next`'s copies of those designs (BL-0643's rule; `A-import.md` and `B-dashboards-core.md` differ on the lanes). AC2a's `app.builders` note (T12) rides BL-2001 (AC4b) for the same reason.
 - Agent: the 64 MiB Transactions draft cap gets no new cap row: the owner fixed it (2026-12-18: "Fixed 64 MB cap is fine, go ahead."); it is in BL-1145's list for the Transactions hardening run. BL-1528 (1,000 entries per bucket) is `lane/import`'s row, replaced by I4c in U4; BL-1143 names it.
+- Owner, 2026-12-27, question dialog, on the review rule (the second half of option B, which D0-D12 did not cover; asked after the hand-off, on the verifier's F5): the text put was IMP-0146's four points, quoted verbatim in IMP-0146 and ADR-0072's amendment; the answer: "Approve (Rec.)". At the hand-off the rule's text in IMP-0146, ADR-0072 item 2, ADR-0044's note and "The PROCESS.md changes" below was the agent's draft (it said more than the approved text: a security red team still per new input, "High only as class (a)", a cap clause in the safety core); in the landing they say the four approved points.
 - Agent: the dependency review counted "7 equality checks" of `kind == "agent"`; counted again at `2c981de0` (`==`, `!=`, `===`, `!==` in non-test `backend/src` and `frontend/src`): 11. BL-1138 says 11.
 
 ## The dependency review (2026-12-27; tech-reviewer, re-read mode, on `next` `2c981de0` and `lane/import` `3d310e6e`)
@@ -41,7 +42,7 @@ The question put: does any item of the cut fix an interface, data shape, version
 - T13: recipe count limits as named constants: BL-1147.
 
 ## The PROCESS.md changes (for P2, BL-1022; D12)
-The exact text from the usable-core amendments' section "(b) PROCESS.md (or the P2 rulebook's §3.5 and §4.3 if P2 lands first; rule-map rows P3.R5, P4.5)". In the rulebook they map to §3.1 (P3.2.8, refuse first), the §3.5 table (P3.B1) and §4.3 (P3.R5, P4.5) of `design/process/rewrite-2026-12.md`. Each "Current" text was checked against PROCESS.md at `2c981de0` (one match each). If P2 has not landed by 2027-01-03, a records slice applies them to PROCESS.md directly.
+The exact text from the usable-core amendments' section "(b) PROCESS.md (or the P2 rulebook's §3.5 and §4.3 if P2 lands first; rule-map rows P3.R5, P4.5)". In the rulebook they map to §3.1 (P3.2.8, refuse first), the §3.5 table (P3.B1) and §4.3 (P3.R5, P4.5) of `design/process/rewrite-2026-12.md`. Each "Current" text was checked against PROCESS.md at `2c981de0` (one match each). If P2 has not landed by 2027-01-03, a records slice applies them to PROCESS.md directly. **Amended at the landing (F5):** each replacement now says the owner's approved text of 2026-12-27 ("Approve (Rec.)"; IMP-0146's four points), not the draft's wording.
 
 #### (b1) §3 step 2, "Refuse first": one sentence appended
 
@@ -50,7 +51,7 @@ Current (ends with): `… Accommodations already built stay.`
 Replacement (appended after it):
 
 ```markdown
-**One cap per input** (owner, 2026-12-27; ADR-0072 amendment of 2026-12-27; IMP-0146): a brief that adds an input from the user, a file the user picks or an AI app names one blunt cap for it (a count, a size or a byte budget) and its refusal, refused before any effect and stated in the input's limits; finer bounds wait for the area's hardening red team (§4).
+**One cap per input** (owner, 2026-12-27: "Approve (Rec.)"; ADR-0072 amendment of 2026-12-27; IMP-0146): every new input (a file the user picks, text from the window, a call from an AI app) gets one blunt cap in its first slice (a count, a size or a byte budget), refused before anything happens and stated as a limit; its resource bounds past that follow the review budget's Light row and §4.
 ```
 
 #### (b2) §3 review budget table: the security row split in two
@@ -64,8 +65,8 @@ Current:
 Replacement:
 
 ```markdown
-| Full | A security surface: the network, authentication, secrets, a new reader of untrusted content (injection, escape, path, egress) | verifier + the security red team per §4; mutants (step 4) | after any fix that changes product code | same |
-| Light | An input's resource bounds (time, memory, answer size on a hostile shape) when the input is local: the user, a file the user picks, an AI app on this computer (owner, 2026-12-27; IMP-0146) | the brief's one cap per input (step 2); the verifier checks that the cap holds and refuses before any effect | none | a shape past the cap or slow under it is a line in the input's stated limits and its area's hardening row, not a fix round; High only as class (a) (bytes lost, torn or overwritten, or a false outcome) |
+| Full | A security surface: the network, authentication, secrets, a reader of untrusted content (injection, escapes, paths, data leaving the machine) | verifier + the security red team per §4; mutants (step 4) | after any fix that changes product code | same |
+| Light | The resource bounds of a local input (slow or memory-hungry shapes past or under its cap; owner, 2026-12-27: "Approve (Rec.)"; IMP-0146) | verifier, one round: it checks that the input's cap (step 2) holds | none | anything more becomes a stated limit and a row for that area's one security red team at hardening (§4); a High only if it could lose or corrupt data |
 ```
 
 #### (b3) §3 review budget, the safety-core bullet: one clause added
@@ -79,7 +80,7 @@ Current:
 Replacement:
 
 ```markdown
-- The safety core is unchanged: the verifier on every slice, the red teams on Full rows, mutants on every check that guards ledger data, finance results, real-data privacy or product security (step 4), a fresh round after any product-code fix on Full rows, and the High data-safety exceptions of INV-01, INV-22 and INV-32. **No happy path first on a write path** (owner, 2026-12-27): a cap on a write path refuses before any byte is written.
+- The safety core is unchanged: the verifier on every slice, the red teams on Full rows, mutants on every check that guards ledger data, finance results, real-data privacy or product security (step 4), a fresh round after any product-code fix on Full rows, and the High data-safety exceptions of INV-01, INV-22 and INV-32. **No write path is built happy-path-first** (owner, 2026-12-27: "Approve (Rec.)"; IMP-0146): full rigour stays unchanged for anything that writes the ledger or computes money.
 ```
 
 #### (b4) §4, red-team cadences
@@ -93,7 +94,7 @@ the finance red team also once per area; the security red team once per area and
 Replacement:
 
 ```markdown
-the finance red team also once per area; the security red team once per area and for changes that add a new input, except an input's resource bounds when the input is local, which one run per area attacks in the hardening stage (roadmap §5; IMP-0146);
+the finance red team also once per area; the security red team once per area and, per slice, only for changes that touch the network, authentication, secrets or a reader of untrusted content (injection, escapes, paths, data leaving the machine); the resource bounds of a local input get one run per area in the hardening stage (roadmap §5; IMP-0146);
 ```
 
 ## The queue (2026-12-27)
@@ -103,9 +104,9 @@ The order per lane that roadmap §5 points to, from the reviewed draft with the 
 
 | # | ID | What | Weight (new table) | Depends on (verified) | Est. d | Point | vs. last queue |
 |---|---|---|---|---|---|---|---|
-| 0 | S1039 (BL-1005) | finish: verifier round on the drain-test diagnosis | tooling / Light | hand-off `76888418` | — | — | stays (in flight) |
+| 0 | S1039 (BL-1005) | landed in `next` (`7e51ece0`, verifier round 1 PASS) | tooling / Light | — | — | — | done |
 | 0 | P2 (BL-1022) | the rulebook; carries IMP-0146 (D12), by 2027-01-03 | process / Light | — | per row | — | stays early, now carries the amendments |
-| 0b | `is_ai_caller` (T11) | one helper `is_ai_caller(caller)` and an architecture test refusing a new `kind == "agent"` comparison (non-test `backend/src`, `frontend/src`: 7 equality checks and about 30 uses of the literal today) | backend + frontend / Light | — | ~0.25-0.5 *est.* | U2 | **new** |
+| 0b | `is_ai_caller` (T11) | one helper `is_ai_caller(caller)` and an architecture test refusing a new `kind == "agent"` comparison (non-test `backend/src`, `frontend/src`: 11 equality checks and about 30 uses of the literal today) | backend + frontend / Light | — | ~0.25-0.5 *est.* | U2 | **new** |
 | 1 | BL-1048 (Θ4 F3) | one way each: page keys through `usePageKeys`, … | frontend / Light | "F3 before TS11" (G2 broad review, themes table) | ~1.5 *est.* (Θ4 F1-F3 about 4.5, 4-5.5) | U1 | **new, earlier** |
 | 2 | TS11 | the page, reading 1 | frontend + backend / Light | "built parts only" (A-transactions B.2.9) | 1.5-2 | U1 | **earlier** |
 | 3 | TS12 | the page, reading 2 (Status, keys) | frontend / Light | TS11 | 1.5-2 | **U1** | **earlier** |
@@ -119,7 +120,7 @@ The order per lane that roadmap §5 points to, from the reviewed draft with the 
 | 11 | TS18 | saving (SaveBar, `useProposal`, kept draft) | frontend / **Full** | TS8, TS17 | 1.5-2 | U2 | earlier |
 | 11b | LP1 (T7) | `useLivePreview`: a live preview's four rules, built once (I-investments B.6; conventions §6), before the first dialog that shows figures worked out from its fields (UI2b's balance check with a Pad) | frontend / **Full** (shared hardening; never batched) | TS18 (`useProposal` beside it) | 0.75-1 | U2 | **earlier** (was Investments' integrator queue) |
 | 12 | BL-1050 (Θ5 T2) | the window's write flows against the real sidecar | tests / Light | "T2 before TS19" (G2 themes) | ~2-3 *est.* (Θ5 about 5, 4-6) | U2 | stays (was queued as Θ5, now just before TS19) |
-| 13 | TS5 | the change list shows metadata, cost, price; **the trail's format-2 record gains these fields, their shapes fixed now (T2: first in the core's trail order)**; an engine protocol bump (first in the core's protocol order, T9) | engine + backend **Full**; frontend Light | TS4 (built) | 1.5-2 | U2 | earlier |
+| 13 | TS5 | the change list shows metadata, cost, price; **the trail's pending record (format 3, `trail.PENDING_FORMAT`) gains these fields, their shapes fixed now (T2: first in the core's trail order)**; an engine protocol bump (first in the core's protocol order, T9) | engine + backend **Full**; frontend Light | TS4 (built) | 1.5-2 | U2 | earlier |
 | 14 | TS19 | draft acts: delete, add, posting removal, Show changes | frontend / **Full** | TS6 (built), TS15, TS18 | 1.5-2 | U2 | earlier |
 | 15 | TS20 | changed elsewhere | frontend / **Full** | TS19 | 1.5-2 | U2 | earlier |
 | 16 | BL-1013 | a transaction Beancount books no posting of, shown and editable | engine + backend / Full | before TS23 (its row; TS23's cell) | unsized; ~1.5-2 *est.* | U2 | earlier |
@@ -205,7 +206,7 @@ B-boards Part 1 (Year and Month), in B-core B.15's order (B-boards B.8 item 8; o
 
 | # | ID | Weight | Depends on (verified) | Est. d |
 |---|---|---|---|---|
-| 0 | S2500 (BC1) | backend / Light, raised to Security | in flight: verifier round 4 on fix round 3 (`249fb0b1`, `ea855d6a`), current rules; **T13 (Low) carried to its round: the count limits as named constants BC3b's generator reads** | 1.5-2 |
+| 0 | S2500 (BC1) | backend / Light, raised to Security | landed at `bc5a1136` (verifier round 4 PASS WITH FINDINGS, no High) on fix round 3 (`249fb0b1`, `ea855d6a`); the count limits are named constants in `app.recipes.core.limits`; **T13 (Low): BC3b's generator and the schema read them (BL-1147)** | 1.5-2 |
 | 1 | BC2 | Light | BC1 | 1.25-2 (+0.75) |
 | 2 | BC5 | Security (INV-09; a real security check, not a bound) | BC2 | 1.5-2 |
 | 3 | BC4, BC6a, BC18, BC6d | Light (batch) | BC2, BC5; BC6a: BC2, BC4 (and a default-currency resolver, per the session-10 handover; not checked in the design) | 1.5-2, 1.5-2, 1, 0.5 |
@@ -263,5 +264,20 @@ Still per-slice findings (not caps): BL-2501 (an unknown MCP argument's name com
 - Population: the queue's rows come from the reviewed draft; the roadmap §1 slice lists were checked against `git log` of each branch named in the Brief (landed slices S1017-S1038 on `next`; S1500-S1509, S1511 on `lane/import`; S2000-S2005 in `next` through `274f6fe0`; S3000 on `lane/investments`).
 
 ## Verifier
+Round 1 (verifier, at `aae5ed7e`, docs only): PASS WITH FINDINGS, no High. Repro script in the session scratchpad (`s1040-verify/repro.sh`).
+
+| ID | Sev., class | Finding | Disposition |
+|---|---|---|---|
+| F5 | Medium, (e) | The review rule (IMP-0146; ADR-0072 amendment item 2) bound without the owner's approval of its text | Resolved by the owner: approved 2026-12-27, "Approve (Rec.)"; the question and answer quoted verbatim in IMP-0146's "Owner approval" and ADR-0072's amendment; the rule text in IMP-0146, ADR-0072 item 2 (item 3 now only D1's and D2's consequences, T6 and T1), ADR-0044's note, BL-1022, roadmap §1 and §2, and "The PROCESS.md changes" (b1-b4) rewritten to say exactly the four approved points |
+| F1 | Medium, (d) | `next`-owned specs still state the old orders | Fixed: dated "Amended 2026-12-27 (ADR-0072 amendment, S1040; D1, D2, T2, T9)" notes, original text kept: shared-layer §7.2 (trail format and engine protocol orders), A-transactions B.2.4 "Promotion", B.2.9's re-split sentence, TS9's row and TS23's row |
+| F2 | Low, (d) | Roadmap §1's `next` row, Next actions item 1 and the queue's row 0 stale (S1039 landed; S2500 landed) | Fixed from git at the time of writing: `next` at `7e51ece0`; `lane/import` 140 behind; S2500 landed on `lane/dashboards` at `bc5a1136` (§1 row, the queue's row 0, BL-1147 item 1: its limits are named constants in `app.recipes.core.limits`) |
+| F3 | Low, (d) | Queue row 0b says 7 equality checks; BL-1138 says 11 | Fixed: 11 |
+| F4 | Low, (d) | "the format-2 record" for TS5's change; the pending record is format 3 (`trail.PENDING_FORMAT = 3`) | Fixed in roadmap §5, the queue's row 13 and shared-layer's new note |
+
+## Landing
+- Landed on the verifier's round 1 (PASS WITH FINDINGS, no High) at `aae5ed7e`, with its findings fixed in docs only (no further round: Docs only, PROCESS.md §3 review budget).
+- Branch heads read from git when writing: local `next` `7e51ece0`, `origin/next` `2c981de0`; `origin/lane/import` `3d310e6e` (140 behind `next`, 91 ahead); `lane/dashboards` `bc5a1136`; `lane/investments` `f61321f3` (S3001's hand-off).
+- Rows filed by this slice stay `open` (each is future work); no row was `in-progress`.
 
 ## Retro
+- One line: the review rule went into the records as the agent's draft before the owner had approved its text; a records slice that writes a new rule quotes the owner's approval of that exact text, or asks for it before the hand-off.
