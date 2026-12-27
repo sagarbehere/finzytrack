@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 from datetime import date
 from decimal import Decimal
+from functools import partial
 
 import pytest
 from hypothesis import given
@@ -36,6 +37,7 @@ from app.domain.parse import (
     parse_date,
     parse_signed_amount,
 )
+from tests import cpu_time
 
 pytestmark = [pytest.mark.closes("L3-11"), pytest.mark.cap("CAP-IMP-RULES-TABULAR")]
 
@@ -371,25 +373,23 @@ def test_an_amount_beyond_28_digits_is_exact_with_its_sign() -> None:
     assert parse_signed_amount(digits, ".") == (Decimal(digits), WrittenSign.NONE)
 
 
-def _run(text: str) -> float:
-    start = time.perf_counter()
-    parse_amount(text, ".")
-    return time.perf_counter() - start
-
-
 @pytest.mark.parametrize("unit", ["-", "$", " ", "(", "Dr ", "USD "])
 def test_reading_an_amount_is_linear_in_its_length(unit: str) -> None:
     """S0282 V-02 (A-import B.2 "What each step costs"; B.3: a hostile cell never exhausts the sidecar): a hostile
     cell four times as long takes at most about four times as long (the quadratic peel took sixteen). Relative, never
-    a fixed number of seconds (the owner's rule): the small and the large cell are read in turn, fifteen times each,
-    so a slow moment of the machine falls on both, and the fastest run of each is compared against twice the linear
-    ratio (S0282 R8V-F4: five runs of the small cell, then five of the large, was flaky). @regression-guard (a
-    steadier measure of unchanged code; it passes on 2c1afb39)."""
+    a fixed number of seconds (the owner's rule): each cell's cost is this thread's CPU time per read over a window
+    (`tests.cpu_time`, S1043: by the wall clock, under 42 busy processes on a 14-core machine, a linear read of the
+    large cell measured 9.7-13.9 times the small one in 2 runs of 5, since its reads, never its small cell's, outlast
+    a scheduler slice), the small and the large cell in turn, the best of three each, compared against twice the
+    linear ratio (and 2 ms, as before). @regression-guard (a steadier measure of unchanged code; it passes on
+    2c1afb39)."""
     small_text, large_text = unit * 25_000 + "5", unit * 100_000 + "5"
+    clock = time.thread_time  # this test process may hold other tests' threads (`tests.cpu_time`)
+    span = cpu_time.window(cpu_time.tick(clock))
     small = large = float("inf")
-    for _ in range(15):
-        small = min(small, _run(small_text))
-        large = min(large, _run(large_text))
+    for _ in range(3):
+        small = min(small, cpu_time.cost(partial(parse_amount, small_text, "."), span, clock))
+        large = min(large, cpu_time.cost(partial(parse_amount, large_text, "."), span, clock))
     assert large < 8 * small + 0.002, (small, large)
 
 
