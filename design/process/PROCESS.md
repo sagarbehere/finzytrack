@@ -8,7 +8,7 @@ Catch a defect in the change that introduces it. Agents decide, an independent a
 
 ## 2. Where things live
 
-`design/README.md`: folders, reading order, IDs. Project knowledge lives in `design/`, never only in an agent's memory or a chat. `review:<doc> §<n>` points into the owner's private archive: evidence, not instruction.
+`design/README.md`: folders, reading order, IDs. Project knowledge lives in `design/`, never only in memory or a chat. `review:<doc> §<n>` points into the owner's private archive: evidence, not instruction.
 
 ## 3. The slice loop
 
@@ -28,14 +28,14 @@ When the setup is rare, the outcome inferred, or the family has that history, **
 
 The first section of `design/journal/<slice-id>.md` (template: `design/journal/README.md`, the policy question first). The orchestrator assigns the slice ID from the branch's ID block; rows the slice files take that block's next free number (IMP-0129).
 1. Run `orient`; cite the ADRs, capability rows, invariants and specs.
-2. Name the kind and weight in one line (product code, or a tool: who runs it, how often): it picks §3.5's row.
+2. Name the kind and weight (product code, or a tool: who runs it, how often): it picks §3.5's row.
 3. A write-path brief names **the bytes it protects**; "none" means advisory, and "can a policy forbid it?" goes to the owner first (ADR-0068 D6).
 4. A mechanism brief lists its **Neighbours**, each with its test (IMP-0100); a UI brief its keyboard-only flow (INV-33) and boards (§3.8).
 5. Name each added dependency: exact-pinned, at least 14 days old, licence-checked, listed in the hand-off (IMP-0087).
 
 ### 3.3 Tests first
 
-Acceptance and golden tests fail on the base commit (`@characterization`, `@regression-guard` exempt). Behaviour v0.3 has gets characterization tests against the legacy app first (`scripts/oracle/launch_legacy.py`, copies only). Run old code as old code: `PYTHONPATH` at the other tree's `backend/src` and `engine/src`, and record that imports resolved there (IMP-0128). Unknown UI shape: spike, then pin it.
+Acceptance and golden tests fail on the base commit (`@characterization`, `@regression-guard` exempt). Behaviour v0.3 has gets characterization tests against the legacy app first (`scripts/oracle/launch_legacy.py`, copies only). Run old code as old code: `PYTHONPATH` at the other tree's `backend/src` and `engine/src`, and record where imports resolved (IMP-0128). Unknown UI shape: spike, then pin it.
 
 ### 3.4 Build
 
@@ -101,8 +101,8 @@ Durability only (EP-19). A modelled design goes to code after a simplification p
 
 1. `escalation-rubric.md` alone decides what is the owner's.
 2. First run `orient` on the topic; when an ADR decides it, the first option is "keep ADR-nnnn"; any other names the amendment and every capability it cuts (IMP-0094).
-3. An escalation is `design/inbox/<id>.md`: options, a plain recommendation, a `blocks:` line. Mark **Cheapest**, **Cleanest** and one **Recommended** by judgement, with one line why (IMP-0114); cheapest first, with the recommended mechanism's review history; for a forbiddable setup the policy first (IMP-0071). The verifier judges whether an ADR covers a change.
-4. A rubric question goes to the inbox at once, before coding, and its slice parks; other confirmations go in a daily batch.
+3. An escalation is `design/inbox/<id>.md`: options, a plain recommendation, a `blocks:` line. Mark **Cheapest**, **Cleanest** and one **Recommended** by judgement, with one line why (IMP-0114); cheapest first, with the recommended mechanism's review history; for a forbiddable setup the policy first (IMP-0071). Options notes are for (a)/(b) findings and policy questions (IMP-0075). The verifier judges whether an ADR covers a change.
+4. A rubric question goes to the inbox at once, before coding, and its slice parks; other confirmations in a daily batch.
 5. Approvals are given in session and recorded with the owner's words verbatim, the date and the commit; an owner's rule binds once the approval of its exact text is quoted.
 6. Owner-reported bugs: diagnosis (cause, evidence, fix), agreement, edit.
 7. A backlog row may move to its first consumer's milestone by citing exactly `moves with <ID> (IMP-0070)`; parking, deferring or removing a row needs a decision.
@@ -135,7 +135,7 @@ What each tier runs, its modes and limits: `GATES.md`.
 4. Oracles before opinions: Beancount, `bean-query`, the legacy app on copies, hand-checked fixtures. A changed expected output needs a journal reason and the verifier's side-by-side verdict.
 5. **Load rule:** start a test run or push only when the 1-minute load is below 12 and free memory at least 30%, read twice 30 s apart. Heavy runs only through `scripts/heavy_gate.py run -- <cmd>` (three at once machine-wide; `-n auto`), other runs after `heavy_gate.py load --max-wait 540`. A run started outside the rule is rerun, never reported (IMP-0113, IMP-0145).
 6. Bounded waits (IMP-0131): wait on a PID or a completion notice, with a deadline; never a log-grep loop or a self-matching `pgrep`. Stop all you started before handing back, and say so.
-7. Security repros against a released version stay private until a fix ships; on `next` the fix lands with a neutral regression test.
+7. Security repros against a released version stay private until a fix ships; `next` gets a neutral regression test.
 
 ## 9. Reflection and changing the process
 
@@ -144,7 +144,7 @@ What each tier runs, its modes and limits: `GATES.md`.
 3. Reflection at each weekly lane merge and milestone exit: `scripts/retro_tally.py`, then a cost-against-reward row per process step, in `design/process/reflections/`. A step with no catch in its last 10 runs, or cost rising without catches, is offered to the owner to cut, cheapest first; never the data guards or the safety core (IMP-0103).
 4. Guardrails: tightenings are agent-approved and logged; loosening, reverting a gate, narrowing the verifier, or changing an invariant or the rubric is the owner's. No hardening against deliberate bypass; a new check script only after a real escape or for an invariant's due enforcement (IMP-0045, IMP-0055).
 5. Flaky tests: name a pass-on-rerun at first sighting, with the load; a second sighting is fixed or quarantined with a row, as is a fault outside the slice's code. A quarantine lasts at most 7 days; a lane's are fixed in one batch slice before the oldest runs out; INV-tagged and integrity-core tests are never quarantined (IMP-0095, IMP-0120, IMP-0123).
-6. A process change is an `IMPROVEMENTS.md` entry plus the edit here, in one change; invariant and rubric changes are ADRs.
+6. A process change is an `IMPROVEMENTS.md` entry and the edit here, in one commit; invariant and rubric changes are ADRs.
 
 ## 10. Branches, lanes and releases
 

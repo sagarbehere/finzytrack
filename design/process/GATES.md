@@ -27,7 +27,7 @@ A mid-slice push skips the checks that read the whole tree's code; they run at t
 
 **Stated limit:** while a check has fewer than 3 green runs in a clone, a hung unit test holds the push until stopped by hand (in CI only a job's `timeout-minutes` applies).
 
-**Approved, not built yet** (owner, 2026-12-18, OQ-6 B; IMP-0134): the whole-tree privacy and staged-file pass only in full mode or after the scanners or their lists changed (the range scan still on every push), and the byte pins removed with their shape rules kept (both BL-1023); the workflow parse only when a workflow file is pushed (IMP-0142, BL-1074).
+**Approved, not built yet** (owner, 2026-12-18, OQ-6 B; IMP-0134): the whole-tree privacy and staged-file pass only in full mode or after the scanners or their lists changed (the range scan still on every push), the byte pins removed with their shape rules kept, and the digits of a GitHub run link (or after `gh run view`) no longer read as an account number (all three BL-1023); the workflow parse only when a workflow file is pushed (IMP-0142, BL-1074).
 
 ## T1 and T2 (GitHub)
 
