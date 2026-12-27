@@ -300,6 +300,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                         "account": "Assets:Bank",
                         "days_apart": 1,
                         "payee_likeness": 100,
+                        "shared": False,
                     }
                 ],
             },

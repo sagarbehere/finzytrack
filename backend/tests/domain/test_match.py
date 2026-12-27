@@ -489,15 +489,6 @@ def _pair(ln: Item, p: Candidate) -> Found | None:
 # --- the brute force: every rule, the import's files, `~dup` and crowds -----------------------------------------------
 
 _POOL = ("v1:ofx:A", "v1:ofx:B", "v1:ofx:A~dup2", "v1:upi:R", "v1:h:x")
-_DISTINCT = {"ofx", "upi"}
-
-
-def _kind_of(element: str) -> str:
-    return element.split(":")[1]
-
-
-def _base(element: str) -> str:
-    return element.split("~")[0]
 
 
 def _spec_kind(ln: Item, c: Candidate, *, ledger: bool) -> str | None:
