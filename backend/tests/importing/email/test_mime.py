@@ -7,8 +7,11 @@ when that is all it has; IMP-0146: the caps, refused before any parse).
 
 from __future__ import annotations
 
+import base64
+import codecs
 import dataclasses
 import threading
+from collections.abc import Iterator
 
 import pytest
 
@@ -28,7 +31,9 @@ from tests.importing.email.messages import (
     with_entity,
 )
 
-pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL")]
+pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL"), pytest.mark.filterwarnings("error")]
+"""Every warning is an error here: a warning the stdlib raises while reading an email may quote its bytes (S1512 fix
+round 1, RT F12)."""
 
 
 def doc(data: bytes) -> EmailDoc:
@@ -50,7 +55,7 @@ PLAIN = ALERT_TEXT.encode().replace(b"\n", CRLF)
 
 
 def test_an_alternative_reads_its_html_part() -> None:
-    """B.6: "for `multipart/alternative` the HTML part" (v0.3's HTML-first order)."""
+    """B.6: "for `multipart/alternative` the HTML part": the usual `[plain, html]`, whose last part is the HTML."""
     got = doc(alert_alternative())
     assert got.text == UntrustedText(ALERT_HTML_TEXT)
     assert got.from_html
@@ -132,10 +137,116 @@ def test_an_inline_html_part_inside_related_is_the_body() -> None:
     assert doc(with_entity(alert_headers(), alternative)).text == UntrustedText(ALERT_HTML_TEXT)
 
 
-def test_the_first_html_part_is_the_body() -> None:
+def test_a_mixed_message_reads_each_inline_text_part_in_order() -> None:
+    """RT F4 (e): a client shows each inline text part of a `multipart/mixed`, one after the other, so the text is
+    all of them (v0.3 read the first HTML part only, so a plain alert beside an HTML part was never read)."""
     html2 = part(b"text/html", b"<p>second</p>")
     mixed = multipart(b"mixed", part(b"text/plain", b"plain"), part(b"text/html", b"<p>first</p>"), html2)
-    assert doc(with_entity(alert_headers(), mixed)).text == UntrustedText("first")
+    got = doc(with_entity(alert_headers(), mixed))
+    assert got.text == UntrustedText("plain\n\nfirst\n\nsecond")
+    assert got.from_html
+
+
+def test_an_alternative_reads_its_last_part_a_client_can_show() -> None:
+    """RT F4 (a), RFC 2046: a client shows the last part of an alternative it can show; with the HTML first and the
+    plain text last, that is the plain text."""
+    alternative = multipart(b"alternative", part(b"text/html", b"<p>INR 999.00 decoy</p>"), part(b"text/plain", PLAIN))
+    got = doc(with_entity(alert_headers(), alternative))
+    assert got.text == UntrustedText(ALERT_TEXT)
+    assert not got.from_html
+
+
+def test_an_alternative_passes_over_a_part_it_cannot_show() -> None:
+    """Must not pass: a last part of a type a client does not show (`text/x-amp-html`) is passed over."""
+    amp = part(b"text/x-amp-html", b"<p>INR 999.00 decoy</p>")
+    alternative = multipart(b"alternative", part(b"text/plain", b"plain"), part(b"text/html", b"<p>html</p>"), amp)
+    assert doc(with_entity(alert_headers(), alternative)).text == UntrustedText("html")
+
+
+def test_an_alternative_never_takes_an_attachment_as_its_last_part() -> None:
+    attached = part(b"text/html", b"<p>INR 999.00 decoy</p>", disposition=b'attachment; filename="a.html"')
+    alternative = multipart(b"alternative", part(b"text/plain", PLAIN), attached)
+    assert doc(with_entity(alert_headers(), alternative)).text == UntrustedText(ALERT_TEXT)
+
+
+def test_an_empty_html_part_does_not_hide_the_plain_text() -> None:
+    """V-5: an HTML part of nothing but spaces is passed over, so the plain part beside it is read."""
+    alternative = multipart(b"alternative", part(b"text/plain", PLAIN), part(b"text/html", b" \r\n "))
+    assert doc(with_entity(alert_headers(), alternative)).text == UntrustedText(ALERT_TEXT)
+
+
+def test_an_html_part_that_shows_nothing_is_not_passed_over() -> None:
+    """Must not pass: an HTML part that hides all it has is what the client shows (nothing): `no_text`, never the
+    plain part a client does not show."""
+    hidden = part(b"text/html", b'<div style="display:none">INR 1.00</div>')
+    alternative = multipart(b"alternative", part(b"text/plain", b"INR 999.00 decoy"), hidden)
+    assert why(with_entity(alert_headers(), alternative)) is Why.NO_TEXT
+
+
+@pytest.mark.parametrize(
+    "entity",
+    [
+        pytest.param(part(b'text/html; name="receipt.html"', b"<p>INR 999.00 decoy</p>"), id="html-named"),
+        pytest.param(
+            part(b"text/html", b"<p>INR 999.00 decoy</p>", disposition=b'inline; filename="r.html"'),
+            id="html-inline-with-a-file-name",
+        ),
+        pytest.param(part(b"text/html", b"<p>INR 999.00 decoy</p>", disposition=b"attachment-x"), id="unknown"),
+        pytest.param(part(b"text/plain; name*=utf-8''r.txt", b"INR 999.00 decoy"), id="plain-named-rfc2231"),
+    ],
+)
+def test_a_part_a_client_shows_as_an_attachment_is_never_read(entity: bytes) -> None:
+    """RT F4 (b), (c): a text part with a file name, or a disposition other than `inline` (RFC 2183: one not known is
+    an attachment), is shown as an attachment, so never read (it comes first, where v0.3's order read it)."""
+    got = doc(with_entity(alert_headers(), multipart(b"mixed", entity, part(b"text/plain", PLAIN))))
+    assert got.text == UntrustedText(ALERT_TEXT)
+
+
+def test_an_attached_email_sent_as_named_text_is_never_read() -> None:
+    """RT F4 (d), Q7, F-E21: `text/plain; name="fwd.eml"` is an attached forward, never the body."""
+    forwarded = part(b'text/plain; name="fwd.eml"', b"From: old@example.test\r\n\r\nINR 999.00 decoy")
+    assert why(with_entity(alert_headers(), multipart(b"mixed", forwarded))) is Why.ONLY_ATTACHMENT
+
+
+def test_a_related_part_reads_the_root_its_start_names() -> None:
+    first = headers((b"Content-Type", b"text/html; charset=utf-8"), (b"Content-ID", b"<one@x>")) + CRLF + b"<p>a</p>"
+    root = headers((b"Content-Type", b"text/html; charset=utf-8"), (b"Content-ID", b"<two@x>")) + CRLF + b"<p>b</p>"
+    related = headers((b"Content-Type", b'multipart/related; boundary="r"; start="<two@x>"')) + CRLF
+    related += b"--r\r\n" + first + b"\r\n--r\r\n" + root + b"\r\n--r--\r\n"
+    assert doc(with_entity(alert_headers(), related)).text == UntrustedText("b")
+
+
+def test_a_related_part_whose_start_names_no_part_is_malformed() -> None:
+    related = headers((b"Content-Type", b'multipart/related; boundary="r"; start="<none@x>"')) + CRLF
+    related += b"--r\r\n" + part(b"text/html", b"<p>a</p>") + b"\r\n--r--\r\n"
+    assert why(with_entity(alert_headers(), related)) is Why.MALFORMED
+
+
+def flowed(body: bytes, params: bytes) -> bytes:
+    return message(alert_headers((b"Content-Type", b"text/plain; charset=utf-8" + params)), body)
+
+
+@pytest.mark.parametrize(
+    ("body", "params", "text"),
+    [
+        pytest.param(
+            b"Debited Rs 9 \r\n9999 from your a/c",
+            b"; format=flowed; delsp=yes",
+            "Debited Rs 99999 from your a/c",
+            id="delsp-yes",
+        ),
+        pytest.param(b"INR 1.00 was \r\ndebited", b"; format=flowed", "INR 1.00 was debited", id="delsp-no"),
+        pytest.param(b"INR 1.00 was \r\ndebited", b'; format="Flowed"; delsp="Yes"', "INR 1.00 wasdebited", id="case"),
+        pytest.param(b" From here\r\nnext", b"; format=flowed", "From here\nnext", id="space-stuffed"),
+        pytest.param(b"-- \r\nBank", b"; format=flowed", "--\nBank", id="signature-line-is-fixed"),
+        pytest.param(b"> quoted \r\nnot quoted", b"; format=flowed", ">quoted\nnot quoted", id="quote-depth-ends"),
+        pytest.param(b"INR 1.00 was \r\ndebited", b"", "INR 1.00 was\ndebited", id="not-flowed"),
+    ],
+)
+def test_format_flowed_is_undone(body: bytes, params: bytes, text: str) -> None:
+    """RT F7c, RFC 3676: a client joins a flowed line with the next (without its space when `delsp=yes`), so the text
+    reads `99999` where the source reads `9` and `9999`; must not pass: text without `format=flowed` keeps its lines."""
+    assert doc(flowed(body, params)).text == UntrustedText(text)
 
 
 # --- charsets and transfer encodings (F-E18) -----------------------------------------------------------------------
@@ -194,6 +305,72 @@ def test_a_part_that_does_not_decode_is_undecodable() -> None:
     assert why(text_part_message(b"INR \xff\xfe 1.00", b"utf-8")) is Why.UNDECODABLE
 
 
+@pytest.mark.parametrize(
+    ("ctype", "reason"),
+    [
+        pytest.param(b"text/plain; charset*=utf\x00-8''x", Why.UNKNOWN_CHARSET, id="nul-in-the-rfc2231-charset"),
+        pytest.param(b"text/plain; charset*=unicode_escape''%5CB%5Cx41", Why.UNKNOWN_CHARSET, id="escape-codec"),
+        pytest.param(b"text/plain; charset*=utf-8''caf%E9", Why.UNKNOWN_CHARSET, id="not-ascii"),
+        pytest.param(b"multipart/mixed; boundary*=utf\x00-8''z", Why.MALFORMED, id="nul-in-the-rfc2231-boundary"),
+        pytest.param(b"multipart/mixed; boundary*=unicode_escape''%5CB", Why.MALFORMED, id="escape-boundary"),
+        pytest.param(b'multipart/mixed; boundary="caf\xc3\xa9"', Why.MALFORMED, id="boundary-not-ascii"),
+    ],
+)
+def test_an_rfc2231_parameter_is_never_decoded_through_its_codec(ctype: bytes, reason: Why) -> None:
+    """V-1, RT F5, F12: the stdlib decodes an RFC 2231 `charset*` or `boundary*` with the codec it names, raising on a
+    NUL (out of `read_email`, INV-14) or warning with the email's bytes (`unicode_escape`); here the value is read as
+    the ASCII text it must be, never through a codec (every warning is an error in this module)."""
+    data = message([(b"From", b"a@example.test"), (b"Content-Type", ctype)], b"--z\r\n\r\nINR 1.00\r\n--z--\r\n")
+    assert why(data) is reason
+
+
+def test_an_rfc2231_charset_that_is_ascii_is_read() -> None:
+    """Must not pass: a charset written in RFC 2231 form is its name (the codec the form names is not asked)."""
+    data = message(
+        [(b"From", b"a@example.test"), (b"Content-Type", b"text/plain; charset*=us-ascii'en'utf-8")], "₹ 1".encode()
+    )
+    assert doc(data).text == UntrustedText("₹ 1")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(text_part_message(b"Paid +2AA-", b"utf-7"), id="utf-7-body"),
+        pytest.param(
+            message([(b"From", b"a@example.test"), (b"Subject", b"=?utf-7?q?Paid_+2AA-?=")], b"x"), id="utf-7-word"
+        ),
+    ],
+)
+def test_utf_7_is_an_unknown_charset(data: bytes) -> None:
+    """RT F6: UTF-7 gives lone surrogates (and markup no browser decodes); refused, never read."""
+    assert why(data) is Why.UNKNOWN_CHARSET
+
+
+@pytest.fixture
+def surrogate_codec() -> Iterator[bytes]:
+    """A codec that decodes to a lone surrogate, registered for one test (no codec Python ships still reaches it)."""
+
+    def search(name: str) -> codecs.CodecInfo | None:
+        if name.replace("-", "_") != "x_test_surrogates":
+            return None
+        return codecs.CodecInfo(
+            name="x-test-surrogates",
+            encode=codecs.utf_8_encode,
+            decode=lambda data, errors="strict": ("\ud800", len(bytes(data))),
+        )
+
+    codecs.register(search)
+    try:
+        yield b"x-test-surrogates"
+    finally:
+        codecs.unregister(search)
+
+
+def test_a_lone_surrogate_is_undecodable(surrogate_codec: bytes) -> None:
+    """RT F6: a lone surrogate is no character; whatever codec gives one, the email is `undecodable`."""
+    assert why(text_part_message(b"INR 1.00", surrogate_codec)) is Why.UNDECODABLE
+
+
 def test_the_charset_of_the_chosen_part_decides() -> None:
     """The plain part's charset is unknown, but the body is the HTML part: read."""
     alternative = multipart(
@@ -224,6 +401,11 @@ def test_every_text_out_of_an_email_is_untrusted() -> None:
         assert isinstance(value, UntrustedText | bool | None), f.name
 
 
+_RUPEE = "Debit ₹500".encode()
+SPLIT_RUPEE = (base64.b64encode(_RUPEE[:7]).decode(), base64.b64encode(_RUPEE[7:]).decode())
+"""V-2: the rupee sign's three bytes split between two encoded words, as `email.header.decode_header` joins them."""
+
+
 def subject_of(raw: bytes) -> UntrustedText:
     return doc(message([(b"From", b"a@example.test"), (b"Subject", raw)], b"x")).subject
 
@@ -241,7 +423,11 @@ def subject_of(raw: bytes) -> UntrustedText:
         pytest.param(b"=?utf-8*en?q?Hi?=", "Hi", id="rfc2231-language"),
         pytest.param(b"=?utf-8?q?not closed", "=?utf-8?q?not closed", id="not-an-encoded-word"),
         pytest.param(b"=?utf-8?b?###?=", "=?utf-8?b?###?=", id="bad-base64-left-as-written"),
-        pytest.param("INR\u00a0\u00a010\u200b debited\u202e".encode(), "INR 10 debited", id="spaces-normalised"),
+        pytest.param("INR\u00a0\u00a010\u200b debited\U000e0041".encode(), "INR 10 debited", id="spaces-normalised"),
+        pytest.param(
+            "=?utf-8?b?{}?= =?utf-8?b?{}?=".format(*SPLIT_RUPEE).encode(), "Debit ₹500", id="a-character-split"
+        ),
+        pytest.param(b"=?utf-8?q?a?= =?iso-8859-1?q?=E9?=", "aé", id="adjacent-words-of-two-charsets"),
     ],
 )
 def test_a_subject_is_decoded(raw: bytes, text: str) -> None:
@@ -284,6 +470,82 @@ def test_an_email_without_exactly_one_sender_has_none(head: list[tuple[bytes, by
     assert doc(message(head, b"x")).sender is None
 
 
+@pytest.mark.parametrize(
+    "written",
+    [
+        pytest.param("alerts@exam\u200bple.test", id="zero-width-space"),
+        pytest.param("alerts@exam\u00adple.test", id="soft-hyphen"),
+        pytest.param("alerts@example.test\x7f", id="delete"),
+        pytest.param("alerts@exam\x01ple.test", id="control"),
+        pytest.param("alerts@exam ple.test", id="space"),
+        pytest.param("alerts@exam\r\n ple.test", id="folded"),
+        pytest.param("alerts@example.test\u00a0", id="no-break-space"),
+        pytest.param("\ufeffalerts@example.test", id="byte-order-mark"),
+        pytest.param("alerts@example.test\U000e0041", id="tag-character"),
+        pytest.param("alerts@\u202etset.elpmaxe", id="right-to-left-override"),
+        pytest.param("alerts@example.test\ufe0f", id="variation-selector"),
+        pytest.param("alerts@example.test@evil.test", id="two-at-signs"),
+        pytest.param('"alerts@example.test"@evil.test', id="quoted-local-part"),
+        pytest.param("Bank <alerts@exam ple.test>", id="space-in-angle-brackets"),
+        pytest.param("alerts@", id="no-domain"),
+    ],
+)
+def test_a_sender_address_that_is_not_written_whole_and_visible_is_no_sender(written: str) -> None:
+    """RT F1: an address with a space, a control or a character that shows nothing in it is never cleaned into the
+    bank's address (`alerts@kaveri\u200bbank.example` read as `alerts@kaveribank.example` matched the rule): there is
+    no sender, so no rule matches (F-E20)."""
+    assert doc(message([(b"From", written.encode())], b"x")).sender is None
+
+
+@pytest.mark.parametrize(
+    ("written", "address"),
+    [
+        pytest.param("alerts@example.test", "alerts@example.test", id="bare"),
+        pytest.param("ALERTS@EXAMPLE.TEST", "ALERTS@EXAMPLE.TEST", id="as-written"),
+        pytest.param("Bank\u200b Alerts <alerts@example.test>", "alerts@example.test", id="name-with-zero-width"),
+        pytest.param("alerts@bänk.example", "alerts@bänk.example", id="letters-beyond-ascii"),
+        pytest.param("Bank\r\n <alerts@example.test>", "alerts@example.test", id="folded-before-the-address"),
+    ],
+)
+def test_a_visible_sender_address_is_given_as_written(written: str, address: str) -> None:
+    """Must not pass: an address written whole and visible is the sender, as written; its name may be cleaned."""
+    assert doc(message([(b"From", written.encode())], b"x")).sender == UntrustedText(address)
+
+
+@pytest.mark.parametrize("control", list("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"))
+def test_a_direction_control_in_the_text_refuses_the_email(control: str) -> None:
+    """RT F7b (refuse first, IMP-0146): a direction control changes what a reader sees (`Rs \u202e05.21` shows as
+    `Rs 12.50`); removing it would read another amount than the one shown, so the email is not read."""
+    body = f"Debited Rs {control}05.21 from your a/c".encode()
+    assert why(message(alert_headers((b"Content-Type", b"text/plain; charset=utf-8")), body)) is Why.DIRECTION_CONTROLS
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(message(alert_headers((b"Content-Type", b"text/html")), b"Rs &#8238;05.21"), id="html-entity"),
+        pytest.param(message([(b"Subject", "Rs \u202e05.21".encode())], b"x"), id="subject"),
+        pytest.param(message([(b"Subject", b"=?utf-8?q?Rs_=E2=80=AE05.21?=")], b"x"), id="encoded-subject"),
+        pytest.param(message([(b"From", "Bank\u200f <a@example.test>".encode())], b"x"), id="sender-name"),
+        pytest.param(message([(b"Date", "Sun, 13 Dec 2026 \u202e".encode())], b"x"), id="date"),
+    ],
+)
+def test_a_direction_control_in_any_text_read_refuses_the_email(data: bytes) -> None:
+    assert why(data) is Why.DIRECTION_CONTROLS
+
+
+def test_a_direction_control_in_hidden_text_is_not_read() -> None:
+    """Must not pass: a direction control inside a hidden element is not in the text, so the email is read."""
+    html = b'<span style="display:none">&#8238;</span>INR 1.00'
+    assert doc(message(alert_headers((b"Content-Type", b"text/html")), html)).text == UntrustedText("INR 1.00")
+
+
+def test_an_empty_date_or_message_id_is_none() -> None:
+    got = doc(message([(b"From", b"a@example.test"), (b"Date", b" "), (b"Message-ID", b"\r\n ")], b"x"))
+    assert got.date is None
+    assert got.message_id is None
+
+
 def test_an_email_without_a_date_or_message_id_has_none() -> None:
     got = doc(message([(b"From", b"a@example.test")], b"x"))
     assert got.date is None
@@ -316,7 +578,8 @@ def many_parts(count: int) -> bytes:
 
 
 def test_an_email_at_the_part_cap_is_read() -> None:
-    assert doc(many_parts(MAX_PARTS)).text == UntrustedText("INR 1.00")
+    """Each of its 99 inline text parts is read, in order (a `multipart/mixed`)."""
+    assert doc(many_parts(MAX_PARTS)).text == UntrustedText("\n\n".join(["INR 1.00"] * (MAX_PARTS - 1)))
 
 
 def test_an_email_over_the_part_cap_is_refused() -> None:
@@ -370,4 +633,5 @@ def test_no_reason_quotes_the_email() -> None:
         "only_attachment",
         "unknown_charset",
         "undecodable",
+        "direction_controls",
     }

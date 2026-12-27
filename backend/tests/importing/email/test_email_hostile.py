@@ -30,7 +30,7 @@ from tests.importing.email.messages import (
     with_entity,
 )
 
-pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL")]
+pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL"), pytest.mark.filterwarnings("error")]
 
 
 def answered(data: bytes) -> EmailDoc | Unreadable:
@@ -81,6 +81,17 @@ def html(n: int, unit: bytes) -> bytes:
     return message([(b"Content-Type", b"text/html; charset=utf-8")], b"INR 1.00 " + unit * n)
 
 
+def flowed_lines(n: int) -> bytes:
+    ctype = b"text/plain; charset=utf-8; format=flowed; delsp=yes"
+    return message([(b"From", b"a@example.test"), (b"Content-Type", ctype)], b"INR 1.00 " + b"a \r\n" * n)
+
+
+def mixed_parts(n: int) -> bytes:
+    """99 inline text parts (the cap), each `n / 99` long: every one is read."""
+    parts = [b"--z\r\nContent-Type: text/plain\r\n\r\n" + b"a" * (n // 99) + b"\r\n"] * 99
+    return message([(b"Content-Type", b"multipart/mixed; boundary=z")], b"".join(parts) + b"--z--\r\n")
+
+
 SHAPES: dict[str, Callable[[int], bytes]] = {
     "header-bomb": header_bomb,
     "encoded-words": encoded_words,
@@ -101,6 +112,14 @@ SHAPES: dict[str, Callable[[int], bytes]] = {
     "html-entities": lambda n: html(n, b"&amp;"),
     "html-comment-open": lambda n: html(1, b"<!--") + b"a" * n,
     "html-cells": lambda n: html(n, b"<td>a"),
+    "html-script-escapes": lambda n: html(1, b"<script>") + b"<!--><!-- --><script " * n,
+    "html-ignored-end-tags": lambda n: html(1, b"<span><div>") + b"</span>" * n,
+    "html-deep-then-ignored": lambda n: html(1, b"<span><div>") + b"<i>" * (n // 2) + b"</span>" * (n // 2),
+    "html-lingering": lambda n: html(n, b"<div><b hidden></div>"),
+    "html-foreign": lambda n: html(n, b"<svg><g></g></svg>a"),
+    "flowed-lines": flowed_lines,
+    "mixed-parts": mixed_parts,
+    "split-words": lambda n: message([(b"From", b"a@example.test"), (b"Subject", b"=?utf-8?b?4oK5?= " * n)], b"x"),
 }
 """Each shape at its size `n` (repeated units, under the cap at four times the size)."""
 
