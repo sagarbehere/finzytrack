@@ -323,8 +323,12 @@ def _like(text: str) -> str:
 
 _NOT_LOCATION: Final = "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__'"
 """A metadata key the user wrote: not Beancount's location (`filename`, `lineno`) or one of its `__…` keys."""
-_SEARCHED: Final = _NOT_LOCATION + " AND j.key NOT IN (" + ", ".join(f"'{k}'" for k in sorted(IDENTITY_KEYS)) + ")"
-"""A metadata key `text` searches: one the user wrote (`_NOT_LOCATION`) that is not an identity key (B-J31)."""
+_SEARCHED: Final = (
+    "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__'"
+    " AND j.key NOT IN ('external_id', 'import-key', 'ofx_id')"
+)
+"""A metadata key `text` searches: one the user wrote (`_NOT_LOCATION`) that is not an identity key (`IDENTITY_KEYS`,
+B-J31; a literal, so the module holds no computed state, INV-11; the search tests pin each key)."""
 _WRITTEN: Final = (
     "(CASE j.type WHEN 'array' THEN (SELECT group_concat(e.value, ' ') FROM json_each(j.value) e)"
     " WHEN 'true' THEN 'TRUE' WHEN 'false' THEN 'FALSE' ELSE CAST(j.value AS TEXT) END)"

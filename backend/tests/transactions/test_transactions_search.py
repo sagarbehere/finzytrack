@@ -11,12 +11,13 @@ pass sits beside its near miss (EP-29). The mirror is synthetic (`tests/transact
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.mirror.listing import IDENTITY_KEYS
+from app.mirror.listing import _SEARCHED, IDENTITY_KEYS  # pyright: ignore[reportPrivateUsage]
 from app.transactions.fold import IMPORT_KEYS
 from tests.transactions.support import P, Rig, T
 
@@ -157,6 +158,8 @@ def test_the_account_matched_by_text_may_be_any_posting_not_the_filtered_one(rig
 def test_identity_keys_are_one_set_with_the_folds() -> None:
     assert frozenset({"import-key", "external_id", "ofx_id"}) == IDENTITY_KEYS
     assert IMPORT_KEYS == IDENTITY_KEYS
+    skipped = re.findall(r"'([^']+)'", _SEARCHED.split("AND j.key NOT IN", 1)[1])
+    assert frozenset(skipped) == IDENTITY_KEYS  # the SQL's literal names the same set
 
 
 @pytest.mark.parametrize("text", ["zq81kx", "EXT-55a9", "FIT-PAIR"])

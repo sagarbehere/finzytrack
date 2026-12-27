@@ -256,6 +256,11 @@ REVIEWED: dict[Site, str] = {
         "`_LONG_RUN` only picks the lines worth lexing; the numbers on them are read by Beancount's own lexer "
         "(`beancount_port.written_numbers`)"
     ),
+    Site("app.mirror.listing", "searched_amount", "number-parsing", "a number's grouping removed by hand"): (
+        "reads the Transactions search's own text, which a person typed as the app writes numbers (ADR-0023: `,` "
+        "groups), into the decimal text one SQL bound compares with posting amounts (S1045, R2-D9); no number is "
+        "read from ledger text and nothing is written"
+    ),
     Site(
         "ledger_engine.mirror.core.rows",
         "account_balance_rows",

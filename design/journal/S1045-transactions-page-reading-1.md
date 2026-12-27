@@ -31,6 +31,8 @@
 - **Copy is a visible button on the selection line** (INV-33: every key has a visible button), `copy()` exposed by the DataTable with `selectAll()` and `clearSelection()`; ⌘C stays the table's key.
 - **The search field's words** name what it now searches ("Search payee, narration, account, amount, tags, links, memo and metadata"; placeholder "Payee, account, amount, tag, memo…"); the FilterBar's defaults are unchanged.
 - **`transactions.list`'s `text` has a description** for AI callers (the op catalogue): what it matches, numbers included.
+- **EP-23's concept counter flagged the search's number reading** (`.replace(",", "")` in `searched_amount`: the shape of a second number parser). It reads the search's own typed text, never ledger text, so it is a reviewed site (`scripts/concept_counters.py` `REVIEWED`, with that reason) rather than a new home; the alternative, parsing in the frontend's `domain/money.ts`, would leave AI callers of `transactions.list` without the amount match. The orchestrator or verifier may judge the entry; it covers that one function and shape only.
+- `_SEARCHED` is a literal (INV-11's module-state check refused a computed string); a test pins that it names exactly `IDENTITY_KEYS`.
 - Deviation from ENGINEERING.md: none. The e2e shell flow (`e2e/shell.spec.ts`) now waits for Transactions' reads before ⌘4, as it does for Accounts' (the harness records a read cancelled on the same page).
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
