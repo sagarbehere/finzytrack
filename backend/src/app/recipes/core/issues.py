@@ -142,8 +142,8 @@ def spec_for(code: Code) -> CodeSpec:
             return CodeSpec(
                 code,
                 "error",
-                "There are {count} {what} here; a dashboard allows at most {limit}.",
-                "Remove some, or split the dashboard into two.",
+                "Too many {what} here: {count}. At most {limit} are allowed in this place.",
+                "Remove some. If you need them all, split this part into two, such as two widgets or two dashboards.",
             )
 
 

@@ -15,8 +15,9 @@ import subprocess
 import sys
 import time
 import tracemalloc
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any, override
 
 import pytest
 
@@ -359,6 +360,55 @@ def test_V3_F4_the_listed_issues_are_at_most_256_KiB_as_sent(char: str) -> None:
         assert MAX_ISSUE_BYTES - 40_000 < sent_bytes(checked) <= MAX_ISSUE_BYTES
 
 
+def _options_doc(keys: list[str]) -> dict[str, Any]:
+    """`month()` with parameters of 200 options each, the option `j` of parameter `p` holding the unknown key
+    `keys[p * 200 + j]`: one `UNKNOWN_KEY` issue a key, sized by the key's length."""
+    doc = month()
+    params: list[dict[str, Any]] = []
+    for p in range(len(keys) // 200):
+        options = [{"value": 1, "label": "l", keys[p * 200 + j]: 0} for j in range(200)]
+        params.append({"name": f"q{p}", "type": "select", "options": options})
+    doc["params"] = [*doc["params"], *params]
+    return doc
+
+
+def _issue_sizes(keys: list[str]) -> list[int]:
+    """Each issue's own bytes as sent, measured 200 at a time (the other parameters' keys kept short)."""
+    out: list[int] = []
+    for p in range(len(keys) // 200):
+        trial = [k if p * 200 <= n < (p + 1) * 200 else f"{n:x}" for n, k in enumerate(keys)]
+        issues = check_value(_options_doc(trial)).issues
+        assert len(issues) == len(keys)
+        out += [sent_bytes(Checked((one,), None, 1)) - 2 for one in issues[p * 200 : (p + 1) * 200]]
+    return out
+
+
+def _grown(key: str, more: int) -> str:
+    """`key` grown by `more` bytes of its issue: an "x" adds two (the path and the key), a "/" three ("~1" and "/")."""
+    if more <= 0:
+        return key
+    if more % 2:
+        assert more >= 3, more
+        return key + "x" * ((more - 3) // 2) + "/"
+    return key + "x" * (more // 2)
+
+
+def test_V4_F3_the_byte_budget_counts_the_commas_between_issues() -> None:
+    """1,000 issues of 261 or 262 bytes each: 261,500 bytes without the 999 commas between them, 262,499 with them.
+    B.3's 256 KiB (262,144 bytes) holds only when the commas are counted, so fewer than 1,000 are listed (S2500
+    verifier round 4, V4-F3: a budget that left the commas out passed every other test)."""
+    keys = [f"{i:x}" for i in range(1000)]
+    for _ in range(3):
+        sizes = _issue_sizes(keys)
+        target = [262 if i % 2 else 261 for i in range(1000)]
+        keys = [_grown(k, t - s) for k, s, t in zip(keys, sizes, target, strict=True)]
+    assert sorted(set(_issue_sizes(keys))) == [261, 262]
+    checked = check_value(_options_doc(keys))  # sized without a line and column, as `check_value` lists them
+    assert checked.total == MAX_ISSUES
+    assert sent_bytes(checked) <= MAX_ISSUE_BYTES
+    assert len(checked.issues) < MAX_ISSUES
+
+
 def test_V3_F3_distinct_issues_are_counted_apart_even_when_their_echoes_are_cut_alike() -> None:
     """B.3: "repeated identical issues (code, place and values) are one": identical in the recipe, not in the cut
     echo. Two different keys or names sharing their first 64 or 120 characters are two mistakes."""
@@ -405,6 +455,27 @@ def test_RT2_H2_issues_beyond_the_listed_ones_are_counted_never_kept() -> None:
     assert listing.total == 10_000
     assert held < 2 * MAX_ISSUES
     assert [one.at for one in listing.first()] == [("x", n) for n in range(MAX_ISSUES)]
+
+
+class _CountedKeys(dict[str, object]):
+    """An object that counts how often its keys are walked."""
+
+    walks = 0
+
+    @override
+    def __iter__(self) -> Iterator[str]:
+        self.walks += 1
+        return super().__iter__()
+
+
+def test_V4_F1_an_objects_key_order_is_found_once_for_all_its_issues() -> None:
+    """The issues' order reads each object's key order once, never once per issue placed in it: 32,000 issues in one
+    `fn` step's `args` took 34 s with an order found per issue against 0.16 s (S2500 verifier round 4, V4-F1; the cost
+    bound of `test_bounds.py` alone did not tell them apart)."""
+    wide = _CountedKeys({f"k{i:x}": 0 for i in range(1_000)})
+    order = check._Order({"a": wide})  # pyright: ignore[reportPrivateUsage] - the order under test
+    assert [order.of(("a", f"k{i:x}")) for i in range(1_000)] == [(0, i) for i in range(1_000)]
+    assert wide.walks == 1
 
 
 def _deep_flat(n: int) -> object:

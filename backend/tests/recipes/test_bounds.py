@@ -14,8 +14,10 @@ Every hostile shape of the repro sets (the red team's two runs and the verifier'
 cap, runs in a child process of its own and is held to the cost of **a plain recipe of about the same size whose parse
 has the same structure** (a step's `args` holding a flat list of numbers: one small value per two bytes, as the hostile
 shapes have; red team run 2's `plain_ints_shallow`), never to a fixed time:
-- **the answer** (over HTTP, and as the MCP server writes it: the wrapped data and its JSON text) is at most 4 times the
-  recipe's bytes plus 4 times the issues' byte budget;
+- **the answer** over HTTP is at most 4 times the recipe's bytes plus 4 times the issues' byte budget, and as the MCP
+  server writes it (the wrapped data and its JSON text) at most 4 times that HTTP bound. B.3's "about three times the
+  HTTP one" is not asserted: a recipe text of quotes is sent at 2.97 times its HTTP answer (each quote written two bytes
+  over HTTP, two plus four over MCP), so 3 times leaves no margin (S2500 landing, verifier round 4);
 - **the peak memory** of the child is at most 4 times the plain recipe's child's, and the Python memory the calls hold
   at their peak (`tracemalloc`, the same under any load) at most 3 times the plain recipe's (S2500 fix round 3:
   measured at most 1.6 times for one call and 2.1 for four, a list of empty lists, whose parse alone makes an object per
@@ -483,6 +485,33 @@ def _limits_filled_with_options() -> str:
     return HEAD + '"widgets":[' + WIDGET + "," + steps + '],"params":[' + ",".join(params) + "]}"
 
 
+def _widget_params_of_empty_options() -> str:
+    """Widgets of 100 parameters of 200 empty options each (two missing keys an option), up to the cap (S2500 verifier
+    round 4, V4-F2: the densest shape it found within the limits)."""
+    param = '{"name":"p%d","type":"select","options":[' + ",".join(["{}"] * 200) + "]}"
+    widgets: list[str] = []
+    size = len(HEAD) + 40
+    while len(widgets) < 200:
+        params: list[str] = []
+        while len(params) < 100 and size + len(param) + 200 < CAP:
+            params.append(param % len(params))
+            size += len(params[-1]) + 1
+        if not params:
+            break
+        head = WIDGET.replace('"id":"w"', f'"id":"w{len(widgets)}"')
+        one = head + ',"output":"s","params":[' + ",".join(params) + "]}"
+        widgets.append(one)
+        size += 80
+    return HEAD + '"steps":[{"id":"s","kind":"sql","sql":"x"}],"widgets":[' + ",".join(widgets) + "]}"
+
+
+def _wide_args_of_unknown_tokens() -> str:
+    """One `fn` step's `args` of 32,000 keys, each a text naming a parameter that does not exist: 32,000 issues placed
+    in one wide object, whose keys' order is found once for it, never once per issue (S2500 verifier round 4, V4-F1:
+    an index rebuilt per issue took 34 s against 0.16 s)."""
+    return _fn_args({f"k{i:x}": "{{x}}" for i in range(32_000)})
+
+
 def _a_cycle_of_200_shared_steps_of_50_inputs() -> str:
     steps = [
         {"id": f"s{i}", "kind": "sql", "sql": "x", "inputs": [f"s{(i + k + 1) % 200}" for k in range(50)]}
@@ -542,6 +571,8 @@ SHAPES: dict[str, Callable[[], str]] = {
     "the limits filled with unknown keys": _limits_filled_with_unknown_keys,
     "the limits filled with empty options": _limits_filled_with_options,
     "a cycle of 200 shared steps under 200 widgets": _a_cycle_of_200_shared_steps_of_50_inputs,
+    "widget parameters of empty options (V4-F2)": _widget_params_of_empty_options,
+    "a wide args object of unknown tokens (V4-F1)": _wide_args_of_unknown_tokens,
 }
 
 

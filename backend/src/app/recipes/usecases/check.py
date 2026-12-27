@@ -152,7 +152,9 @@ MAX_WHOLE_DIGITS: Final = 4300
 MAX_ISSUE_BYTES: Final = 256 * 1024
 """The most bytes of the answer's `issues` list, as the HTTP answer writes it (JSON, UTF-8, each text escaped: a control
 character is six bytes; S2500 fix round 3, RT2-M1, V3-F4): with `MAX_ISSUES` and every echoed text cut (`issues.cut`),
-an answer stays within a small multiple of the recipe's size (S2500 fix round 2, RT-H2)."""
+the issues of any answer stay within 256 KiB over HTTP and about three times that over MCP (S2500 fix round 2, RT-H2;
+B.3's "Bounded answers"). That is a fixed bound, not a multiple of the recipe's size: a small recipe of many issues may
+be answered with about 40 times its own bytes over HTTP (S2500 red team run 3, RT3-L1)."""
 _NUMBER_OR_TEXT: Final = re.compile(r'"(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*')
 """A JSON text or number token: texts are passed over whole, so a number is never looked for inside one."""
 
