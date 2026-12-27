@@ -197,7 +197,7 @@ def _length(value: str) -> bool:
     if value in {"auto", "none", "normal"}:
         return True
     match = _LENGTH.fullmatch(value)
-    return match is not None and (match.group(2) is not None or float(match.group(1)) == 0)
+    return match is not None and (match.group(2) is not None or float(match.group(1)) == 0)  # not money: a CSS length
 
 
 def _lengths(value: str, most: int) -> bool:
@@ -217,7 +217,7 @@ def _font_size(value: str, parent: float) -> float:
     match = _LENGTH.fullmatch(value)
     if match is None:
         raise _Unsupported
-    number = float(match.group(1))
+    number = float(match.group(1))  # not money: a CSS font size
     match match.group(2):
         case "px":
             return number
@@ -307,7 +307,7 @@ def _valid(name: str, value: str) -> bool:
         case "font-size":
             return _font_size(value, 16.0) >= 0
         case "opacity":
-            return re.fullmatch(_NUMBER, value) is not None and float(value) in {0.0, 1.0}
+            return re.fullmatch(_NUMBER, value) is not None and float(value) in {0.0, 1.0}  # not money: CSS opacity
         case "line-height":
             return re.fullmatch(_NUMBER, value) is not None or _length(value)
         case "letter-spacing" | "word-spacing" | "text-indent":
@@ -565,7 +565,7 @@ class _Walk(HTMLParser):
             or tag in _NOT_SHOWN
             or display == "none"
             or hidden
-            or (re.fullmatch(_NUMBER, opacity) is not None and float(opacity) == 0)
+            or (re.fullmatch(_NUMBER, opacity) is not None and float(opacity) == 0)  # not money: CSS opacity
         )
         visible, colours, background, size = parent.visible, parent.colours, parent.background, parent.size
         if not dropped:
