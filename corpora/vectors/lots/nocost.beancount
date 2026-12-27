@@ -1,0 +1,46 @@
+; Units oracle (S3001; I-investments D2, BL-3001): units held with no cost beside lots held at cost, so an account's
+; units are every position Beancount's inventory keeps, never the lots alone. A sale written without cost, a pad of
+; units, a gift in at no cost, cash and a deposit; one position emptied and bought again in another notation.
+; Synthetic data only (INV-23).
+option "title" "Units oracle: positions with no cost"
+option "operating_currency" "USD"
+
+2024-01-01 commodity USD
+2024-01-01 commodity VOO
+2024-01-01 open Assets:Broker:Cash USD
+2024-01-01 open Assets:Broker:VOO VOO "NONE"
+2024-01-01 open Assets:Broker:Gifted VOO
+2024-01-01 open Assets:Bank:Deposit USD
+2024-01-01 open Income:Gains USD
+2024-01-01 open Income:Interest USD
+2024-01-01 open Equity:Opening
+
+2024-01-02 * "Money in"
+  Assets:Broker:Cash        10000.00 USD
+  Assets:Bank:Deposit        5000.00 USD
+  Equity:Opening
+
+2024-02-01 * "Buy VOO"
+  Assets:Broker:VOO          10 VOO {380.00 USD}
+  Assets:Broker:Cash
+
+2024-03-01 * "A sale written without cost"
+  Assets:Broker:VOO          -2 VOO @ 400.00 USD
+  Assets:Broker:Cash        800.00 USD
+
+2024-04-01 pad Assets:Broker:Gifted Equity:Opening
+2024-04-02 balance Assets:Broker:Gifted 3 VOO
+
+2024-05-01 * "A gift in at no cost, then out, then in again with another scale"
+  Assets:Broker:Gifted        2.00 VOO
+  Equity:Opening
+2024-05-02 * "Out"
+  Assets:Broker:Gifted       -5 VOO
+  Equity:Opening
+2024-05-03 * "In again"
+  Assets:Broker:Gifted        4 VOO
+  Equity:Opening
+
+2024-06-30 * "Interest compounded into the deposit"
+  Assets:Bank:Deposit          31.25 USD
+  Income:Interest

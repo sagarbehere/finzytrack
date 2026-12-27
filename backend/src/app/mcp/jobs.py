@@ -55,7 +55,17 @@ JOBS: Final = (
     ),
     GuideJob("accounts.detail", "see one account's settings, metadata, balance checks, notes and documents"),
     GuideJob(
-        "metadata.keys", "learn which metadata keys an account may carry, the values they take, and the booking methods"
+        "metadata.keys",
+        "learn which metadata keys an account, a commodity or a transaction may carry, the values they take, and the"
+        " booking methods",
+    ),
+    GuideJob(
+        "investments.holdings",
+        "see what you hold at the end of a day, grouped by where each account is held or by kind, with exact units",
+    ),
+    GuideJob(
+        "investments.holding",
+        "see one holding in detail: which accounts hold it, its purchase lots with their cost, and its latest prices",
     ),
     GuideJob("reconcile.status", "find out up to which day each account is reconciled, and which balance checks fail"),
     GuideJob("reconcile.check", "record a balance check: what a statement says an account held at the end of a day"),

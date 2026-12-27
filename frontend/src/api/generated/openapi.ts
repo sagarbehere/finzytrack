@@ -445,6 +445,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/investments.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One holding at the end of a day: its name, kind, price source and metadata, the units each account holds, its lots (units, cost per unit, date, label, total cost) and its newest price lines. No values or gains. */
+        get: operations["investments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/investments.holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What you hold at the end of a day, grouped by the institution each account is held at (its institution metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by kind: each section's cash per currency, its holdings with their exact units, and its deposits. No values, costs or gains. */
+        get: operations["investments_holdings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/ledger.errors": {
         parameters: {
             query?: never;
@@ -469,7 +503,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The metadata keys an account may carry (spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default. */
+        /** The metadata keys an account, a commodity or a transaction may carry (where each is written, spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default. */
         get: operations["metadata_vocabulary"];
         put?: never;
         post?: never;
@@ -962,6 +996,21 @@ export interface components {
         };
         /** @enum {string} */
         AccountState: "fails" | "reconciled" | "not_reconciled";
+        /** AccountUnits */
+        AccountUnits: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Institution */
+            institution: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
         /**
          * AccountUnknownDetails
          * @description The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in
@@ -1894,16 +1943,20 @@ export interface components {
         };
         /**
          * AppliesTo
-         * @description The accounts a field belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when `cash_only`, only an
-         *     account that holds or allows no security: every commodity its `open` names and every commodity it or an account
-         *     under it has a posting in is money (an `open` that names none counts until a security is posted). A commodity is
-         *     money when the ledger marks it a currency; one with no record yet is money when it is an operating currency or a
-         *     code that was ever a country's money in ISO 4217 (EUR, or BEF), and a security otherwise (a fund's code, or gold:
-         *     XAU).
+         * @description The accounts a field written on an `open` belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when
+         *     `cash_only`, only an account that holds or allows no security: every commodity its `open` names and every
+         *     commodity it or an account under it has a posting in is money (an `open` that names none counts until a security
+         *     is posted); when `holds_security`, only an account that does hold or allow one (the same test, its complement).
+         *     Both false: any account of those kinds. A commodity is money when the ledger marks it a currency; one with no
+         *     record yet is money when it is an operating currency or a code that was ever a country's money in ISO 4217 (EUR, or
+         *     BEF), and a security otherwise (a fund's code, or gold: XAU). A field written on a commodity or a transaction has
+         *     no kinds.
          */
         AppliesTo: {
             /** Cash Only */
             cash_only: boolean;
+            /** Holds Security */
+            holds_security: boolean;
             /** Kinds */
             kinds: components["schemas"]["AccountKind"][];
         };
@@ -1936,6 +1989,15 @@ export interface components {
             count: number;
             /** Ledger Version */
             ledger_version: string;
+        };
+        /** Balance */
+        Balance: {
+            /** Commodity */
+            commodity: string;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
         };
         /**
          * BalanceAfter
@@ -2210,6 +2272,27 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * CashRow
+         * @description Money held at the day in one currency, summed over `accounts` (an institution's cash accounts and the money in
+         *     its security accounts), in Beancount's notation; may be 0.
+         */
+        CashRow: {
+            /** Accounts */
+            accounts: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Commodity */
+            commodity: string;
+            /** Institution */
+            institution: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
         };
         /**
          * ChangeAlreadyUndoneDetails
@@ -3124,6 +3207,47 @@ export interface components {
             kind: "delete";
         };
         /**
+         * DepositRow
+         * @description A deposit (`account-type` cd or bond): what it holds at the day (its balance, interest compounded into it
+         *     included), its type, the day it opened, and its rate, maturity and where its interest lands as written (null:
+         *     not written). Its principal is not here (I-investments B.2a: M2's atom).
+         */
+        DepositRow: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Balances */
+            balances: components["schemas"]["Balance"][];
+            /** Institution */
+            institution: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cd" | "bond";
+            /** Matures */
+            matures: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Opened */
+            opened: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Paid Into */
+            paid_into: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Rate */
+            rate: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
+        /** @enum {string} */
+        Directive: "open" | "commodity" | "transaction";
+        /**
          * DirectiveRef
          * @description A reference to a directive that is not a transaction (conventions §4): what an edit or delete targets.
          */
@@ -3950,6 +4074,16 @@ export interface components {
             data: components["schemas"]["HealthData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[HoldingDetails] */
+        Envelope_HoldingDetails_: {
+            data: components["schemas"]["HoldingDetails"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[Holdings] */
+        Envelope_Holdings_: {
+            data: components["schemas"]["Holdings"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[LedgerErrorsData] */
         Envelope_LedgerErrorsData_: {
             data: components["schemas"]["LedgerErrorsData"];
@@ -4078,11 +4212,13 @@ export interface components {
         };
         /**
          * FieldItem
-         * @description One account key Finzytrack knows. `spellings`: every spelling it reads, the kebab-case one first (write a new
-         *     value under the spelling the account already has). `kind`: `list` (one of `values`), `text`, `date` (a Beancount
-         *     date), `percent` (written as typed, `4.50%`), `account` (an existing account of `account_kinds`), `commodity`.
-         *     `values` is null for a field that is not a list, `requires` for one that needs no other key, `account_kinds` for
-         *     one that is not an account.
+         * @description One metadata key Finzytrack knows. `scope`: where it is written, on an account's `open`, a `commodity` or a
+         *     transaction (a key written in two places is two fields, `dividend-of`). `spellings`: every spelling it reads, the
+         *     kebab-case one first (write a new value under the spelling found). `kind`: `list` (one of `values`), `text`,
+         *     `date` (a Beancount date), `month` (`2024-03`), `number`, `percent` (written as typed, `4.50%`), `account` (an
+         *     existing account of `account_kinds`), `commodity`. `many`: the value holds several, separated by single spaces.
+         *     `values` is null for a field that is not a list, `requires` for one that needs no other key (the other key is
+         *     written in the same place), `account_kinds` for one that is not an account.
          */
         FieldItem: {
             /** Account Kinds */
@@ -4095,14 +4231,17 @@ export interface components {
             kind: components["schemas"]["FieldKind"];
             /** Label */
             label: string;
+            /** Many */
+            many: boolean;
             requires: components["schemas"]["FieldRequires"] | null;
+            scope: components["schemas"]["Directive"];
             /** Spellings */
             spellings: string[];
             /** Values */
             values: components["schemas"]["FieldValue"][] | null;
         };
         /** @enum {string} */
-        FieldKind: "list" | "text" | "date" | "percent" | "account" | "commodity";
+        FieldKind: "list" | "text" | "date" | "month" | "number" | "percent" | "account" | "commodity";
         /**
          * FieldRequires
          * @description The other key the field needs, and the values of it under which the field applies: compare the account's value
@@ -4252,6 +4391,94 @@ export interface components {
             /** Key Digest */
             key_digest: string;
         };
+        /**
+         * HoldingDetails
+         * @description One commodity at the end of `as_of` (the module's docstring).
+         */
+        HoldingDetails: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountUnits"][];
+            /** Commodity */
+            commodity: string;
+            /** Kind */
+            kind: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Known */
+            known: boolean;
+            /** Lots */
+            lots: components["schemas"]["LotItem"][];
+            /** Metadata */
+            metadata: components["schemas"]["app__investments__operations__MetaItem"][];
+            /** Name */
+            name: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Price Source */
+            price_source: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Prices */
+            prices: components["schemas"]["PriceItem"][];
+        };
+        /**
+         * HoldingRow
+         * @description One commodity in one account: its units at the day exactly as Beancount holds them (`15.312`, never rounded),
+         *     its `name` and kind (`asset-class`, folded; null: not set), the account's booking method (null: the ledger's
+         *     default), its price source (`fetch-symbol`, or bean-price's `price`; null: none), the account's folios, and the
+         *     account's institution.
+         */
+        HoldingRow: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Booking */
+            booking: string | null;
+            /** Commodity */
+            commodity: string;
+            /** Folios */
+            folios: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Institution */
+            institution: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Kind */
+            kind: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Name */
+            name: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Price Source */
+            price_source: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * Holdings
+         * @description What you hold at the end of `as_of`, in sections (the module's docstring).
+         */
+        Holdings: {
+            /** As Of */
+            as_of: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /**
+             * Group By
+             * @enum {string}
+             */
+            group_by: "institution" | "kind";
+            /** Sections */
+            sections: components["schemas"]["Section"][];
+        };
         /** IdentityKeyError */
         IdentityKeyError: {
             /**
@@ -4295,6 +4522,26 @@ export interface components {
             items: components["schemas"]["ClosedAccount"][];
             /** Units */
             units: components["schemas"]["ClosedUnits"][];
+        };
+        /**
+         * InstitutionInfo
+         * @description An institution: its name as written, the accounts whose `open` carries it for this section's accounts, and the
+         *     one account above all of them that carries it (null: the fact is written on several accounts, or the section's
+         *     accounts are not all under it).
+         */
+        InstitutionInfo: {
+            /** Common Parent */
+            common_parent: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Written On */
+            written_on: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
         };
         /** InternalError */
         InternalError: {
@@ -4742,6 +4989,39 @@ export interface components {
             };
             /** Delta */
             delta: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * LotItem
+         * @description One lot at the day, as Beancount holds it: units, cost per unit and its currency, acquisition date, label, and
+         *     the exact total cost (null when the cost has no number).
+         */
+        LotItem: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Acquired */
+            acquired: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Cost */
+            cost: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Cost Currency */
+            cost_currency: string | null;
+            /** Label */
+            label: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Total Cost */
+            total_cost: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Units */
+            units: string & {
                 readonly __ftBrand: 'Money';
             };
         };
@@ -5877,6 +6157,19 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** PriceItem */
+        PriceItem: {
+            /** Currency */
+            currency: string;
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Number */
+            number: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
         /** PriceSpec */
         PriceSpec: {
             /** Currency */
@@ -6624,6 +6917,31 @@ export interface components {
         };
         /** @enum {string} */
         ScreenAction: "retry" | "stay_or_back" | "keep" | "show_both" | "delete_kept" | "show_it" | "delete_created";
+        /**
+         * Section
+         * @description One section. By institution: `institution` set, or `not_grouped` true for the accounts with no fact. By kind:
+         *     `kind` the folded `asset-class` value, `cd` or `bond` for deposits, `cash` for the institutions' cash, null for
+         *     "Kind not set".
+         */
+        Section: {
+            /** Accounts */
+            accounts: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Cash */
+            cash: components["schemas"]["CashRow"][];
+            /** Deposits */
+            deposits: components["schemas"]["DepositRow"][];
+            /** Holdings */
+            holdings: components["schemas"]["HoldingRow"][];
+            institution: components["schemas"]["InstitutionInfo"] | null;
+            /** Kind */
+            kind: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Not Grouped */
+            not_grouped: boolean;
+        };
         /**
          * SeenEntry
          * @description What stands at a path now: its kind (`file`, `dir`, `link`, `other`) and size; null when nothing does.
@@ -8088,6 +8406,17 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
         };
+        /** MetaItem */
+        app__investments__operations__MetaItem: {
+            /** Key */
+            key: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Value */
+            value: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
         /**
          * MetaItem
          * @description A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).
@@ -9050,6 +9379,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SessionList_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    investments_get: {
+        parameters: {
+            query: {
+                /** @description The commodity's code, as the ledger writes it. */
+                commodity: string;
+                /** @description At the end of this day (YYYY-MM-DD). */
+                as_of: string;
+                /** @description Only this Assets account (its exact name). */
+                account?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_HoldingDetails_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    investments_holdings: {
+        parameters: {
+            query: {
+                /** @description What you hold at the end of this day (YYYY-MM-DD). */
+                as_of: string;
+                /** @description One section per institution (by its `institution` fact), or per kind. */
+                group_by?: "institution" | "kind";
+                /** @description Also list holdings sold to zero, deposits paid out and closed accounts. */
+                include_sold?: boolean;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Holdings_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

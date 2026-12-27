@@ -66,15 +66,18 @@ __all__ = [
     "AccountDetail",
     "AccountRow",
     "Assertion",
+    "AssetsAccount",
     "BalancePage",
     "CheckRow",
     "CloseFacts",
+    "CommodityFacts",
     "Counts",
     "DirectiveList",
     "Docs",
     "DocumentRow",
     "HeldAt",
     "Holding",
+    "HoldingsFacts",
     "Listed",
     "Listing",
     "MarkPage",
@@ -85,6 +88,7 @@ __all__ = [
     "Padding",
     "PostingAmount",
     "PostingRow",
+    "PriceRow",
     "Since",
     "Sort",
     "Step",
@@ -101,7 +105,9 @@ __all__ = [
     "accounts_page",
     "balance_page",
     "balances_after",
+    "holdings_facts",
     "in_subtree",
+    "last_prices",
     "listed",
     "lot_postings",
     "mark_page",
@@ -111,6 +117,7 @@ __all__ = [
     "transaction_count",
     "transactions_page",
     "unbalanced_count",
+    "unit_postings",
 ]
 
 PAYEE_KEY_CHARS: Final = 200
@@ -2211,3 +2218,142 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     existing = tuple(c for c in dict.fromkeys(codes) if c in checked)
     operating = _operating_currencies(con)
     return CheckFacts(allowed_codes, posted, marks, operating, _precisions(con, codes), existing, children)
+
+
+# -- Investments' holdings (S3001; I-investments D2, B.2's `investments.holdings` and `investments.get`, B.3) ----------
+
+
+@dataclass(frozen=True, slots=True)
+class AssetsAccount:
+    """One declared Assets account as `investments.holdings` reads it: its kept `open` (date, currencies, None: any;
+    booking, None: the ledger's default; metadata as written), its `close` date (None: open), and every commodity it
+    has a posting in itself, on any date (`held`, sorted)."""
+
+    name: str
+    open_date: dt.date
+    close_date: dt.date | None
+    currencies: tuple[str, ...] | None
+    booking: str | None
+    meta: tuple[MetaEntry, ...]
+    held: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CommodityFacts:
+    """One `m_commodities` row: the mirror's `is_currency` mark and the commodity's metadata as written (its `name`
+    among them)."""
+
+    code: str
+    is_currency: bool
+    meta: tuple[MetaEntry, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class HoldingsFacts:
+    """What decides which accounts are investments and how they group (one generation): every declared Assets
+    account by name, every commodity row by code, and the ledger's operating currencies."""
+
+    accounts: tuple[AssetsAccount, ...]
+    commodities: dict[str, CommodityFacts]
+    operating: tuple[str, ...]
+
+
+_ASSETS_OPENS: Final = (
+    "SELECT name, open_date, close_date, currencies_json, booking, metadata_json FROM m_accounts"
+    " WHERE account_kind = 'Assets' ORDER BY name"
+)
+_ASSETS_HELD: Final = (
+    "SELECT DISTINCT account, currency FROM m_postings WHERE account_kind = 'Assets' ORDER BY account, currency"
+)
+_COMMODITY_FACTS: Final = "SELECT code, is_currency, metadata_json FROM m_commodities ORDER BY code"
+
+
+def holdings_facts(con: sqlite3.Connection) -> HoldingsFacts:
+    """S3001: `HoldingsFacts`, in three scans (the Assets `open`s, the distinct account and commodity of their
+    postings, the commodity rows) and the operating-currency option. A row not of its column's kind is
+    `NotAMirrorError`."""
+    for table in ("m_accounts", "m_postings", "m_commodities", "m_ledger_options"):
+        require_table(con, table)
+    held: dict[str, list[str]] = {}
+    for account, code in _run(con, _ASSETS_HELD, ()):
+        held.setdefault(_text(account), []).append(_text(code))
+    accounts = tuple(
+        AssetsAccount(
+            name=_text(name),
+            open_date=_day(opened),
+            close_date=None if closed is None else _day(closed),
+            currencies=_currencies(currencies),
+            booking=_opt_text(booking),
+            meta=_meta_entries(con, meta),
+            held=tuple(held.get(_text(name), ())),
+        )
+        for name, opened, closed, currencies, booking, meta in _run(con, _ASSETS_OPENS, ())
+    )
+    commodities: dict[str, CommodityFacts] = {}
+    for code, mark, meta in _run(con, _COMMODITY_FACTS, ()):
+        if _int(mark) not in (0, 1):
+            raise _bad(mark)
+        commodities[_text(code)] = CommodityFacts(_text(code), mark == 1, _meta_entries(con, meta))
+    return HoldingsFacts(accounts, commodities, _operating_currencies(con))
+
+
+_UNIT_POSTINGS: Final = (
+    "SELECT account, currency, amount, cost_amount, cost_currency, cost_date, cost_label FROM m_postings"
+    " WHERE transaction_date <= ? AND account IN (SELECT value FROM json_each(?))"
+    " AND (? IS NULL OR currency = ?) ORDER BY posting_id"
+)
+
+
+def unit_postings(
+    con: sqlite3.Connection, day: dt.date, accounts: Sequence[str], commodity: str | None = None
+) -> tuple[AtCost, ...]:
+    """S3001 (I-investments D2; BL-3001): **every** posting of `accounts` (each compared exactly, never a subtree)
+    whose transaction is dated on or before `day`, held at cost or not, in the load's order (`posting_id`), as
+    `AtCost` rows: a posting with no cost has neither cost nor cost currency, so
+    `app.domain.investments.lots.lots_of` keeps it as Beancount's position with no cost (a pad, a sale written without
+    cost, a cash amount). `commodity` narrows them. Numbers in the mirror's plain notation and dates ISO days, or the
+    file is `NotAMirrorError`."""
+    require_table(con, "m_postings")
+    names = json.dumps(list(dict.fromkeys(accounts)), ensure_ascii=False)
+    c = commodity
+    out: list[AtCost] = []
+    for acct, code, units, cost, currency, acquired, label in _run(con, _UNIT_POSTINGS, (day.isoformat(), names, c, c)):
+        out.append(
+            AtCost(
+                _text(acct),
+                _text(code),
+                _amount(units),
+                None if cost is None else _amount(cost),
+                _opt_text(currency),
+                None if acquired is None else _day(acquired),
+                _opt_text(label),
+            )
+        )
+    return tuple(out)
+
+
+@dataclass(frozen=True, slots=True)
+class PriceRow:
+    """One `price` line: its date, the commodity priced, the number and its currency."""
+
+    date: dt.date
+    commodity: str
+    number: str
+    currency: str
+
+
+_LAST_PRICES: Final = (
+    "SELECT date, base_currency, quote_number, quote_currency FROM m_prices"
+    " WHERE base_currency = ? AND date <= ? ORDER BY date DESC, id DESC LIMIT ?"
+)
+
+
+def last_prices(con: sqlite3.Connection, commodity: str, day: dt.date, limit: int) -> tuple[PriceRow, ...]:
+    """S3001 (`investments.get`'s "last prices", E4): the newest `limit` price lines of `commodity` dated on or
+    before `day`, newest first (a later line of one day first), as written; no lookup, no inverse (the price lookup is
+    B.2a's atom, BC11)."""
+    require_table(con, "m_prices")
+    return tuple(
+        PriceRow(_day(d), _text(code), _amount(number), _text(currency))
+        for d, code, number, currency in _run(con, _LAST_PRICES, (commodity, day.isoformat(), limit))
+    )

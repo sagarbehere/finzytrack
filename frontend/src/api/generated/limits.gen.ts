@@ -43,6 +43,16 @@ export const queryLimits = {
   '/api/w/{ws}/ops/import.sessions.get': {
     session_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
   },
+  '/api/w/{ws}/ops/investments.get': {
+    account: {"maxLength":1000,"minLength":1},
+    as_of: {"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    commodity: {"maxLength":200,"minLength":1},
+  },
+  '/api/w/{ws}/ops/investments.holdings': {
+    as_of: {"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    group_by: {},
+    include_sold: {},
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     limit: {"minimum":1,"maximum":1000},
   },

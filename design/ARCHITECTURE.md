@@ -318,7 +318,10 @@ backend/src/app/
                  (net worth, allocation, what counts as income) are defaults built from them.
                  Built (S3000): `domain/investments/lots.py`, the lots of a day (Beancount's inventory
                  replayed exactly over the booked postings at cost the mirror reads on or before it,
-                 `mirror/listing.lot_postings`; I-investments D1, [T5])
+                 `mirror/listing.lot_postings`; I-investments D1, [T5]); (S3001) `domain/institution.py`, the
+                 resolver (BL-0659), and `domain/investments/holdings.py`, which Assets accounts are
+                 investments and their units at a day (the positions of `lots_of` over every posting,
+                 `mirror/listing.unit_postings`; I-investments D2)
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step,
                  transforms, compute functions, viz registry + viz-input adapters, BQL steps,
                  ad-hoc query (Analyze). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
@@ -331,7 +334,8 @@ backend/src/app/
                  writer `inv.events`, Reconcile holdings (`reconcile.holdings.*`, on the reconcile family's
                  cores and Import's matcher), Bring in holdings, Correct cost and Add history, the CAS
                  reader's child process, booking-method previews and lot picker data; its reads shape
-                 the `domain/` modules' figures and compute none of their own (ADR-0077)
+                 the `domain/` modules' figures and compute none of their own (ADR-0077). Built
+                 (S3001): `investments/operations.py`, `investments.holdings` and `investments.get`
   prices/        SLICE. Price-source registry (pure request builders + parsers), cadence and staleness,
                  price writes through the contract (sidecar as member file); the lookup and rate rule
                  are `domain/prices` (planned, I-investments B.2a; the slice's home of `prices.*` is

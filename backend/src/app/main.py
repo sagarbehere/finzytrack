@@ -117,6 +117,7 @@ from app.boot.switching import Switcher
 from app.changes import operations as changes
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
+from app.investments import operations as investments
 from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
@@ -255,6 +256,7 @@ REGISTRY = Registry(
     + changes.OPERATIONS
     + importing.OPERATIONS
     + metadata.OPERATIONS
+    + investments.OPERATIONS
     + reconcile.OPERATIONS
     + checks.OPERATIONS
     + guide.OPERATIONS

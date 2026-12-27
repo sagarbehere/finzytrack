@@ -4,12 +4,13 @@ Spec: one read serves New and Edit, Investments' forms and an AI: for each accou
 (ADR-0026: kebab case first, the released snake_case read too), label, one-line hint, kind, known values with their
 labels (`cd` "CD or fixed deposit", BI-Q2), the condition it needs, the accounts it belongs to (G5: an Assets account
 whose currencies are all currencies; an Income account) and, for an account field, the kinds it may name (G4); each of
-Beancount's booking methods with its line, AVERAGE unavailable with Beancount's reason (G3, ADR-0031); and the
-ledger's own default method. The registry is `app.domain.account_keys` (S0325's records, extended), the methods
-`app.domain.booking`. The mirror is synthetic, its option row as the build writes it
-(`ledger_engine.mirror.core.rows.option_rows`: Python's text of Beancount's enum, JSON-quoted); the real build is
-`test_vocabulary_engine.py`.
-"""
+Beancount's booking methods with its line, AVERAGE unavailable with Beancount's reason (G3, ADR-0031); and the ledger's
+own default method. The registry is `app.domain.account_keys` (S0325's records, extended), the methods
+`app.domain.booking`. S3001 (I-investments D2, [JR2-T11], [JR-M5]): each field says where it is written (`scope`:
+`open`, `commodity` or `transaction`), its `applies_to` says `holds_security` too, and `many` marks a value of several
+separated by spaces; Investments' sixteen keys follow v0.3's six. The mirror is synthetic, its option row as the build
+writes it (`ledger_engine.mirror.core.rows.option_rows`: Python's text of Beancount's enum, JSON-quoted); the real build
+is `test_vocabulary_engine.py`."""
 
 from __future__ import annotations
 
@@ -26,11 +27,36 @@ pytestmark = [pytest.mark.op("metadata.vocabulary"), pytest.mark.cap("CAP-INV-SE
 
 OP = "metadata.vocabulary"
 
-CASH = {"kinds": ["Assets"], "cash_only": True}
-INCOME = {"kinds": ["Income"], "cash_only": False}
+CASH = {"kinds": ["Assets"], "cash_only": True, "holds_security": False}
+SECURITY = {"kinds": ["Assets"], "cash_only": False, "holds_security": True}
+HELD = {"kinds": ["Assets", "Liabilities"], "cash_only": False, "holds_security": False}
+INCOME = {"kinds": ["Income"], "cash_only": False, "holds_security": False}
+NONE = {"kinds": [], "cash_only": False, "holds_security": False}
+
+
+def item(key: str, scope: str, label: str, hint: str, kind: str, applies_to: dict[str, Any], **more: Any) -> Any:
+    """One field as the answer gives it: `more` sets `spellings` (default: the key alone), `values` (pairs),
+    `requires`, `account_kinds` and `many`."""
+    values = more.get("values")
+    return {
+        "key": key,
+        "scope": scope,
+        "spellings": more.get("spellings", [key]),
+        "label": label,
+        "hint": hint,
+        "kind": kind,
+        "values": None if values is None else [{"value": v, "label": lab} for v, lab in values],
+        "requires": more.get("requires"),
+        "applies_to": applies_to,
+        "account_kinds": more.get("account_kinds"),
+        "many": more.get("many", False),
+    }
+
 
 FIELDS: list[dict[str, Any]] = [
     {
+        "scope": "open",
+        "many": False,
         "key": "account-type",
         "spellings": ["account-type"],
         "label": "Account type",
@@ -48,6 +74,8 @@ FIELDS: list[dict[str, Any]] = [
         "account_kinds": None,
     },
     {
+        "scope": "open",
+        "many": False,
         "key": "interest-rate",
         "spellings": ["interest-rate", "interest_rate"],
         "label": "Interest rate",
@@ -59,6 +87,8 @@ FIELDS: list[dict[str, Any]] = [
         "account_kinds": None,
     },
     {
+        "scope": "open",
+        "many": False,
         "key": "maturity-date",
         "spellings": ["maturity-date", "maturity_date"],
         "label": "Matures on",
@@ -70,6 +100,8 @@ FIELDS: list[dict[str, Any]] = [
         "account_kinds": None,
     },
     {
+        "scope": "open",
+        "many": False,
         "key": "interest-account",
         "spellings": ["interest-account", "interest_account"],
         "label": "Interest income account",
@@ -83,6 +115,8 @@ FIELDS: list[dict[str, Any]] = [
         "account_kinds": ["Income"],
     },
     {
+        "scope": "open",
+        "many": False,
         "key": "income-type",
         "spellings": ["income-type"],
         "label": "Income type",
@@ -103,6 +137,8 @@ FIELDS: list[dict[str, Any]] = [
         "account_kinds": None,
     },
     {
+        "scope": "open",
+        "many": False,
         "key": "dividend-of",
         "spellings": ["dividend-of", "dividend_of"],
         "label": "Dividends of",
@@ -113,6 +149,152 @@ FIELDS: list[dict[str, Any]] = [
         "applies_to": INCOME,
         "account_kinds": None,
     },
+    # Investments' keys (S3001; I-investments B.2's row, ADR-0026 (3), (6), (8)-(10); [JR2-T11], [JR-M5])
+    item(
+        "folio",
+        "open",
+        "Folio",
+        "Used for: matching a CAS to this account. One folio number, or several separated by spaces.",
+        "text",
+        SECURITY,
+        many=True,
+    ),
+    item(
+        "demat-account",
+        "open",
+        "Demat account",
+        "Used for: matching a demat statement to this account.",
+        "text",
+        SECURITY,
+    ),
+    item(
+        "cash-position",
+        "open",
+        "Counted as cash",
+        "Used for: a fund your broker's statement lists as cash, such as a sweep fund.",
+        "commodity",
+        CASH,
+    ),
+    item(
+        "paid-into",
+        "open",
+        "Interest lands in",
+        "Used for: the account this deposit's interest is paid into.",
+        "account",
+        CASH,
+        requires={"key": "account-type", "values": ["cd", "bond"]},
+        account_kinds=["Assets"],
+    ),
+    item(
+        "renewed-from",
+        "open",
+        "Renewed from",
+        "Used for: the deposit term this one renewed.",
+        "account",
+        CASH,
+        requires={"key": "account-type", "values": ["cd", "bond"]},
+        account_kinds=["Assets"],
+    ),
+    item(
+        "institution",
+        "open",
+        "Held at",
+        "Used for: grouping your holdings by where they are held and who sends their statement.",
+        "text",
+        HELD,
+    ),
+    item("name", "commodity", "Name", "Used for: a readable name next to the code.", "text", NONE),
+    item(
+        "asset-class",
+        "commodity",
+        "Kind",
+        "Used for: grouping your holdings by kind, and allocation in your dashboards.",
+        "list",
+        NONE,
+        values=[
+            ("stock", "Stock"),
+            ("etf", "ETF"),
+            ("mutual-fund", "Mutual fund"),
+            ("bond", "Bond"),
+            ("treasury-bill", "Treasury bill"),
+            ("cd", "CD"),
+            ("i-bond", "I Bond"),
+            ("money-market", "Money market"),
+            ("gold", "Gold"),
+            ("other", "Other"),
+        ],
+    ),
+    item(
+        "exposure",
+        "commodity",
+        "Exposure",
+        "Used for: allocation by exposure in your dashboards.",
+        "list",
+        NONE,
+        values=[
+            ("equity", "Equity"),
+            ("debt", "Debt"),
+            ("hybrid", "Hybrid"),
+            ("gold", "Gold"),
+            ("cash", "Cash"),
+            ("real-estate", "Real estate"),
+        ],
+    ),
+    item(
+        "fetch-symbol",
+        "commodity",
+        "Price source",
+        "Used for: Update prices. The symbol or scheme code a price service knows this holding by.",
+        "text",
+        NONE,
+        spellings=["fetch-symbol", "fetch_symbol", "price"],
+    ),
+    item("isin", "commodity", "ISIN", "Used for: matching statements to this holding.", "text", NONE),
+    item(
+        "issue-date",
+        "commodity",
+        "Issue month",
+        "Used for: an I Bond's value, from the month it was issued.",
+        "month",
+        NONE,
+        spellings=["issue-date", "issue_date"],
+        requires={"key": "asset-class", "values": ["i-bond"]},
+    ),
+    item(
+        "denomination",
+        "commodity",
+        "Face value per unit",
+        "Used for: an I Bond's value. One unit is one dollar of face value.",
+        "number",
+        NONE,
+        requires={"key": "asset-class", "values": ["i-bond"]},
+    ),
+    item(
+        "dividend-of",
+        "transaction",
+        "Dividend of",
+        "Used for: dividends in your returns. The holding that paid this dividend.",
+        "commodity",
+        NONE,
+        spellings=["dividend-of", "dividend_of"],
+    ),
+    item(
+        "deposit",
+        "transaction",
+        "Deposit",
+        "Used for: interest earned per deposit. The deposit this interest or maturity came from.",
+        "account",
+        NONE,
+        account_kinds=["Assets"],
+    ),
+    item(
+        "starting-holdings",
+        "transaction",
+        "Starting holdings",
+        "Used for: holdings brought in from a statement. The units held at the end of this day.",
+        "date",
+        NONE,
+    ),
 ]
 
 BOOKING: list[dict[str, Any]] = [

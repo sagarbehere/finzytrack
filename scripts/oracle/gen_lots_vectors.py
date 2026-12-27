@@ -4,7 +4,8 @@
 For each ledger, loaded by Beancount's own loader, and each of its days, bean-query sums every account's postings on
 or before the day into Beancount's `Inventory` (`SELECT account, sum(position) WHERE date <= <day> GROUP BY
 account`); each position held at cost is one lot: `[account, units, commodity, cost per unit, cost currency,
-acquisition date, label, total cost]`, the total cost by Beancount's `convert.get_cost`. Numbers in plain notation
+acquisition date, label, total cost]`, the total cost by Beancount's `convert.get_cost`. Beside them (S3001), each
+Assets account's units per commodity, every position at cost or not (`units`). Numbers in plain notation
 as Beancount holds them (their scale kept). Lots are ordered as the mirror's `lots` table orders them (account,
 commodity, date, cost, cost currency, label). The vectors are never edited by hand: `scripts/check_generated.py`
 reruns this script and refuses a difference.
@@ -59,6 +60,21 @@ def lots_at(conn: Any, day: str) -> list[list[str | None]]:
     return [lot for _, lot in sorted(out, key=lambda pair: pair[0])]
 
 
+def units_at(conn: Any, day: str) -> list[list[str]]:
+    """S3001 (I-investments D2, BL-3001): every Assets account's units per commodity at the end of `day`, as
+    Beancount's inventory holds them: the sum of all its positions, at cost or not (`Inventory.reduce` of the units),
+    `[account, commodity, units]` sorted by account and commodity. A commodity whose positions sum to nothing is not
+    listed (Beancount keeps no empty position)."""
+    rows = conn.execute(f"SELECT account, sum(position) WHERE date <= {day} GROUP BY account").fetchall()
+    out: list[list[str]] = []
+    for account, inventory in rows:
+        if not account.startswith("Assets:"):
+            continue
+        for pos in inventory.reduce(convert.get_units):
+            out.append([account, pos.units.currency, plain(pos.units.number) or ""])
+    return sorted(out, key=lambda r: (r[0], r[1]))
+
+
 def vectors() -> dict[str, Any]:
     ledgers = tomllib.loads(CASES.read_text(encoding="utf-8"))["ledger"]
     result: dict[str, Any] = {}
@@ -68,6 +84,7 @@ def vectors() -> dict[str, Any]:
         result[ledger["file"]] = {
             "errors": sorted(str(e.message) for e in errors),
             "days": {day: lots_at(conn, day) for day in ledger["days"]},
+            "units": {day: units_at(conn, day) for day in ledger["days"]},
         }
     return {"$comment": HEADER, "beancount": beancount.__version__, "ledgers": result}
 

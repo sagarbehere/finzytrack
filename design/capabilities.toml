@@ -4318,8 +4318,8 @@ legacy_entry = "`investment-holdings.json` \"Purchase Lots\"; mirror `lots`; `GE
 demo = "yes: booking methods"
 backlog = ["L7-07"]
 adrs = []
-code = ["backend/src/app/domain/investments/lots.py", "backend/src/app/mirror/listing.py"]
-tests = ["backend/tests/domain/test_lots.py", "backend/tests/mirror/test_lot_postings.py", "backend/tests/investments/test_lots_oracle.py"]
+code = ["backend/src/app/domain/investments/lots.py", "backend/src/app/mirror/listing.py", "backend/src/app/investments/operations.py"]
+tests = ["backend/tests/domain/test_lots.py", "backend/tests/mirror/test_lot_postings.py", "backend/tests/investments/test_lots_oracle.py", "backend/tests/investments/test_holdings.py"]
 
 [[capability]]
 id = "CAP-INV-HOLDINGS-VIEW"
@@ -4336,8 +4336,8 @@ legacy_entry = "—"
 demo = "yes: prices-staleness"
 backlog = []
 adrs = ["ADR-0072"]
-code = []
-tests = []
+code = ["backend/src/app/investments/operations.py", "backend/src/app/domain/investments/holdings.py"]
+tests = ["backend/tests/investments/test_holdings.py", "backend/tests/domain/test_investment_accounts.py", "backend/tests/investments/test_units_oracle.py"]
 
 [[capability]]
 id = "CAP-INV-COMPARE-BROKER"
@@ -4462,8 +4462,8 @@ legacy_entry = "—"
 demo = "no"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/domain/institution.py", "backend/src/app/investments/operations.py"]
+tests = ["backend/tests/domain/test_institution.py", "backend/tests/investments/test_holdings.py"]
 
 [[capability]]
 id = "CAP-INV-RECONCILE"

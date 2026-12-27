@@ -229,6 +229,23 @@ class Reader:
         `app.domain.investments.lots.lots_of` folds into that day's lots (S3000; I-investments D1, [T5])."""
         return self._read(lambda m: listing.lot_postings(m.con, day, commodity, account))
 
+    def holdings(
+        self, day: date, choose: Callable[[listing.HoldingsFacts], Sequence[str]], commodity: str | None = None
+    ) -> tuple[listing.HoldingsFacts, tuple[AtCost, ...]] | MirrorUnavailable:
+        """S3001 (I-investments D2): the facts that decide which Assets accounts are investments
+        (`listing.holdings_facts`) and every posting on or before `day` of the accounts `choose` picks from them
+        (`listing.unit_postings`, `commodity` narrowing them), both read on one connection to one generation."""
+
+        def read(m: OpenMirror) -> tuple[listing.HoldingsFacts, tuple[AtCost, ...]]:
+            facts = listing.holdings_facts(m.con)
+            return facts, listing.unit_postings(m.con, day, choose(facts), commodity)
+
+        return self._read(read)
+
+    def last_prices(self, commodity: str, day: date, limit: int) -> tuple[listing.PriceRow, ...] | MirrorUnavailable:
+        """The newest `limit` price lines of `commodity` on or before `day` (`listing.last_prices`; S3001)."""
+        return self._read(lambda m: listing.last_prices(m.con, commodity, day, limit))
+
     def passed_assertions(self, candidates: Sequence[Assertion]) -> frozenset[Assertion] | MirrorUnavailable:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""
         return self._read(lambda m: listing.passed_assertions(m.con, candidates))
