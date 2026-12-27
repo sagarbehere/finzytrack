@@ -1121,6 +1121,22 @@ class WholeTreePass(ScannerKeyed):
         (home / ".config/finzytrack/privacy-denylist.txt").write_text("ACME\n")
         self.assertNotEqual(self.key(), before)
 
+    def test_another_python_version_changes_the_key(self) -> None:  # must-not-pass (S1044 verifier V3)
+        import platform
+
+        cwd = os.getcwd()
+        os.chdir(self.clone)
+        try:
+            with unittest.mock.patch.dict(os.environ, {"FT_PRIVACY_DENYLIST": str(self.denylist)}):
+                before = self.cp.scanner_key()
+                with unittest.mock.patch.object(platform, "python_version", return_value="3.99.0"):
+                    after = self.cp.scanner_key()
+                self.assertEqual(self.cp.scanner_key(), before)
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(before, self.key())
+        self.assertNotEqual(after, before)
+
     def test_the_key_reads_the_denylist_the_scan_reads(self) -> None:
         import privacy_scan
 

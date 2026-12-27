@@ -94,7 +94,9 @@ writes that record, HEAD and KEY, when the tree check passed and this hook run's
 passed. The range scans read every blob a push adds on every push, so a skipped pass leaves nothing pushed unread.
 Stated limits: the record is this clone's and an agent can write it, like the green record; a blob of
 `privacy_scan.HISTORY_BASELINE` (already public) added again passes the range scan, so only the next full push
-refuses it.
+refuses it; content in HEAD's tree that reached the remote without this clone's gate (another clone's push, an edit
+or merge made on GitHub and pulled here) is not refused by this clone's mid-slice or docs pushes, only by a full push
+and by CI's whole-tree scan (it is already public: a lost alarm, not a new leak; S1044 verifier V4).
 
 Usage (from .githooks/pre-push):  python3 scripts/check_push.py <remote> [<push url>] < <pre-push stdin>
                                   python3 scripts/check_push.py --mode < <pre-push stdin>
