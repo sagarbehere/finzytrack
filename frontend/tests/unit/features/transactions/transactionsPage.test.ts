@@ -20,6 +20,8 @@ import { installFoundations } from '../../../../src/app/install'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import { provideClipboard } from '../../../../src/components/app/clipboard'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
+import { parseLedgerVersion } from '../../../../src/domain/brands'
+import type { VersionTracker } from '../../../../src/api/versions'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 import { TransactionsPage } from '../../../../src/features/transactions'
@@ -65,6 +67,8 @@ interface Mounted {
   server: ListServer
   router: Router
   copied: string[]
+  /** News of the server's ledger version, as any other answer would bring it. */
+  news: () => void
 }
 
 async function page(server: ListServer, path = `/w/${WS}/transactions`): Promise<Mounted> {
@@ -73,6 +77,7 @@ async function page(server: ListServer, path = `/w/${WS}/transactions`): Promise
     routes: [{ path: '/w/:ws/transactions', name: 'transactions', component: TransactionsPage }],
   })
   const copied: string[] = []
+  let versions: VersionTracker | null = null
   const Root = defineComponent({
     setup() {
       provideTablePort({ apple: true })
@@ -95,6 +100,7 @@ async function page(server: ListServer, path = `/w/${WS}/transactions`): Promise
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
+            versions = f.versions
             installPlatform(app, { apple: true })
           },
         },
@@ -104,7 +110,12 @@ async function page(server: ListServer, path = `/w/${WS}/transactions`): Promise
   })
   mounted.push(w)
   await settle()
-  return { w, server, router, copied }
+  const news = () => {
+    const ticket = versions?.begin(WS)
+    const version = parseLedgerVersion(`${String(server.generation)}/sha256:${'a'.repeat(64)}`)
+    if (ticket) versions?.observe(ticket, version, null)
+  }
+  return { w, server, router, copied, news }
 }
 
 const settle = async () => {
@@ -202,6 +213,20 @@ describe('[CAP-TXN-GRID] the grid', () => {
       'Sorted by each transaction’s largest amount, sign ignored, whatever the currency (100.00 USD and 100.00 INR sort together).',
     )
   })
+
+  it('V6, V5: a first press on Amount sorts largest first; the sort words describe the Amount header', async () => {
+    const { w, server } = await page(createListServer({ count: 30 }))
+    const amountHeader = () => w.findAll('thead th').find((th) => th.text().startsWith('Amount'))
+    expect(amountHeader()?.attributes('aria-describedby')).toBeUndefined()
+    await amountHeader()?.trigger('click')
+    await settleFilters()
+    expect(lastRead(server, 'transactions.list')['direction']).toBe('desc')
+    const described = amountHeader()?.attributes('aria-describedby') ?? ''
+    expect(document.getElementById(described)?.textContent).toContain('Sorted by each transaction’s largest amount')
+    await amountHeader()?.trigger('click')
+    await settleFilters()
+    expect(lastRead(server, 'transactions.list')['direction']).toBe('asc')
+  })
 })
 
 describe('[CAP-TXN-SELECT] [INV-33] the selection line', () => {
@@ -272,6 +297,45 @@ describe('[CAP-TXN-SELECT] [INV-33] the selection line', () => {
     await settleFilters()
     expect(w.find('[role="group"][aria-label="Selection"]').exists()).toBe(false)
     expect(text(w)).toContain('Selection cleared: the filter changed.')
+  })
+})
+
+describe('[CAP-TXN-SELECT] fix round 1: the selection over a changing ledger and filter', () => {
+  it('V7: a “Select all N matching” made under one filter is cleared by the next', async () => {
+    const { w } = await page(createListServer({ count: 250 }))
+    key(focusedCell(), { key: ' ' })
+    await settle()
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Select all 250 matching')
+      ?.trigger('click')
+    await settle()
+    expect(text(w)).toContain('250 selected')
+    await w.find('input[type="search"]').setValue('bakery')
+    await settleFilters()
+    expect(w.find('[role="group"][aria-label="Selection"]').exists()).toBe(false)
+    expect(text(w)).toContain('Selection cleared: the filter changed.')
+  })
+
+  it('must not pass (V1): a selected transaction deleted elsewhere is let go, never “all matching”', async () => {
+    const { w, server, news } = await page(createListServer({ count: 3 }))
+    // select the first two of three (the newest is index 0)
+    key(focusedCell(), { key: ' ' })
+    await settle()
+    key(focusedCell(), { key: 'ArrowDown' })
+    await settle()
+    key(focusedCell(), { key: ' ' })
+    await settle()
+    expect(text(w)).toContain('2 selected')
+    server.deleteTransaction(0)
+    news()
+    await settle()
+    expect(text(w)).toContain('1 selected')
+    expect(text(w)).not.toContain('not on screen')
+    expect(text(w)).not.toContain('All 2 matching are selected')
+    const all = w.findAll('button').find((b) => b.text() === 'Select all 2 matching')
+    expect(all?.attributes('aria-disabled')).toBeUndefined()
+    expect(text(w)).toContain('Selection updated: the ledger changed.')
   })
 })
 

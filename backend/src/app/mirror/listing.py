@@ -29,7 +29,11 @@ ledger's file name would otherwise match every transaction, and an import's fing
 for. **A `text` that is a number** as the app writes numbers (ADR-0023 amendment: an optional sign, `-`, `+` or the
 real minus sign U+2212, digits grouped by `,` or not, then `.` and digits or not) also finds every transaction with a
 posting of that amount in either sign (`ABS(units) = |number|`, compared as SQLite REAL like the amount bounds below):
-`84.3` finds `84.30` and `-84.30`, never `184.30`; `1,234.50` finds `1234.50`; `1.234,50` is only text. A metadata
+`84.3` finds `84.30` and `-84.30`, never `184.30`; `1,234.50` finds `1234.50`; `1.234,50` is only text. Spaces
+around the number are ignored; a number with a leading zero (`007`, `012,345`) is not one the app writes, so it is only
+text (`0.50` is a number). **A `text` starting with `#` or `^`** names a tag or a link as the ledger and the grid write
+them (`#trip`, `^lease-2026`): the tags (or links) are searched for the rest, every other field for the text as typed
+(S1045 fix round 1, V3, V4). A metadata
 value is matched as the ledger writes it (`_WRITTEN`): an Amount as `10.50 USD`, a boolean as `TRUE` or `FALSE`;
 `meta_key` matches the key whatever its value's type, and `meta_value`
 equals the value so written.
@@ -136,11 +140,12 @@ IDENTITY_KEYS: Final = frozenset({"import-key", "external_id", "ofx_id"})
 """The metadata keys an import matches a statement's line by (INV-21 (a); A-transactions B-J31): machine fingerprints,
 never searched by `text`; `meta_key` still names them. `app.transactions.fold.IMPORT_KEYS` is this set."""
 _NUMBER: Final = re.compile(
-    r"[-+\u2212]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3}|[0-9]+)(?:\.[0-9]+)?"
+    r"[-+\u2212]?(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3}|0|[1-9][0-9]*)(?:\.[0-9]+)?"
 )
 """A number as the app writes it (ADR-0023 amendment: `.` the decimal mark, `,` the group separator), with an optional
 sign, the real minus sign among them: ungrouped, grouped by thousands (`1,234,567`), or in lakh groups (`12,34,567`:
-pairs, then the last three). `12,34` fits neither, so it is only text."""
+pairs, then the last three), never with a leading zero (`0.50` is one, `007` is not: S1045 V4). `12,34` fits neither,
+so it is only text."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -308,11 +313,19 @@ def _run(con: sqlite3.Connection, sql: str, params: Sequence[object]) -> list[tu
 
 
 def searched_amount(text: str) -> str | None:
-    """The absolute amount `text` names when it is a number as the app writes it (`_NUMBER`), as plain decimal text;
-    None otherwise. Example: `-1,234.50` (or with the real minus sign) is `1234.50`."""
-    if _NUMBER.fullmatch(text) is None:
+    """The absolute amount `text` names when it is a number as the app writes it (`_NUMBER`), spaces around it ignored,
+    as plain decimal text; None otherwise. Example: `-1,234.50 ` (or with the real minus sign) is `1234.50`."""
+    number = text.strip()
+    if _NUMBER.fullmatch(number) is None:
         return None
-    return text.lstrip("-+\u2212").replace(",", "")
+    return number.lstrip("-+\u2212").replace(",", "")
+
+
+def _marked(text: str, mark: str) -> str:
+    """The `LIKE` pattern for the tags (`mark` `#`) or the links (`^`) of `text`: a leading mark names a tag or a link
+    as the ledger writes it, so the rest is searched (`#trip` finds the tag `trip`); otherwise the text as typed."""
+    rest = text.strip()
+    return _like(rest[len(mark) :]) if rest.startswith(mark) and len(rest) > len(mark) else _like(text)
 
 
 def _like(text: str) -> str:
@@ -411,6 +424,8 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
     if f.text is not None:
         pattern = _like(f.text)
         amount = searched_amount(f.text)
+        tag_pattern = _marked(f.text, "#")
+        link_pattern = _marked(f.text, "^")
         # the amount clause is fixed text whether or not it is used; an unused one compares with NULL (never true)
         bind(
             "(p.transaction_payee LIKE ? ESCAPE '\\' OR p.transaction_narration LIKE ? ESCAPE '\\'"  # noqa: S608 (fixed fragments, every value bound)
@@ -425,8 +440,8 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
             " OR (q.amount IS NOT NULL AND ABS(CAST(q.amount AS REAL)) = CAST(? AS REAL))))",
             pattern,
             pattern,
-            pattern,
-            pattern,
+            tag_pattern,
+            link_pattern,
             pattern,
             pattern,
             pattern,

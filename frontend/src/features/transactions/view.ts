@@ -4,7 +4,10 @@
 // - **The selection line** (Part A "Bulk edit", S.7, R2-D5; board 4): "40 selected (12 not on screen)" and whether
 //   "Select all N matching" is offered. "Not on screen" counts the selected transactions that are not in the loaded
 //   pages (a row scrolled out of view but loaded counts as on screen). Every count comes from the selection, the loaded
-//   ids and the list's own total; with no total nothing is claimed about the rows not loaded.
+//   ids and the list's own total; with no total nothing is claimed about the rows not loaded. "All N matching are
+//   selected" is stated by the selection, never inferred from a count (S1045 verifier V1): only the "all matching"
+//   selection with no row taken out of it says so; a set of ids never does, however many it holds (after the ledger
+//   changed, a count of ids may equal the total while a matching row is not among them).
 // - **The sort words** (R2-D20): sorting by Amount orders transactions by their largest posting amount, sign ignored,
 //   among the postings the posting filters select (all of them when none is set), whatever the currency.
 import type { TransactionItem } from '../../api/schemas'
@@ -52,9 +55,13 @@ const NONE: SelectionLine = { text: null, selectAll: null, allSelected: false }
 export function selectionLine(selection: Selection, loaded: readonly string[], total: number | null): SelectionLine {
   const count = selectedCount(selection, total)
   if (count === 0) return NONE
+  // stated, not inferred: the "all matching" selection itself, with nothing taken out of it
+  const allSelected = selection.all && selection.except.size === 0
   if (count === null) {
     // "all matching" with no total: say what is known, claim nothing about the rest
-    return { text: 'All matching selected', selectAll: null, allSelected: true }
+    const out = selection.all ? selection.except.size : 0
+    const text = out === 0 ? 'All matching selected' : `All matching selected but ${formatCount(out)}`
+    return { text, selectAll: null, allSelected }
   }
   const onScreen = loaded.filter((id) => isSelected(selection, id)).length
   const hidden = count - onScreen
@@ -62,7 +69,6 @@ export function selectionLine(selection: Selection, loaded: readonly string[], t
     hidden > 0
       ? `${formatCount(count)} selected (${formatCount(hidden)} not on screen)`
       : `${formatCount(count)} selected`
-  const allSelected = total !== null && count >= total
   const selectAll =
     total === null
       ? null

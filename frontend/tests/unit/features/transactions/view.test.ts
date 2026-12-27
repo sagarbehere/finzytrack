@@ -169,6 +169,31 @@ describe('[CAP-TXN-SELECT] the selection line', () => {
     })
   })
 
+  it('must not pass (V1): a count of ids equal to the total is never "all matching"', () => {
+    // a and b selected of a, b, c; then a is deleted outside the app: total 2, c matches and is not selected
+    const s = toggle(toggle(emptySelection('k'), 'a'), 'b')
+    expect(selectionLine(s, ['b', 'c'], 2)).toMatchObject({
+      selectAll: 'Select all 2 matching',
+      allSelected: false,
+    })
+    // every loaded row selected by id: still offered, so the selection becomes the filter itself
+    expect(selectionLine(toggle(toggle(emptySelection('k'), 'b'), 'c'), ['b', 'c'], 2)).toMatchObject({
+      text: '2 selected',
+      selectAll: 'Select all 2 matching',
+      allSelected: false,
+    })
+  })
+
+  it('"all matching" with a row taken out is not all, with or without a total', () => {
+    const less = toggle(selectAllMatching('k'), 'a')
+    expect(selectionLine(less, loaded, 3).allSelected).toBe(false)
+    expect(selectionLine(less, loaded, null)).toEqual({
+      text: 'All matching selected but 1',
+      selectAll: null,
+      allSelected: false,
+    })
+  })
+
   it('a selection with no row of a total of 0 says nothing', () => {
     expect(selectionLine(selectAllMatching('k'), [], 0).text).toBeNull()
   })

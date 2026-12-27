@@ -2,8 +2,9 @@
 // posting, the transaction's own cells spanning its postings. Shown by default: #, Date, Payee, Narration, Account,
 // Amount, Currency; in the column menu: Flag, Memo, Tags and links (board 2). Date, Account and Amount are always shown
 // (board 2's "always"); # stays put when the table scrolls sideways. Date, Payee and Amount sort on the server for the
-// whole filter (D12, shared-layer §5 SQ5). Each column gives its plain text for ⌘C (R2-D19: TSV, a header line, one line
-// per posting, plain amounts). Ledger text is drawn as text (INV-09).
+// whole filter (D12, shared-layer §5 SQ5); a first press on Amount sorts largest first (board 2). Each column gives
+// its plain text for ⌘C (R2-D19: TSV, a header line, one line per posting, plain amounts). Ledger text is drawn as text
+// (INV-09).
 // - **Memo** (B-J18): a posting's own `memo` (else its `ofx_memo`, as the server answers it), else the transaction's,
 //   so a memo an import wrote on the transaction is seen on its postings.
 // - **#** numbers the loaded transactions in the list's order, from 1. Stated limit: past the page bound (10 pages)
@@ -21,6 +22,9 @@ export interface TxnRow {
   readonly item: TransactionItem
 }
 export type TxnLine = TransactionPosting
+
+/** The id of the page's line that says how the Amount sort orders the list (R2-D20; the Amount header's description). */
+export const SORT_HELP_ID = 'transactions-sort-words'
 
 type Cell = FunctionalComponent<CellProps<TxnRow, TxnLine>>
 const CELL_PROPS = ['block', 'line']
@@ -131,6 +135,9 @@ export const TRANSACTION_COLUMNS: readonly TableColumn<TxnRow, TxnLine>[] = [
   {
     id: 'amount',
     sortKey: 'amount',
+    // board 2's "Amount ↓": a first press sorts largest first; the page's sort words describe the header (R2-D20)
+    firstSort: 'desc',
+    sortHelpId: SORT_HELP_ID,
     header: 'Amount',
     kind: 'number',
     scope: 'line',

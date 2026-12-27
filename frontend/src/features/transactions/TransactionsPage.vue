@@ -8,16 +8,19 @@
 //   sub-accounts), "+ Filter" (amount, currency, flag, tag, link, account type, documents, metadata, unbalanced).
 // - **The grid** (DataTable, row mode while nothing edits; `columns.ts`): one row per posting, the Memo fallback (B-J18),
 //   the column menu and density per workspace (table id `transactions`), sorting by Date, Payee or Amount on the
-//   server; while sorted by Amount a line says how (R2-D20).
+//   server; while sorted by Amount a line above the table says how, and describes the Amount header (R2-D20, R2-D26:
+//   on screen, never a hover-only tip); a first press on Amount sorts largest first (board 2).
 // - **Selection** (Space, ⇧↑↓, ⌘A, the checkboxes; R2-D5): a bar above the table says "40 selected (12 not on screen)"
 //   and offers "Select all N matching" (the whole filter, S.7; focus stays on it), Copy (⌘C's button, R2-D19) and
-//   Clear selection (Esc; focus back to the table's row). A new filter clears the selection (the table says so).
+//   Clear selection (Esc; focus back to the table's row). A new filter clears the selection (the table says so). When
+//   the ledger changes and the held pages are read again, a selected transaction no longer among them (deleted or
+//   rewritten) is let go (fix round 1, V1; the table says so).
 // - **States** (board 9; QueryState's table mode): loading, empty with "Clear filters", a failed re-read with the rows
 //   kept; the footer reads on its own ("Totals · computing…", or its own failure with Try again).
 // Not yet: the Status column, ⌥U, ⌥H, neutral amounts and the plainer footer (TS12); editing and the draft (TS14-TS20);
 // the bulk actions (TS21); the details panel (TS24).
 import { useQuery } from '@tanstack/vue-query'
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { readAnswerQuery, useApi } from '../../api/client'
@@ -41,8 +44,8 @@ import UpdatingNote from '../../components/app/UpdatingNote.vue'
 import { useQueryState } from '../../components/app/useQueryState'
 import { Button } from '../../components/ui/button'
 import { TRANSACTION_FILTERS } from '../../domain/transactionFilters'
-import { TRANSACTION_COLUMNS } from './columns'
-import { blockMaker, selectionLine, sortWords } from './view'
+import { SORT_HELP_ID, TRANSACTION_COLUMNS } from './columns'
+import { blockId, blockMaker, selectionLine, sortWords } from './view'
 
 const LIST = '/api/w/{ws}/ops/transactions.list' as const
 const TOTALS = '/api/w/{ws}/ops/transactions.totals' as const
@@ -69,7 +72,7 @@ const listParams = computed((): ReadParams<typeof LIST> => ({
 const totalsParams = computed((): ReadParams<typeof TOTALS> => ({ path: { ws }, query: filters.input.value }))
 const readKey = computed(() => JSON.stringify(listParams.value.query))
 
-const pages = useCursorPages(api, LIST, listParams, { key: (b) => `${b.id}\u0000${b.content_hash}` })
+const pages = useCursorPages(api, LIST, listParams, { key: blockId })
 const state = useQueryState(pages.query, { isEmpty: (rows) => rows.length === 0 })
 const totals = useQuery(
   computed(() => ({ ...readAnswerQuery(api, TOTALS, totalsParams.value), meta: { errors: 'state' as const } })),
@@ -97,7 +100,17 @@ const table = useTemplateRef<{
   selectAll(): void
   clearSelection(): void
   copy(): Promise<void>
+  keepLoaded(loaded: readonly string[]): void
 }>('table')
+// A new generation of every held page (the ledger changed, the pages were read again; a mixed moment between is
+// null and skipped): selected transactions no longer among them are let go (V1). A new filter's read clears the
+// selection by its read key already.
+let heldAt: string | null = null
+watch(pages.ledgerVersion, (now) => {
+  if (now === null) return
+  if (heldAt !== null && now !== heldAt) table.value?.keepLoaded(blocks.value.map((b) => b.id))
+  heldAt = now
+})
 function focusFilter(): void {
   bar.value?.focusText()
 }
@@ -127,7 +140,8 @@ function clearSelection(): void {
         <h1 tabindex="-1" class="text-page-title tracking-title font-bold focus-visible:outline-2">Transactions</h1>
         <UpdatingNote :updating="state.updating.value" />
       </div>
-      <p class="text-muted-foreground mt-0.5">{{ route.meta.description }}</p>
+      <!-- board 1's line, without "edit" until editing comes (TS15) -->
+      <p class="text-muted-foreground mt-0.5">Find and check the transactions in this workspace.</p>
     </div>
     <FilterBar
       ref="bar"
@@ -167,7 +181,7 @@ function clearSelection(): void {
         Clear selection <span class="text-muted-foreground text-xs">{{ CLEAR.text }}</span>
       </Button>
     </div>
-    <p v-if="sortLine !== null" class="text-muted-foreground text-sm">{{ sortLine }}</p>
+    <p v-if="sortLine !== null" :id="SORT_HELP_ID" class="text-muted-foreground text-sm">{{ sortLine }}</p>
     <!-- at least 18rem for the table: on a phone the wrapped filter bar would otherwise squeeze it to nothing -->
     <QueryState :state="state" noun="transactions" :columns="TRANSACTION_COLUMNS.length" table class="min-h-72 flex-1">
       <template #table>

@@ -33,6 +33,13 @@
 - **`transactions.list`'s `text` has a description** for AI callers (the op catalogue): what it matches, numbers included.
 - **EP-23's concept counter flagged the search's number reading** (`.replace(",", "")` in `searched_amount`: the shape of a second number parser). It reads the search's own typed text, never ledger text, so it is a reviewed site (`scripts/concept_counters.py` `REVIEWED`, with that reason) rather than a new home; the alternative, parsing in the frontend's `domain/money.ts`, would leave AI callers of `transactions.list` without the amount match. The orchestrator or verifier may judge the entry; it covers that one function and shape only.
 - `_SEARCHED` is a literal (INV-11's module-state check refused a computed string); a test pins that it names exactly `IDENTITY_KEYS`.
+- **Fix round 1 (verifier round 1):**
+  - "All N matching are selected" is stated by the selection, never inferred from a count (V1): only the `{all}` selection with nothing taken out says so. A ledger change is seen as a new generation of every held page; the page then hands the loaded block ids to the table (`keepLoaded`), which lets go of selected transactions no longer among them (deleted, or rewritten: a block's id names its content) and says "Selection updated: the ledger changed.". An `{all}` selection is the filter itself, so it is not bound to a ledger version: whatever matches now is selected (TS21's bulk action fixes the set it acts on). An `{all}` selection with a row taken out that is no longer loaded is cleared ("Selection cleared: the ledger changed."): keeping the exception would undercount, dropping it would select again a row the person took out. Stated limit: a selected row the pages had let go (past 10 pages) is let go too at a ledger change.
+  - A leading `#` or `^` in the search names a tag or a link (V3): Beancount's own written form, which the grid draws and the Tag filter already strips (`transactionFilters.ts` `stripOnce('#')`); a stated rule, not a guess. The tags (or links) are searched for the rest, every other field for the text as typed, so a payee "Store #12" is still found.
+  - The amount reading ignores spaces around the number and refuses a leading zero (`007`, `0,612`; `0.50` stays a number) (V4). The text match keeps the text as typed.
+  - R2-D20's "help text" is the visible line above the table while the list is sorted by Amount, and the Amount header's `aria-describedby` points to it (V5): a tooltip would be hover or focus only (R2-D26) and hidden from touch; the cost is that the words show only once the list is sorted by Amount. A first press on Amount sorts largest first, board 2's "Amount ↓" (V6): a column's `firstSort` (default ascending), so no other page's header changes.
+  - The page's subtitle is board 1's line without "edit" ("Find and check the transactions in this workspace.") until editing comes (TS15) (V9): the page cannot edit yet; the shell's page description is unchanged.
+  - ARCHITECTURE.md needs no change (V10): its frontend tree (line ~700) already lists `features/transactions`.
 - Deviation from ENGINEERING.md: none. The e2e shell flow (`e2e/shell.spec.ts`) now waits for Transactions' reads before ⌘4, as it does for Accounts' (the harness records a read cancelled on the same page).
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
@@ -44,4 +51,24 @@
   - Changed expectations in `test_transactions_list.py`: `work` now finds salary (a tag, R2-D9; was "tags are not searched", SQ6's old rule); `30` now finds groceries' 30.00 posting and still never salary's line 30 (V3's point kept).
 - Self-mutation: not run. Light product code; no check here guards ledger data, money, real-data privacy or security (the identity-key skip narrows a read, it protects nothing).
 - Population: none claimed.
+- Fix round 1 checks, each with its must-not-pass test: `selectionLine`'s "all matching" (`must not pass (V1): a count of ids equal to the total is never "all matching"`, `"all matching" with a row taken out is not all…`); `keepLoaded` (`selection.test.ts` "S1045 V1"; on the page, `must not pass (V1): a selected transaction deleted elsewhere is let go…`, by `listServer.deleteTransaction`); the amount clause's `ABS` (`test_a_split_is_found_by_its_bank_line_only_in_the_negative`, kills the verifier's m1 mutant: run against m1's tree, it fails); `_NUMBER`'s leading zero and the trim (`007`, `07.00`, `0,612`, `84.30 `, ` -84.30`); `_marked` (`#trip`, `#summ`, `^lease-2026`, near misses `#lease-2026`, `^trip`, `#`); `firstSort` and the header's description (`V6, V5: a first press on Amount sorts largest first…`, gridKeys `S1045 V6`). Against 0cde3f63 (its own tree, `PYTHONPATH` to an archive of it, `app.__file__` there): 8 backend cases fail; the frontend V1, V5 and V6 tests fail with the fix round's source files reverted. Mutants: not run (a read filter and a read-only selection; no check here guards ledger data, money, privacy or security).
 - Tests on the base commit (b09e2278): the backend search tests fail at import (`IDENTITY_KEYS` absent); the frontend unit tests and the e2e spec fail (no `features/transactions`, the route draws the empty page).
+
+## Verifier
+- Round 1, head 0cde3f63: PASS WITH FINDINGS (no High). Attacks: selection over a changing ledger, the search's number and tag readings, a split's amount, a mutant of the amount clause, the boards, the keyboard path. Light weight: one round; the fixes land without a second.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | "All N matching" was inferred from an id count and a deleted selected row was counted. Fixed: stated by the `{all}` selection only, and selected ids not in a re-read are let go (`keepLoaded`); tests named in the Hand-off. |
+| V2 | Medium | c | The amount clause's `ABS` was untested. `test_a_split_is_found_by_its_bank_line_only_in_the_negative`, which kills m1. |
+| V3 | Low | e | `#trip` and `^lease-2026` found nothing. Fixed: a leading `#` or `^` names a tag or link (Beancount's written form); cases in `test_account_names_tags_and_links_are_searched`. |
+| V4 | Low | e | Leading zeros read as an amount; `84.30 ` was not. Fixed: the amount reading trims and refuses leading zeros; cases in the amount test. |
+| V5 | Low | d | R2-D20's help text was a line, not on the header. Kept as a visible line (R2-D26), now the Amount header's `aria-describedby`; recorded in Decisions, page test V5. |
+| V6 | Low | e | The first press on Amount sorted ascending. Fixed with a column's `firstSort` (Amount: descending), other pages unchanged; gridKeys and page tests. |
+| V7 | Low | c | Two promised tests missing. Added: "V7: a Select all N matching … cleared by the next" (page) and `test_the_accounts_search_reads_no_identity_key` (the accounts search reads only `BANK_ID_KEYS`, a set apart from the identity keys). |
+| V8 | Low | e | The page keyed pages with its own lambda. Fixed: `blockId`. |
+| V9 | Low | d | The subtitle was the shell's description. Fixed: board 1's line without "edit" until TS15 (Decisions). |
+| V10 | Low | d | ARCHITECTURE.md's feature line: already lists `features/transactions` (line ~700); no change. |
+
+## Retro
+- Build time not recorded in this fix session, fix about 60 min, 1 verifier round, findings 0H/2M/8L. Cheaper gate: a must-not-pass test per stated rule at the brief ("all matching" is stated) would have caught V1 before review. Process checks: none fired.

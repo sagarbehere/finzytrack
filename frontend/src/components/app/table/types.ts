@@ -72,6 +72,11 @@ export interface TableColumn<B, L> {
   /** The server's sort key for this column (`date`, `amount`, `payee`; shared-layer §5 SQ5): its header sorts the table
    * when the table has `onSort` (S0237). The table never sorts its blocks itself. */
   readonly sortKey?: string
+  /** The direction a first press on the header sorts in (S1045 V6: Amount starts largest first). Default ascending. */
+  readonly firstSort?: 'asc' | 'desc'
+  /** The id of the page's line that says how this column sorts (S1045, R2-D20): while the table is sorted by it, the
+   * header is described by that line (`aria-describedby`), so the words are on screen, never hover-only (R2-D26). */
+  readonly sortHelpId?: string
   /** Cell mode only (S0237): the cell can be edited. `text` is the plain text editor over the value it gives; lane A
    * adds its own editors (DateField, MoneyInput, the posting editor) to this union. */
   readonly editor?: TextEditor<B, L>

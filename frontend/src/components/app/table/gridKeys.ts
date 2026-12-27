@@ -117,13 +117,14 @@ export type RowEffect =
   | { kind: 'collapseAll' }
   | { kind: 'find'; text: string }
 
-/** The next sort a press on a header asks for: a new key starts ascending; the same key again reverses. */
+/** The next sort a press on a header asks for: a new key starts in its column's `first` direction (ascending unless
+ * the column says otherwise; S1045 V6: Amount starts largest first); the same key again reverses. */
 export interface SortState {
   readonly key: string
   readonly direction: 'asc' | 'desc'
 }
-export function nextSort(current: SortState | null, key: string): SortState {
-  if (current?.key !== key) return { key, direction: 'asc' }
+export function nextSort(current: SortState | null, key: string, first: 'asc' | 'desc' = 'asc'): SortState {
+  if (current?.key !== key) return { key, direction: first }
   return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
 }
 

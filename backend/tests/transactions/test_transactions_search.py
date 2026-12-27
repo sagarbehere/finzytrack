@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from app.mirror.listing import _SEARCHED, IDENTITY_KEYS  # pyright: ignore[reportPrivateUsage]
+from app.mirror.listing import _SEARCHED, BANK_ID_KEYS, IDENTITY_KEYS  # pyright: ignore[reportPrivateUsage]
 from app.transactions.fold import IMPORT_KEYS
 from tests.transactions.support import P, Rig, T
 
@@ -102,6 +102,11 @@ def found(rig: Rig, **params: Any) -> list[str]:
         ("12,34", []),  # no grouping the app writes: only text, never 1234
         ("1,2345", []),
         ("612", ["two nights"]),
+        ("84.30 ", ["returned", "weekly shop"]),  # V4: spaces around the number are ignored
+        (" -84.30", ["returned", "weekly shop"]),
+        ("007", []),  # V4: a leading zero is not the app's notation (7.00 is in the ledger): only text
+        ("07.00", []),
+        ("0,612", []),  # a leading zero in a group: not 612 (two nights)
     ],
 )
 def test_a_typed_number_finds_postings_of_that_amount_in_either_sign(rig: Rig, text: str, expected: list[str]) -> None:
@@ -122,6 +127,26 @@ def test_a_number_still_matches_as_text_too(tmp_path: Path) -> None:
     assert found(rig, text="4471") == ["invoice 4471", "other"]
 
 
+def test_a_split_is_found_by_its_bank_line_only_in_the_negative(tmp_path: Path) -> None:
+    """V2: a split purchase has no posting of +84.30, only the bank's -84.30: the typed statement amount finds it in
+    either sign (the `ABS` of the amount clause)."""
+    rig = Rig(
+        tmp_path,
+        [
+            T(
+                "2026-01-05",
+                "Market",
+                "split",
+                (P("Expenses:A", "50.00"), P("Expenses:B", "34.30"), P("Assets:Bank", "-84.30")),
+            ),
+            T("2026-01-06", "Market", "other", (P("Expenses:A", "50.00"), P("Assets:Bank", "-50.00"))),
+        ],
+    )
+    assert found(rig, text="84.30") == ["split"]
+    assert found(rig, text="-84.30") == ["split"]
+    assert found(rig, text="34.3") == ["split"]
+
+
 def test_a_posting_without_units_is_never_an_amount_match(rig: Rig) -> None:
     assert found(rig, text="0.00") == []
     assert found(rig, text="5") == ["no units"]
@@ -139,6 +164,12 @@ def test_a_posting_without_units_is_never_an_amount_match(rig: Rig) -> None:
         ("summ", ["two nights"]),  # a tag
         ("lease-20", ["two nights"]),  # a link
         ("Expenses:Nowhere", []),
+        ("#trip", ["two nights"]),  # V3: a tag as the ledger and the grid write it
+        ("#summ", ["two nights"]),
+        ("^lease-2026", ["two nights"]),  # a link as written
+        ("#lease-2026", []),  # `#` names a tag, never a link
+        ("^trip", []),  # `^` names a link, never a tag
+        ("#", []),  # a mark alone is only text
     ],
 )
 def test_account_names_tags_and_links_are_searched(rig: Rig, text: str, expected: list[str]) -> None:
@@ -160,6 +191,13 @@ def test_identity_keys_are_one_set_with_the_folds() -> None:
     assert IMPORT_KEYS == IDENTITY_KEYS
     skipped = re.findall(r"'([^']+)'", _SEARCHED.split("AND j.key NOT IN", 1)[1])
     assert frozenset(skipped) == IDENTITY_KEYS  # the SQL's literal names the same set
+
+
+def test_the_accounts_search_reads_no_identity_key() -> None:
+    """V7: B-J31's skip is the transactions search's rule; `accounts.list`'s `text` reads names and bank ids only
+    (`BANK_ID_KEYS`), a set apart from the identity keys, so the skip leaves its answers as they were
+    (`tests/accounts/test_accounts_list.py` `test_text_finds_names_and_bank_ids`, unchanged)."""
+    assert not set(BANK_ID_KEYS) & IDENTITY_KEYS
 
 
 @pytest.mark.parametrize("text", ["zq81kx", "EXT-55a9", "FIT-PAIR"])

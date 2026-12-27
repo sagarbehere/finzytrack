@@ -9,7 +9,8 @@
 // S0241: `accounts.list` answers the invented accounts (`INVENTED_ACCOUNTS`: a closed one, a kind the mirror could not
 // map, names with a combining accent, CJK and right-to-left letters, an emoji and a very long name) plus `accounts`
 // generated ones, by name, `limit` at a time (or `accountsPageSize`), with the same cursor rules as the list.
-// S1045: transactions carry tags, links and memos (the transaction's and a posting's) for the Transactions page.
+// S1045: transactions carry tags, links and memos (the transaction's and a posting's) for the Transactions page;
+// `deleteTransaction(i)` takes one out of the ledger (a new generation), as a save elsewhere would.
 // S0245: each account carries `declared`, and the parents the mirror would answer (`INVENTED_PARENTS`, `declared:
 // false`, no dates, among them `Expenses`, `Expenses:Food` and one with a very long name) are listed among them.
 import type { InjectionKey } from 'vue'
@@ -218,6 +219,7 @@ export function createListServer(options: ListServerOptions) {
   const pageSize = options.pageSize ?? 100
   const workspace = options.workspace ?? HARNESS_WORKSPACE
   let generation = 1
+  const deleted = new Set<number>()
   let failNext = 0
   let failTotals = 0
   let staleEveryRead = false
@@ -276,7 +278,9 @@ export function createListServer(options: ListServerOptions) {
       const kb = keyOf(b)
       return ka === kb ? a - b : ka < kb ? -1 : 1
     }
-    const all = Array.from({ length: options.count }, (_, i) => i).sort(ascending)
+    const all = Array.from({ length: options.count }, (_, i) => i)
+      .filter((i) => !deleted.has(i))
+      .sort(ascending)
     return query['direction'] === 'asc' ? all : all.reverse()
   }
 
@@ -309,7 +313,7 @@ export function createListServer(options: ListServerOptions) {
         items,
         next_cursor: end < rows.length && items.length > 0 ? at('next', end - 1) : null,
         prev_cursor: start > 0 && items.length > 0 ? at('prev', start) : null,
-        total: options.count,
+        total: rows.length,
       },
       meta: meta(),
     })
@@ -436,6 +440,11 @@ export function createListServer(options: ListServerOptions) {
     reads,
     /** The ledger changes: a cursor read before is stale from now on. */
     changeLedger(): void {
+      generation += 1
+    },
+    /** Transaction `i` (0: the newest) leaves the ledger: a new generation, and the list no longer has it. */
+    deleteTransaction(i: number): void {
+      deleted.add(i)
       generation += 1
     },
     /** The next `n` reads of a next or previous page fail (`ENGINE_STOPPED`). */
