@@ -9,6 +9,7 @@
 // S0241: `accounts.list` answers the invented accounts (`INVENTED_ACCOUNTS`: a closed one, a kind the mirror could not
 // map, names with a combining accent, CJK and right-to-left letters, an emoji and a very long name) plus `accounts`
 // generated ones, by name, `limit` at a time (or `accountsPageSize`), with the same cursor rules as the list.
+// S1045: transactions carry tags, links and memos (the transaction's and a posting's) for the Transactions page.
 // S0245: each account carries `declared`, and the parents the mirror would answer (`INVENTED_PARENTS`, `declared:
 // false`, no dates, among them `Expenses`, `Expenses:Food` and one with a very long name) are listed among them.
 import type { InjectionKey } from 'vue'
@@ -154,7 +155,8 @@ function transaction(i: number) {
     cost_commodity: null,
     cost_date: null,
     cost_label: null,
-    memo: null,
+    // S1045: every tenth transaction's first posting has its own memo (B-J18's fallback is told apart by it)
+    memo: index === 0 && i % 10 === 2 ? 'Posting memo' : null,
     price_amount: null,
     price_commodity: null,
     source_index: index,
@@ -176,8 +178,10 @@ function transaction(i: number) {
       i % 11 === 5
         ? 'A long narration that wraps onto a second line inside its fixed column, so its block is taller'
         : `Invented transaction ${String(i + 1)}`,
-    tags: [],
-    links: [],
+    // S1045: tags and links on every thirteenth, the transaction's own memo on every fifth (A-transactions B-J18)
+    tags: i % 13 === 4 ? ['trip', 'summer'] : [],
+    links: i % 13 === 4 ? ['lease-2026'] : [],
+    memo: i % 5 === 2 ? 'Paid by card' : null,
     document_count: 0,
     postings,
     unbalanced: i === 17 ? [{ commodity: 'EUR', residual: '0.10', tolerance: '0.005' }] : null,

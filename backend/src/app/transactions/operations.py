@@ -81,7 +81,14 @@ class TransactionFilters(BaseModel, frozen=True, extra="forbid"):
 
     date_from: CivilDateInput | None = None
     date_to: CivilDateInput | None = None
-    text: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    text: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=TEXT_MAX,
+        description="Search words, any case: the payee, narration, tags, links, any posting's account name and metadata"
+        " values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that"
+        " amount in either sign.",
+    )
     payee_contains: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
     narration_contains: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
     tags_contain: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
@@ -235,6 +242,9 @@ class TransactionBlock(BaseModel, frozen=True):
     document_count: int
     key_digest: str | None
     unbalanced: list[Unbalanced] | None
+    memo: Untrusted | None
+    """S1045 (A-transactions B-J18): the transaction's own `memo` metadata, else its `ofx_memo` (INV-21 (a): an alias of
+    `memo`); null when it has neither. A posting's own is `PostingItem.memo`."""
     postings: list[PostingItem]
 
 
@@ -338,6 +348,7 @@ def block(row: TransactionRow, balances: Mapping[int, tuple[Holding, ...]] | Non
         document_count=row.document_count,
         key_digest=row.key_digest,
         unbalanced=_unbalanced(row.unbalanced),
+        memo=_memo(None if row.metadata_json is None else row.metadata_json.text),
         postings=[_posting(p, balances or {}) for p in row.postings],
     )
 

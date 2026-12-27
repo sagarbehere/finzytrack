@@ -7423,6 +7423,10 @@ export interface components {
             links: (string & {
                 readonly __ftBrand: 'UntrustedText';
             })[];
+            /** Memo */
+            memo: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
             /** Narration */
             narration: string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -7467,6 +7471,10 @@ export interface components {
             links: (string & {
                 readonly __ftBrand: 'UntrustedText';
             })[];
+            /** Memo */
+            memo: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
             /** Metadata */
             metadata: components["schemas"]["app__transactions__propose__MetaItem"][];
             /** Narration */
@@ -7535,7 +7543,10 @@ export interface components {
             tag?: string | null;
             /** Tags Contain */
             tags_contain?: string | null;
-            /** Text */
+            /**
+             * Text
+             * @description Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.
+             */
             text?: string | null;
             /**
              * Unbalanced
@@ -9481,6 +9492,7 @@ export interface operations {
                 limit?: number;
                 date_from?: string | null;
                 date_to?: string | null;
+                /** @description Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign. */
                 text?: string | null;
                 payee_contains?: string | null;
                 narration_contains?: string | null;
@@ -9643,6 +9655,7 @@ export interface operations {
             query?: {
                 date_from?: string | null;
                 date_to?: string | null;
+                /** @description Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign. */
                 text?: string | null;
                 payee_contains?: string | null;
                 narration_contains?: string | null;

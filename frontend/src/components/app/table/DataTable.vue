@@ -91,6 +91,8 @@
 //   sideways with nothing in it to focus (axe's scrollable-region-focusable; the Activity page's empty state).
 // - **S0257:** `activateBlock(id)` (exposed) makes a loaded block the active one and focuses it, as ↓ would (the
 //   Activity page's ⌥J); an id no loaded block has moves nothing.
+// - **S1045:** `selectAll()` ("Select all N matching": the whole read, bound to its read key), `clearSelection()` and
+//   `copy()` (⌘C's) are exposed for a page's selection bar (the Transactions page).
 // - **S0312, tree rows** (`tree`, from `useTreeRows`; A-accounts.md B.7 "Shared", B.10 UI0a, MR9, MR2-9): the blocks
 //   are the shown rows of the page's tree and the table is a `treegrid`: each row carries `aria-level`,
 //   `aria-posinset`, `aria-setsize` and, on a parent, `aria-expanded`; the first page column is indented one step per
@@ -173,6 +175,7 @@ import {
   isEmpty,
   isSelected,
   rebind,
+  selectAllMatching,
   selectLoaded,
   toggle,
   type Selection,
@@ -1624,7 +1627,15 @@ async function activateBlock(id: string): Promise<boolean> {
   await activate(index)
   return true
 }
-defineExpose({ selection, activeCell, activateBlock })
+/** S1045 (A-transactions TS11): the page's selection bar. "Select all N matching" selects the whole read (S.7), Clear
+ * clears it, Copy is ⌘C's copy (the visible button of its key, INV-33). */
+function selectAll(): void {
+  if (props.selectable) setSelection(selectAllMatching(props.readKey))
+}
+function clearSelection(): void {
+  setSelection(clear(selection.value))
+}
+defineExpose({ selection, activeCell, activateBlock, selectAll, clearSelection, copy })
 </script>
 
 <template>
