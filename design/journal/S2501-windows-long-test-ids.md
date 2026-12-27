@@ -24,5 +24,10 @@
 - Byte-identity with lane/import: `node_id_guard.py` (both), the three guard test files and both conftests are byte-equal to `origin/lane/import`'s (`cmp`); `test_fixme_marker.py`'s copy line, `mirror/test_reader.py`, `ops/test_paging.py` and the ENGINEERING.md line are S1511's hunks applied with `git apply` (`git diff b1c5afa9^ 596de0c2`).
 
 ## Verifier
+- Round 1, head c0599496: PASS, no findings (first pass blocked by the heavy gate under load; completed when the machine was quiet). The guard files are byte-identical to origin/lane/import; this lane's conftests only gain lines; the five renamed ids keep their values byte for byte (backend 12,703 → 12,709 collected, engine 13,991 → 13,992: the guard's tests only); no id over 1,000 characters at head (longest 829 backend, 612 engine); a planted 1,200-character id fails collection with exit 4 in both packages (an engine fixture param included).
+
+## Landing (orchestrator)
+- Tests and test tooling only. The Linux failure of the same CI run (BL-0521's must-not-pass) is fixed on next by S1043 and reaches this lane at its next merge of next.
 
 ## Retro
+- One more lane met the Windows env-var cap a day after lane/import did: the guard belongs on next so every lane inherits it (it arrives with lane/import's merge).
