@@ -59,7 +59,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import dataclasses
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -514,11 +513,12 @@ def _directions(doc: EmailDoc) -> EmailDoc | Unreadable:
     text = unmarked(doc.text, False)
     if text is None:
         return Unreadable(Why.NO_TEXT)
-    return dataclasses.replace(
-        doc,
+    return EmailDoc(
+        sender=doc.sender,
         sender_name=unmarked(doc.sender_name, True) or UntrustedText(""),
         subject=unmarked(doc.subject, True) or UntrustedText(""),
         date=unmarked(doc.date, True),
         message_id=unmarked(doc.message_id, True),
         text=text,
+        from_html=doc.from_html,
     )
