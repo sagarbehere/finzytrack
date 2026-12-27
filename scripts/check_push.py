@@ -525,6 +525,14 @@ def print_mode(stdin: str | None = None) -> int:
     return 0
 
 
+def denylist_path() -> str:
+    """The owner's denylist, at the path `privacy_scan.denylist_path` reads (test_push_gate keeps the two equal). Not
+    imported from there: this step runs in the hook outside the check timer, with git's environment, so it loads no
+    check script (S1044; test_git_isolation's stand-ins)."""
+    return os.environ.get("FT_PRIVACY_DENYLIST") or os.path.join(os.path.expanduser("~"), ".config", "finzytrack",
+                                                                  "privacy-denylist.txt")
+
+
 def scanner_key() -> str:
     """BL-1023: a digest of what the whole-tree checks read besides the tree: the Python version, each of
     SCANNER_FILES (its bytes in the working tree, which the hook's first step proved clean, or missing) and the owner's
@@ -532,14 +540,12 @@ def scanner_key() -> str:
     import hashlib
     import platform
 
-    import privacy_scan  # the denylist's path, as the scan reads it
-
     root = git("rev-parse", "--show-toplevel").strip()
     if not root:
         raise RuntimeError("git named no work tree")
     digest = hashlib.sha256(f"python {platform.python_version()}\0".encode())
     for name, path in [*((rel, os.path.join(root, rel)) for rel in SCANNER_FILES),
-                       ("denylist", str(privacy_scan.denylist_path()))]:
+                       ("denylist", denylist_path())]:
         digest.update(name.encode() + b"\0")
         try:
             with open(path, "rb") as fh:

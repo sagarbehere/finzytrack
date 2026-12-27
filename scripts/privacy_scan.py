@@ -230,7 +230,7 @@ def iban_ok(raw: str) -> bool:
 
 
 def denylist_path() -> Path:
-    """Where the owner's denylist is read from (also keyed by `check_push.py --scan-key`, BL-1023)."""
+    """Where the owner's denylist is read from (`check_push.denylist_path` keys the same path, BL-1023)."""
     return Path(os.environ.get("FT_PRIVACY_DENYLIST") or str(Path.home() / ".config/finzytrack/privacy-denylist.txt"))
 
 

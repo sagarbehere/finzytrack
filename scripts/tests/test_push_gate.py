@@ -1121,6 +1121,17 @@ class WholeTreePass(ScannerKeyed):
         (home / ".config/finzytrack/privacy-denylist.txt").write_text("ACME\n")
         self.assertNotEqual(self.key(), before)
 
+    def test_the_key_reads_the_denylist_the_scan_reads(self) -> None:
+        import privacy_scan
+
+        home = Path(self.tmp.name) / "home"
+        for env in ({"FT_PRIVACY_DENYLIST": str(self.denylist), "HOME": str(home)}, {"HOME": str(home)},
+                    {"FT_PRIVACY_DENYLIST": "", "HOME": str(home)}):
+            with self.subTest(env), unittest.mock.patch.dict(os.environ, env, clear=False):
+                if "FT_PRIVACY_DENYLIST" not in env:
+                    os.environ.pop("FT_PRIVACY_DENYLIST", None)
+                self.assertEqual(Path(self.cp.denylist_path()), privacy_scan.denylist_path())
+
     def test_a_missing_scanner_file_is_a_distinct_key(self) -> None:
         before = self.key()
         self.git("rm", "-q", "corpora/MANIFEST.tsv")
@@ -1452,8 +1463,6 @@ class HookModes(Scratch):
         self.write("scripts/gate_timer.py", STUB_TIMER)
         self.write("scripts/heavy_gate.py", (SCRIPTS / "heavy_gate.py").read_bytes())  # S1000: the real gate, below
         self.write("scripts/machine_clock.py", (SCRIPTS / "machine_clock.py").read_bytes())  # S1033: its clock
-        for name in ("privacy_scan.py", "git_range.py"):  # BL-1023: the scanner key reads the denylist's path there
-            self.write(f"scripts/{name}", (SCRIPTS / name).read_bytes())
         for gate in ("backend/pyproject.toml", "engine/pyproject.toml", "shell/src-tauri/Cargo.toml",
                      "frontend/package.json"):  # every package section of the hook is entered
             self.write(gate, "\n")
