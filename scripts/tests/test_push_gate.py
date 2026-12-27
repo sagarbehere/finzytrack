@@ -1088,6 +1088,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "frontend/tests/tempGuard.ts": "readdirSync over the run's own temp folder (S0193)",
         "frontend/tests/unit/rawColours.test.ts": "readdirSync under frontend/src",
         "frontend/tests/unit/keysRule.test.ts": "readdirSync under frontend/src and its own temp tree (S0295)",
+        "frontend/tests/unit/oneWay.test.ts": "readdirSync under frontend/src (S1041: the import pins)",
         "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
         "frontend/tests/unit/app/heavyRunWorkers.test.ts": "readdirSync of its own scratch folder (S1002)",
     }
