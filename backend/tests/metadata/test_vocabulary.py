@@ -29,6 +29,7 @@ OP = "metadata.vocabulary"
 
 CASH: dict[str, Any] = {"kinds": ["Assets"], "cash_only": True, "holds_security": False}
 SECURITY: dict[str, Any] = {"kinds": ["Assets"], "cash_only": False, "holds_security": True}
+ASSETS: dict[str, Any] = {"kinds": ["Assets"], "cash_only": False, "holds_security": False}
 HELD: dict[str, Any] = {"kinds": ["Assets", "Liabilities"], "cash_only": False, "holds_security": False}
 INCOME: dict[str, Any] = {"kinds": ["Income"], "cash_only": False, "holds_security": False}
 NONE: dict[str, Any] = {"kinds": [], "cash_only": False, "holds_security": False}
@@ -173,7 +174,7 @@ FIELDS: list[dict[str, Any]] = [
         "Counted as cash",
         "Used for: a fund your broker's statement lists as cash, such as a sweep fund.",
         "commodity",
-        CASH,
+        ASSETS,  # any Assets account: a broker's cash account or a one-account broker (§3 [D7])
     ),
     item(
         "paid-into",

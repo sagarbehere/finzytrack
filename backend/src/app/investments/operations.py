@@ -18,7 +18,8 @@ money of their own ([PD]: no value, cost total, gain or price figure).
   metadata as written; each Assets account holding it (or the one asked) with its units and institution; **its lots**
   (D1's atom, `app.domain.investments.lots`: the positions held at cost); and its newest five price lines on or before
   the day, as written (no lookup: that is B.2a's atom). A commodity the ledger does not know answers `known` false with
-  nothing in it.
+  nothing in it. An `account` the ledger does not declare is `ACCOUNT_UNKNOWN` (`app.ops.declared`); a declared one
+  that holds none of it, of any kind (`Income:Dividends`), answers no accounts and no lots (S3001 verifier F5).
 
 Neither has a page cursor: an answer has one row per investment account and commodity, a few hundred in a large
 ledger; a page is added when a measured ledger needs one (S3001's decision).
@@ -42,9 +43,10 @@ from app.domain.securities import is_security
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import AssetsAccount, CommodityFacts, HoldingsFacts, MetaEntry
 from app.ops.context import OpContext, unavailable
+from app.ops.declared import require_declared
 from app.ops.fields import CivilDate, CivilDateInput, Money, Untrusted
 from app.ops.op import Op
-from app.platform.errors import AccountUnknownDetails, ErrorCode, error
+from app.platform.errors import ErrorCode
 
 __all__ = [
     "GET",
@@ -465,7 +467,7 @@ def get_holding(ctx: OpContext, inp: GetHolding) -> HoldingDetails:
         raise unavailable(read)
     facts, postings = read
     if asked is not None and all(a.name != asked for a in facts.accounts):
-        raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails((asked,)))
+        require_declared(reader, (asked,))  # not an Assets account: declared (no holdings), else ACCOUNT_UNKNOWN
     prices = reader.last_prices(code, day, PRICES_SHOWN)
     if isinstance(prices, MirrorUnavailable):
         raise unavailable(prices)

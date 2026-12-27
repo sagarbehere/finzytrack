@@ -9,8 +9,9 @@ labels are distinct; allowed account kinds belong to account keys only; `many` o
 
 Then which accounts an `open` key belongs to (`recognised`'s `applies`; S3001, I-investments [JR-M5], [RR-T14],
 [R15-T4]): the security keys only where the account holds or allows a security, its sub-accounts' postings included;
-the cash keys only where it holds only money; never both and never neither; a commodity's or a transaction's key is
-never one of an account's recognised keys.
+the cash keys only where it holds only money; never both and never neither; `cash-position` on any Assets account (a
+broker's cash account holding the sweep fund, a one-account broker; I-investments §3 [D7], [T17]); a commodity's or a
+transaction's key is never one of an account's recognised keys.
 """
 
 from __future__ import annotations
@@ -120,8 +121,22 @@ def test_the_security_keys_belong_to_an_account_that_holds_or_allows_a_security(
 @pytest.mark.parametrize("codes", [["USD"], ["VOO"], ["USD", "VOO"], ["EUR"], ["XAU"], [], ["ZEN-FUND"]])
 def test_cash_only_and_holds_security_are_never_both_or_neither_for_an_assets_account(codes: list[str]) -> None:
     # [R15-T4]'s must-not-pass, on the two keys that stand for the two scopes
-    got = {r.key: r.applies for r in recognised("Assets", [("folio", "1"), ("cash-position", "SPAXX")], codes, {}, ())}
-    assert got["folio"] != got["cash-position"]
+    got = {r.key: r.applies for r in recognised("Assets", [("folio", "1"), ("account-type", "cash")], codes, {}, ())}
+    assert got["folio"] != got["account-type"]
+
+
+def test_cash_position_belongs_to_a_cash_account_and_a_one_account_broker() -> None:
+    # I-investments §3 [D7], [T17]: `cash-position: SPAXX` on the cash account's `open`; on a one-account broker, on
+    # that account. Must-not-pass (S3001 verifier F1): the key "not used" where the spec writes it
+    meta = [("cash-position", "SPAXX"), ("institution", "Juniper")]
+    marks = {"USD": True, "SPAXX": False}
+    for codes in (["USD"], ["USD", "SPAXX"], ["USD", "VOO", "SPAXX"]):  # cash; cash holding the sweep fund; one account
+        assert {r.key: r.applies for r in recognised("Assets", meta, codes, marks, ("USD",))} == {
+            "cash-position": True,
+            "institution": True,
+        }
+    for kind in ("Liabilities", "Income", "Expenses", "Equity"):
+        assert {r.key: r.applies for r in recognised(kind, meta, ["USD"], marks, ("USD",))}["cash-position"] is False
 
 
 def test_a_commodity_or_transaction_key_is_never_an_accounts_key() -> None:

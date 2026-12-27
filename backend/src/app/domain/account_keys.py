@@ -25,8 +25,11 @@ with Investments, which extends it.
   scope; an `open` naming gold, `XAU`, or an unrowed fund code is not), so "any currency" is in scope until the account
   holds a security. The security keys (`folio`, `demat-account`; [JR-M5], [RR-T14]) belong to an Assets account that
   holds or allows one, the predicate itself, so `cash_only` and `holds_security` are never both true or both false for
-  one Assets account ([R15-T4]). `institution` belongs to every Assets and Liabilities account (I-investments §1). The
-  income keys belong to an Income account. The kind is the mirror's canonical kind (ADR-0024), never read from a name.
+  one Assets account ([R15-T4]). `cash-position` (the fund a broker's statement lists as cash; I-investments §3 [D7],
+  [T17]) belongs to any Assets account: it is written on a broker's cash account, which may hold the sweep fund's
+  units, and on a one-account broker, which holds securities (S3001 verifier F1). `institution` belongs to every
+  Assets and Liabilities account (I-investments §1). The income keys belong to an Income account. The kind is the
+  mirror's canonical kind (ADR-0024), never read from a name.
 - **Conditions:** a key that needs another key's value applies only while the account carries that key (under any
   spelling) with one of the listed values, compared with spaces trimmed and the case folded (v0.3: `Savings` and
   ` savings ` name `savings`). A condition names a list key and only values on its list.
@@ -59,10 +62,11 @@ __all__ = [
     "recognised",
 ]
 
-type Applies = Literal["cash", "income", "security", "held", "commodity", "transaction"]
+type Applies = Literal["cash", "income", "security", "assets", "held", "commodity", "transaction"]
 """Where a key is written and, on an `open`, which accounts it belongs to (the module's docstring): `cash` an Assets
-account holding only money, `security` an Assets account that holds or allows a security, `held` any Assets or
-Liabilities account, `income` an Income account; `commodity` a `commodity` directive; `transaction` a transaction."""
+account holding only money, `security` an Assets account that holds or allows a security, `assets` any Assets
+account, `held` any Assets or Liabilities account, `income` an Income account; `commodity` a `commodity` directive;
+`transaction` a transaction."""
 type Directive = Literal["open", "commodity", "transaction"]
 type FieldKind = Literal["list", "text", "date", "month", "number", "percent", "account", "commodity"]
 
@@ -121,6 +125,8 @@ def applies_to(applies: Applies) -> AppliesTo:
             return AppliesTo("open", (ASSETS,), cash_only=True, holds_security=False)
         case "security":
             return AppliesTo("open", (ASSETS,), cash_only=False, holds_security=True)
+        case "assets":
+            return AppliesTo("open", (ASSETS,), cash_only=False, holds_security=False)
         case "held":
             return AppliesTo("open", (ASSETS, KINDS[1]), cash_only=False, holds_security=False)
         case "income":
@@ -221,7 +227,7 @@ KEYS: Final[tuple[AccountKey, ...]] = (
     AccountKey(
         "cash-position",
         ("cash-position",),
-        "cash",
+        "assets",
         "Counted as cash",
         "Used for: a fund your broker's statement lists as cash, such as a sweep fund.",
         "commodity",

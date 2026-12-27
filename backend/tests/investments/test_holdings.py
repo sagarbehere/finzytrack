@@ -258,8 +258,9 @@ def test_the_day_cut_and_an_account_opened_later(tmp_path: Path) -> None:
     assert units(by_name(holdings(rig, as_of="2026-12-04"))["Harbor"])[(VOO, "VOO")] == "15.312"
     assert units(by_name(holdings(rig, as_of="2026-12-03"))["Harbor"])[(VOO, "VOO")] == "25.312"
     assert units(by_name(holdings(rig, as_of="2026-12-20"))["Harbor"])[(VOO, "VOO")] == "16.312"
-    # before the deposit opened, Kaveri has no investment account: no section
+    # before the deposit opened, Kaveri has no investment account: no section; opened on the day itself, it counts
     assert "Kaveri" not in by_name(holdings(rig, as_of="2026-03-30"))
+    assert [d["account"] for d in by_name(holdings(rig, as_of="2026-03-31"))["Kaveri"]["deposits"]] == [FD]
 
 
 def test_sold_holdings_are_hidden_unless_asked(tmp_path: Path) -> None:
@@ -279,6 +280,7 @@ def test_a_paid_out_or_closed_deposit_is_hidden_unless_asked(tmp_path: Path) -> 
     closed = [a if a["name"] != FD else {**a, "close_date": "2026-12-11"} for a in ACCOUNTS]
     rig2 = rig_of(tmp_path / "closed", accounts=closed)
     assert "Kaveri" not in by_name(holdings(rig2, as_of="2026-12-12"))  # its only account closed by the day
+    assert "Kaveri" not in by_name(holdings(rig2, as_of="2026-12-11"))  # closed on the day: closed at its end
     assert "Kaveri" in by_name(holdings(rig2, as_of="2026-12-10"))
 
 
@@ -351,16 +353,20 @@ def get(rig: Rig, **params: Any) -> dict[str, Any]:
     return rig.get("investments.get", **params)["data"]
 
 
+def price_rows(*lines: tuple[str, str]) -> list[dict[str, Any]]:
+    """VOO's price lines in written order (the mirror's `id`)."""
+    return [
+        {"id": i, "date": d, "base_currency": "VOO", "quote_number": n, "quote_currency": "USD", "metadata_json": None}
+        for i, (d, n) in enumerate(lines, start=1)
+    ]
+
+
 @pytest.mark.op("investments.get")
 @pytest.mark.cap("CAP-INV-LOTS-WIDGET")
 def test_one_holding_its_accounts_lots_and_prices(tmp_path: Path) -> None:
-    prices = [
-        {"id": i, "date": d, "base_currency": "VOO", "quote_number": n, "quote_currency": "USD", "metadata_json": None}
-        for i, (d, n) in enumerate(
-            [("2026-12-01", "400.00"), ("2026-12-10", "410.00"), ("2026-12-12", "412.30"), ("2026-12-13", "415.00")],
-            start=1,
-        )
-    ]
+    prices = price_rows(
+        ("2026-12-01", "400.00"), ("2026-12-10", "410.00"), ("2026-12-12", "412.30"), ("2026-12-13", "415.00")
+    )
     rig = Rig(
         tmp_path,
         TXNS,
@@ -408,6 +414,38 @@ def test_one_holding_its_accounts_lots_and_prices(tmp_path: Path) -> None:
     # a commodity the ledger does not know
     zzz = get(rig, commodity="ZZZ", as_of="2026-12-12")
     assert (zzz["known"], zzz["accounts"], zzz["lots"], zzz["prices"]) == (False, [], [], [])
+
+
+@pytest.mark.op("investments.get")
+def test_two_price_lines_on_one_day_the_later_written_first(tmp_path: Path) -> None:
+    # Beancount's price map keeps the later line of a day: newest first means the later written line first
+    prices = price_rows(("2026-12-12", "412.30"), ("2026-12-10", "410.00"), ("2026-12-12", "412.90"))
+    rig = Rig(
+        tmp_path,
+        TXNS,
+        extra={"m_accounts": ACCOUNTS, "m_commodities": COMMODITIES, "m_ledger_options": OPTIONS, "m_prices": prices},
+    )
+    got = [(p["date"], p["number"]) for p in get(rig, commodity="VOO", as_of="2026-12-12")["prices"]]
+    assert got == [("2026-12-12", "412.90"), ("2026-12-12", "412.30"), ("2026-12-10", "410.00")]
+
+
+@pytest.mark.op("investments.get")
+def test_a_sold_out_account_holds_none(tmp_path: Path) -> None:
+    # VTI bought and sold in OLD: known, no account holds it, no lot; it held 3 before the sale
+    rig = rig_of(tmp_path)
+    booked_as_beancount_books(rig)
+    vti = get(rig, commodity="VTI", as_of="2026-12-12")
+    assert (vti["known"], vti["accounts"], vti["lots"]) == (True, [], [])
+    assert get(rig, commodity="VTI", as_of="2025-03-31")["accounts"] == [
+        {"account": OLD, "units": "3", "institution": "Harbor"}
+    ]
+
+
+@pytest.mark.op("investments.get")
+def test_a_declared_account_of_another_kind_holds_none(tmp_path: Path) -> None:
+    # B.2: ACCOUNT_UNKNOWN is for an account the ledger does not declare; a declared Income account holds no units
+    got = get(rig_of(tmp_path), commodity="VOO", as_of="2026-12-12", account="Income:Dividends")
+    assert (got["known"], got["accounts"], got["lots"]) == (True, [], [])
 
 
 @pytest.mark.op("investments.get")
