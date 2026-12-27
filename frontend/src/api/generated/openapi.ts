@@ -3727,7 +3727,7 @@ export interface components {
              * Strongest
              * @enum {string}
              */
-            strongest: "identical" | "transfer" | "same_id" | "nearby";
+            strongest: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
             /**
              * Total
              * @description How many candidates the line has; `candidates` lists at most 5 of them.
@@ -5422,10 +5422,10 @@ export interface components {
             draft_id: string | null;
             /**
              * Evidence
-             * @description identical: the same id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_id: the same id otherwise; nearby: the same amount within the window.
+             * @description identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee (Finzytrack's content key, no bank id); same_id: the same id otherwise; nearby: the same amount within the window.
              * @enum {string}
              */
-            evidence: "identical" | "transfer" | "same_id" | "nearby";
+            evidence: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
             /**
              * Id Repeated
              * @description True when the bank repeats the shared id (so it does not tell lines apart).

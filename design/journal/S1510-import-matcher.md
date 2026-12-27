@@ -730,3 +730,102 @@ date for all", "Same 64 MiB cap".
   (copies, groups, chains, the never-silent fallback, the assignment over files) are gone; the Reconcile ones were
   rewritten for `pair`.
 
+
+## Data-safety red team run 3 and verifier round 4 (at be0fb56e)
+Red team: FAIL (RT3-1 High, RT3-2 Medium, RT3-3 Low). Verifier: PASS WITH FINDINGS (V4-1 Medium = RT3-3, V4-2 to V4-4
+and V4-6 Low, V4-5 a note).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT3-1 | High | a | Fixed at the root by the owner's "Bank IDs only (Rec.)": `h:` is never identical. The red team's two tests are `test_parse_match.py::test_two_look_alike_purchases_split_across_two_statements_are_both_kept` and `::test_a_look_alike_of_a_saved_line_is_never_already_in_your_ledger`; in the domain `test_two_look_alike_purchases_either_side_of_a_statements_cut_off_are_both_kept`, `test_a_look_alike_of_a_ledger_line_is_never_already_in_your_ledger`. |
+| V4-2 | Low | a | Fixed by the same rule: `test_a_line_the_bank_redated_never_makes_a_later_purchase_already_in_your_ledger` (the verifier's test). |
+| RT3-2 | Medium | a | Fixed: each line's own file's window for the ledger, the wider of the two for a pair of lines (decision below). `test_a_later_files_window_never_relists_an_earlier_line`, `test_two_files_with_other_windows_list_each_other_whatever_the_order` (the red team's), `test_an_earlier_files_own_window_is_kept_when_a_later_file_is_read`; domain `test_each_line_reads_the_ledger_with_its_own_window`, `test_two_lines_of_two_files_take_the_wider_of_their_windows`, the spec property with a window per line. |
+| RT3-3 / V4-1 | Low / Medium | a | Fixed: the files are numbered in the order they were added (decision below). `test_parse_match.py::test_more_downloads_than_the_bound_keep_one_copy` (seven downloads, the first added the one its content ranked last), `test_more_copies_than_the_bound_keep_one_after_the_bulk_actions` (7-9 downloads, shuffled). |
+| V4-3 | Low | d | Stated limit in A-import B.2 "As built" (re-adding an overlapping statement eight times reaches the 64 MiB; refused cleanly). |
+| V4-4 | Low | c | Fixed: `test_a_key_shared_beside_a_legacy_reference_is_a_key` (the verifier's test; kills m17). |
+| V4-5 | note | – | BL-1543 kept on this branch; lane/import-email's renumbers at the merge (the verifier's reading). |
+| V4-6 | Low | c | Fixed: a memory bound per shape, 1.75 times (2.5 for the edit log's shape, BL-1543), from two measured runs. |
+
+## Decisions, fix round 6 ("Bank IDs only")
+Asked (2026-12-27, question dialog): "Import matcher (S1510), 6th round. A real purchase can be lost through the bulk leave-out on the default CSV path. Two look-alike purchases (same day, amount and payee) on either side of a statement's cut-off get the same Finzytrack-made CSV key, so they are called 'identical' and the bulk leave-out drops one. A bank re-dating a line between downloads does the same. Finzytrack's content key cannot tell two such purchases apart. What should the bulk 'Leave out all already in your ledger / this import' rely on?" The owner's answer: **"Bank IDs only (Rec.)"**, whose option text was: "Cleanest. 'Identical', and so the bulk buttons, need a shared bank-given ID (OFX transaction ID, or a reference column the CSV rule maps), plus the same amount and date. Lines that match only on Finzytrack's content key (date, amount, payee) are flagged 'same date, amount and payee' and decided one by one. Re-importing an overlapping CSV with no reference column means a click per overlapping line. Your nightly email lines never match statement lines as identical anyway. About half a day, mostly removal, then a verifier and a red team on the bulk only." (Rejected: "Remove the bulk buttons", "Keep it, state the limit".) The owner added: "Am aghast that we're in the 6th round of reviews/fixes here and want to note the pattern: Whenever we try to do something clever or make a guess about the data, edge cases come back to bite us. So we end up simplifying by policy. How come, in this case, we didn't do so earlier? I'd have really loved to avoid 6 rounds on this. I'm almost tempted to remove the bulk buttons, which would have made the 6 rounds utterly wasted".
+- **Which kinds are the bank's** (agent; the brief: "decide and justify"): `BANK_KINDS` = `ofx` (an OFX FITID; a CSV
+  rule's `reference` column, when built, is keyed by a bank kind and joins it, DR-9), `email` (the hash of the bank
+  email's Message-ID, which the sender's mail system gives, in the role of a FITID; A-email-import keeps a fetched-again
+  alert "Already in your ledger" by it), and the payment references `upi`, `imps`, `neft`, `rrn`. A legacy key is read
+  as one of these kinds (`ofx_id`; `external_id` typed `OFX`, `UPI`, `IMPS`, `NEFT`, `RRN`): v0.3 wrote them only from
+  a parsed OFX FITID (its import view's `tx.FITID`) or an email's bank reference; its `CSV` and `EMAIL_MESSAGE_ID`
+  types were never read. An allowlist, so a kind that is neither (an unknown `v1:x:`, text with no kind) is never
+  identical either. Open for lane/import-email (hand-off): the `email` element's fallback for a mail with no Message-ID
+  hashes the raw `From`, `Date` and body, which Finzytrack makes from content.
+- **`same_details`** (the owner's "flagged 'same date, amount and payee'"): a shared `h:` element with the same amount
+  and date and no identical bank id. An `h:` shared with another amount or date (a saved line edited since) stays
+  `same_id`: still flagged, by its key. Order: identical, transfer, then by days, and on a tie `same_details`, `same_id`,
+  `nearby`. No bulk action reads it (`_left_out` and BL-1542 (2) unchanged: identical only).
+- **The windows (RT3-2), the simplest correct rule:** a ledger posting is read with the line's own file's window; two
+  lines of two files with the wider of their windows. "Each line its own" alone would let a line list a line that does
+  not list it back (the red team's add-order case), against round 5's "each lists the other"; the wider keeps the
+  relation symmetric. Built as one more key in the amount lists (`(currency, amount, window)`), each list read with
+  `max(own, its window)`, so each window still lives in its read alone. The source's window is held in its meta
+  (`window_days`); a source staged before this round has none and takes the rule key's default (no released build
+  staged one).
+- **The files by the order added (RT3-3/V4-1), by removal:** `matching.signature` and `file_numbers` are removed and the
+  operation passes the order each file was added. The bulk action already keeps "the first file's" copy; with the files
+  numbered that way, a line's identical candidates sort the first added first, so the bound of 5 never hides the copy
+  that decides whether the line is left out (identical sorts before every other evidence, the ledger's first, and a
+  ledger identical candidate leaves the line out by itself). Round 2's content numbering served "no file order" for the
+  one-to-one assignment, superseded by "Show, don't pair"; what still holds without it: whether a line is flagged, its
+  count and its evidence never depend on the order (the property `test_the_order_files_are_added_changes_no_flag_count_or_candidate`).
+  What depends on it: which of more than five equal candidates are listed (stated in B.2). "Never cut identical
+  candidates" was the alternative: it needs no order, but one line re-added in many files makes each line's list as
+  long as the files (quadratic in the import's lines); a status flag would be new mechanism.
+- **Why it took six rounds** (for the owner's question, through the orchestrator): from round 1 the `h:` key was
+  treated as an id like a FITID, because ADR-0026 made it an `import-key` element beside the bank's and the exact tier
+  was written over "an import-key element". It is a guess (two lines that look the same are the same), and each round
+  fixed the mechanism around it (pairing, groups, chains, the bound) instead of asking whether the key could carry
+  "identical" at all. The rubric's "simplify option after the second failed round" (2026-12-27) came after round 4.
+
+## Hand-off, fix round 6
+- **Checks changed, each with its must-not-pass test** (`backend/tests/domain/test_match.py` unless named):
+  - identical needs a bank-given kind (`BANK_KINDS`) → `test_a_bank_given_id_with_the_same_amount_and_date_is_identical`
+    (each kind), must-not-pass `test_no_other_kind_is_ever_identical` (`h:` in v1 and v2, an unknown kind, text with
+    no kind), `test_a_content_key_alone_is_only_the_same_details_in_the_ledger_and_in_the_import`,
+    `test_a_bank_id_beside_a_content_key_is_identical`; the spec property (`_spec` now with `same_details`, a window per
+    line, `v1:h:y` and `v1:csv:z` in its pool);
+  - `same_details` → the tests above, `test_a_content_key_with_another_amount_or_date_is_only_the_same_id`,
+    `test_no_line_points_at_one_twin_each_lists_the_other`, at parse `test_overlapping_csv_downloads_are_flagged_line_by_line_and_never_left_out`;
+  - the bulk never loses a purchase by a content key (RT3-1, V4-2) → `test_two_look_alike_purchases_either_side_of_a_statements_cut_off_are_both_kept`,
+    `test_a_look_alike_of_a_ledger_line_is_never_already_in_your_ledger`, `test_a_line_the_bank_redated_never_makes_a_later_purchase_already_in_your_ledger`,
+    at parse `test_two_look_alike_purchases_split_across_two_statements_are_both_kept`,
+    `test_a_look_alike_of_a_saved_line_is_never_already_in_your_ledger`; the recovery oracle
+    `test_leaving_out_by_evidence_never_loses_a_purchase_and_keeps_a_bank_line_once` (4 seeds x 120 imports: look-alike
+    purchases, OFX and CSV downloads mixed, up to nine downloads, a window per download, ledger entries keyed by FITID or
+    by content; against `_spec`; never a purchase lost, never an OFX purchase kept twice nor kept when the ledger holds
+    its FITID, every line with another copy flagged);
+  - each line's own window, the wider for a pair (RT3-2) → `test_each_line_reads_the_ledger_with_its_own_window`,
+    `test_two_lines_of_two_files_take_the_wider_of_their_windows`, `test_a_window_out_of_range_or_missing_is_refused`,
+    at parse `test_a_later_files_window_never_relists_an_earlier_line`, `test_an_earlier_files_own_window_is_kept_when_a_later_file_is_read`,
+    `test_two_files_with_other_windows_list_each_other_whatever_the_order`;
+  - the files numbered as added (RT3-3, V4-1) → `test_more_copies_than_the_bound_keep_one_after_the_bulk_actions`, at
+    parse `test_more_downloads_than_the_bound_keep_one_copy`; what the order may not change:
+    `test_the_order_files_are_added_changes_no_flag_count_or_candidate`, at parse
+    `test_files_added_in_any_order_give_every_line_the_same_match`;
+  - V4-4 → `test_a_key_shared_beside_a_legacy_reference_is_a_key`; V4-6 → `tests/importing/test_match_cost.py` (1.75,
+    2.5 for the edit log's shape).
+- **Base-commit run** (a full `git archive` of be0fb56e with this round's two test files copied in,
+  `PYTHONPATH=<tree>/backend/src:.`, `app.__file__` printed inside the tree): `test_match.py` fails to import there
+  (`BANK_KINDS`); in `test_parse_match.py` 10 fail (the changed order test, the three CSV-overlap cases, both RT3-1
+  tests, the three window tests' cases but one, the seven-downloads test) and the rest pass, among them the guards
+  `test_overlapping_ofx_downloads_keep_every_real_line_once` (the bank-id path the round keeps) and the window test's
+  `window_0_first` case (there the later file's window was the wider one). The red team's own `test_h1_split_day.py`
+  and `test_p2_window.py` pass at this round's head.
+- **Self-mutation** (`scripts/mutants.py`, plan `s1510-fix6/mutants.toml`, under the heavy gate, each run on its
+  copy's own `backend/src`, asserted by the command): `h:` as a bank id, `h` in `BANK_KINDS`, `email` out of it,
+  identical ignoring the repeat, `same_details` for any kind or never, its repeat flag dropped, the pair's window the
+  line's own or the candidate's only, the count by the line's own window, the windows' range and length unchecked,
+  the files numbered in reverse, every line given the current file's window, the stored window ignored or not stored:
+  16 tried, 16 killed, 0 survived.
+- **Cost** (V4-6, two runs per shape, `s1510-fix6/measure_cost.py`): memory against the plain twin `files_same` 1.50,
+  `session_long_same` 1.29, `session_same` 1.12, `keylist_same` 1.12, `ledger_same` 1.01, `ledger_long_same` 1.00,
+  `editlog_same` 2.32-2.37; CPU 1.3-1.9, the edit log's 3.4.
+- **Removed:** `matching.signature` and `matching.file_numbers` (the files' content numbering), and `h:` from the
+  kinds that make a line identical.

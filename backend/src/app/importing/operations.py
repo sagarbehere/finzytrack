@@ -73,7 +73,7 @@ import base64
 import binascii
 import json
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -82,7 +82,7 @@ from typing import Any, BinaryIO, Final, Literal, cast
 from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
-from app.domain.match import Listing, Thresholds, find
+from app.domain.match import WIDE_WINDOW_DAYS, WINDOW_DAYS, Listing, Thresholds, find
 from app.domain.match import Stopped as MatchStopped
 from app.domain.money import plain
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
@@ -95,7 +95,6 @@ from app.importing.matching import (
     Target,
     candidates,
     earlier_line,
-    file_numbers,
     line_items,
     line_keys,
     restatus,
@@ -292,6 +291,8 @@ def _session_queue(_caller: Caller, inp: SessionCall) -> tuple[str, ...]:
 
 SEVERAL_STATEMENTS: Final = "This file holds {n} statements. Finzytrack reads a file of one statement for now."
 FIRST_PAGE: Final = 100
+_WINDOW: Final = "window_days"
+"""The key of a source's narrow window in its meta: its rule's `match_window_days` (S1510 fix round 6, RT3-2)."""
 CURSOR_FORMAT: Final = 1
 
 
@@ -497,11 +498,11 @@ class MatchEntry(BaseModel, frozen=True):
     payee: Untrusted
     amount: Money
     account: Untrusted
-    evidence: Literal["identical", "transfer", "same_id", "nearby"] = Field(
+    evidence: Literal["identical", "transfer", "same_details", "same_id", "nearby"] = Field(
         description=(
-            "identical: the same id (one the bank does not repeat), amount and date; transfer: the other half of a "
-            "transfer already in your ledger; same_id: the same id otherwise; nearby: the same amount within the "
-            "window."
+            "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other "
+            "half of a transfer already in your ledger; same_details: the same date, amount and payee (Finzytrack's "
+            "content key, no bank id); same_id: the same id otherwise; nearby: the same amount within the window."
         )
     )
     shared_id: Literal["key", "legacy", "reference"] | None = Field(
@@ -518,7 +519,7 @@ class DraftMatch(BaseModel, frozen=True):
     ledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;
     the line needs review and nothing is decided for the user (owner, 2026-12-27: "1. A")."""
 
-    strongest: Literal["identical", "transfer", "same_id", "nearby"]
+    strongest: Literal["identical", "transfer", "same_details", "same_id", "nearby"]
     total: int = Field(description="How many candidates the line has; `candidates` lists at most 5 of them.")
     total_exact: bool = Field(description="False when `total` is a lower bound (one id on hundreds of entries).")
     candidates: list[MatchEntry]
@@ -837,6 +838,7 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
 
     meta = {
         SOURCE_NAME: read.name,
+        _WINDOW: read.thresholds.window_days,
         "path": inp.file.path,
         "sha256": read.sha256,
         "facts": facts,
@@ -880,7 +882,7 @@ def _matches(
         return [], [], lambda _f: None, ()
     if ctx.stopped():
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
-    earlier, sources = _earlier(ctx, store, owner, session_id, read.anchor, read.currency)
+    earlier, sources, earlier_windows = _earlier(ctx, store, owner, session_id, read.anchor, read.currency)
     near = windows([*(x.item.day for x in earlier), *(x.date for x in lines)])
     rows = _mirror(reader.match_candidates(read.anchor, read.currency, near))
     ledger = candidates(rows, read.anchor, read.currency)
@@ -888,13 +890,13 @@ def _matches(
     held.update(e for x in earlier for e in x.item.elements)
     keys = line_keys(lines, read.currency, payee_mapped=read.payee_mapped, held=held)
     items = [*(x.item for x in earlier), *line_items(lines, keys, read.currency)]
-    added = [*sources, *([max(sources, default=-1) + 1] * len(lines))]
+    added = [*sources, *([max(sources, default=-1) + 1] * len(lines))]  # the files numbered as added (RT3-3)
     try:
         found = find(
             items,
             [c for _row, c in ledger],
-            files=file_numbers(items, added),
-            thresholds=read.thresholds,
+            files=added,
+            windows=[*earlier_windows, *([read.thresholds.window_days] * len(lines))],  # each its own file's (RT3-2)
             stopped=ctx.stopped,
         )
     except MatchStopped:
@@ -920,12 +922,12 @@ def _matches(
 
 def _earlier(
     ctx: OpContext, store: SessionStore, owner: PlanCaller, session_id: str | None, anchor: str, currency: str
-) -> tuple[list[Earlier], list[int]]:
+) -> tuple[list[Earlier], list[int], list[int]]:
     """The lines of the import's earlier sources on `anchor` in `currency`, each kept as `Earlier` (never the drafts),
     read in one pass of the session (`SessionStore.drafts`: the edit log read once, a stop asked at each draft; S1510
-    fix round 2, SR-H1), and the order of the source each came from."""
+    fix round 2, SR-H1), the order of the source each came from, and its source's window (`_window_of`)."""
     if session_id is None:
-        return [], []
+        return [], [], []
     try:
         held = store.view(owner, session_id)
     except Unreadable:
@@ -933,6 +935,7 @@ def _earlier(
     if isinstance(held, Unknown):  # pragma: no cover (`_room` refused it before the file was read)
         raise error(ErrorCode.SESSION_UNKNOWN)
     order: dict[str, int] = {}
+    window: dict[str, int] = {}
     for k, src in enumerate(held.sources):
         facts: Any = src.meta.get("facts")
         if not isinstance(facts, dict):  # pragma: no cover (every source a parse adds states its facts)
@@ -940,8 +943,9 @@ def _earlier(
         held_facts = cast("dict[str, Any]", facts)
         if held_facts.get("anchor_account") == anchor and held_facts.get("currency") == currency:
             order[src.source_id] = k
+            window[src.source_id] = _window_of(src.meta)
     if not order:
-        return [], []
+        return [], [], []
     try:
         got = store.drafts(owner, session_id, order, lambda d: (d.get("source_id"), earlier_line(d)), ctx.stopped)
     except Unreadable:
@@ -950,7 +954,16 @@ def _earlier(
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
     if len(got) != sum(s.drafts for s in held.sources if s.source_id in order):
         raise error(ErrorCode.SESSION_UNREADABLE)  # pragma: no cover (the store read another session since the view)
-    return [x for _s, x in got], [order[str(s)] for s, _x in got]
+    return [x for _s, x in got], [order[str(s)] for s, _x in got], [window[str(s)] for s, _x in got]
+
+
+def _window_of(meta: Mapping[str, Any]) -> int:
+    """The narrow window a source was read with (its rule's `match_window_days`, held in its meta since S1510 fix round
+    6, RT3-2); a source staged before has none and takes the rule key's default."""
+    held = meta.get(_WINDOW)
+    if isinstance(held, int) and not isinstance(held, bool) and 0 <= held <= WIDE_WINDOW_DAYS:
+        return held
+    return WINDOW_DAYS
 
 
 def _room(store: SessionStore, owner: PlanCaller, session_id: str | None) -> None:

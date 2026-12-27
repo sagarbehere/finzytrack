@@ -5644,6 +5644,7 @@
                 "enum": [
                   "identical",
                   "transfer",
+                  "same_details",
                   "same_id",
                   "nearby"
                 ],
@@ -5761,10 +5762,11 @@
                 "x-ft-type": "UntrustedText"
               },
               "evidence": {
-                "description": "identical: the same id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_id: the same id otherwise; nearby: the same amount within the window.",
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee (Finzytrack's content key, no bank id); same_id: the same id otherwise; nearby: the same amount within the window.",
                 "enum": [
                   "identical",
                   "transfer",
+                  "same_details",
                   "same_id",
                   "nearby"
                 ],
@@ -6312,6 +6314,7 @@
                 "enum": [
                   "identical",
                   "transfer",
+                  "same_details",
                   "same_id",
                   "nearby"
                 ],
@@ -6429,10 +6432,11 @@
                 "x-ft-type": "UntrustedText"
               },
               "evidence": {
-                "description": "identical: the same id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_id: the same id otherwise; nearby: the same amount within the window.",
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee (Finzytrack's content key, no bank id); same_id: the same id otherwise; nearby: the same amount within the window.",
                 "enum": [
                   "identical",
                   "transfer",
+                  "same_details",
                   "same_id",
                   "nearby"
                 ],

@@ -6,15 +6,21 @@ pairing. For each line it lists every same-amount candidate within the window (l
 with the evidence: same ID, same date, payee likeness, and "this bank repeats IDs". Every line with a candidate is
 flagged for you, and no line ever points at another as its one twin, so chains and wrong groups can't happen. Bulk
 buttons work by evidence ("leave out lines with an identical candidate: same ID, amount and date")"), with the earlier
-answers in force: "Same amount, else review", "Stricter exact", "Same date for all", "Flag them all". A line's
+answers in force: "Same amount, else review", "Stricter exact", "Same date for all", "Flag them all", and "Bank IDs
+only (Rec.)" (S1510 fix round 6: "'Identical', and so the bulk buttons, need a shared bank-given ID (OFX transaction
+ID, or a reference column the CSV rule maps), plus the same amount and date. Lines that match only on Finzytrack's
+content key (date, amount, payee) are flagged 'same date, amount and payee' and decided one by one"). A line's
 candidates, in its currency, are the postings given (its account's) and the lines of the import's other files: those
 sharing a plain element (no `~dup`) within 30 days, any amount, and those of the same amount within the narrow window
-(default 3 days), whatever their ids and payees. Evidence, strongest first: **identical** (a shared plain id the bank
-does not repeat, the same amount, the same date; the bank repeats an id the call sees with a `~dup`, on two postings,
-or on two lines of one file), **transfer** (a posting with no key whose transaction's other leg is keyed, the same
-amount, the narrow window), **same_id** (a shared plain id otherwise), **nearby** (the same amount in the narrow
-window). At most `MAX_LISTED` listed (identical, then transfer, then the rest by days with a shared id first on a
-tie; the ledger first, then date, file, place), `total` all of them.
+(the line's own for a posting, the wider of the two lines' for a line of another file; default 3 days), whatever
+their ids and payees. Evidence, strongest first: **identical** (a shared plain element of a bank-given kind, `ofx`,
+`email`, `upi`, `imps`, `neft` or `rrn`, that the bank does not repeat, the same amount, the same date; the bank
+repeats an id the call sees with a `~dup`, on two postings, or on two lines of one file), **transfer** (a posting with
+no key whose transaction's other leg is keyed, the same amount, the narrow window), **same_details** (a shared `h:`
+element, Finzytrack's content key, with the same amount and date, and no identical id), **same_id** (a shared plain
+element otherwise), **nearby** (the same amount in the narrow window). At most `MAX_LISTED` listed (identical, then
+transfer, then the rest by days, the stronger evidence first on a tie; the ledger first, then date, file, place),
+`total` all of them. The files are numbered in the order they were added (S1510 fix round 6, RT3-3).
 
 Spec for Reconcile (`pair`, ADR-0028: one to one; first-match pairing rejected): the ledger only; `matched` (a shared
 plain id with the same amount and date, or a transfer leg), `probable` (the same amount in the window, payees alike),
@@ -24,21 +30,22 @@ then the most transfer pairs, then the most pairs).
 **The bulk actions** (BL-1542 (2), A-import Part A; modelled here as `_left_out`, never by the matcher): "Leave out all
 already in your ledger" leaves out the lines with an identical candidate in the ledger; "Leave out all already in this
 import" the lines with an identical candidate in a file added before their own, so of the copies of one bank line the
-first file's stays.
+first file's stays. Never by `same_details`, `same_id`, `transfer` or `nearby`.
 """
 
 from __future__ import annotations
 
 import random
+from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from hypothesis import assume, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app.domain.match import (
-    EVIDENCE,
+    BANK_KINDS,
     ID_SCAN,
     LIKENESS_CHARS,
     MAX_LISTED,
@@ -59,7 +66,6 @@ from app.domain.match import (
     pair,
     transfer_halves,
 )
-from app.importing.matching import file_numbers, signature
 
 pytestmark = [pytest.mark.cap("CAP-IMP-DEDUPE"), pytest.mark.cap("CAP-IMP-TRANSFER-PAIR")]
 
@@ -230,6 +236,100 @@ def test_a_reference_alone_otherwise_is_only_the_same_id(amount: str, offset: in
     assert first(got)[:2] == ("same_id", "reference")
 
 
+# --- bank IDs only (owner, 2026-12-27, S1510 fix round 6: "Bank IDs only (Rec.)") ------------------------------------
+
+
+@pytest.mark.parametrize("kind", sorted(BANK_KINDS))
+def test_a_bank_given_id_with_the_same_amount_and_date_is_identical(kind: str) -> None:
+    got = find([line("-3.00", 0, "CAFE", f"v1:{kind}:R-1")], [post("-3.00", 0, "Cafe", f"v1:{kind}:R-1")])
+    assert first(got)[0] == "identical"
+    assert {"ofx", "email", "upi", "imps", "neft", "rrn"} == BANK_KINDS
+
+
+def test_a_content_key_alone_is_only_the_same_details_in_the_ledger_and_in_the_import() -> None:
+    # RT3-1: Finzytrack's `h:` key (date, amount, payee, ordinal) cannot tell two look-alike purchases apart
+    got = find([line("-2.90", 0, "METRO", "v1:h:m0")], [post("-2.90", 0, "METRO", "v1:h:m0")])
+    assert first(got) == ("same_details", "key", False, True, 0)
+    two = find([line("-2.90", 0, "METRO", "v1:h:m0"), line("-2.90", 0, "METRO", "v1:h:m0")], [], files=[0, 1])
+    assert [g.strongest if g else None for g in two] == ["same_details", "same_details"]
+
+
+@pytest.mark.parametrize(("amount", "offset"), [("-9.00", 0), ("-2.90", 2), ("-9.00", 20)])
+def test_a_content_key_with_another_amount_or_date_is_only_the_same_id(amount: str, offset: int) -> None:
+    # a saved line whose amount or date was edited since: still listed by its key, never identical
+    got = find([line("-2.90", 0, "METRO", "v1:h:m0")], [post(amount, offset, "METRO", "v1:h:m0")])
+    assert first(got)[:2] == ("same_id", "key")
+
+
+@pytest.mark.parametrize(
+    ("key", "evidence"),
+    [
+        ("v1:h:m0", "same_details"),
+        ("v2:h:m0", "same_details"),
+        ("v1:csv:m0", "same_id"),
+        ("v1:x:7", "same_id"),
+        ("m0", "same_id"),
+    ],
+)
+def test_no_other_kind_is_ever_identical(key: str, evidence: str) -> None:
+    got = only(find([line("-2.90", 0, "METRO", key)], [post("-2.90", 0, "METRO", key)]))
+    assert got.strongest == evidence
+
+
+def test_a_bank_id_beside_a_content_key_is_identical() -> None:
+    # a ledger posting saved from an OFX line, read by its content key and its FITID: the FITID decides
+    got = find([line("-3.00", 0, "CAFE", "v1:ofx:F")], [post("-3.00", 0, "Cafe", "v1:h:c", "v1:ofx:F")])
+    assert first(got)[:2] == ("identical", "key")
+    rep = find(
+        [line("-3.00", 0, "CAFE", "v1:h:c", "v1:upi:R")],
+        [post("-3.00", 0, "Cafe", "v1:h:c", "v1:upi:R"), post("-8.00", 5, "Shop", "v1:upi:R")],
+    )
+    assert first(rep)[:3] == ("same_details", "key", False)  # the reference repeats: the content key is what is left
+
+
+def test_a_key_shared_beside_a_legacy_reference_is_a_key() -> None:
+    # V4-4 (the verifier's test): `shared_id` is "legacy" only when every shared element came from legacy keys
+    p = Candidate(day(0), Decimal("-3.50"), "EUR", "CAFE", frozenset({"v1:ofx:F", "v1:upi:R"}), frozenset({"v1:upi:R"}))
+    got = find([line("-3.50", 0, "CAFE", "v1:ofx:F", "v1:upi:R")], [p])
+    assert first(got)[:2] == ("identical", "key")
+
+
+def test_two_look_alike_purchases_either_side_of_a_statements_cut_off_are_both_kept() -> None:
+    # RT3-1 (the data-safety red team, run 3): metro A in statement 1, metro B (another ride, the same day, amount and
+    # payee) in statement 2; each file keys its own at ordinal 0, so both carry one `h:` key
+    one = [(csv_row("-40.00", "GROCER", 5), "grocer"), (csv_row("-2.90", "METRO", 10), "ride A")]
+    two = [(csv_row("-2.90", "METRO", 10), "ride B"), (csv_row("-6.00", "BAKERY", 12), "bakery")]
+    _check_bulk([one, two], [])
+    items, _real, added, got = _import([one, two], [])
+    assert items[1].elements == items[2].elements
+    assert _left_out(got, added) == set()
+    assert got[1] is not None
+    assert got[1].strongest == "same_details"
+
+
+def test_a_look_alike_of_a_ledger_line_is_never_already_in_your_ledger() -> None:
+    # RT3-1 against the ledger: ride A was saved from statement 1 with its `h:` key; statement 2 holds ride B
+    key = line_keys([csv_row("-2.90", "METRO", 10)])[0]
+    ledger = [(Candidate(date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", frozenset(key)), "ride A")]
+    two = [(csv_row("-2.90", "METRO", 10), "ride B"), (csv_row("-6.00", "BAKERY", 12), "bakery")]
+    _check_bulk([two], ledger)
+    _items, _real, added, got = _import([two], ledger)
+    assert _left_out(got, added) == set()
+    assert got[0] is not None
+    assert got[0].strongest == "same_details"
+
+
+def test_a_line_the_bank_redated_never_makes_a_later_purchase_already_in_your_ledger() -> None:
+    # V4-2 (the verifier's test): coffee P1 saved on the 10th; the next download dates P1 the 9th and holds coffee P2
+    # on the 10th, whose `h:` key is P1's saved one
+    key = line_keys([csv_row("-3.50", "CAFE", 10)])[0]
+    ledger = [(Candidate(date(2026, 3, 10), Decimal("-3.50"), "EUR", "CAFE", frozenset(key)), "P1")]
+    dl = [(csv_row("-3.50", "CAFE", 9), "P1"), (csv_row("-3.50", "CAFE", 10), "P2")]
+    _check_bulk([dl], ledger)
+    _items, _real, added, got = _import([dl], ledger)
+    assert _left_out(got, added) == set()
+
+
 # --- nearby: the same amount in the narrow window, whatever the ids and payees ----------------------------------------
 
 
@@ -283,6 +383,32 @@ def test_a_window_rule_key_is_used() -> None:
     assert find([line("-1.00", 0)], [post("-1.00", 1)], thresholds=t) == [None]
     assert first(find([line("-1.00", 0)], [post("-1.00", 0)], thresholds=t))[0] == "nearby"
     assert first(find([line("-1.00", 0)], [post("-1.00", 7)], thresholds=Thresholds(window_days=7)))[0] == "nearby"
+
+
+def test_each_line_reads_the_ledger_with_its_own_window() -> None:
+    # RT3-2: the window is the rule key of the line's own file, never another file's
+    lines = [line("-389.00", 0, "HONDA", "v1:h:a"), line("-389.00", 9, "SHOP", "v1:h:b")]
+    got = find(lines, [post("-389.00", 2, "Honda"), post("-389.00", 11, "Shop")], files=[0, 1], windows=[3, 0])
+    assert [[(s.against, s.target) for s in g.candidates] if g else None for g in got] == [[("ledger", 0)], None]
+
+
+@pytest.mark.parametrize(
+    ("windows", "listed"), [([3, 0], True), ([0, 3], True), ([2, 0], True), ([1, 0], False), ([1, 1], False)]
+)
+def test_two_lines_of_two_files_take_the_wider_of_their_windows(windows: list[int], listed: bool) -> None:
+    # RT3-2: a coffee in a file read with a window of 3 and, two days on, in one read with 0: each lists the other or
+    # neither, whatever the order the files were added
+    lines = [line("-4.40", 0, "CAFE", "v1:h:a"), line("-4.40", 2, "CAFE", "v1:h:b")]
+    got = find(lines, [], files=[0, 1], windows=windows)
+    assert [g is not None for g in got] == [listed, listed]
+    if listed:
+        assert [(g.total, g.candidates[0].target) for g in got if g] == [(1, 1), (1, 0)]
+
+
+@pytest.mark.parametrize("windows", [[-1], [WIDE_WINDOW_DAYS + 1], [3, 3]])
+def test_a_window_out_of_range_or_missing_is_refused(windows: list[int]) -> None:
+    with pytest.raises(ValueError, match="window"):
+        find([line("-1.00", 0)], [], windows=windows)
 
 
 @pytest.mark.parametrize(("window", "alike"), [(-1, 80), (31, 80), (3, -1), (3, 101)])
@@ -405,12 +531,13 @@ def test_without_files_the_lines_are_never_each_others_candidates() -> None:
 
 def test_no_line_points_at_one_twin_each_lists_the_other() -> None:
     # two copies of one coffee in two files: each lists the other (symmetric); nothing decides which is the copy
-    lines = [line("-3.50", 0, "CAFE", "v1:h:c"), line("-3.50", 0, "CAFE", "v1:h:c")]
-    got = find(lines, [], files=[0, 1])
-    assert [[(s.target, s.evidence) for s in g.candidates] if g else None for g in got] == [
-        [(1, "identical")],
-        [(0, "identical")],
-    ]
+    for key, evidence in (("v1:ofx:C", "identical"), ("v1:h:c", "same_details")):
+        lines = [line("-3.50", 0, "CAFE", key), line("-3.50", 0, "CAFE", key)]
+        got = find(lines, [], files=[0, 1])
+        assert [[(s.target, s.evidence) for s in g.candidates] if g else None for g in got] == [
+            [(1, evidence)],
+            [(0, evidence)],
+        ]
 
 
 def test_a_stop_decides_nothing() -> None:
@@ -429,12 +556,23 @@ def _plains(es: object) -> set[str]:
     return {e for e in es if "~dup" not in e}  # type: ignore[attr-defined]
 
 
+def _kind(e: str) -> str:
+    parts = e.split(":")
+    return parts[1] if len(parts) > 2 and parts[0].startswith("v") else ""
+
+
 def _spec(
-    lines: list[Item], files: list[int] | None, posts: list[Candidate], t: Thresholds
+    lines: list[Item],
+    files: list[int] | None,
+    posts: list[Candidate],
+    t: Thresholds,
+    windows: list[int] | None = None,
+    listed: int = MAX_LISTED,
 ) -> list[tuple[list[tuple[object, ...]], int] | None]:
     """Each line's candidates by the module docstring's spec, written out here: (the listed (against, target,
     evidence, shared id, repeated, same amount, days), the total), or None."""
     fs = files if files is not None else [0] * len(lines)
+    ws = windows if windows is not None else [t.window_days] * len(lines)
     repeated: set[str] = set()
     for es in [x.elements for x in lines] + [tuple(c.elements) for c in posts]:
         repeated |= {e.split("~dup")[0] for e in es if "~dup" in e}
@@ -446,47 +584,60 @@ def _spec(
         for e in _plains(c.elements):
             held[("L", e)] = held.get(("L", e), 0) + 1
     repeated |= {e for (_w, e), n in held.items() if n > 1}
+    order = ("identical", "transfer", "same_details", "same_id", "nearby")
     out: list[tuple[list[tuple[object, ...]], int] | None] = []
     for i, x in enumerate(lines):
         found: list[tuple[tuple[object, ...], tuple[object, ...]]] = []
-        targets: list[tuple[str, int, Candidate, int]] = [("ledger", j, c, 0) for j, c in enumerate(posts)]
+        targets: list[tuple[str, int, Candidate, int, int]] = [("ledger", j, c, 0, ws[i]) for j, c in enumerate(posts)]
         if files is not None:
             targets += [
-                ("session", j, Candidate(y.day, y.amount, y.currency, y.payee, frozenset(y.elements)), fs[j])
+                (
+                    "session",
+                    j,
+                    Candidate(y.day, y.amount, y.currency, y.payee, frozenset(y.elements)),
+                    fs[j],
+                    max(ws[i], ws[j]),
+                )
                 for j, y in enumerate(lines)
                 if fs[j] != fs[i]
             ]
-        for against, j, c, f in targets:
+        for against, j, c, f, window in targets:
             if c.currency != x.currency:
                 continue
             days = abs((x.day - c.day).days)
             same = c.amount == x.amount
             shared = _plains(x.elements) & _plains(c.elements)
             if shared and days <= WIDE_WINDOW_DAYS:
-                kinds = {e.split(":")[1] for e in shared}
+                kinds = {_kind(e) for e in shared}
                 basis = (
                     ("legacy" if shared <= c.legacy else "key")
                     if kinds - {"upi", "imps", "neft", "rrn"}
                     else "reference"
                 )
                 rep = shared <= repeated
-                ev = "identical" if same and days == 0 and not rep else "same_id"
+                bank = {e for e in shared if _kind(e) in {"ofx", "email", "upi", "imps", "neft", "rrn"}}
+                if same and days == 0 and bank - repeated:
+                    ev, rep = "identical", False
+                elif same and days == 0 and "h" in kinds:
+                    ev = "same_details"
+                else:
+                    ev = "same_id"
                 found.append(
                     (
-                        (min(EVIDENCE.index(ev), 2), days, EVIDENCE.index(ev), against != "ledger", c.day, f, j),
+                        (min(order.index(ev), 2), days, order.index(ev), against != "ledger", c.day, f, j),
                         (against, j, ev, basis, rep, same, days),
                     )
                 )
-            elif same and days <= t.window_days:
+            elif same and days <= window:
                 ev = "transfer" if against == "ledger" and not c.elements and c.other_leg_keyed else "nearby"
                 found.append(
                     (
-                        (min(EVIDENCE.index(ev), 2), days, EVIDENCE.index(ev), against != "ledger", c.day, f, j),
+                        (min(order.index(ev), 2), days, order.index(ev), against != "ledger", c.day, f, j),
                         (against, j, ev, None, False, True, days),
                     )
                 )
         found.sort(key=lambda g: g[0])
-        out.append(([v for _k, v in found[:MAX_LISTED]], len(found)) if found else None)
+        out.append(([v for _k, v in found[:listed]], len(found)) if found else None)
     return out
 
 
@@ -503,12 +654,19 @@ def _seen(g: Listing | None) -> tuple[list[tuple[object, ...]], int] | None:
     )
 
 
-_POOL = ("v1:ofx:A", "v1:ofx:B", "v1:ofx:A~dup2", "v1:upi:R", "v1:h:x")
+_POOL = ("v1:ofx:A", "v1:ofx:B", "v1:ofx:A~dup2", "v1:upi:R", "v1:h:x", "v1:h:y", "v1:csv:z")
 _elements = st.lists(st.sampled_from(_POOL), max_size=2, unique=True)
 _days = st.sampled_from([0, 1, 2, 3, 4, 12, 31])
 _lines = st.lists(
-    st.tuples(_days, st.sampled_from(["-1.00", "-2.00"]), _elements, st.sampled_from(["P", "Q"]), st.integers(0, 2)),
-    max_size=5,
+    st.tuples(
+        _days,
+        st.sampled_from(["-1.00", "-2.00"]),
+        _elements,
+        st.sampled_from(["P", "Q"]),
+        st.integers(0, 2),
+        st.sampled_from([0, 1, 3]),
+    ),
+    max_size=7,
 )
 _posts = st.lists(
     st.tuples(
@@ -524,23 +682,24 @@ _posts = st.lists(
 
 
 @settings(max_examples=500, deadline=None)
-@given(_lines, _posts, st.sampled_from([0, 1, 3]), st.booleans())
+@given(_lines, _posts, st.sampled_from([0, 1, 3]), st.sampled_from(["none", "files", "windows"]))
 def test_every_line_lists_its_candidates_by_the_spec(
-    lines_spec: list[tuple[int, str, list[str], str, int]],
+    lines_spec: list[tuple[int, str, list[str], str, int, int]],
     posts_spec: list[tuple[int, str, list[str], bool, bool, str]],
     window: int,
-    with_files: bool,
+    shape: str,
 ) -> None:
     # never silently new, no pairing: each line's list is the spec's, whatever the other lines'
-    lines = [line(a, d, p, *ks) for d, a, ks, p, _f in lines_spec]
-    files = [f for *_rest, f in lines_spec] if with_files else None
+    lines = [line(a, d, p, *ks) for d, a, ks, p, _f, _w in lines_spec]
+    files = None if shape == "none" else [f for *_rest, f, _w in lines_spec]
+    windows = [w for *_rest, w in lines_spec] if shape == "windows" else None
     posts = [
         post(a, d, "P", *([] if lg else ks), legacy=tuple(ks) if lg else (), other_leg_keyed=o, currency=c)
         for d, a, ks, o, lg, c in posts_spec
     ]
     t = Thresholds(window_days=window)
-    got = find(lines, posts, files=files, thresholds=t)
-    assert [_seen(g) for g in got] == _spec(lines, files, posts, t)
+    got = find(lines, posts, files=files, thresholds=t, windows=windows)
+    assert [_seen(g) for g in got] == _spec(lines, files, posts, t, windows)
     for i, g in enumerate(got):
         for s in g.candidates if g else ():
             other = posts[s.target].payee if s.against == "ledger" else lines[s.target].payee
@@ -551,7 +710,12 @@ def test_every_line_lists_its_candidates_by_the_spec(
 @given(
     st.lists(
         st.lists(
-            st.tuples(st.integers(0, 5), st.sampled_from(["-1.00", "-2.00"]), st.sampled_from(["A", "B", "C"])),
+            st.tuples(
+                st.integers(0, 5),
+                st.sampled_from(["-1.00", "-2.00"]),
+                st.sampled_from(["A", "B", "C"]),
+                st.booleans(),
+            ),
             min_size=1,
             max_size=3,
         ),
@@ -560,24 +724,31 @@ def test_every_line_lists_its_candidates_by_the_spec(
     ),
     st.permutations(range(3)),
 )
-def test_the_order_files_are_added_never_changes_a_lines_list(
-    files_spec: list[list[tuple[int, str, str]]], perm: list[int]
+def test_the_order_files_are_added_changes_no_flag_count_or_candidate(
+    files_spec: list[list[tuple[int, str, str, bool]]], perm: list[int]
 ) -> None:
-    files = [[line(a, d, p, f"v1:ofx:{p}{d}") for d, a, p in f] for f in files_spec]
-    assume(len({signature(f) for f in files}) == len(files))
+    # the files are numbered in the order they were added (RT3-3): that order breaks ties between equal candidates
+    # (which are listed when more than `MAX_LISTED` are), never whether a line is flagged, its count, its strongest
+    # evidence or, when all are listed, its candidates
+    files = [[line(a, d, p, f"v1:ofx:{p}{d}" if bank else f"v1:h:{p}{d}") for d, a, p, bank in f] for f in files_spec]
     order = [k for k in perm if k < len(files)]
 
     def outcome(seq: list[int]) -> dict[tuple[int, int], object]:
         items = [x for k in seq for x in files[k]]
         who = [(k, p) for k in seq for p in range(len(files[k]))]
         added = [n for n, k in enumerate(seq) for _ in files[k]]
-        got = find(items, [post("-1.00", 2, "A", "v1:ofx:A2")], files=file_numbers(items, added))
+        got = find(items, [post("-1.00", 2, "A", "v1:ofx:A2")], files=added)
         return {
             who[i]: None
             if g is None
             else (
                 g.total,
-                [(s.against, s.target if s.against == "ledger" else who[s.target], s.evidence) for s in g.candidates],
+                g.strongest,
+                sorted(
+                    (s.against, s.target if s.against == "ledger" else who[s.target], s.evidence) for s in g.candidates
+                )
+                if g.total <= MAX_LISTED
+                else None,
             )
             for i, g in enumerate(got)
         }
@@ -600,10 +771,11 @@ def _left_out(got: list[Listing | None], added: list[int]) -> set[int]:
 
 
 def _import(
-    downloads: list[list[tuple[KeyRow, str]]], ledger: list[tuple[Candidate, str]]
+    downloads: list[list[tuple[KeyRow, str]]], ledger: list[tuple[Candidate, str]], windows: list[int] | None = None
 ) -> tuple[list[Item], list[str], list[int], list[Listing | None]]:
-    """The downloads parsed in their order as Import does (each keyed against what the ledger and the import hold),
-    then listed: (the lines, each line's real purchase, the order its file was added, the lists)."""
+    """The downloads parsed in their order as Import does (each keyed against what the ledger and the import hold,
+    the files numbered in the order they were added), then listed: (the lines, each line's real purchase, the order
+    its file was added, the lists). `windows[n]`: download n's rule window."""
     held = {e for c, _r in ledger for e in c.elements}
     items: list[Item] = []
     real: list[str] = []
@@ -615,16 +787,15 @@ def _import(
             real.append(who)
             added.append(n)
             held.update(k)
-    got = find(items, [c for c, _r in ledger], files=file_numbers(items, added))
+    ws = None if windows is None else [windows[n] for n in added]
+    got = find(items, [c for c, _r in ledger], files=added, windows=ws)
     return items, real, added, got
 
 
 def _check_bulk(downloads: list[list[tuple[KeyRow, str]]], ledger: list[tuple[Candidate, str]]) -> None:
     for seq in (downloads, downloads[::-1]):
         items, real, added, got = _import(seq, ledger)
-        assert [_seen(g) for g in got] == _spec(
-            items, file_numbers(items, added), [c for c, _r in ledger], Thresholds()
-        )
+        assert [_seen(g) for g in got] == _spec(items, added, [c for c, _r in ledger], Thresholds())
         out = _left_out(got, added)
         kept = {real[i] for i in range(len(items)) if i not in out}
         in_ledger = {r for _c, r in ledger}
@@ -660,6 +831,31 @@ def test_two_coffees_with_their_own_fitids_in_one_file_read_twice_keep_both() ->
     _check_bulk([rows, rows], [])
     _items, _real, added, got = _import([rows, rows], [])
     assert _left_out(got, added) == {2, 3}  # the second file's copies; the first file's lines stay
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_more_copies_than_the_bound_keep_one_after_the_bulk_actions(seed: int) -> None:
+    # RT3-3 and V4-1: seven to nine downloads each hold purchase X (its own FITID) and one other line; whatever the
+    # order they are added, "Leave out all already in this import" keeps exactly one copy of X, the first file's
+    rnd = random.Random(seed)  # noqa: S311 (test data)
+    for _trial in range(40):
+        n = rnd.randint(MAX_LISTED + 2, MAX_LISTED + 4)
+        downloads = [
+            [
+                (ofx_row("-3.50", "CAFE", 10, "X"), "X"),
+                (ofx_row(f"-{20 + k}.00", "SHOP", 1 + k % 9, f"S{k}"), f"S{k}"),
+            ]
+            for k in range(n)
+        ]
+        rnd.shuffle(downloads)
+        items, real, added, got = _import(downloads, [])
+        out = _left_out(got, added)
+        assert [added[i] for i in range(len(items)) if real[i] == "X" and i not in out] == [0]
+        for i in range(len(items)):
+            g = got[i]
+            if real[i] == "X" and added[i] > 0:  # the first file's copy is listed first, the bound never hides it
+                assert g is not None
+                assert (g.candidates[0].evidence, added[g.candidates[0].target], g.total) == ("identical", 0, n - 1)
 
 
 @pytest.mark.parametrize(
@@ -758,40 +954,61 @@ def test_a_reused_id_with_new_coffees_is_never_identical() -> None:
 
 
 @pytest.mark.parametrize("seed", range(4))
-def test_leaving_out_by_evidence_keeps_every_real_line_once(seed: int) -> None:
-    # the verifier's recovery oracle (round 4): real purchases, overlapping downloads (each a window of the real list,
-    # one unique id per line), some already in the ledger. After both bulk actions every real purchase not in the
-    # ledger is kept exactly once and none in the ledger is kept
+def test_leaving_out_by_evidence_never_loses_a_purchase_and_keeps_a_bank_line_once(seed: int) -> None:
+    # the verifier's recovery oracle (round 4), widened in fix round 6 (RT3-1, RT3-2, RT3-3): real purchases with
+    # look-alikes (the same day, amount and payee), overlapping downloads (each a window of the real list, read as an
+    # OFX with one FITID per purchase or as a CSV keyed by content), up to nine downloads (more copies than the bound),
+    # each with its own rule window, some purchases already in the ledger (saved from an OFX with their FITID, or from
+    # a CSV with their content key). After both bulk actions: no purchase outside the ledger is lost; none is kept
+    # twice from OFX copies, nor from an OFX copy when the ledger holds its FITID; every line whose purchase has another
+    # line or posting is flagged
     rnd = random.Random(seed)  # noqa: S311 (test data)
-    for _trial in range(150):
-        n = rnd.randint(2, 14)
+    for _trial in range(120):
+        n = rnd.randint(2, 12)
         real = sorted(
-            (date(2026, 3, 1) + timedelta(days=rnd.randint(0, 10)), rnd.choice(["-3.5", "-3.5", "-7"]))
+            (rnd.randint(1, 8), rnd.choice(["-3.5", "-3.5", "-7"]), rnd.choice(["CAFE", "CAFE", "METRO"]))
             for _ in range(n)
         )
-        kind = rnd.choice(["ofx", "h"])
-        keys = [f"v1:{kind}:{k:08x}" for k in range(n)]
-        downloads: list[list[int]] = []
-        for _ in range(rnd.randint(1, 4)):
+        downloads: list[list[tuple[KeyRow, str]]] = []
+        kinds: list[str] = []
+        for _ in range(rnd.randint(1, 9)):
             lo = rnd.randint(0, n - 1)
-            downloads.append(list(range(lo, rnd.randint(lo, n - 1) + 1)))
-        rnd.shuffle(downloads)
-        inl = set(rnd.sample(range(n), rnd.randint(0, n // 3)))
-        ledger = [Candidate(real[k][0], Decimal(real[k][1]), "EUR", "CAFE", frozenset({keys[k]})) for k in sorted(inl)]
-        items: list[Item] = []
-        who: list[int] = []
-        added: list[int] = []
-        for f, ks in enumerate(downloads):
-            for k in ks:
-                items.append(Item(real[k][0], Decimal(real[k][1]), "EUR", "CAFE", (keys[k],)))
-                who.append(k)
-                added.append(f)
-        got = find(
-            items, ledger, files=file_numbers(items, added), thresholds=Thresholds(window_days=rnd.choice([0, 1, 3]))
+            kind = rnd.choice(["ofx", "csv"])
+            ks = range(lo, rnd.randint(lo, n - 1) + 1)
+            downloads.append(
+                [
+                    (
+                        ofx_row(real[k][1], real[k][2], real[k][0], f"F{k}")
+                        if kind == "ofx"
+                        else csv_row(real[k][1], real[k][2], real[k][0]),
+                        str(k),
+                    )
+                    for k in ks
+                ]
+            )
+            kinds.append(kind)
+        inl = rnd.sample(range(n), rnd.randint(0, n // 3))
+        ledger: list[tuple[Candidate, str]] = []
+        for k in sorted(inl):
+            d, a, p = real[k]
+            key = f"v1:ofx:F{k}" if rnd.random() < 0.5 else line_keys([csv_row(a, p, d)])[0][0]
+            ledger.append((Candidate(date(2026, 3, d), Decimal(a), "EUR", p, frozenset({key})), str(k)))
+        windows = [rnd.choice([0, 1, 3]) for _ in downloads]
+        items, who, added, got = _import(downloads, ledger, windows)
+        assert [_seen(g) for g in got] == _spec(
+            items, added, [c for c, _r in ledger], Thresholds(), [windows[f] for f in added]
         )
         out = _left_out(got, added)
-        kept = sorted(who[i] for i in range(len(items)) if i not in out)
-        assert kept == sorted(set(who) - inl)
+        kept = [i for i in range(len(items)) if i not in out]
+        assert {who[i] for i in kept} >= set(who) - {str(k) for k in inl}
+        bank_kept = Counter(who[i] for i in kept if kinds[added[i]] == "ofx")
+        assert all(c == 1 for c in bank_kept.values())
+        in_ledger_by_id = {r for c, r in ledger if any(e.startswith("v1:ofx:") for e in c.elements)}
+        assert not set(bank_kept) & in_ledger_by_id
+        for i in range(len(items)):
+            others = [j for j in range(len(items)) if j != i and who[j] == who[i] and added[j] != added[i]]
+            if others or who[i] in {r for _c, r in ledger}:
+                assert got[i] is not None
 
 
 # --- Reconcile: one pair per line, the ledger only (ADR-0028) ---------------------------------------------------------

@@ -65,7 +65,8 @@ class Line:
     it cannot be read (a break for the statement check, never a reason to reject the line; A-import B.2).
     `reference` is the bank's own id for the line when the file states one (OFX's FITID, S0304), for exact matching
     later (A-import "Already in your ledger"); None from the tabular reader. The matcher keys it as an OFX id
-    (`v1:ofx:`), so a rule's `reference` column, when built, must key its value by its own kind (S1510 DR-9)."""
+    (`v1:ofx:`), so a rule's `reference` column, when built, must key its value by its own kind (S1510 DR-9), added to
+    `app.domain.match.BANK_KINDS` (fix round 6: only a bank kind makes a line identical)."""
 
     row: int
     date: date

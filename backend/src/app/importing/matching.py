@@ -18,9 +18,12 @@ the rules are `app.domain.match`'s.
   never the draft. Every parse lists the candidates of all the import's lines of that account again: an earlier line
   whose list changes (a later file brings it a candidate) is given its new `status` by an edit in the same call
   (`restatus`).
-- **The files' numbers** (`file_numbers`): the matcher breaks ties between the import's lines by their file's number,
-  so the files are numbered by their content (`signature`), never by the order they were added: adding the same files
-  in any order gives every line the same list.
+- **The files' numbers**: the matcher breaks ties between equal candidates by their file's number, which is the order
+  the file was added (the operation's; S1510 fix round 6, RT3-3): a line's identical candidates are then listed the
+  first added first, so the bound never hides the copy "Leave out all already in this import" keeps. Whether a line
+  is flagged, its count and its evidence do not depend on that order.
+- **The windows**: each line is listed with its own file's `match_window_days` (the source's meta holds it;
+  a source staged before S1510 fix round 6 has none and takes the rule key's default), never a later file's (RT3-2).
 - **The draft's status** (`status_fields`, `restatus`): `keys`, and `status.match` `{strongest, total, total_exact,
   candidates: [{against, target?, draft_id?, date, payee, amount, account, evidence, shared_id, id_repeated,
   same_amount, days_apart, payee_likeness}]}` (owner, 2026-12-27: "Show, don't pair (Rec.)"); a line with any
@@ -44,8 +47,6 @@ from app.domain.match import (
     Item,
     KeyRow,
     Listing,
-    amount_text,
-    base_of,
     elements,
     legacy_elements,
 )
@@ -58,11 +59,9 @@ __all__ = [
     "Target",
     "candidates",
     "earlier_line",
-    "file_numbers",
     "line_items",
     "line_keys",
     "restatus",
-    "signature",
     "status_fields",
     "windows",
 ]
@@ -199,28 +198,6 @@ def restatus(line: Earlier, match: Mapping[str, Any] | None) -> dict[str, Any] |
     if _digest(match) == line.match and needs == held:
         return None
     return {**status, "needs": needs, "match": None if match is None else dict(match)}
-
-
-def signature(items: Iterable[Item]) -> str:
-    """A file's content as the order of the files reads it: its lines' dates, amounts, currencies, payees and key
-    bases, in the file's order (never a `~dup` number, which depends on what the import held when it was read)."""
-    h = hashlib.sha256()
-    for x in items:
-        bases = sorted({base_of(e) for e in x.elements})
-        h.update(_canonical([x.day.isoformat(), amount_text(x.amount), x.currency, x.payee, bases]).encode())
-        h.update(b"\n")
-    return h.hexdigest()
-
-
-def file_numbers(items: Sequence[Item], sources: Sequence[int]) -> list[int]:
-    """Each line's file number for the matcher: the files (`sources[i]`, the order line i's file was added) ranked by
-    their `signature`; two files of the same content keep the order they were added (they cannot be told apart)."""
-    groups: dict[int, list[Item]] = {}
-    for x, s in zip(items, sources, strict=True):
-        groups.setdefault(s, []).append(x)
-    ranked = sorted(groups, key=lambda s: (signature(groups[s]), s))
-    number = {s: k for k, s in enumerate(ranked)}
-    return [number[s] for s in sources]
 
 
 @dataclass(frozen=True, slots=True)

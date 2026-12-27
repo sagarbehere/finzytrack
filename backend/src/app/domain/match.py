@@ -33,24 +33,35 @@ A line's candidates, in its currency, are the ledger postings on its account and
 import's other files (two lines of one file are two bank lines: never each other's candidate), each that:
 - shares a plain element with the line within the wide window (`WIDE_WINDOW_DAYS`, 30 days either side; T20), of any
   amount (owner, 2026-12-26: "Same amount, else review (Rec.)"), or
-- has the same amount within the narrow window (`Thresholds.window_days`), whatever its ids and payee (owner,
-  2026-12-27: "Flag them all (Rec.)").
+- has the same amount within the narrow window, whatever its ids and payee (owner, 2026-12-27: "Flag them all
+  (Rec.)"): for a posting the line's own window (`windows[i]`, its file's rule key `match_window_days`; else
+  `Thresholds.window_days`), for a line of another file the wider of the two lines' windows, so two lines list each
+  other or neither (S1510 fix round 6, RT3-2: a later file's rule never changes an earlier line's window).
 Each candidate carries its evidence (`Seen`), the strongest first:
-1. **identical**: a shared plain element the bank does not repeat, the same amount and the same date (owner,
-   2026-12-27: "Stricter exact (Rec.)": "the same ID, the same amount AND the same date"; a bank reference alone too:
-   "Same date for all (Rec.)"). The bank *repeats* an id (`repeated`) when the call sees it with a `~dup<n>` anywhere,
-   on two ledger postings, or on two lines of one file;
+1. **identical**: a shared plain element of a bank-given kind (`BANK_KINDS`: `ofx`, `email` and the bank payment
+   references) that the bank does not repeat, the same amount and the same date (owner, 2026-12-27: "Stricter exact
+   (Rec.)": "the same ID, the same amount AND the same date"; a bank reference alone too: "Same date for all (Rec.)";
+   and "Bank IDs only (Rec.)": "'Identical', and so the bulk buttons, need a shared bank-given ID (OFX transaction ID,
+   or a reference column the CSV rule maps), plus the same amount and date"). The bank *repeats* an id (`repeated`)
+   when the call sees it with a `~dup<n>` anywhere, on two ledger postings, or on two lines of one file. The `h:`
+   element is Finzytrack's, made from the line's content: two look-alike purchases (the same day, amount and payee)
+   in two statements, or a line the bank re-dated, carry one `h:` key, so it is never identical (RT3-1, V4-2);
 2. **transfer** (ledger only; T11): a posting with no element of its own whose transaction's other leg carries
    another account's key, the same amount, within the narrow window;
-3. **same_id**: a shared plain element otherwise (another amount, another date, or an id the bank repeats);
-4. **nearby**: the same amount within the narrow window and no shared id.
+3. **same_details**: a shared `h:` element with the same amount and date and no identical id: "same date, amount and
+   payee" (the owner's "Bank IDs only (Rec.)": "flagged 'same date, amount and payee' and decided one by one");
+4. **same_id**: a shared plain element otherwise (another amount, another date, an id the bank repeats, or a kind
+   that is neither the bank's nor `h:`);
+5. **nearby**: the same amount within the narrow window and no shared id.
 Every line with a candidate is the user's to decide (Import's draft carries `needs: review`); nothing is decided or
-left out here, and the answer of each line does not depend on any other line's, so the order of lines and files
-changes nothing (each candidate is named by its index, the session's lines by the order the caller gives them; ties
-are broken by the caller's file numbers, which Import makes from the files' content).
+left out here, and whether a line has a candidate, its count and its evidence do not depend on any other line's
+answer nor on the order of lines and files (each candidate is named by its index, the session's lines by the order
+the caller gives them). Ties between equal candidates are broken by the caller's file numbers, which Import gives in
+the order the files were added (S1510 fix round 6, RT3-3), so a line's identical candidates are listed the first
+added first and the bound never hides the copy the bulk action keeps.
 
 **The list's bound** (`Listing`): at most `MAX_LISTED` candidates: the identical ones first, then the transfer legs,
-then the rest by the fewest days apart (a shared id before the amount alone), then the ledger's before the import's,
+then the rest by the fewest days apart (the stronger evidence first), then the ledger's before the import's,
 then the date, the file's number and the place; `total` counts every candidate (those
 by amount by bisection, so a crowd is counted, never read); a line with a candidate is never answered None. The ids
 are read nearest dates first, at most `ID_SCAN` per id and list: past that (one id on hundreds of postings in two
@@ -97,6 +108,7 @@ from rapidfuzz import fuzz
 from app.domain.money import exact_context, plain
 
 __all__ = [
+    "BANK_KINDS",
     "EVIDENCE",
     "ID_SCAN",
     "LIKENESS_CHARS",
@@ -141,6 +153,9 @@ PAYEE_ALIKE: Final = 80
 """The default "alike" threshold (`payee_alike`), percent: v0.3's fuzzy duplicate threshold (inventory 8.3)."""
 REFERENCE_KINDS: Final = frozenset({"upi", "imps", "neft", "rrn"})
 """The bank payment references: a candidate sharing only these is found "by reference"."""
+BANK_KINDS: Final = frozenset({"ofx", "email", *REFERENCE_KINDS})
+"""The element kinds the bank gives (an OFX FITID, an email's Message-ID, a payment reference; a legacy key is read as
+one of these kinds): only these make a candidate identical ("Bank IDs only (Rec.)"). Never `h:`, Finzytrack's own."""
 STOP_EVERY: Final = 1024
 MAX_LISTED: Final = 5
 """The most candidates `find` lists for a line (its `total` counts them all)."""
@@ -156,8 +171,8 @@ _ELEMENT: Final = re.compile(r"v[0-9]+:([^:]+):")
 _DUP: Final = re.compile(r"~dup[0-9]+\Z")
 _LEGACY_KINDS: Final = frozenset({"ofx", "upi", "imps", "neft", "rrn"})
 
-type Evidence = Literal["identical", "transfer", "same_id", "nearby"]
-EVIDENCE: Final[tuple[Evidence, ...]] = ("identical", "transfer", "same_id", "nearby")
+type Evidence = Literal["identical", "transfer", "same_details", "same_id", "nearby"]
+EVIDENCE: Final[tuple[Evidence, ...]] = ("identical", "transfer", "same_details", "same_id", "nearby")
 """The evidence a candidate is found by, strongest first (`find`)."""
 type IdBasis = Literal["key", "legacy", "reference"]
 """What a shared id is: an import key element (`ofx`, `email`, `h`), a legacy key, or a bank reference alone."""
@@ -413,24 +428,29 @@ class _List:
 
 class _Pool:
     """The candidates indexed: the exact lists by `(currency, plain element, amount)`, the id lists by `(currency,
-    plain element)`, the amount lists by `(currency, amount)` and the transfer legs' by `(currency, amount)`. With
+    plain element)`, the amount lists by `(currency, amount, window)` (`windows[j]`, the candidate's own narrow
+    window: 0 for the ledger's, whose reader's window decides) and the transfer legs' by `(currency, amount)`. With
     `files`, codes order by date then file."""
 
-    def __init__(self, cands: Sequence[Candidate], files: Sequence[int] | None) -> None:
+    def __init__(
+        self, cands: Sequence[Candidate], files: Sequence[int] | None, windows: Sequence[int] | None = None
+    ) -> None:
         self.cands = cands
+        self.windows = windows if windows is not None else [0] * len(cands)
+        self.spans = sorted(set(self.windows))
         self.plains = [frozenset(e for e in c.elements if _plain(e)) for c in cands]
         self.width = 1 if files is None else max(files, default=0) + 1
         self.codes = [c.day.toordinal() * self.width + (0 if files is None else files[j]) for j, c in enumerate(cands)]
         self.exact: dict[tuple[str, str, Decimal], _List] = {}
         self.ids: dict[tuple[str, str], _List] = {}
-        self.amounts: dict[tuple[str, Decimal], _List] = {}
+        self.amounts: dict[tuple[str, Decimal, int], _List] = {}
         self.transfers: dict[tuple[str, Decimal], _List] = {}
         for code, j in sorted((code, j) for j, code in enumerate(self.codes)):
             c = cands[j]
             for e in self.plains[j]:
                 _put(self.exact.setdefault((c.currency, e, c.amount), _List()), code, j)
                 _put(self.ids.setdefault((c.currency, e), _List()), code, j)
-            _put(self.amounts.setdefault((c.currency, c.amount), _List()), code, j)
+            _put(self.amounts.setdefault((c.currency, c.amount, self.windows[j]), _List()), code, j)
             if not c.elements and c.other_leg_keyed:
                 _put(self.transfers.setdefault((c.currency, c.amount), _List()), code, j)
 
@@ -455,18 +475,26 @@ def find(
     *,
     files: Sequence[int] | None = None,
     thresholds: Thresholds = Thresholds(),  # noqa: B008 (frozen)
+    windows: Sequence[int] | None = None,
     stopped: Callable[[], bool] | None = None,
 ) -> list[Listing | None]:
     """Each line's candidates with their evidence, or None when it has none (the module's docstring). `files[i]`
     names the file line i came from: the lines of other files are candidates too, never those of its own; each
-    file's lines come in their file's order. Without `files` only the ledger is read."""
+    file's lines come in their file's order. Without `files` only the ledger is read. `windows[i]`: line i's narrow
+    window (its file's rule key), each from 0 to `WIDE_WINDOW_DAYS`; without it every line takes
+    `thresholds.window_days`."""
+    if windows is None:
+        windows = [thresholds.window_days] * len(lines)
+    elif len(windows) != len(lines) or not all(0 <= w <= WIDE_WINDOW_DAYS for w in windows):
+        msg = f"windows must give each line a window from 0 to {WIDE_WINDOW_DAYS}"
+        raise ValueError(msg)
     steps = _Steps(stopped)
     pools: list[tuple[_Pool, Literal["ledger", "session"]]] = [(_Pool(ledger, None), "ledger")]
     if files is not None:
         own = [Candidate(x.day, x.amount, x.currency, x.payee, frozenset(x.elements)) for x in lines]
-        pools.append((_Pool(own, files), "session"))
+        pools.append((_Pool(own, files, windows), "session"))
     repeated = _repeated(lines, files, ledger)
-    return [_listing(i, x, files, pools, repeated, thresholds, steps) for i, x in enumerate(lines)]
+    return [_listing(i, x, files, pools, repeated, windows[i], steps) for i, x in enumerate(lines)]
 
 
 def _repeated(lines: Sequence[Item], files: Sequence[int] | None, ledger: Sequence[Candidate]) -> frozenset[str]:
@@ -496,7 +524,7 @@ def _listing(
     files: Sequence[int] | None,
     pools: Sequence[tuple[_Pool, Literal["ledger", "session"]]],
     repeated: frozenset[str],
-    t: Thresholds,
+    window: int,
     steps: _Steps,
 ) -> Listing | None:
     at = x.day.toordinal()
@@ -511,16 +539,18 @@ def _listing(
         for e in sorted(plains):
             if (ids := pool.ids.get((x.currency, e))) is not None:
                 exact &= not _nearest(ids, at, WIDE_WINDOW_DAYS, pool.width, own, got, ID_SCAN, steps)
-        if (amounts := pool.amounts.get((x.currency, x.amount))) is not None:
-            by_amount += _count(amounts, at, t.window_days, pool.width, own)
-            if (legs := pool.transfers.get((x.currency, x.amount))) is not None:
-                _nearest(legs, at, t.window_days, pool.width, own, got, MAX_LISTED, steps)
-            _nearest(amounts, at, t.window_days, pool.width, own, got, MAX_LISTED, steps)
+        if (legs := pool.transfers.get((x.currency, x.amount))) is not None:
+            _nearest(legs, at, window, pool.width, own, got, MAX_LISTED, steps)
+        for theirs in pool.spans:  # the pair's window: the wider of the line's and the candidate's (the ledger's: 0)
+            if (amounts := pool.amounts.get((x.currency, x.amount, theirs))) is not None:
+                wider = max(window, theirs)
+                by_amount += _count(amounts, at, wider, pool.width, own)
+                _nearest(amounts, at, wider, pool.width, own, got, MAX_LISTED, steps)
         for j, days in got.items():
             steps.tick()
             c = pool.cands[j]
             evidence, basis, rep = _evidence(x, plains, c, pool.plains[j], repeated, ledger=side == "ledger")
-            if not (c.amount == x.amount and days <= t.window_days):
+            if not (c.amount == x.amount and days <= max(window, pool.windows[j])):
                 extra += 1
             key = (_order(evidence), days, EVIDENCE.index(evidence), k, pool.codes[j], j)
             gathered.append((key, Seen(side, j, evidence, basis, rep, c.amount == x.amount, days, -1)))
@@ -549,12 +579,14 @@ def _evidence(
     same = c.amount == x.amount
     shared = plains & theirs
     if shared:
-        strong = any(element_kind(e) not in REFERENCE_KINDS for e in shared)
-        basis: IdBasis = ("legacy" if shared <= c.legacy else "key") if strong else "reference"
-        rep = shared <= repeated
-        if same and c.day == x.day and not rep:
-            return "identical", basis, False
-        return "same_id", basis, rep
+        kinds = {element_kind(e) for e in shared}
+        basis: IdBasis = ("legacy" if shared <= c.legacy else "key") if kinds - REFERENCE_KINDS else "reference"
+        if same and c.day == x.day:
+            if any(element_kind(e) in BANK_KINDS and e not in repeated for e in shared):
+                return "identical", basis, False
+            if "h" in kinds:
+                return "same_details", basis, shared <= repeated
+        return "same_id", basis, shared <= repeated
     if ledger and not c.elements and c.other_leg_keyed:
         return "transfer", None, False
     return "nearby", None, False
@@ -675,7 +707,7 @@ def _lists(pool: _Pool, x: Item, plains: frozenset[str], t: Thresholds) -> Itera
             yield got, 0
         if (got := pool.ids.get((x.currency, e))) is not None:
             yield got, WIDE_WINDOW_DAYS
-    if (got := pool.amounts.get((x.currency, x.amount))) is not None:
+    if (got := pool.amounts.get((x.currency, x.amount, 0))) is not None:
         yield got, t.window_days
 
 

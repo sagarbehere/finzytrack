@@ -9,8 +9,10 @@ none, the narration, and the ordinal) and, when it has candidates, `status.match
 candidates: [{against, target | draft_id, date, payee, amount, account, evidence, shared_id, id_repeated, same_amount,
 days_apart, payee_likeness}]}`: every ledger posting on the anchor account at the call's generation and every line of
 the import's other files of that account that shares an id with it within 30 days, or has its amount within
-`match_window_days`, with its evidence (`identical`: the same id the bank does not repeat, amount and date;
-`transfer`: the unkeyed leg of a transfer whose other leg is keyed; `same_id`; `nearby`). A line with a candidate needs
+`match_window_days` (the line's own file's; for two lines of two files the wider of theirs), with its evidence
+(`identical`: the same bank-given id the bank does not repeat, amount and date, "Bank IDs only (Rec.)"; `transfer`:
+the unkeyed leg of a transfer whose other leg is keyed; `same_details`: the same content key, amount and date;
+`same_id`; `nearby`). The files are numbered in the order they were added. A line with a candidate needs
 review; none is decided or left out, and no line points at one twin. A posting on another account, a legacy
 `content_hash` and a line with no candidate change nothing. A repeat answers its first answer; a fault or a stop in
 the matcher stages nothing; an import holds at most 64 MiB (owner, 2026-12-27: "Same 64 MiB cap (Rec.)").
@@ -534,13 +536,18 @@ def test_files_added_in_any_order_give_every_line_the_same_match(tmp_path: Path)
             names[out["source"]["source_id"]] = name
         assert session is not None
         seen.append(_everything(rig, session, names))
-    assert seen[1] == seen[0]
-    assert seen[2] == seen[0]
+    # the order the files were added breaks ties between equal candidates only (RT3-3): the same flags, counts and
+    # candidates
+    same = [
+        {who: v if v[0] is None else (v[0], sorted(v[1], key=repr), v[2]) for who, v in got.items()} for got in seen
+    ]
+    assert same[1] == same[0]
+    assert same[2] == same[0]
     got = seen[0]
-    # nothing is silently new: only the bakery line has no candidate; the two CSVs' kiosk lines are identical (the
-    # same text gives the same key), the OFX's is nearby
+    # nothing is silently new: only the bakery line has no candidate; the two CSVs' kiosk lines have the same details
+    # (the same text gives the same content key; "Bank IDs only (Rec.)": never identical), the OFX's is nearby
     assert [who for who, v in got.items() if v[0] is None] == [("bank_new.csv", 4)]
-    assert ("identical", ("bank_new.csv", 3), 0) in got[("bank_old.csv", 3)][1]
+    assert ("same_details", ("bank_new.csv", 3), 0) in got[("bank_old.csv", 3)][1]
     assert ("nearby", ("march.ofx", 2), 0) in got[("bank_old.csv", 3)][1]
     assert got[("march.ofx", 1)][1][0] == ("nearby", "hand-1", 0)
 
@@ -850,7 +857,7 @@ def test_no_candidate_leaves_a_line_out_or_decides_it(rig: SessionRig, tmp_path:
     } <= seen
 
 
-@pytest.mark.parametrize("evidence", ["identical", "transfer", "same_id", "nearby"])
+@pytest.mark.parametrize("evidence", ["identical", "transfer", "same_details", "same_id", "nearby"])
 def test_an_earlier_line_given_any_candidate_needs_review(evidence: str) -> None:
     # the restatus of an earlier file's line follows the same rule as a new line's draft: any candidate needs review
     from app.importing.matching import earlier_line, restatus
@@ -897,9 +904,12 @@ def _left_out(drafts: list[dict[str, Any]], order: dict[str, int]) -> set[str]:
 
 
 @pytest.mark.parametrize("second", [["10", "12", "14"], ["10", "11"], ["08", "10"]])
-def test_leaving_out_by_evidence_keeps_every_real_line_once(tmp_path: Path, second: list[str]) -> None:
-    # RT2-1 (the data-safety red team's probes 7 and 7b): two overlapping downloads of coffees a day or two apart.
-    # The bulk actions by evidence keep every real coffee exactly once; every copy is flagged
+def test_overlapping_csv_downloads_are_flagged_line_by_line_and_never_left_out(
+    tmp_path: Path, second: list[str]
+) -> None:
+    # RT2-1 (the data-safety red team's probes 7 and 7b) under "Bank IDs only (Rec.)": two overlapping CSV downloads
+    # (no bank id) of coffees a day or two apart. Every copy is flagged, a copy by "same_details"; no bulk action leaves
+    # a line out, so every real coffee is kept (the user leaves the copies out one by one)
     rig = SessionRig(tmp_path, [], ACCOUNTS, META)
     rig.rule("bank.yaml", CSV_RULE)
     first_days = ["08", "10", "12"] if len(second) == 3 else ["08", "10"]
@@ -910,9 +920,150 @@ def test_leaving_out_by_evidence_keeps_every_real_line_once(tmp_path: Path, seco
     sources = [a["source"]["source_id"], b["source"]["source_id"]]
     drafts = _all(rig, a["session_id"], sources)
     assert all(d["status"]["match"] is not None for d in drafts)  # each has a coffee in the other file nearby
+    assert _left_out(drafts, {s: k for k, s in enumerate(sources)}) == set()
+    copies = {d["date"] for d in drafts if d["status"]["match"]["strongest"] == "same_details"}
+    assert copies == {f"2026-03-{x}" for x in set(first_days) & set(second)}
+
+
+@pytest.mark.parametrize("second", [["10", "12", "14"], ["10", "11"], ["08", "10"]])
+def test_overlapping_ofx_downloads_keep_every_real_line_once(tmp_path: Path, second: list[str]) -> None:
+    # the same with the bank's ids: the bulk actions by evidence keep every real coffee exactly once
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    first_days = ["08", "10", "12"] if len(second) == 3 else ["08", "10"]
+
+    def dl(days: list[str]) -> bytes:
+        return ofx(*(trn("-3.50", "CAFE", f"202603{d}", f"C{d}") for d in days))
+
+    a = parse(rig, write(tmp_path, dl(first_days), "a.ofx"))
+    b = parse(rig, write(tmp_path, dl(second), "b.ofx"), session_id=a["session_id"])
+    sources = [a["source"]["source_id"], b["source"]["source_id"]]
+    drafts = _all(rig, a["session_id"], sources)
     out = _left_out(drafts, {s: k for k, s in enumerate(sources)})
     kept = sorted(d["date"] for d in drafts if d["draft_id"] not in out)
     assert kept == sorted(f"2026-03-{x}" for x in set(first_days) | set(second))
+
+
+# --- fix round 6 (owner, 2026-12-27: "Bank IDs only (Rec.)"; RT3-1, RT3-2, RT3-3, V4-1, V4-2) -------------------------
+
+# a card cycle cut by posting date with lines shown by purchase date: metro ride A (purchased 03-10, posted 03-10) in
+# the first statement, ride B (purchased 03-10, posted 03-11) in the next: two rides, the same date, amount and payee
+CYCLE_1 = "Date,Description,Amount\n05/03/2026,GROCER,-40.00\n10/03/2026,METRO,-2.90\n"
+CYCLE_2 = "Date,Description,Amount\n10/03/2026,METRO,-2.90\n12/03/2026,BAKERY,-6.00\n"
+
+
+def test_two_look_alike_purchases_split_across_two_statements_are_both_kept(tmp_path: Path) -> None:
+    # RT3-1 (the red team's test): each file keys its ride at ordinal 0, so both carry one content key; before fix
+    # round 6 they were "identical" and "Leave out all already in this import" dropped ride B
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    rig.rule("bank.yaml", CSV_RULE)
+    a = parse(rig, write(tmp_path, CYCLE_1, "bank_cycle1.csv"))
+    b = parse(rig, write(tmp_path, CYCLE_2, "bank_cycle2.csv"), session_id=a["session_id"])
+    sources = [a["source"]["source_id"], b["source"]["source_id"]]
+    drafts = _all(rig, a["session_id"], sources)
+    rides = [d for d in drafts if d["date"] == "2026-03-10"]
+    assert rides[0]["keys"] == rides[1]["keys"]
+    assert [d["status"]["match"]["strongest"] for d in rides] == ["same_details", "same_details"]
+    assert all(d["status"]["needs"] == ["category", "review"] for d in rides)
+    out = _left_out(drafts, {s: k for k, s in enumerate(sources)})
+    assert [d for d in rides if d["draft_id"] not in out] == rides
+
+
+def test_a_look_alike_of_a_saved_line_is_never_already_in_your_ledger(tmp_path: Path) -> None:
+    # RT3-1 against the ledger (the red team's test): ride A was saved from the first statement with its content key;
+    # the next statement's ride B carries the same key
+    key = h_element(date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", 0)
+    ledger = [
+        T("2026-03-01", "Opening", "", (P(CHK, "1000.00"), P("Equity:Opening", "-1000.00"))),
+        T(
+            "2026-03-10",
+            "METRO",
+            "",
+            (P(CHK, "-2.90", meta={"import-key": key}), P("Expenses:Car", "2.90")),
+            id="ride-A",
+        ),
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    rig.rule("bank.yaml", CSV_RULE)
+    b = parse(rig, write(tmp_path, CYCLE_2, "bank_cycle2.csv"))
+    drafts = _all(rig, b["session_id"], [b["source"]["source_id"]])
+    assert drafts[0]["keys"] == [key]
+    assert top(drafts[0]) == ("same_details", "ride-A", 0)
+    assert _left_out(drafts, {b["source"]["source_id"]: 0}) == set()
+
+
+OTHER_RULE = (
+    RULE.format(text="payee", more="match_window_days: 0")
+    .replace("bank_*.csv", "other_*.csv")
+    .replace("Test Bank", "Other Bank")
+)
+
+
+def test_a_later_files_window_never_relists_an_earlier_line(tmp_path: Path) -> None:
+    # RT3-2 (the red team's test): file A (window 3) has a line 2 days from the hand-typed Honda posting; file B's rule
+    # says 0. A's line keeps its candidate: each line is read with its own file's window
+    rig = SessionRig(tmp_path, LEDGER, ACCOUNTS, META)
+    rig.rule("bank.yaml", CSV_RULE)
+    rig.rule("other.yaml", OTHER_RULE)
+    a = parse(rig, write(tmp_path, "Date,Description,Amount\n07/03/2026,HONDA FIN,-389.00\n", "bank_a.csv"))
+    before = a["drafts_page"]["items"][0]["status"]
+    assert before["match"]["candidates"][0]["days_apart"] == 2
+    parse(
+        rig,
+        write(tmp_path, "Date,Description,Amount\n20/03/2026,SHOP,-1.00\n", "other_b.csv"),
+        session_id=a["session_id"],
+    )
+    assert _all(rig, a["session_id"], [a["source"]["source_id"]])[0]["status"] == before
+
+
+def test_an_earlier_files_own_window_is_kept_when_a_later_file_is_read(tmp_path: Path) -> None:
+    # RT3-2: file A's rule says window 0, its line 2 days from the hand-typed Honda posting: no candidate; a later
+    # file of the default window (3) leaves it so (the window A was read with is held in its source)
+    rig = SessionRig(tmp_path, LEDGER, ACCOUNTS, META)
+    rig.rule("bank.yaml", CSV_RULE)
+    rig.rule("other.yaml", OTHER_RULE)
+    a = parse(rig, write(tmp_path, "Date,Description,Amount\n07/03/2026,HONDA FIN,-389.00\n", "other_a.csv"))
+    assert a["drafts_page"]["items"][0]["status"]["match"] is None
+    parse(
+        rig,
+        write(tmp_path, "Date,Description,Amount\n20/03/2026,SHOP,-1.00\n", "bank_b.csv"),
+        session_id=a["session_id"],
+    )
+    assert _all(rig, a["session_id"], [a["source"]["source_id"]])[0]["status"]["match"] is None
+
+
+@pytest.mark.parametrize("order", ["window_3_first", "window_0_first"])
+def test_two_files_with_other_windows_list_each_other_whatever_the_order(tmp_path: Path, order: str) -> None:
+    # RT3-2 (the red team's test): the same coffee, in a file of window 3 and, dated two days later, in a file of
+    # window 0: the pair takes the wider window, so each line lists the other, in either order
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    rig.rule("bank.yaml", CSV_RULE)
+    rig.rule("other.yaml", OTHER_RULE)
+    fa = write(tmp_path, "Date,Description,Amount\n07/03/2026,CAFE,-4.40\n", "bank_a.csv")
+    fb = write(tmp_path, "Date,Description,Amount\n09/03/2026,CAFE,-4.40\n", "other_b.csv")
+    first_, second_ = (fa, fb) if order == "window_3_first" else (fb, fa)
+    x = parse(rig, first_)
+    y = parse(rig, second_, session_id=x["session_id"])
+    drafts = _all(rig, x["session_id"], [x["source"]["source_id"], y["source"]["source_id"]])
+    assert [top(d)[0::2] for d in drafts] == [("nearby", 2), ("nearby", 2)]
+    assert all(d["status"]["needs"] == ["category", "review"] for d in drafts)
+
+
+def test_more_downloads_than_the_bound_keep_one_copy(tmp_path: Path) -> None:
+    # RT3-3 and V4-1 at parse: seven downloads each hold coffee X (FITID X) and a line of their own; the files added
+    # in an order their content would rank otherwise. "Leave out all already in this import" keeps the first file's
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    session: str | None = None
+    sources: list[str] = []
+    for k in (2, 6, 5, 0, 3, 1, 4):  # file 2 is the one its content ranked last (`signature`, before fix round 6)
+        data = ofx(trn("-3.50", "CAFE", "20260310", "X"), trn(f"-{20 + k}.00", "SHOP", f"2026030{1 + k}", f"S{k}"))
+        out = parse(rig, write(tmp_path, data, f"dl{k}.ofx"), **({} if session is None else {"session_id": session}))
+        session = out["session_id"]
+        sources.append(out["source"]["source_id"])
+    assert session is not None
+    drafts = _all(rig, session, sources)
+    out_ = _left_out(drafts, {s: k for k, s in enumerate(sources)})
+    kept = [d["source_id"] for d in drafts if d["keys"] == ["v1:ofx:X"] and d["draft_id"] not in out_]
+    assert kept == [sources[0]]
 
 
 def test_a_bank_that_reuses_ids_keeps_both_purchases(tmp_path: Path) -> None:
