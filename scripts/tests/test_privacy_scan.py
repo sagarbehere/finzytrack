@@ -605,5 +605,58 @@ class SecretEntropy(unittest.TestCase):
         self.assertLess(seen[0].index("--no-verify"), seen[0].index("--"))
 
 
+class RunLinks(unittest.TestCase):
+    """BL-1023 (R-44; owner, 2026-12-18, OQ-6 B (3)): the digits of a GitHub Actions run link's path, and the run ID
+    right after `gh run view`, are not account numbers; every other number on the line still is."""
+
+    RUN, JOB = j("1234", "5678", "901"), j("2345", "6789", "012")
+    ACCOUNT = j("9876", "5432", "101")
+
+    def test_run_links_and_gh_run_view_pass(self) -> None:
+        url = f"https://github.com/acme/finzy-track.app/actions/runs/{self.RUN}"
+        for text in (url, f"{url}/job/{self.JOB}", f"{url}/job/{self.JOB}?pr=4", f"{url}/attempts/2",
+                     f"see <{url}>.", f"CI red: {url} (bank import job)",
+                     f"github.com/acme/bankapp/actions/runs/{self.RUN}", f"{url}/{self.JOB}",
+                     f"{url}/artifacts/{self.JOB}", f"{url}/job/{self.JOB}#step:4:12",
+                     f"gh run view {self.RUN}", f"`gh run view --log-failed {self.RUN}`", f"gh run view -v {self.RUN}",
+                     f"gh run view --job {self.JOB} on the bank job"):
+            with self.subTest(text):
+                self.assertEqual(rules(text), [])
+
+    def test_other_numbers_on_the_line_are_still_account_numbers(self) -> None:  # must-not-pass
+        url = f"https://github.com/acme/repo/actions/runs/{self.RUN}"
+        for text in (f"{url} account {self.ACCOUNT}", f"{url} {self.ACCOUNT}", f"{self.ACCOUNT} {url}",
+                     f"gh run view {self.RUN} {self.ACCOUNT}", f"gh run view {self.RUN}; acct {self.ACCOUNT}",
+                     f"{url}/job/{self.JOB} and a/c no {j('7392', '0481')}"):
+            with self.subTest(text):
+                self.assertEqual(rules(text), ["account-number"])
+
+    def test_near_shapes_are_still_account_numbers(self) -> None:  # must-not-pass: only the exact shapes
+        for text in (f"https://example.com/acme/repo/actions/runs/{self.ACCOUNT}",
+                     f"https://github.com.evil.example/acme/repo/actions/runs/{self.ACCOUNT}",
+                     f"https://notgithub.com/acme/repo/actions/runs/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/runs/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/x/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}x/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}?acct={self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}/job/{self.ACCOUNT}-{self.ACCOUNT}",
+                     f"https://github.com/acme/{self.ACCOUNT}/actions/runs/{self.RUN}",
+                     f"https://github.com/{self.ACCOUNT}/repo/actions/runs/{self.RUN}",
+                     f"https://github.com/acme/repo/blob/main/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN} /{self.ACCOUNT}",
+                     f"gh run list {self.ACCOUNT}", f"gh run viewer {self.ACCOUNT}", f"gh run view x {self.ACCOUNT}",
+                     f"gh run view --repo acme/repo {self.ACCOUNT}", f"agh run view {self.ACCOUNT}"):
+            with self.subTest(text):
+                # each account number found, and nothing else (the run ID of a real link stays excused)
+                found = [f.sample for f in ps.scan_text("x.md", text, []) if f.rule == "account-number"]
+                self.assertEqual(found, [ps.redact(self.ACCOUNT)] * text.count(self.ACCOUNT))
+
+    def test_a_card_number_in_a_run_link_is_still_a_card(self) -> None:  # must-not-pass: only account-number
+        card = j("4539", "1488", "0343", "6467")
+        self.assertIn("card-number", rules(f"https://github.com/acme/repo/actions/runs/{card}"))
+        self.assertIn("card-number", rules(f"gh run view {card}"))
+
+
 if __name__ == "__main__":
     unittest.main()

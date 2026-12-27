@@ -33,6 +33,9 @@ fi
 head_at_start="$(git rev-parse HEAD)"
 # The repository's git config now; the last step fails when it changed during the checks (S0229).
 config_at_start="$(python3 scripts/check_push.py --config-digest)"
+# BL-1023: the key of what the whole-tree privacy and staged-file pass reads besides the tree (the scanners, their
+# lists, the owner's denylist), read before any check; the last step records it after that pass passed.
+if ! scan_key="$(python3 scripts/check_push.py --scan-key)"; then scan_key="none"; fi
 # S0105 (BL-0078): each test runner writes a JUnit report here; after the last runner, check_invariants.py --ran proves
 # that every test file an enforced invariant names ran at least one test and skipped none.
 reports="$(mktemp -d)"
@@ -62,9 +65,17 @@ while IFS= read -r range; do
   # deleted since the remote's version must cite an ADR or the owner's words on its row in the same push.
   run "deferred backlog items (pushed commits $range)" --size-dependent python3 scripts/check_deferrals.py --range "$range"
 done <<< "$ranges"
-# A backstop over the whole pushed tree (S0031 verifier F5): the staged-file guard on every tracked file.
-run "staged-file guard (all tracked files)" bash -c "set -o pipefail; git ls-files -z | xargs -0 python3 scripts/check_staged.py --paths"
-run "privacy scan (all tracked files)" python3 scripts/privacy_scan.py --all --quiet
+# S0141 (BL-0308), S0172 (BL-0317): the gate's mode, read here (see below for what it decides).
+if ! mode="$(printf '%s\n' "$refs" | python3 scripts/check_push.py --mode)"; then mode="full"; fi
+# A backstop over the whole pushed tree (S0031 verifier F5): the staged-file guard and the privacy scan on every tracked
+# file. BL-1023 (owner, 2026-12-18, OQ-6 B (1)): in every full push, and in a mid-slice or docs push only when the
+# scanners or their lists changed since this clone's last passing pass (check_push.py --whole-tree); the range scans
+# above read everything a push adds on every push. Anything but exactly `skip` from a step that passed runs it.
+if ! whole_tree="$(python3 scripts/check_push.py --whole-tree "$mode" "$scan_key")"; then whole_tree="run"; fi
+if [[ "$whole_tree" != "skip" ]]; then
+  run "staged-file guard (all tracked files)" bash -c "set -o pipefail; git ls-files -z | xargs -0 python3 scripts/check_staged.py --paths"
+  run "privacy scan (all tracked files)" python3 scripts/privacy_scan.py --all --quiet
+fi
 run "invariants" python3 scripts/check_invariants.py
 uv_bin="$(command -v uv || echo "$HOME/.local/bin/uv")"
 # S0140 (BL-0292): every workflow file parses as GitHub reads it (one YAML 1.2 document, a workflow at its top);
@@ -76,17 +87,17 @@ run "workflow files parse" "$uv_bin" run --project scripts/oracle --locked pytho
 upstream="$(git rev-parse --verify --quiet '@{u}' || echo none)"
 run "cargo 14-day rule (new entries verified)" --size-dependent python3 scripts/check_cargo_age.py --verify-since "$upstream"
 
-# S0141 (BL-0308): the checks above run on every push. The ones below run unless the pushed HEAD commit's trailer
-# block holds exactly `Gate: mid-slice` (check_push.py --mode; a push that does not land a slice). They read the whole
-# tree, so the next unmarked push, on a tree that holds this commit, runs them. The range checks (deferrals, Cargo)
+# S0141 (BL-0308): the checks above run on every push (the whole-tree pass as decided above). The ones below run
+# unless the pushed HEAD commit's trailer block holds exactly `Gate: mid-slice` (check_push.py --mode; a push that does
+# not land a slice). They read the whole tree, so the next unmarked push, on a tree that holds this commit, runs them. The range checks (deferrals, Cargo)
 # stay above: their range starts at the remote's tip, which this push moves. Anything but exactly `mid-slice` from a
 # step that passed, including a failing step, runs everything.
 # S0172 (BL-0317; owner, 2026-11-28, IMP-0081): `docs` when every path changed since this clone's green record (the
 # last commit that passed a full or docs gate here, written by the last step below) is a document no package check
 # reads: under design/ but not one a package test reads (check_push.PACKAGE_READS, from the S0172 journal's
 # inventory), or one of the closed list of root documents (check_push.ROOT_DOCS). Then the doc checks run and the
-# package checks do not. Anything but exactly `docs` runs the package checks.
-if ! mode="$(printf '%s\n' "$refs" | python3 scripts/check_push.py --mode)"; then mode="full"; fi
+# package checks do not. Anything but exactly `docs` runs the package checks. The mode is read above, before the
+# whole-tree pass.
 # S1005 (IMP-0132): the frontend's types run in the mid-slice mode too, since a backend change reaches them through the
 # generated API files (S1500's landing escape, the second of IMP-0053's class). About 5 s and one process, not a heavy
 # run, so outside the slot; the docs mode runs no package check.
@@ -173,9 +184,10 @@ fi
 # Last (S0031 verifier F3): HEAD and the tree are still what the checks started on; a process that changed the
 # tree during the checks changed what they tested, and the repository's git config is what it was (S0229). With the
 # tree unchanged, a full or docs run whose every check passed records HEAD as this clone's green commit (S0172;
-# check_push.py --record).
+# check_push.py --record), and a run whose two whole-tree checks passed records HEAD and the scanner key (BL-1023;
+# check_push.py --scan-key).
 # Information only (it never fails): this push's check times against their usual times, and the total (S0034).
 run "check times" python3 scripts/gate_timer.py report pre-push
-run "tree unchanged during the checks" python3 scripts/check_push.py --still "$head_at_start" --record "$mode" --config "$config_at_start"
+run "tree unchanged during the checks" python3 scripts/check_push.py --still "$head_at_start" --record "$mode" --config "$config_at_start" --scan-key "$scan_key"
 rm -rf "$reports"
 exit "$fail"

@@ -14,7 +14,8 @@ Usage:
 Rules (design/process/PROCESS.md, "Privacy gate"):
   card-number   13-19 digits (spaces/dashes allowed) that pass the Luhn check
   account-number a standalone run of 11-18 digits, or 9-10 digits on a line with an account word, or 6-10 digits
-                right after one (`Acct #: ...`, `A/C No. ...`; S0033)
+                right after one (`Acct #: ...`, `A/C No. ...`; S0033); not the digits of a GitHub Actions run
+                link's path or the run ID after `gh run view` (BL-1023)
   upi-handle    a UPI address `<name>@<handle>` with a known UPI handle (`@okaxis`, `@ybl`, ...), not an email (S0033)
   statement-excerpt three or more statement lines (date, text, amount in columns) within six lines, in Markdown and
                 text files and commit and tag messages (S0033); Beancount's own shapes (an ISO-dated line with an
@@ -112,6 +113,15 @@ UPI_PLACEHOLDERS = {"name", "user", "username", "yourname", "example", "test", "
 # or digit group may not (`account 1234567.89` is an amount; S0033 verifier F3).
 ACCOUNT_NEAR = re.compile(r"(?i)(?<![a-z0-9])(?:a/c|acct|acc|account|ac(?=\s*no\b))\b\.?"
                           r"(?:\s*(?:no|num(?:ber)?)\b\.?)?\s*(?:[#:\-]\s*)*(\d{2,10}(?:[ \-]\d{2,8}){0,3})(?!\d|[.,]\d|[a-z])")
+# BL-1023 (R-44; owner, 2026-12-18, OQ-6 B (3)): the digits of a GitHub run link are not an account number. Exactly
+# these are excused from the account-number rule: each all-digit path segment after `/actions/runs/` of a
+# `github.com/<owner>/<repo>/actions/runs/<id>` link (the run, a job, an attempt, an artifact), and the first number
+# after `gh run view` and its flag words. The card rule, the link's query and every other number on the line are read
+# as before.
+RUN_LINK = re.compile(r"(?<![\w.-])github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/actions/runs(?=/\d+(?![\w.-]))"
+                      r"(?P<path>(?:/[\w.-]+)+)")
+RUN_LINK_DIGITS = re.compile(r"(?<=/)\d+(?=/|$)")
+GH_RUN_VIEW = re.compile(r"(?<![\w-])gh run view(?:[ \t]+-{1,2}[a-z][a-z-]*)*[ \t]+(\d+)(?!\w)")
 DATE_SHAPED = re.compile(r"\d{4}[ \-]\d{1,2}[ \-]\d{1,2}|\d{1,2}[ \-]\d{1,2}[ \-]\d{4}")
 # S0033 (A05): a statement excerpt in prose: three or more lines within six that each read date, text, amount, with
 # column gaps (two spaces, a tab, `|`, `,` or `;`) between them, in Markdown and text files and in commit and tag
@@ -219,9 +229,13 @@ def iban_ok(raw: str) -> bool:
     return int(num) % 97 == 1
 
 
+def denylist_path() -> Path:
+    """Where the owner's denylist is read from (also keyed by `check_push.py --scan-key`, BL-1023)."""
+    return Path(os.environ.get("FT_PRIVACY_DENYLIST") or str(Path.home() / ".config/finzytrack/privacy-denylist.txt"))
+
+
 def load_denylist() -> list[str]:
-    path = os.environ.get("FT_PRIVACY_DENYLIST") or str(Path.home() / ".config/finzytrack/privacy-denylist.txt")
-    p = Path(path)
+    p = denylist_path()
     if not p.is_file():
         return []
     items = []
@@ -262,9 +276,12 @@ def scan_text(path: str, text: str, denylist: list[str]) -> list[Finding]:
                 add("card-number", digits)
                 card_spans.append(m.span())
         account_spans: list[tuple[int, int]] = []
+        run_ids = {(m.start("path") + d.start(), m.start("path") + d.end()) for m in RUN_LINK.finditer(line)
+                   for d in RUN_LINK_DIGITS.finditer(m.group("path"))}
+        run_ids |= {m.span(1) for m in GH_RUN_VIEW.finditer(line)}
         for m in DIGIT_RUN.finditer(line):
             digits = m.group(0)
-            if digits in ALLOWED_NUMBERS or any(a <= m.start() < b for a, b in card_spans):
+            if digits in ALLOWED_NUMBERS or any(a <= m.start() < b for a, b in card_spans) or m.span() in run_ids:
                 continue
             if len(set(digits)) <= 2:  # 000000000000, 111111111 and the like are placeholders
                 continue

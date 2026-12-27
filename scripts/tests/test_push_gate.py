@@ -986,6 +986,238 @@ class GreenRecord(Scratch):
         self.assertEqual(self.recorded(), "1" * 40 + "\n")
 
 
+SCANNED = "scanned-tree"
+WHOLE_TREE = ["staged-file guard (all tracked files)", "privacy scan (all tracked files)"]
+
+
+class ScannerKeyed(Scratch):
+    """A scratch clone with the scanners' files committed and the owner's denylist in the scratch folder."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        self.cp = check_push
+        for path in check_push.SCANNER_FILES:
+            self.write(path, f"{path}\n")
+        self.denylist = Path(self.tmp.name) / "denylist.txt"
+        self.denylist.write_text("# none\n")
+        self.env["FT_PRIVACY_DENYLIST"] = str(self.denylist)
+        self.base = self.commit("S9: lands")
+        self.state = self.clone / ".git" / "finzytrack"
+        self.state.mkdir(parents=True, exist_ok=True)
+
+    def key(self) -> str:
+        r = subprocess.run([sys.executable, str(SCRIPTS / "check_push.py"), "--scan-key"], cwd=self.clone,
+                           env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"^[0-9a-f]{64}\n$")
+        return r.stdout.strip()
+
+    def record(self, sha: str, key: str) -> None:
+        (self.state / SCANNED).write_text(f"{sha} {key}\n")
+
+    def whole_tree(self, mode: str, key: str) -> str:
+        r = subprocess.run([sys.executable, str(SCRIPTS / "check_push.py"), "--whole-tree", mode, key],
+                           cwd=self.clone, env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+
+class WholeTreePass(ScannerKeyed):
+    """`check_push.py --whole-tree MODE KEY` (BL-1023; owner, 2026-12-18, OQ-6 B (1)): `skip` only in the mid-slice
+    and docs modes, with this clone's record of a passing whole-tree pass at HEAD or below and the same scanner key;
+    `run` for everything else."""
+
+    def test_a_light_mode_with_a_matching_record_skips(self) -> None:
+        key = self.key()
+        self.record(self.base, key)
+        self.write("work.txt", "more\n")
+        self.commit("S9: work")
+        for mode in ("mid-slice", "docs"):
+            with self.subTest(mode):
+                self.assertEqual(self.whole_tree(mode, key), "skip\n")
+        self.record(self.head(), key)  # the record at HEAD itself
+        self.assertEqual(self.whole_tree("mid-slice", key), "skip\n")
+
+    def test_the_full_mode_always_runs(self) -> None:  # must-not-pass
+        key = self.key()
+        self.record(self.base, key)
+        self.assertEqual(self.whole_tree("full", key), "run\n")
+
+    def test_anything_unclear_runs(self) -> None:  # must-not-pass: fails closed
+        key = self.key()
+        self.git("checkout", "-q", "-b", "other")
+        self.write("other.txt", "o\n")
+        elsewhere = self.commit("S9: elsewhere")
+        self.git("checkout", "-q", "next")
+        cases = {
+            "no record": None,
+            "a record of another key": f"{self.base} {'0' * 64}\n",
+            "a record not below HEAD": f"{elsewhere} {key}\n",
+            "a record naming no commit here": f"{'1' * 40} {key}\n",
+            "a record without its newline": f"{self.base} {key}",
+            "a record with a short key": f"{self.base} {key[:63]}\n",
+            "a record with two lines": f"{self.base} {key}\n{self.base} {key}\n",
+            "a record in upper case": f"{self.base} {key.upper()}\n",
+            "an empty record": "",
+        }
+        for label, text in cases.items():
+            with self.subTest(label):
+                (self.state / SCANNED).unlink(missing_ok=True)
+                if text is not None:
+                    (self.state / SCANNED).write_text(text)
+                self.assertEqual(self.whole_tree("mid-slice", key), "run\n")
+        self.record(self.base, key)
+        for label, mode, given in (("a near mode", "mid-slice ", key), ("an unknown mode", "light", key),
+                                   ("an empty mode", "", key), ("the hook's fallback key", "mid-slice", "none"),
+                                   ("another key given", "mid-slice", "f" * 64), ("a key in upper case", "docs",
+                                                                                   key.upper())):
+            with self.subTest(label):
+                self.assertEqual(self.whole_tree(mode, given), "run\n")
+        r = subprocess.run([sys.executable, str(SCRIPTS / "check_push.py"), "--whole-tree", "mid-slice"],
+                           cwd=self.clone, env=self.env, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, "run\n"))  # a missing argument: the pass runs
+
+    def test_a_failing_decision_runs(self) -> None:  # must-not-pass: an error inside the decision runs the pass
+        import contextlib
+        import io
+
+        key = self.key()
+        self.record(self.base, key)
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.object(self.cp, "whole_tree", side_effect=RuntimeError("x")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(self.cp.print_whole_tree(["mid-slice", key]), 0)
+        self.assertEqual(out.getvalue(), "run\n")
+        self.assertIn("could not be read", err.getvalue())
+
+    def test_each_scanner_and_list_changes_the_key(self) -> None:  # must-not-pass: a change runs the pass
+        seen = {self.key()}
+        for path in self.cp.SCANNER_FILES:
+            with self.subTest(path):
+                self.write(path, f"{path} changed\n")
+                self.commit(f"S9: {path}")
+                seen.add(self.key())
+                self.assertEqual(len(seen), 1 + self.cp.SCANNER_FILES.index(path) + 1)
+        other = Path(self.tmp.name) / "other.txt"
+        other.write_text("ACME\n")
+        for label, change in (("the denylist changed", lambda: self.denylist.write_text("# none\nACME\n")),
+                              ("the denylist removed", self.denylist.unlink),
+                              ("the variable names another file", lambda: self.env.update(
+                                  FT_PRIVACY_DENYLIST=str(other)))):
+            with self.subTest(label):
+                before = self.key()
+                change()
+                self.assertNotEqual(self.key(), before)
+
+    def test_the_default_denylist_path_is_read(self) -> None:  # the scanner's own path when the variable is unset
+        home = Path(self.tmp.name) / "home"
+        (home / ".config/finzytrack").mkdir(parents=True)
+        self.env.pop("FT_PRIVACY_DENYLIST")
+        self.env["HOME"] = str(home)
+        before = self.key()
+        (home / ".config/finzytrack/privacy-denylist.txt").write_text("ACME\n")
+        self.assertNotEqual(self.key(), before)
+
+    def test_a_missing_scanner_file_is_a_distinct_key(self) -> None:
+        before = self.key()
+        self.git("rm", "-q", "corpora/MANIFEST.tsv")
+        self.git("commit", "-q", "-m", "S9: gone")
+        self.assertNotEqual(self.key(), before)
+
+    def test_documents_and_code_elsewhere_keep_the_key(self) -> None:  # the narrowing itself
+        before = self.key()
+        for path in ("design/notes.md", "backend/src/app.py", "scripts/tests/test_privacy_scan.py", "corpora/x.csv"):
+            self.write(path, "x\n")
+        self.commit("S9: elsewhere")
+        self.assertEqual(self.key(), before)
+
+    def test_the_scanner_files_are_the_scanners_and_their_lists(self) -> None:  # the population, by behaviour
+        """Every repository file the two whole-tree checks read besides the tree itself: the scanners, every module
+        they import from scripts/, the detect-secrets environment's definition, and the MANIFEST; the denylist is
+        read from outside the repository and keyed separately."""
+        imported = set()
+        for scanner in ("privacy_scan.py", "check_staged.py"):
+            text = (SCRIPTS / scanner).read_text()
+            imported |= {f"scripts/{m}.py" for m in re.findall(r"^import (\w+)$", text, re.M)
+                         if (SCRIPTS / f"{m}.py").exists()}
+            imported |= {f"scripts/{m}.py" for m in re.findall(r"^from (\w+) import", text, re.M)
+                         if (SCRIPTS / f"{m}.py").exists()}
+        expected = {"scripts/privacy_scan.py", "scripts/check_staged.py", *imported,
+                    "scripts/secrets-scan/pyproject.toml", "scripts/secrets-scan/uv.lock", "corpora/MANIFEST.tsv"}
+        self.assertEqual(set(self.cp.SCANNER_FILES), expected)
+        self.assertEqual(sorted(p.name for p in (SCRIPTS / "secrets-scan").iterdir() if p.is_file()
+                                and not p.name.startswith(".")), ["pyproject.toml", "uv.lock"])
+
+
+class ScannedRecord(ScannerKeyed):
+    """`check_push.py --still HEAD --scan-key KEY`: the record of a passing whole-tree pass is written only when this
+    run's log holds both whole-tree checks, passed, and the tree did not change."""
+
+    def log(self, checks: list[tuple[str, str]], run: str = "r1") -> None:
+        import json
+        import time
+
+        (self.state / "last-run-pre-push.json").write_text(json.dumps(
+            {"run": run, "at": time.time(), "checks": [{"label": label, "status": status, "seconds": 1.0,
+                                                         "usual": None, "size_dependent": False}
+                                                        for label, status in checks]}))
+
+    def still(self, *extra: str, run: str = "r1") -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, str(SCRIPTS / "check_push.py"), "--still", self.base, *extra],
+                              cwd=self.clone, env={**self.env, "FT_GATE_RUN": run}, capture_output=True, text=True)
+
+    def recorded(self) -> str | None:
+        p = self.state / SCANNED
+        return p.read_text() if p.exists() else None
+
+    def test_both_whole_tree_checks_passed_records_head_and_key(self) -> None:
+        key = self.key()
+        for extra in ((), ("--record", "mid-slice"), ("--record", "full")):
+            with self.subTest(extra):
+                (self.state / SCANNED).unlink(missing_ok=True)
+                self.log([("invariants", "failed"), *((label, "passed") for label in WHOLE_TREE)])
+                r = self.still(*extra, "--scan-key", key)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.recorded(), f"{self.base} {key}\n")
+
+    def test_no_record_unless_both_passed_in_this_run(self) -> None:  # must-not-pass
+        key = self.key()
+        passed = [(label, "passed") for label in WHOLE_TREE]
+        cases = {
+            "the privacy scan failed": ([(WHOLE_TREE[0], "passed"), (WHOLE_TREE[1], "failed")], key, "r1"),
+            "the staged-file guard hung": ([(WHOLE_TREE[0], "hung"), (WHOLE_TREE[1], "passed")], key, "r1"),
+            "the privacy scan did not run": ([(WHOLE_TREE[0], "passed")], key, "r1"),
+            "neither ran": ([("invariants", "passed")], key, "r1"),
+            "the scan passed, then failed again": ([*passed, (WHOLE_TREE[1], "failed")], key, "r1"),
+            "the log of another run": (passed, key, "r2"),
+            "the hook's fallback key": (passed, "none", "r1"),
+            "a malformed key": (passed, key[:63], "r1"),
+        }
+        for label, (checks, given, run) in cases.items():
+            with self.subTest(label):
+                (self.state / SCANNED).write_text("old\n")
+                self.log(checks, run="r1")
+                r = self.still("--scan-key", given, run=run)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.recorded(), "old\n")
+
+    def test_a_tree_or_head_that_changed_writes_no_record(self) -> None:  # must-not-pass
+        key = self.key()
+        self.log([(label, "passed") for label in WHOLE_TREE])
+        self.write("README.md", "changed\n")
+        self.assertEqual(self.still("--scan-key", key).returncode, 1)
+        self.assertIsNone(self.recorded())
+        self.commit("S9: moved")
+        self.assertEqual(self.still("--scan-key", key).returncode, 1)
+        self.assertIsNone(self.recorded())
+
+    def test_a_misspelt_option_is_refused(self) -> None:
+        self.assertEqual(self.still("--scan-keys", self.key()).returncode, 1)
+
+
 _SEGMENT = re.compile(r"(?:^|[/\\])design(?=[/\\]|$)")  # `design` as a whole path segment
 # read on the code's tokens joined without spaces (`REPO.rglob(`, `parents[3].rglob(`, `os.walk(`)
 _PY_WALK = re.compile(r"(?:REPO|ROOT|REPO_ROOT|repo_root|parents\[\d+\])\)?\.(?:rglob|glob|iterdir|walk)\(|os\.walk\(")
@@ -1220,6 +1452,8 @@ class HookModes(Scratch):
         self.write("scripts/gate_timer.py", STUB_TIMER)
         self.write("scripts/heavy_gate.py", (SCRIPTS / "heavy_gate.py").read_bytes())  # S1000: the real gate, below
         self.write("scripts/machine_clock.py", (SCRIPTS / "machine_clock.py").read_bytes())  # S1033: its clock
+        for name in ("privacy_scan.py", "git_range.py"):  # BL-1023: the scanner key reads the denylist's path there
+            self.write(f"scripts/{name}", (SCRIPTS / name).read_bytes())
         for gate in ("backend/pyproject.toml", "engine/pyproject.toml", "shell/src-tauri/Cargo.toml",
                      "frontend/package.json"):  # every package section of the hook is entered
             self.write(gate, "\n")
@@ -1237,7 +1471,7 @@ class HookModes(Scratch):
         self.hook_env = {**self.env, "FT_TEST_GATE_LOG": str(self.log), "PATH": f"{shim}:{self.env['PATH']}",
                          "FT_HEAVY_GATE_DIR": str(Path(self.tmp.name) / "heavy-gate"),
                          "FT_HEAVY_GATE_READINGS": str(readings), "FT_HEAVY_GATE_INTERVAL_S": "0",
-                         "FT_HEAVY_GATE_SPACING_S": "0"}
+                         "FT_HEAVY_GATE_SPACING_S": "0", "FT_PRIVACY_DENYLIST": str(Path(self.tmp.name) / "deny.txt")}
         self.all_checks = hook_labels(hook.decode("ascii"))
         # every check of a branch push (a pushed tag's message scan runs only when a tag is pushed)
         self.everything = [x for x in self.all_checks if x != "privacy scan (pushed tag message <range>)"]
@@ -1292,7 +1526,11 @@ class HookModes(Scratch):
             return [x for x in labels if x not in NOT_REQUIRED and "<range>" not in x]
 
         self.assertEqual(sorted(check_push.RECORD_NEEDS["full"]), sorted(required(self.everything)))
-        self.assertEqual(sorted(check_push.RECORD_NEEDS["docs"]), sorted(required(DOCS_CHECKS)))
+        # BL-1023: a docs push runs the whole-tree pass only after a scanner change, so its record does not need it
+        self.assertEqual(sorted(check_push.RECORD_NEEDS["docs"]),
+                         sorted(x for x in required(DOCS_CHECKS) if x not in WHOLE_TREE))
+        self.assertEqual(set(check_push.WHOLE_TREE_CHECKS), set(WHOLE_TREE))
+        self.assertLessEqual(set(WHOLE_TREE), set(check_push.RECORD_NEEDS["full"]))
         self.assertEqual(set(check_push.RECORD_NEEDS), {"full", "docs"})
 
     def test_a_marked_push_runs_exactly_the_mid_slice_checks(self) -> None:
@@ -1344,6 +1582,83 @@ class HookModes(Scratch):
                 code, labels, err = self.run_hook(self.push_line(local_sha=self.git("rev-parse", "HEAD~1").strip()))
                 self.assertEqual((code, labels), (1, []), err)
 
+    def light_record(self) -> None:
+        """This clone's record of a passing whole-tree pass at HEAD, with the scanner key as the hook computes it."""
+        r = subprocess.run(["python3", "scripts/check_push.py", "--scan-key"], cwd=self.clone, env=self.hook_env,
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        state = self.clone / ".git" / "finzytrack"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / SCANNED).write_text(f"{self.head()} {r.stdout.strip()}\n")
+
+    def test_a_light_push_after_a_passing_whole_tree_pass_skips_it(self) -> None:  # BL-1023 (OQ-6 B (1))
+        self.light_record()
+        code, labels, err = self.push(f"S9: work\n\nbody\n\n{MARK}\n{TRAILERS}\n")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(labels, [x for x in MID_SLICE_CHECKS if x not in WHOLE_TREE], err)
+        self.assertIn("the whole-tree privacy and staged-file pass is skipped", err)
+        self.light_record()
+        code, labels, err = self.docs_push()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(labels, [x for x in DOCS_CHECKS if x not in WHOLE_TREE], err)
+
+    def test_a_full_push_runs_the_whole_tree_pass_whatever_the_record(self) -> None:  # must-not-pass
+        self.light_record()
+        code, labels, err = self.push(f"S9: lands\n\nbody\n\n{TRAILERS}\n")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(labels, self.everything)
+
+    def test_a_push_that_changes_a_scanner_or_a_list_runs_it(self) -> None:  # must-not-pass
+        import check_push
+
+        for path in check_push.SCANNER_FILES:
+            with self.subTest(path):
+                self.light_record()
+                p = self.clone / path
+                self.write(path, (p.read_bytes() if p.exists() else b"") + b"\n# changed\n")
+                code, labels, err = self.push(f"S9: work\n\n{MARK}\n")
+                self.assertEqual(code, 0, err)
+                self.assertEqual(labels, MID_SLICE_CHECKS, err)
+        with self.subTest("the owner's denylist"):
+            self.light_record()
+            Path(self.hook_env["FT_PRIVACY_DENYLIST"]).write_text("ACME\n")
+            code, labels, err = self.push(f"S9: work again\n\n{MARK}\n")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(labels, MID_SLICE_CHECKS, err)
+
+    def test_the_range_guards_run_in_every_mode_whatever_the_record(self) -> None:  # must-not-pass (INV-23, INV-24)
+        for label, message in (("mid-slice", f"S9: work\n\n{MARK}\n"), ("full", f"S9: lands\n\n{TRAILERS}\n")):
+            with self.subTest(label):
+                self.light_record()
+                code, labels, err = self.push(message)
+                self.assertEqual(code, 0, err)
+                for guard in GUARDS:
+                    if guard not in WHOLE_TREE:
+                        self.assertIn(guard, labels)
+        self.light_record()
+        code, labels, err = self.docs_push()
+        self.assertEqual(code, 0, err)
+        for guard in GUARDS:
+            if guard not in WHOLE_TREE:
+                self.assertIn(guard, labels)
+
+    def test_a_failing_or_odd_whole_tree_step_runs_the_pass(self) -> None:  # must-not-pass: the hook's default
+        real = (SCRIPTS / "check_push.py").read_text()
+        for label, step in (("it prints skip and fails", 'print("skip"); sys.exit(1)'),
+                            ("it prints a near value", 'print(" skip"); sys.exit(0)'),
+                            ("it prints skip twice", 'print("skip"); print("skip"); sys.exit(0)'),
+                            ("it prints nothing", "sys.exit(0)")):
+            with self.subTest(label):
+                wrapped = real.replace('if __name__ == "__main__":\n',
+                                       'if __name__ == "__main__" and sys.argv[1:2] == ["--whole-tree"]:\n    '
+                                       + step + '\nif __name__ == "__main__":\n', 1)
+                self.assertNotEqual(wrapped, real)
+                self.write("scripts/check_push.py", wrapped)
+                self.light_record()
+                code, labels, err = self.push(f"S9: work {label}\n\n{MARK}\n")
+                self.assertEqual(code, 0, err)
+                self.assertEqual(labels, MID_SLICE_CHECKS, err)
+
     def test_a_failing_or_odd_mode_step_runs_every_check(self) -> None:  # @regression-guard (the hook's default)
         real = (SCRIPTS / "check_push.py").read_text()
         for label, mode_step in (("it prints mid-slice and fails", 'print("mid-slice"); sys.exit(1)'),
@@ -1388,6 +1703,26 @@ class HookFiles(unittest.TestCase):
         still = text.index('python3 scripts/check_push.py --still "$head_at_start"')
         self.assertEqual(text[still:].count("\nrun "), 0)  # the last check
         self.assertLess(text.index('head_at_start="$(git rev-parse HEAD)"'), text.index("\nrun "))
+
+    def test_the_whole_tree_pass_is_decided_after_the_mode_and_fails_closed(self) -> None:  # BL-1023
+        text = self.pre_push
+        key = text.index('if ! scan_key="$(python3 scripts/check_push.py --scan-key)"; then scan_key="none"; fi\n')
+        mode = text.index('if ! mode="$(printf \'%s\\n\' "$refs" | python3 scripts/check_push.py --mode)"; then '
+                          'mode="full"; fi\n')
+        decide = text.index('if ! whole_tree="$(python3 scripts/check_push.py --whole-tree "$mode" "$scan_key")"; '
+                            'then whole_tree="run"; fi\n')
+        block = text.index('if [[ "$whole_tree" != "skip" ]]; then\n  run "staged-file guard (all tracked files)" ')
+        self.assertLess(key, text.index("\nrun "))  # read before any check
+        self.assertLess(mode, decide)
+        self.assertLess(decide, block)
+        self.assertEqual(text.count("python3 scripts/check_push.py --whole-tree"), 1)
+        self.assertEqual(text.count("--mode)"), 1)
+        after = text[block:].split("\n")
+        self.assertTrue(after[1].startswith('  run "staged-file guard (all tracked files)" '))
+        self.assertTrue(after[2].startswith('  run "privacy scan (all tracked files)" python3 scripts/privacy_scan.py '
+                                            "--all"))
+        self.assertEqual(after[3], "fi")
+        self.assertIn('--config "$config_at_start" --scan-key "$scan_key"\n', text)
 
     def test_pre_push_lints_the_whole_tree_and_runs_every_oracle_test(self) -> None:
         for line in ('.venv/bin/ruff format --check --config ruff.toml .', '.venv/bin/ruff check --config ruff.toml .',

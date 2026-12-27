@@ -1,16 +1,14 @@
-r"""Each git hook, pinned byte for byte (S0033, seeded-defect run 1 E03, E04; verifier F1, R2-1, R2-2).
+r"""Each git hook keeps its shape (S0033, seeded-defect run 1 E03, E04; verifier F1, R2-1, R2-2; the byte-for-byte
+pins deleted in S1044, BL-1023: owner, 2026-12-18, OQ-6 B, "Yes to all").
 
 A hook that silently loses a check passes every other test: the checks it runs still work, they are just no longer
-run. So each hook is pinned whole: its bytes must equal its copy in `hook_pins/<name>.pinned`, comments and blank
-lines included, so no part of a hook is outside the pin (verifier R2-1: a carriage return inside a comment line made
-bash read the next check as part of the comment while a line-by-line pin still saw the check). Changing a hook means
-copying it to its pin in the same commit, where review sees both.
-
-The hook must also keep its shape, so a loosening cannot land by editing the hook and its pin together. The rules read
-the hook's bytes and are deliberately coarse: they refuse whole forms rather than model bash.
+run. Until S1044 each hook was also pinned byte for byte to a copy beside this test; that copy made every hook edit
+twice and caught only what review of the hook's own diff sees (a check removed, swapped or moved, a gate made false),
+so it is gone. The shape rules stay: they read the hook's bytes and are deliberately coarse, refusing whole forms
+rather than modelling bash.
 - Printable ASCII with tab and newline only (no CR, form feed or other control or non-ASCII byte), no line ending in
   `\`, no quote left open across a line, no here-document (`<<`; the here-string `<<<` is allowed), and no quoting
-  the pin's quote reading does not follow: `$'...'`, `$"..."` or a backslash before a quote (verifier R2-2).
+  the rules' quote reading does not follow: `$'...'`, `$"..."` or a backslash before a quote (verifier R2-2).
 - Each check is wrapped in `run`, never chained with `;`, and never in a pipeline, the background, a subshell or a
   command substitution (each loses `fail=1`): no `|` or `&` outside quotes but `||`, `&&` and redirections, no
   backtick, the parentheses of each line balance, and no `(` comes before a `run` on its line.
@@ -18,16 +16,16 @@ the hook's bytes and are deliberately coarse: they refuse whole forms rather tha
   loop early or changes the shell (`exit 0`, `return`, `break`, `trap`, `alias`, `kill`, `eval`, `source`, `shopt`,
   `unset`, `enable`, `builtin`, `coproc`, `exec` but pre-merge-commit's, `set` but `set -euo pipefail`); `exit` only
   takes `1` or `"$fail"`; `fail` is only set to `0` or `1`.
-- Only the `run` function is defined, exactly as pinned: no `function` keyword, and no `()` or command group `{` on
-  any other line; `fail=0` is set once before the first check; pre-commit and pre-push end with `exit "$fail"`.
-A loosening that edits the hook and its pin together and avoids these forms (a gate turned false, `if false`, a check
-removed, a loop fed nothing, `false && run ...`, `[[ -z x ]] || run ...`, a tool variable pointed at `true`, a `PATH`
-prefix, `; fail=1` dropped from a branch) is review's to see: the pin's change is in the diff. The list is not complete.
+- Only the `run` function is defined, exactly as written in RUN_DEFINITION: no `function` keyword, and no `()` or
+  command group `{` on any other line; `fail=0` is set once before the first check; pre-commit and pre-push end
+  with `exit "$fail"`; pre-push's check-timer canary follows its `run` function.
+A loosening that avoids these forms (a check removed, a gate turned false, `if false`, a loop fed nothing,
+`false && run ...`, `[[ -z x ]] || run ...`, a tool variable pointed at `true`, a `PATH` prefix, `; fail=1` dropped
+from a branch) is review's to see in the hook's diff. The list is not complete.
 """
 
 from __future__ import annotations
 
-import difflib
 import os
 import re
 import tempfile
@@ -36,7 +34,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 HOOKS = REPO / ".githooks"
-PINS = Path(__file__).resolve().parent / "hook_pins"
 NAMES = ("commit-msg", "pre-commit", "pre-merge-commit", "pre-push")
 
 PRE_COMMIT_RUN = """run() {  # run <label> <command...>
@@ -86,16 +83,9 @@ def unquoted(line: str) -> str:
     return QUOTED.sub('""', line)
 
 
-def problems(name: str, raw: bytes, pin: bytes | None = None) -> list[str]:
-    """What is wrong with hook `name` whose bytes are `raw`, against `pin` (default: its pinned copy)."""
-    expected = read_hook(PINS / f"{name}.pinned") if pin is None else pin
+def problems(name: str, raw: bytes) -> list[str]:
+    """What is wrong with the shape of hook `name` whose bytes are `raw`."""
     out: list[str] = []
-    if raw != expected:
-        diff = "".join(difflib.unified_diff(expected.decode("ascii", "replace").splitlines(keepends=True),
-                                            raw.decode("ascii", "replace").splitlines(keepends=True),
-                                            f"hook_pins/{name}.pinned", f".githooks/{name}", n=1))
-        out.append(f"{name}: the hook's bytes differ from its pinned copy; if that is intended, copy it to "
-                   f"scripts/tests/hook_pins/{name}.pinned in the same change:\n{diff}")
     # Every line must start where bash starts a command and read the same to bash and to these rules: no CR, form
     # feed or other control or non-ASCII byte (Python splits and strips lines at some of them, and bash does not end
     # a comment at a CR), no line continued onto the next, no quote open across a line, no here-document (below),
@@ -117,7 +107,7 @@ def problems(name: str, raw: bytes, pin: bytes | None = None) -> list[str]:
     run_first = RUN_DEFINITION[name].splitlines()[:1] if name in RUN_DEFINITION else []
     if name in RUN_DEFINITION:
         if text.count(RUN_DEFINITION[name]) != 1:
-            out.append(f"{name}: the `run` function differs from the pinned definition")
+            out.append(f"{name}: the `run` function differs from RUN_DEFINITION")
         if not lines or lines[-1] != 'exit "$fail"':
             out.append(f'{name}: the last line must be `exit "$fail"`')
         if name == "pre-push" and (lines.count(PRE_PUSH_CANARY) != 1 or PRE_PUSH_RUN not in lines
@@ -166,10 +156,9 @@ def problems(name: str, raw: bytes, pin: bytes | None = None) -> list[str]:
     return out
 
 
-class HookChecksArePinned(unittest.TestCase):
-    def test_the_hooks_match_their_pinned_copies(self) -> None:
+class HookShapes(unittest.TestCase):
+    def test_the_hooks_keep_their_shape(self) -> None:
         self.assertEqual(sorted(p.name for p in HOOKS.iterdir() if p.is_file()), sorted(NAMES))
-        self.assertEqual(sorted(p.name for p in PINS.iterdir()), sorted(f"{n}.pinned" for n in NAMES))
         for name in NAMES:
             with self.subTest(hook=name):
                 self.assertEqual(problems(name, read_hook(HOOKS / name)), [])
@@ -182,10 +171,8 @@ class HookChecksArePinned(unittest.TestCase):
         inv = 'run "invariants" python3 scripts/check_invariants.py\n'
         scan = 'run "privacy scan" python3 scripts/privacy_scan.py --staged --quiet'
         cases = {
-            "E03 invariants line removed": ("pre-push", pre_push.replace(inv, "")),
             "E04 privacy scan chained with ; true": ("pre-commit", pre_commit.replace(
                 scan, "python3 scripts/privacy_scan.py --staged --quiet; true")),
-            "check kept, command swapped": ("pre-push", pre_push.replace(inv, 'run "invariants" true\n')),
             "a check or-true": ("pre-push", pre_push.replace(inv, inv.rstrip("\n") + " || true\n")),
             "a check then ; true": ("pre-push", pre_push.replace(inv, inv.rstrip("\n") + "; true\n")),
             "a check unwrapped": ("pre-push", pre_push.replace(inv, "python3 scripts/check_invariants.py\n")),
@@ -194,18 +181,11 @@ class HookChecksArePinned(unittest.TestCase):
             "last line exits 0": ("pre-commit", pre_commit.replace('exit "$fail"', "exit 0")),
             "run never fails": ("pre-push", pre_push.replace("fail=1; fi; }", "fi; }")),
             "run redefined later": ("pre-push", pre_push.replace(inv, "run() { :; }\n" + inv)),
-            "a gate made false": ("pre-push", pre_push.replace("if [[ -f backend/pyproject.toml ]]; then",
-                                                               "if [[ -f backend/pyproject.tomlx ]]; then")),
-            "checks wrapped in if false": ("pre-push", pre_push.replace(inv, "if false; then\n" + inv + "fi\n")),
             "checks hidden in a here-document": ("pre-push", pre_push.replace(inv, ": <<'X'\n" + inv + "X\n")),
             "a check in an unused function": ("pre-push", pre_push.replace(inv, "later() {\n" + inv + "}\n")),
             "set -e dropped": ("pre-commit", pre_commit.replace("set -euo pipefail\n", "")),
             "set +e added": ("pre-push", pre_push.replace("fail=0\n", "fail=0\nset +e\n")),
             "an exit trap": ("pre-push", pre_push.replace("fail=0\n", "fail=0\ntrap 'exit 0' EXIT\n")),
-            "a check moved out of order": ("pre-push", pre_push.replace(inv, "").replace(
-                'run "tree unchanged', inv + 'run "tree unchanged')),
-            "commit-msg scan removed": ("commit-msg", commit_msg.replace(
-                'if ! python3 scripts/privacy_scan.py --message "$1" --quiet; then', "if false; then")),
             "commit-msg scan or-true": ("commit-msg", commit_msg.replace(
                 '--message "$1" --quiet; then', '--message "$1" --quiet || true; then')),
             "pre-merge-commit no longer runs pre-commit": ("pre-merge-commit", merge.replace(
@@ -213,8 +193,6 @@ class HookChecksArePinned(unittest.TestCase):
             # S0033 verifier F1: message lines are code too
             "an echo line continues into a check": ("pre-push", pre_push.replace(
                 inv, 'echo "pre-push: invariants" >&2 \\\n' + inv)),
-            "fail=1 dropped from a tool-missing branch": ("pre-commit", pre_commit.replace(
-                "run 'uv sync' in backend/\" >&2; fail=1", "run 'uv sync' in backend/\" >&2")),
             "fail reset inside quotes": ("pre-push", pre_push.replace(
                 '\nexit "$fail"', '\necho "done $((fail=0))"\nexit "$fail"')),
             "an echo then a bare exit": ("pre-push", pre_push.replace("fail=0\n", "fail=0\necho start; exit\n")),
@@ -223,10 +201,10 @@ class HookChecksArePinned(unittest.TestCase):
             "an echo then kill": ("pre-push", pre_push.replace("fail=0\n", "fail=0\necho start; " + "kill -9 $$\n")),
             "a string spanning lines hides a check": ("pre-push", pre_push.replace(
                 inv, 'echo "pre-push: next\n' + inv + '"\n')),
-            # Python splits lines at a form feed, bash does not: `: <FF> exit` would read as two lines to the pin
-            "a form feed splits a line for the pin but not for bash": ("pre-push", pre_push.replace(
+            # Python splits lines at a form feed, bash does not: `: <FF> exit` would read as two lines to the rules
+            "a form feed splits a line for the rules but not for bash": ("pre-push", pre_push.replace(
                 inv, ": \f" + inv)),
-            "a carriage return inside a pinned line": ("pre-push", pre_push.replace(inv, inv.replace(".py", ".py\r"))),
+            "a carriage return inside a line": ("pre-push", pre_push.replace(inv, inv.replace(".py", ".py\r"))),
         }
         # S0034: the timer bypassed, the canary removed, moved after the checks or inverted
         cases["run bypasses the timer"] = ("pre-push", pre_push.replace(
@@ -236,23 +214,6 @@ class HookChecksArePinned(unittest.TestCase):
             '\nexit "$fail"', "\n" + PRE_PUSH_CANARY + '\nexit "$fail"'))
         cases["the canary inverted"] = ("pre-push", pre_push.replace(PRE_PUSH_CANARY, PRE_PUSH_CANARY.replace(
             'bash -c "! python3', 'bash -c "python3')))
-        for label, (name, text) in cases.items():
-            with self.subTest(label):
-                self.assertNotEqual(text.encode(), read_hook(HOOKS / name), "the mutation did not apply")
-                self.assertNotEqual(problems(name, text.encode()), [])
-        # The same loosenings with the pin updated to match: the shape rules still refuse them. (Removing, reordering
-        # or changing a check with the pin updated is a visible change to the pinned copy, which review reads.)
-        shaped = ("E04 privacy scan chained with ; true", "a check or-true", "a check then ; true", "a check unwrapped",
-                  "early exit 0", "fail reset before the end", "last line exits 0", "run never fails",
-                  "run redefined later", "checks hidden in a here-document", "a check in an unused function",
-                  "set -e dropped", "set +e added", "an exit trap", "commit-msg scan or-true",
-                  "pre-merge-commit no longer runs pre-commit", "a check through bash -c outside run",
-                  "an echo line continues into a check", "fail reset inside quotes", "an echo then a bare exit",
-                  "an echo then exec", "fail=00", "an echo then kill", "a string spanning lines hides a check",
-                  "a form feed splits a line for the pin but not for bash", "a carriage return inside a pinned line",
-                  "a comment line ends in a backslash", "fail set to a variable", "fail decremented",
-                  "fail reset in spaced arithmetic", "run bypasses the timer", "the canary removed",
-                  "the canary moved after the checks", "the canary inverted")
         cases["a check through bash -c outside run"] = ("pre-push", pre_push.replace(
             inv, 'bash -c "python3 scripts/check_invariants.py || true"\n'))
         cases["a comment line ends in a backslash"] = ("pre-push", pre_push.replace(inv, "# note \\\n" + inv))
@@ -260,9 +221,9 @@ class HookChecksArePinned(unittest.TestCase):
         cases["fail reset in spaced arithmetic"] = ("pre-push", pre_push.replace(
             '\nexit "$fail"', '\necho "done $(( fail=0 ))"\nexit "$fail"'))
         cases["fail decremented"] = ("pre-push", pre_push.replace('\nexit "$fail"', '\n((fail-=1))\nexit "$fail"'))
-        # S0033 verifier round 2 (R2-2) and the same class: with the pin updated, a quote bash opens where the pin's
-        # quote reading does not, a check in a function that is never called, in a subshell, a pipeline or the
-        # background (each loses `fail=1`), or a loop left early.
+        # S0033 verifier round 2 (R2-2) and the same class: a quote bash opens where the rules' quote reading does
+        # not, a check in a function that is never called, in a subshell, a pipeline or the background (each loses
+        # `fail=1`), or a loop left early.
         later = {
             "an ANSI-C quote left open": ("echo $'\\'\n", "# '\n"),
             "an escaped quote then a quote": ("echo \\' x '\n", "# '\n"),
@@ -286,11 +247,11 @@ class HookChecksArePinned(unittest.TestCase):
         cases["a check in a pipeline"] = ("pre-push", pre_push.replace(inv, inv.rstrip("\n") + " | cat\n"))
         cases["a check in the background"] = ("pre-push", pre_push.replace(inv, inv.rstrip("\n") + " &\n"))
         cases["a check in a one-line subshell"] = ("pre-push", pre_push.replace(inv, "( " + inv.rstrip("\n") + " )\n"))
-        shaped += (*later, "a check in a pipeline", "a check in the background", "a check in a one-line subshell")
-        for label in shaped:
-            name, text = cases[label]
-            with self.subTest(f"{label}, pin updated"):
-                self.assertNotEqual(problems(name, text.encode(), text.encode()), [])
+        for label, (name, text) in cases.items():
+            with self.subTest(label):
+                self.assertNotEqual(text.encode(), read_hook(HOOKS / name), "the mutation did not apply")
+                self.assertNotEqual(problems(name, text.encode()), [])
+        self.assertEqual(len(cases), 52)  # every case the shape rules refused with the pin updated (S0033, S0034)
 
     def test_a_carriage_return_read_from_the_file_is_refused(self) -> None:
         """S0033 verifier R2-1: bash reads `# note<CR>run ...` as one comment line; the check never runs. The hook
@@ -298,15 +259,12 @@ class HookChecksArePinned(unittest.TestCase):
         inv = b'run "invariants" python3 scripts/check_invariants.py\n'
         raw = (HOOKS / "pre-push").read_bytes()
         for label, mutated in (("a CR in a comment line", raw.replace(inv, b"# note\r" + inv)),
-                               ("a CR at the end of a line", raw.replace(inv, inv.replace(b"\n", b"\r\n"))),
-                               ("a comment with no CR (unpinned text)", raw.replace(inv, b"# note\n" + inv))):
+                               ("a CR at the end of a line", raw.replace(inv, inv.replace(b"\n", b"\r\n")))):
             with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
                 self.assertNotEqual(mutated, raw)
                 path = Path(tmp) / "pre-push"
                 path.write_bytes(mutated)
                 self.assertNotEqual(problems("pre-push", read_hook(path)), [])
-                if label != "a comment with no CR (unpinned text)":  # the CR alone, with the pin updated to match
-                    self.assertNotEqual(problems("pre-push", read_hook(path), read_hook(path)), [])
 
 
 if __name__ == "__main__":
