@@ -6,7 +6,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 import boundaries from './eslint.boundaries.js'
-import { keysPlugin, REGISTRY_FILES } from './scripts/keys-rule.mjs'
+import { keysPlugin, LISTENER_FILES, REGISTRY_FILES } from './scripts/keys-rule.mjs'
 import { plugin as rawColours } from './scripts/raw-colours.mjs'
 
 const today = 'INV-07: no system "today" or clock; use src/domain dates'
@@ -93,6 +93,9 @@ const ordering = '/^[<>]=?$/'
 const kernel = (concept) => `EP-23: a second implementation of ${concept}; it comes from the backend (ADR-0024, INV-02)`
 const numberFormat = 'EP-23: numbers are formatted by src/domain/format.ts only (ADR-0023, L3-08)'
 const platformFormatters = '/^(toLocaleString|toPrecision|toExponential)$/'
+const timeFormat = 'BL-1048: one time format: src/domain/dates.ts (localMinute, localClock)'
+const localeTimes = '/^(toLocaleDateString|toLocaleTimeString)$/'
+const oneClipboard = 'BL-1048: one clipboard route: useClipboard() (components/app/clipboard.ts)'
 const kernelConcepts = [
   // account grammar: a regex on account names, a name taken apart or joined by hand
   {
@@ -215,6 +218,25 @@ const kernelConcepts = [
   { selector: "MemberExpression[property.value='NumberFormat']", message: numberFormat },
   { selector: `MemberExpression[property.name=${platformFormatters}]`, message: numberFormat },
   { selector: `MemberExpression[property.value=${platformFormatters}]`, message: numberFormat },
+]
+// BL-1048 (G2 broad review R-61): times have one format, src/domain/dates.ts (`localMinute`, `localClock`, through
+// Temporal in the app's time zone port); the computer's locale formatters of dates and times are refused outside
+// src/platform (where the system's zone is read), by name or by a literal key. Stated limits as numberFormat's.
+// S1041 verifier V3: also `Intl.RelativeTimeFormat`, and either taken out of `Intl` by destructuring.
+// BL-1048 (S1041 verifier V2): the clipboard has one route, `components/app/clipboard.ts` over `platform/clipboard.ts`;
+// `navigator.clipboard` (by name or a literal key) is refused outside src/platform.
+const oneWaySyntax = [
+  { selector: 'MemberExpression[property.name=/^(DateTimeFormat|RelativeTimeFormat)$/]', message: timeFormat },
+  { selector: 'MemberExpression[property.value=/^(DateTimeFormat|RelativeTimeFormat)$/]', message: timeFormat },
+  {
+    selector:
+      "VariableDeclarator[init.name='Intl'] > ObjectPattern > Property[key.name=/^(DateTimeFormat|RelativeTimeFormat)$/]",
+    message: timeFormat,
+  },
+  { selector: "MemberExpression[property.name='clipboard']", message: oneClipboard },
+  { selector: "MemberExpression[property.value='clipboard']", message: oneClipboard },
+  { selector: `MemberExpression[property.name=${localeTimes}]`, message: timeFormat },
+  { selector: `MemberExpression[property.value=${localeTimes}]`, message: timeFormat },
 ]
 // L2-06 (S0166): src/api is the only code that talks HTTP (ARCHITECTURE.md §3.1, §6.4): elsewhere in src the
 // network globals are refused, by name and through globalThis, window or self, and so is the HTTP client package.
@@ -390,6 +412,7 @@ const appSyntax = [
   ...systemTime,
   ...appClock,
   ...kernelConcepts,
+  ...oneWaySyntax,
   ...unboundedCache,
   ...networkSyntax,
   ...nativeDialogSyntax,
@@ -551,6 +574,13 @@ export default tseslint.config(
     ignores: REGISTRY_FILES,
     plugins: { ft },
     rules: { 'ft/keys-through-registry': 'error' },
+  },
+  {
+    // BL-1048 (G2 broad review R-58): one key listener; a page's keys go through usePageKeys (scripts/keys-rule.mjs)
+    files: srcFiles,
+    ignores: LISTENER_FILES,
+    plugins: { ft },
+    rules: { 'ft/one-key-listener': 'error' },
   },
   {
     // L2-03 (S0166): the home of the one QueryClient.

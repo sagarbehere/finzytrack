@@ -74,7 +74,7 @@ from app.platform.engine_jobs.recovery import Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobTicket
 from app.platform.observability import Event, EventLog, EventSink
 from app.workspaces.access import NotOpen, Unknown
-from tests.api.support import Counted, FakeContainer, FixedAccess
+from tests.api.support import Counted, FakeContainer, FixedAccess, hand_routes_of
 from tests.platform.test_instance_lock import HELD, Holder, end_on_windows
 from tests.tree_state import tree_state
 from tests.windows_pending import (
@@ -1441,7 +1441,7 @@ def test_the_sidecar_starts_a_real_engine_and_closes_it_on_sigterm(dirs: tuple[P
         assert ready["level"] == "info"
         assert ready["source"] == "backend"
         assert ready["beancount_version"] == "3.2.3"
-        assert ready["protocol"] == 6
+        assert ready["protocol"] == 7
         pid = ready["pid"]
         assert isinstance(pid, int)
         assert pid_alive(pid)
@@ -1848,7 +1848,10 @@ def test_the_first_stop_waits_for_a_request_in_flight_and_a_second_ends_it() -> 
     sock = main.bind(0)
     port = main.bound_address(sock)[1]
     callers = Callers.loopback(port, TOKEN)
-    app = create_app(lambda: container, routers=[health_router(), hung], callers=callers, ops=REGISTRY)
+    routers = [health_router(), hung]
+    app = create_app(
+        lambda: container, routers=routers, callers=callers, ops=REGISTRY, hand_routes=hand_routes_of(routers)
+    )
     server = main.ApiServer(main.server_config(app, sock))
     stop = main.StopRequest()
     stop.attach(server)
@@ -1890,7 +1893,7 @@ from app.api import create_app
 from app.api.envelope import Envelope
 from app.api.health import health_router
 from app.api.routes import declare
-from tests.api.support import Counted
+from tests.api.support import Counted, hand_routes_of
 
 FLAG = Path(sys.argv[1])
 work = APIRouter(prefix="/api/test")
@@ -1904,7 +1907,9 @@ async def sync() -> Envelope[Counted]:
     await anyio.to_thread.run_sync(blocking)
     raise AssertionError
 
-main.create_app = lambda container, **kw: create_app(container, routers=[health_router(), work], **kw)
+main.create_app = lambda container, **kw: create_app(
+    container, routers=[health_router(), work], hand_routes=hand_routes_of([health_router(), work]), **kw
+)
 raise SystemExit(main.main(sys.argv[2:]))
 """
 
@@ -1994,7 +1999,7 @@ from app.api.envelope import Envelope
 from app.api.health import health_router
 from app.api.routes import declare
 from app.workspaces.containers import CheckJoin
-from tests.api.support import Counted
+from tests.api.support import Counted, hand_routes_of
 
 FLAG = Path(sys.argv[1])
 work = APIRouter(prefix="/api/test")
@@ -2009,7 +2014,9 @@ async def check() -> Envelope[Counted]:
     await join.check(blocking, run_in_threadpool)
     raise AssertionError
 
-main.create_app = lambda container, **kw: create_app(container, routers=[health_router(), work], **kw)
+main.create_app = lambda container, **kw: create_app(
+    container, routers=[health_router(), work], hand_routes=hand_routes_of([health_router(), work]), **kw
+)
 raise SystemExit(main.main(sys.argv[2:]))
 """
 
@@ -3327,7 +3334,9 @@ def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_ed
         assert "workspaces_current" in str(cast("dict[str, object]", init["result"])["instructions"])
         off = bridge.tool("workspaces_current", {})
         assert tool_error_code(off) == "AGENT_ACCESS_OFF"  # off by default: the window has not turned it on
-        status, answer = post(port, "/api/app/agents", {"allowed": True})
+        status, answer = post(  # S1038: the window's `agents.allow` operation
+            port, "/api/ops/agents.allow", {"request_id": "5f0c3e9a-6d1b-4c1e-9a43-0b1f8f6a2c11", "allowed": True}
+        )
         assert status == 200, answer
         tools = cast("list[dict[str, object]]", cast("dict[str, object]", bridge.ask("tools/list")["result"])["tools"])
         assert "query_sql" in {t["name"] for t in tools}

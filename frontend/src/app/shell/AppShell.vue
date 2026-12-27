@@ -54,7 +54,6 @@ import { useFocusCheck } from '../focusCheck'
 import { useNotices } from '../notices'
 import { createDriveNotices } from '../notices/driveNotices'
 import { parseWorkspaceKey } from '../../domain/brands'
-import { copyText } from '../../platform/clipboard'
 import { browserStorage, workspaceStorage } from '../../platform/storage'
 import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
 import QuitScreen from '../quit/QuitScreen.vue'
@@ -324,10 +323,9 @@ provideDiagnostics(
     apple,
   ),
 )
-// The DataTable's port (S0223): the clipboard for ⌘C and the command key; and (S0225) the open workspace's column
+// The DataTable's port (S0223): the command key (BL-1048: its ⌘C copies through the app's one clipboard); and (S0225) the open workspace's column
 // settings, taken by each table when it mounts (the RouterView is keyed by the open workspace, so it never outlives it).
 provideTablePort({
-  copy: copyText,
   apple,
   settings: () => {
     const key = parseWorkspaceKey(ready.value?.key ?? '')
@@ -479,7 +477,7 @@ function escape(): void {
   else if (sc?.kind === 'problem' && sc.escStays) sw.acknowledge()
 }
 
-useShortcuts(apple, run)
+useShortcuts(apple, run, () => busy.value || ready.value === null)
 </script>
 
 <template>

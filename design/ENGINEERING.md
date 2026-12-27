@@ -530,9 +530,8 @@ The verifier prompt includes this list. **Every finding cites at least one ID**:
 **Who uses it, and how.**
 - **Implementer.** The `orient` skill returns the EPs relevant to the slice (by touched package and capability) with the capability rows, ADRs and invariants. The slice brief lists those EPs. Any intended deviation is declared up front in the brief (`Deviates: EP-nn — reason`), or recorded in the slice record when found during the work.
 - **Verifier** (every slice). It receives `ENGINEERING.md` with the invariants and ADRs. It runs the §3 checklist, and **every finding cites INV/EP IDs**. A deviation without a recorded reason is a finding. A recorded deviation whose reason doesn't hold is escalated as an implementer–verifier disagreement (`PROCESS.md` (escalation rubric, #7)) when it is High.
-- **Area reviews and lens reviews** (`PROCESS.md` (review altitudes)). They check adherence across the whole area or lens, especially what diffs hide: EP-02 (deep modules), EP-11 (slice edges), EP-21 (brand coverage), EP-23 (concept duplication).
-- **Drift auditor** (weekly, run locally in Claude Code on the owner's machine; CI runs only the deterministic checks, `PROCESS.md` (agents)). It runs every automated check in §0 against the whole repo, lists the recorded deviations that have aged past their slice (a deviation that keeps recurring should become an ADR or an EP change), and opens fix slices (`PROCESS.md` (self-healing)).
-- **Red teams** (`PROCESS.md` (red teams)). They cite EP-18/19 for data safety, EP-21/26 for security and privacy, and EP-13/27 for UX errors.
+- **Broad review** (`PROCESS.md` §4.4: every fourth weekly lane merge and each milestone exit). Its reviewers check adherence across each area, especially what diffs hide: EP-02 (deep modules), EP-11 (slice edges), EP-21 (brand coverage), EP-23 (concept duplication). The automated checks of §0 run in every full push (`design/process/GATES.md`); recorded deviations that keep recurring become an ADR or an EP change at the reflection (`PROCESS.md` §9.3).
+- **Red teams** (`PROCESS.md` §4.3). They cite EP-18/19 for data safety, EP-21/26 for security and privacy, and EP-13/27 for UX errors.
 - **Reflection agent.** It reviews EP finding rates and escapes per EP, and proposes edits.
 
 **Governance (as for `PROCESS.md`).**

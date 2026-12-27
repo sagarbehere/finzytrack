@@ -39,7 +39,7 @@ import { KEYS } from '../../components/app/keyActions'
 import { pressIs } from '../../components/app/keyGroups'
 import { Button } from '../../components/ui/button'
 import type { UndoProposal } from '../../api/schemas'
-import { systemTimeZone } from '../../platform/timeZone'
+import { useTimeZone } from '../../components/app/timeZone'
 import {
   CHECK_ACTIVITY,
   FILES_SAFE,
@@ -63,7 +63,7 @@ const props = defineProps<{
 }>()
 
 const words = computed(() => flowWords(props.flow.kind))
-const zone = systemTimeZone()
+const zone = useTimeZone()()
 const undoLine = computed(() => (props.undoing == null ? null : undoingLine(props.undoing, zone)))
 
 const state = computed(() => props.flow.state.value)

@@ -19,6 +19,7 @@ import { useNotices, type Notices } from '../../../src/app/notices'
 import ActivityAlerts from '../../../src/app/shell/ActivityAlerts.vue'
 import NoticeBand from '../../../src/app/shell/NoticeBand.vue'
 import { installPlatform } from '../../../src/app/shell/platform'
+import { useShortcuts } from '../../../src/app/shell/useShortcuts'
 import { provideTablePort } from '../../../src/components/app/table/tablePort'
 import { dismissAllToasts } from '../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../src/components/ui/tooltip'
@@ -94,7 +95,9 @@ async function shell(server: ActivityServer, path = `/w/${WS}/transactions`): Pr
     setup() {
       store = useNotices()
       qc = useQueryClient()
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      provideTablePort({ apple: true })
+      // the shell's one key listener runs the page's keys (BL-1048)
+      useShortcuts(true, () => undefined)
       return () =>
         h(TooltipProvider, null, () => [
           h(NoticeBand),

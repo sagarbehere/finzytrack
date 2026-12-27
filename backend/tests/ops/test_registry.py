@@ -311,7 +311,15 @@ def test_every_problem_is_listed_at_once() -> None:
 def test_the_products_registry_holds_the_shared_layers_first_operations() -> None:
     assert sorted(o.name for o in REGISTRY.ops) == [
         "accounts.balances",
+        "accounts.get",
         "accounts.list",
+        "agents.allow",  # S1038
+        "agents.get",  # S1038
+        "agents.keys.change",  # S1038
+        "agents.keys.create",  # S1038
+        "agents.keys.list",  # S1038
+        "agents.keys.remove",  # S1038
+        "agents.keys.revoke",  # S1038
         "changes.apply",
         "changes.get",
         "changes.list",
@@ -324,8 +332,11 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "import.sessions.get",
         "import.sessions.list",
         "ledger.errors",
+        "metadata.vocabulary",
         "query.schema",
         "query.sql",
+        "reconcile.propose_check",
+        "reconcile.status",
         "transactions.add",
         "transactions.drafts.discard",  # S1012
         "transactions.drafts.get",  # S1012
@@ -425,13 +436,14 @@ def test_queue_keys_are_for_a_stage_or_a_propose_from_staged_state_only() -> Non
 
 
 def test_every_stage_declares_that_a_reused_request_id_is_refused() -> None:
-    """RT2-3: a request id sent again with another body is `REQUEST_ID_REUSED`, for every stage alike."""
+    """RT2-3: a request id sent again with another body is `REQUEST_ID_REUSED`, for every workspace stage alike (an app
+    stage has no answer book, S1038)."""
     declared = stage(
         name="area.verb", version=1, scope="ledger", summary="s", input=Staged, output=Out, errors=(), run=run
     )
     assert "a stage declares REQUEST_ID_REUSED" in problems(declared)
     for op in REGISTRY.ops:
-        if op.kind == "stage":
+        if op.kind == "stage" and op.scope != "app":
             assert ErrorCode.REQUEST_ID_REUSED in op.errors, op.name
 
 
@@ -451,3 +463,85 @@ def test_s0311_a_bound_below_one_is_refused(n: int) -> None:
 
 def test_s0311_a_bound_on_an_operation_not_offered_to_agents_is_refused() -> None:
     assert "only an operation offered to agents" in problems(op(agents_at_once=1, agents=False))
+
+
+# -- S1038 (BL-1036, Θ2 P1; OQ-1 B): an operation declares a config write ----------------------------------------------
+
+
+def config_stage(**kw: Any) -> Op[Any, Any]:
+    fields: dict[str, Any] = {
+        "name": "area.verb",
+        "version": 1,
+        "scope": "app",
+        "summary": "s",
+        "input": Staged,
+        "output": Out,
+        "errors": (),
+        "run": run,
+        "agents": False,
+        "writes": "config",
+    }
+    fields.update(kw)
+    return stage(**fields)
+
+
+def test_s1038_a_window_only_stage_declares_a_config_write() -> None:
+    """OQ-1 B: a window-only app-file write is a registry operation with no plan (an app-scope stage, as L-assistant's
+    `settings.app.set` and L-workspaces' `workspaces.rename`); its route says `x-ft-writes: config`."""
+    declared = config_stage()
+    assert registry_problems((declared,)) == []
+    assert (declared.kind, declared.method, declared.writes) == ("stage", "POST", "config")
+
+
+def test_s1038_a_config_write_an_ai_may_call_is_refused_as_a_direct_write() -> None:
+    """OQ-1 B (owner, 2026-12-18): an AI-allowed config write proposes and applies, with its trail entry and Undo;
+    never a direct write an AI app or the assistant could call."""
+    assert "a config write an AI may call goes through propose and changes.apply" in problems(config_stage(agents=True))
+
+
+@pytest.mark.parametrize("kind", ["query", "propose", "apply"])
+def test_s1038_only_a_stage_declares_a_config_write(kind: Any) -> None:
+    name = "changes.apply" if kind == "apply" else "area.verb"
+    declared = Op(name, 1, kind, "app", "s", NoInput, Out, (), run, agents=False, declared_writes="config")
+    assert "only a stage declares a config write" in problems(declared)
+
+
+def test_s1038_a_stage_that_declares_nothing_writes_nothing_and_apply_writes_the_ledger() -> None:
+    plain = stage(name="area.verb", version=1, scope="app", summary="s", input=Staged, output=Out, errors=(), run=run)
+    assert (plain.declared_writes, plain.writes) == ("none", "none")
+    assert Op("changes.apply", 1, "apply", "ledger", "s", NoInput, Out, (), run).writes == "ledger"
+
+
+def test_s1038_an_app_stage_has_no_answer_book_so_it_need_not_declare_request_id_reused() -> None:
+    """The dispatcher's answer book is the open workspace's (`app.workspaces.answers`); an app-scope stage runs again on
+    a repeat (L-workspaces WS1 builds the app's book), so `REQUEST_ID_REUSED` is a workspace stage's code."""
+    assert registry_problems((config_stage(errors=()),)) == []
+    assert "a stage declares REQUEST_ID_REUSED" in problems(config_stage(scope="ledger", errors=()))
+
+
+def test_s1038_every_config_write_of_the_product_is_window_only() -> None:
+    writers = [o for o in REGISTRY.ops if o.writes == "config"]
+    assert {o.name for o in writers} >= {
+        "agents.allow",
+        "agents.keys.create",
+        "agents.keys.change",
+        "agents.keys.revoke",
+        "agents.keys.remove",
+    }
+    assert all(o.kind == "stage" and not o.agents for o in writers)
+
+
+def test_s1038_a_config_scope_stage_declares_request_id_reused_too() -> None:
+    """@regression-guard (S1038 fix round 1, the verifier's F3: mutant M9 read the exemption as "not a ledger stage";
+    passes on 22a8e19c). A workspace stage of the `config` scope has the open workspace's answer book as a `ledger`
+    one does, so it declares `REQUEST_ID_REUSED`; only an app stage is exempt."""
+    plain: dict[str, Any] = {
+        "name": "area.verb",
+        "version": 1,
+        "summary": "s",
+        "input": Staged,
+        "output": Out,
+        "run": run,
+    }
+    assert "a stage declares REQUEST_ID_REUSED" in problems(stage(scope="config", errors=(), **plain))
+    assert registry_problems((stage(scope="config", errors=(ErrorCode.REQUEST_ID_REUSED,), **plain),)) == []

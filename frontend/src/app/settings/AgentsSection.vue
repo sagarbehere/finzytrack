@@ -7,10 +7,11 @@ import { ref, useId } from 'vue'
 
 import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
-import { copyText } from '../../platform/clipboard'
+import { useClipboard } from '../../components/app/clipboard'
 import { useAgents } from './useAgents'
 import { copyNote } from './view'
 
+const copyText = useClipboard()
 const { view, failure, turn } = useAgents()
 const boxId = useId()
 const helpId = useId()

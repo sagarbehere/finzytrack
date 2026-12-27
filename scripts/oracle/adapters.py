@@ -104,8 +104,18 @@ def import_append(params: dict[str, Any], booked: dict[str, Any]) -> Request:
     return Request("POST", "/api/import/commit", {"transactions": txns})
 
 
+def balance_add(params: dict[str, Any], booked: dict[str, Any]) -> Request:
+    """v0.3's "add balance assertion" (`BalanceDirectiveCreateRequest`): one commodity, the check's own date (v0.3
+    writes the `balance` on the date sent and the `pad` the day before, as v0.4's producer is asked to)."""
+    pad = params.get("pad_from")
+    body = {"date": params["date"], "currency": params["currency"], "amount": params["amount"],
+            "include_pad": pad is not None, "pad_source_account": pad}
+    return Request("POST", "/api/accounts/" + urllib.parse.quote(params["account"], safe="") + "/balance-directives", body)
+
+
 # Every adapter takes (case params, booked transactions by legacy id).
-ADAPTERS = {"update_transaction": update_transaction, "rename_account": rename_account, "import_append": import_append}
+ADAPTERS = {"update_transaction": update_transaction, "rename_account": rename_account, "import_append": import_append,
+            "balance_add": balance_add}
 
 
 def send(port: int, req: Request, timeout: float = 120.0) -> tuple[int, dict[str, Any]]:

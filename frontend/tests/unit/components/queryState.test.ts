@@ -9,12 +9,13 @@ import { resolve } from 'node:path'
 
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, shallowRef, type VNodeChild } from 'vue'
+import { defineComponent, h, nextTick, shallowRef, type App, type VNodeChild } from 'vue'
 
 import { clientError, decodeError } from '../../../src/api/errors'
 import EmptyState from '../../../src/components/app/EmptyState.vue'
 import { UNEXPECTED } from '../../../src/components/app/errorFacts'
 import QueryState from '../../../src/components/app/QueryState.vue'
+import { provideTimeZone } from '../../../src/components/app/timeZone'
 import { DISPLAY_DELAY_MS, LOADING_DELAY_MS, LOADING_MIN_MS, STILL_WORKING } from '../../../src/components/app/timing'
 import { useQueryState, type QueryLike, type QueryStateView } from '../../../src/components/app/useQueryState'
 
@@ -49,6 +50,17 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** The app's time zone port (BL-1048): the stale strip writes the time it was read in it. */
+const ZONE = {
+  plugins: [
+    {
+      install: (app: App) => {
+        provideTimeZone(app, () => 'UTC')
+      },
+    },
+  ],
+}
+
 const component = (setup: () => () => VNodeChild) => defineComponent({ setup })
 
 function page(q: ReturnType<typeof fakeQuery>) {
@@ -78,7 +90,19 @@ function page(q: ReturnType<typeof fakeQuery>) {
           ),
         ])
     }),
-    { attachTo: document.body },
+    {
+      attachTo: document.body,
+      // the app's time zone port (BL-1048): a zone this machine is not in
+      global: {
+        plugins: [
+          {
+            install: (app: App) => {
+              provideTimeZone(app, () => 'Asia/Tokyo')
+            },
+          },
+        ],
+      },
+    },
   )
   mounted.push(wrapper)
   if (!state) throw new Error('no state')
@@ -281,11 +305,8 @@ describe('[L9-14] reading again with data on screen (E3, E6a)', () => {
     await fail(q)
     expect(text()).toContain('Assets:Bank')
     const strip = document.querySelector('[role="alert"]')?.textContent ?? ''
-    // 2026-12-01 14:32 UTC as the user's local time of day: 14:32 shifted by this run's time-zone offset (arithmetic,
-    // not the app's formatter; EP-29)
-    const minutes = (14 * 60 + 32 - new Date(1_796_135_520_000).getTimezoneOffset() + 24 * 60) % (24 * 60)
-    const expected = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-    expect(strip).toContain(`read at ${expected}.`)
+    // 2026-12-01 14:32 UTC in the app's time zone (Tokyo, UTC+9; BL-1048: the injected zone, never the computer's)
+    expect(strip).toContain('read at 23:32.')
     const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Try again')
     button?.click()
     button?.click()
@@ -366,7 +387,7 @@ describe('[L9-14] S0233: the table mode (the DataTable is the content)', () => {
             ),
           ])
       }),
-      { attachTo: document.body },
+      { attachTo: document.body, global: ZONE },
     )
     mounted.push(wrapper)
   }
@@ -445,7 +466,7 @@ describe('[BL-0442] S0255: the page’s own next step in the stale strip (the S0
             ),
           ])
       }),
-      { attachTo: document.body },
+      { attachTo: document.body, global: ZONE },
     )
     mounted.push(wrapper)
     return pressed

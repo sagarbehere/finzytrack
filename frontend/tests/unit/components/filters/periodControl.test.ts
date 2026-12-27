@@ -234,3 +234,26 @@ describe('[CAP-UI-DATE-PRESETS] the boxes always show the period in force', () =
     expect(shown(w)).toEqual(['2026-05-01', '2026-06-30'])
   })
 })
+
+describe('[INV-33] BL-1048: More’s list roves as a menu', () => {
+  it('Home and End go to the first and the last item; in the days box they are the box’s own', async () => {
+    const { w } = mountControl({ preset: 'all' })
+    await w.get('button[aria-label="More periods"]').trigger('click')
+    await nextTick()
+    const items = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button, [role="dialog"] input')]
+    const first = items[0]
+    const last = items.at(-1)
+    const days = document.querySelector<HTMLInputElement>('[role="dialog"] input')
+    if (first === undefined || last === undefined || days === null) throw new Error('no items')
+    first.focus()
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(last)
+    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(first)
+    days.focus()
+    const e = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })
+    days.dispatchEvent(e)
+    expect(document.activeElement).toBe(days)
+    expect(e.defaultPrevented).toBe(false)
+  })
+})

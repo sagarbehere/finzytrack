@@ -168,7 +168,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for a in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "t"]):
         subprocess.run(["git", "-C", tmp, *a], capture_output=True)
 """
-REAL = ("check_push.py", "gate_timer.py", "git_env.py", "heavy_gate.py")  # the gate: S1000, in its own folder below
+REAL = ("check_push.py", "gate_timer.py", "git_env.py", "heavy_gate.py",  # the gate: S1000, in its own folder below
+        "machine_clock.py")  # S1033: the gate's and the timer's clock
 
 
 class TheHookClearsGitsEnvironment(SharedRepo):
@@ -265,7 +266,7 @@ class TheStopHookClearsGitsEnvironment(SharedRepo):
         (repo / "scripts").mkdir()
         (repo / ".gitignore").write_text("__pycache__/\n")
         (repo / ".claude/hooks/stop_checks.py").write_bytes((REPO / ".claude/hooks/stop_checks.py").read_bytes())
-        for name in ("gate_timer.py", "git_env.py"):
+        for name in ("gate_timer.py", "git_env.py", "machine_clock.py"):
             if (SCRIPTS / name).exists():
                 (repo / "scripts" / name).write_bytes((SCRIPTS / name).read_bytes())
         seen = self.base / "seen"

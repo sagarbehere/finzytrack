@@ -7,6 +7,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { createErrorSink, installErrors } from '../../../src/app/errors'
+import { provideTimeZone } from '../../../src/components/app/timeZone'
 import GalleryPage from '../../../src/app/gallery/GalleryPage.vue'
 import { LOADING_DELAY_MS } from '../../../src/components/app/timing'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
@@ -16,6 +17,7 @@ function open(search = ''): VueWrapper {
   window.history.replaceState({}, '', `/dev/gallery${search}`)
   const plugin = (app: Parameters<typeof installErrors>[0]) => {
     installErrors(app, createErrorSink())
+    provideTimeZone(app, () => 'UTC')
   }
   return mount(GalleryPage, { attachTo: document.body, global: { plugins: [plugin] } })
 }

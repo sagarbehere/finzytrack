@@ -1,4 +1,4 @@
-"""Meta-tests for scripts/retro_tally.py (BL-1025, S1028; PROCESS.md §9 "Retro" and "Periodic reflection").
+"""Meta-tests for scripts/retro_tally.py (BL-1025, S1028; PROCESS.md §9.2 and §9.3).
 
 The tally reads the slice journals' `## Retro` sections. Its must-not-pass cases (EP-29): a malformed check clause
 is listed as not parsed and never counted; a check-name typo stays its own name, marked unknown, never merged into

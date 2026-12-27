@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Platform and shell: boot and notice screens, mock-up 2</title><style>
+/* Platform note mock-up 2. The look of the accepted Workspaces mock-up (tokens from frontend/src/app/theme.css, light and dark). Invented data only. No network, no script. */
+:root{--background:#f6f7f9;--foreground:#111827;--card:#fff;--primary:#4338ca;--muted:#eff1f5;--muted-fg:#5b6372;
+--destructive:#b91c1c;--border:#e5e7eb;--input:#7d8492;--ring:#1e1b4b;--sidebar-accent:#eef0ff;--sidebar-accent-fg:#3730a3;--hairline:#eef0f3;
+--card-outline:#e4e7ec;--warn:#fbf1de;--warn-fg:#7f5300;--count:#b91c1c;
+--note:#fff6c4;--note-edge:#d9a400;--note-fg:#3a2f00}
+*{box-sizing:border-box}
+body{margin:0;background:#d5dbe4;font-family:'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--foreground);font-size:15px}
+.intro{max-width:1500px;margin:26px auto 26px;padding:0 22px}
+.intro h1{font-size:24px;margin:0 0 6px}
+.intro p{margin:4px 0;color:#1f2937;max-width:1100px;line-height:1.5}
+.toc{margin-top:14px;font-size:14px;columns:2;max-width:1000px;line-height:1.7}
+.board{max-width:1500px;margin:0 auto 54px;background:#eceff4;border-radius:16px;padding:0 0 22px;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.bh{background:#1f2937;color:#fff;padding:14px 22px 12px;border-radius:16px 16px 0 0}
+.bh h2{margin:0;font-size:20px;font-weight:650}
+.bh p{margin:5px 0 0;color:#e5e7eb;font-size:14.5px}
+.shot{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;padding:16px 22px 0;align-items:start}
+.stitle{font-size:14.5px;font-weight:650;color:#1f2937;margin:0 0 8px}
+.screen{border:1px solid #9aa3b2;border-radius:10px;overflow:hidden;background:var(--background);box-shadow:0 2px 8px rgba(0,0,0,.10)}
+.chrome{height:28px;background:#e2e6ec;border-bottom:1px solid #c6ccd6;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:12px;color:#6b7280}
+.chrome i{width:10px;height:10px;border-radius:50%;background:#c2c8d1;display:inline-block}
+.chrome span{margin-left:10px}
+.chrome.br{background:#eef0f3}
+.chrome .url{margin-left:14px;background:#fff;border:1px solid #d1d5db;border-radius:6px;padding:1px 10px;color:#374151;flex:1;max-width:420px}
+.notes{display:flex;flex-direction:column;gap:12px;padding-top:30px}
+.note{background:var(--note);border:1px solid #efd77a;border-left:5px solid var(--note-edge);border-radius:6px;padding:10px 12px;font-size:13.5px;line-height:1.47;color:var(--note-fg);box-shadow:0 2px 5px rgba(120,90,0,.14)}
+.note .lab{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--note-edge);color:#fff;border-radius:4px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.note b{font-weight:650}
+.others{margin:18px 22px 0;background:#dde2ea;border-radius:12px;padding:12px 14px 14px}
+.others h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:#374151;margin:0 0 10px}
+.ogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:14px;align-items:start}
+.olab{font-size:13.5px;font-weight:650;color:#1f2937;margin-bottom:6px}
+.mini{border:1px solid #9aa3b2;border-radius:8px;background:var(--background);padding:14px;overflow:hidden;font-size:14px}
+
+.app{display:grid;grid-template-columns:186px minmax(0,1fr);min-height:440px}
+.side{background:#fff;border-right:1px solid var(--border);padding:16px 10px;font-size:14px;display:flex;flex-direction:column}
+.side .name{font-weight:700;font-size:18px;margin:0 8px 4px}
+.side .ws{margin:0 8px 14px;font-size:13px;color:var(--muted-fg)}
+.side div.i{padding:7px 10px;border-radius:8px;display:flex;justify-content:space-between;color:#111827}
+.side div.i span{color:var(--muted-fg);font-size:12px}
+.side.inact div.i{color:var(--muted-fg)}
+.side .setb{margin-top:auto}
+.mainw{display:flex;flex-direction:column;min-width:0}
+.top{background:#fff;border-bottom:1px solid var(--border);height:46px;display:flex;align-items:center;gap:10px;padding:0 14px;font-size:13px;color:var(--muted-fg)}
+.top .ib{width:28px;height:28px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:#4b5563;font-size:15px}
+.top .srch{flex:1;max-width:360px;background:var(--muted);border-radius:8px;padding:6px 10px;display:flex;justify-content:space-between}
+.top .sp{flex:1}
+.top .bell{position:relative}
+.top .bell b{position:absolute;top:-3px;right:-5px;background:var(--count);color:#fff;font-size:10px;border-radius:999px;padding:0 4px;line-height:14px}
+.band{background:var(--warn);color:var(--warn-fg);font-size:13.5px;display:flex;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid #f0dfba}
+.band.info{background:#f3f4f6;color:#1f2937;border-bottom-color:var(--border)}
+.band b{font-weight:600}
+.band .act{text-decoration:underline;text-underline-offset:2px;font-weight:500}
+.band .x{margin-left:auto;font-size:13px;padding:1px 6px;border-radius:5px}
+.band .foc{box-shadow:0 0 0 2px rgba(30,27,75,.5);border-radius:4px}
+.stage{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+.main{padding:22px 26px}
+.ph h2{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:0}
+.ph p{margin:4px 0 0;color:var(--muted-fg)}
+
+.card{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 1px 2px rgba(0,0,0,.04)}
+.bcard{width:100%;max-width:470px;padding:20px 22px;display:flex;flex-direction:column;gap:9px}
+.bcard.wide{max-width:560px}
+.bcard h1{font-size:18px;font-weight:700;margin:0}
+.bcard h1.foc{box-shadow:0 0 0 3px rgba(30,27,75,.35);border-radius:4px}
+.bcard p{margin:0;font-size:14px;line-height:1.45}
+.bcard .mut{color:var(--muted-fg)}
+.bcard .path{font:13px/1.45 ui-monospace,Menlo,monospace;background:var(--muted);border-radius:6px;padding:1px 6px;word-break:break-all}
+.bcard .save{border-left:3px solid var(--warn-fg);padding:2px 0 2px 10px}
+.bar{height:4px;background:var(--muted);border-radius:99px;overflow:hidden;position:relative}
+.bar i{position:absolute;left:0;top:0;width:35%;height:4px;background:var(--primary);border-radius:99px;animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{0%{left:-35%}100%{left:100%}}
+@media (prefers-reduced-motion:reduce){.bar i{animation:none;left:0;width:100%;opacity:.35}}
+.ico{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;flex:none}
+.ico.red{background:#fde8e8;color:var(--destructive)}
+.ico.warn{background:var(--warn);color:var(--warn-fg)}
+.hrow{display:flex;gap:10px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:9px;min-width:0}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:7px 12px;font-size:14px;border:1px solid var(--input);background:var(--card);color:var(--foreground);white-space:nowrap;font-family:inherit;line-height:1.3}
+.btn.p{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--primary)}
+.btn.dis{opacity:.55}
+.btn.focus{box-shadow:0 0 0 3px rgba(30,27,75,.45)}
+kbd{font:500 11px/1 ui-monospace,Menlo,monospace;background:var(--muted);border:1px solid var(--card-outline);border-radius:4px;padding:2px 4px;color:var(--muted-fg)}
+.btn.p kbd{background:rgba(255,255,255,.2);border-color:transparent;color:#fff}
+.copied{font-size:13px;color:var(--muted-fg)}
+.shellpage{min-height:400px;display:flex;align-items:center;justify-content:center;padding:24px;flex-direction:column;gap:14px}
+.brand{font-weight:700;font-size:20px;letter-spacing:-.01em;color:#111827}
+.fld{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.fld .lab{font-weight:500;font-size:14px}
+.box{border:1px solid var(--input);border-radius:8px;padding:7px 10px;background:#fff;font-size:14px;color:var(--foreground);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.box .sh{font-size:13px;color:var(--primary);font-weight:500}
+.box.foc{box-shadow:0 0 0 3px rgba(67,56,202,.2);border-color:var(--primary)}
+.box.err{border-color:var(--destructive)}
+.fhelp{font-size:13px;color:var(--muted-fg)}
+.ferr{font-size:13px;color:var(--destructive)}
+.check{display:inline-flex;align-items:center;gap:7px;font-size:14px}
+.check i{width:16px;height:16px;border:1.5px solid var(--input);border-radius:4px;display:inline-block;background:#fff;font-style:normal;font-size:12px;line-height:13px;text-align:center}
+.check i.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.keys{font-size:13px;color:#1f2937;margin:10px 0 0;line-height:1.6}
+.keys b{font-weight:650}
+.cut{border:2px dashed #9aa3b2;border-radius:10px;padding:16px 18px;background:#f3f4f6;color:#374151;font-size:14px;line-height:1.5}
+.cut b{font-weight:650}
+.amber{background:var(--warn);color:var(--warn-fg);border-radius:8px;padding:7px 10px;font-size:13.5px}
+.term{background:#111827;color:#e5e7eb;border-radius:10px;padding:14px 16px;font:13px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap}
+.term .c{color:#9ca3af}
+.dark{--background:#0f121a;--foreground:#e5e7eb;--card:#1a1f2b;--muted:#252b38;--muted-fg:#a3acbb;--card-outline:#2c3342;--input:#6b7385;--primary:#a5b4fc;--destructive:#f87171}
+.dark.shellpage{background:var(--background);color:var(--foreground)}
+.dark .brand{color:#e5e7eb}
+.dark .btn.p{color:#111827}
+.phone{width:390px;margin:0 auto}
+</style></head><body>
+
+<div class="intro">
+<h1>Platform and shell: the boot and notice screens that still need a design (mock-up 2)</h1>
+<p>What the desktop app shows before its page can load, when its background service fails, while it closes, the few notices the shell adds, and signing in to Finzytrack on a server. The boot states inside the shell, the notice band, the bell and the toasts are <b>built</b> and are not redrawn, except where a button is added (board 9).</p>
+<p>Mock-up 2 applies two reviews: one word for each action, every board's keys and key caps, what Copy diagnostics copies, the states before and after each screen, and light and dark. Data, names and folders are invented. Keys are shown for macOS (⌘); Windows and Linux use Ctrl. Yellow notes explain each choice.</p>
+<div class="toc">1 · Starting<br>2 · Finzytrack cannot start<br>3 · The background service restarts<br>4 · The background service stopped<br>5 · This window could not load its page<br>6 · Closing<br>7 · Notices the shell adds<br>8 · Signing in to Finzytrack on a server<br>9 · A workspace that cannot open: two more buttons<br>10 · Finzytrack on a server for AI apps: the command line<br>11 · Not drawn: the startup gate</div>
+</div>
+
+<!-- 1 -->
+<section class="board" id="b1"><div class="bh"><h2>1 · Starting</h2><p>The window opens at once, before the background service is ready. Finzytrack 0.3 showed no window for up to three minutes.</p></div>
+<div class="shot"><div><div class="stitle">The moment Finzytrack opens</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Starting Finzytrack…</span></div>
+<div class="shellpage"><div class="brand">Finzytrack</div>
+<div class="card bcard" role="status"><h1>Starting Finzytrack…</h1><div class="bar"><i></i></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> nothing to press yet; ⌘Q quits. The card is a status, read once by a screen reader. The window title is the heading.</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">Why its own page</span>Before the service is ready there is nothing to load the app from, so the app shows one small page it carries itself, in the same card, font and colours. It follows the system's light or dark setting (see the dark one under board 2).</div>
+<div class="note"><span class="lab">Moving bar</span>The bar slides while it waits and stands still when the system asks for less motion. It shows that something is happening, not how far.</div>
+</div></div>
+<div class="others"><h3>After the display delay</h3><div class="ogrid"><div><div class="olab">Still starting: two ways out appear</div><div class="mini"><div class="card bcard" role="status" style="margin:0 auto"><h1>Still starting…</h1><div class="bar"><i></i></div><p class="mut">This can take longer the first time, or with a large ledger.</p><div class="btns"><span class="btn">Copy diagnostics</span><span class="btn">Quit <kbd>⌘Q</kbd></span></div></div></div></div>
+<div class="note"><span class="lab">What ends a start that never answers</span>No fixed time. Finzytrack remembers how long its last starts took; a start that runs far past them is judged stuck and shows board 4. On the very first start there is no history yet, so only you end it, with Quit. Focus stays on the card; the buttons are one Tab away.</div></div></div>
+</section>
+
+<!-- 2 -->
+<section class="board" id="b2"><div class="bh"><h2>2 · Finzytrack cannot start</h2><p>The background service refused to start and said why. It is not restarted by itself: the same start would fail again.</p></div>
+<div class="shot"><div><div class="stitle">A folder in its data folder belongs to another user account</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack cannot start</span></div>
+<div class="shellpage"><div class="brand">Finzytrack</div>
+<div class="card bcard wide" role="alert"><div class="hrow"><span class="ico red">!</span><div class="col">
+<h1>Finzytrack cannot start</h1>
+<p>The folder <span class="path">~/Library/Application Support/com.finzytrack.desktop/cache</span> belongs to another user account on this computer.</p>
+<p class="mut">If you put it there yourself, make your user account its owner; if not, remove it. Then try again.</p>
+<div class="btns"><span class="btn p focus">Try again <kbd>↵</kbd></span><span class="btn">Show in Finder</span><span class="btn">Copy diagnostics</span><span class="btn">Quit <kbd>⌘Q</kbd></span></div>
+</div></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> focus on <b>Try again</b>; Tab: Try again → Show in Finder → Copy diagnostics → Quit. Esc does nothing (nothing is behind the card).</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">Six reasons, one card</span>Its data folder could not be set up; a folder in it belongs to another account; other accounts may change it; it could not be looked inside; it could not check whether it already runs; and the last run is still closing (below). The words are the service's own, split into a heading, the cause and the next step; "Then open Finzytrack again." becomes "Then try again." because the card offers it.</div>
+<div class="note"><span class="lab">Show in Finder</span>On the four folder reasons only ("Show in Explorer" on Windows, "Show in Files" on Linux). A "Learn more" link to the docs joins it once the app may open outside links.</div>
+<div class="note"><span class="lab">Copy diagnostics</span>Copies the version, the system, the window engine, the reason's kind, and the time in UTC. Never the folder: it names you. The button reads "✓ Copied" and a screen reader hears "Diagnostics copied."</div>
+</div></div>
+<div class="others"><h3>Other states of this card</h3><div class="ogrid">
+<div><div class="olab">The last run is still closing: it waits by itself</div><div class="mini"><div class="card bcard" role="status" style="margin:0 auto"><h1>Finzytrack is still closing from last time</h1><div class="bar"><i></i></div><p class="mut">It opens by itself when that is done.</p><div class="btns"><span class="btn">Copy diagnostics</span><span class="btn">Quit <kbd>⌘Q</kbd></span></div><p class="mut" style="font-size:13px">After the display delay: "If this does not end, restart your computer."</p></div></div></div>
+<div><div class="olab">Dark: the shell's page follows the system</div><div class="mini" style="padding:0"><div class="shellpage dark" style="min-height:250px"><div class="card bcard" role="alert" style="max-width:420px"><div class="hrow"><span class="ico red">!</span><div class="col"><h1>Finzytrack cannot start</h1><p class="mut">It could not check whether it is already running (access denied). Try again; if this keeps happening, copy the diagnostics and report a problem.</p><div class="btns"><span class="btn p">Try again <kbd>↵</kbd></span><span class="btn">Copy diagnostics</span><span class="btn">Quit <kbd>⌘Q</kbd></span></div></div></div></div></div></div></div>
+</div></div>
+</section>
+
+<!-- 3 -->
+<section class="board" id="b3"><div class="bh"><h2>3 · The background service restarts</h2><p>It crashed, stopped answering, or the system stopped it. The window keeps the app; the service starts again, then the usual start follows (check for unfinished saves, open the workspace).</p></div>
+<div class="shot"><div><div class="stitle">The system stopped it while a save was running</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Restarting Finzytrack…</span></div>
+<div class="app"><nav class="side inact"><div class="name">Finzytrack</div><div class="ws">Household</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div><div class="i setb">Settings <span>⌘,</span></div></nav>
+<div class="mainw"><div class="top"><span class="ib">‹</span><span class="ib">›</span><span class="ib">↻</span><span class="srch"><span>Go to a page…</span><kbd>⌘K</kbd></span><span class="sp"></span><span class="ib bell">🔔</span><span class="ib">◐</span></div>
+<div class="stage"><div class="card bcard wide" role="status"><h1 class="foc">Restarting Finzytrack…</h1><div class="bar"><i></i></div><p>The system stopped Finzytrack's background service, often because memory was low.</p><p class="save">A save was running. Finzytrack checks whether it was saved when it starts again; Activity shows the result.</p></div></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> the menu is inactive, as on every start card; focus moves to the heading. Nothing to press. ⌘Q quits at once (after asking about unsaved changes, if any). Then the usual cards follow: "Checking for unfinished saves…", "Opening Household…", and the page you were on.</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">Cause on the card</span>One place says why: the card. No band line repeats it. After the restart, one entry in the bell keeps it ("The background service restarted at 14:32: the system stopped it.").</div>
+<div class="note"><span class="lab">Three causes</span>"…crashed." · "…stopped answering." · the one drawn. A save line appears only when a save was running, and never says "saved" or "not saved": that is not known until the check.</div>
+<div class="note"><span class="lab">"Three in a row"</span>Counts restarts that end before your workspace is open again. Once it is open, the count starts over. The fourth goes to board 4.</div>
+</div></div>
+<div class="others"><h3>Right after the restart</h3><div class="ogrid"><div><div class="olab">If edits on the page were lost, the band says so at once</div><div class="mini" style="padding:0"><div class="band"><span>⚠</span><b>Unsaved changes in Household were lost.</b><span>The background service restarted before they were saved. Drafts are kept.</span><span class="x">Dismiss</span></div><div style="padding:12px 14px" class="ph"><h2 style="font-size:20px">Accounts</h2></div></div></div>
+<div class="note"><span class="lab">What survives</span>Drafts (Transactions, Import, Reconcile) are kept on this computer and come back as they were. If the app keeps its page through the restart (the recommended way to load it), edits on the page survive too; text typed in an open dialog does not.</div></div></div>
+</section>
+
+<!-- 4 -->
+<section class="board" id="b4"><div class="bh"><h2>4 · The background service stopped</h2><p>After three restarts in a row, or a start judged stuck. The app's own page again, since there is no service to load the app from.</p></div>
+<div class="shot"><div><div class="stitle">Stopped three times; the last time the system stopped it</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack's background service stopped</span></div>
+<div class="shellpage"><div class="brand">Finzytrack</div>
+<div class="card bcard wide" role="alert"><div class="hrow"><span class="ico red">!</span><div class="col">
+<h1>Finzytrack's background service stopped</h1>
+<p>It stopped three times in a row. The last time the system stopped it, often because memory was low.</p>
+<p class="mut">Close other apps you do not need, then restart. When Finzytrack starts again, it first checks for saves that were not finished.</p>
+<div class="btns"><span class="btn p focus">Restart <kbd>↵</kbd></span><span class="btn">Copy diagnostics</span><span class="btn">Report a problem…</span><span class="btn">Quit <kbd>⌘Q</kbd></span></div>
+</div></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> focus on <b>Restart</b>; Tab: Restart → Copy diagnostics → Report a problem… → Quit. Restart goes back to board 1.</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">A next step per cause</span>Stopped by the system: "Close other apps you do not need, then restart." · Crashed: "Restart. If it crashes again, copy the diagnostics and report a problem." · Stopped answering: "Restart. If it happens with one ledger only, report a problem with the diagnostics." · Could not talk to its service: "Quit and open Finzytrack again."</div>
+<div class="note"><span class="lab">No "files are safe"</span>The app cannot know that here, so it says what happens next instead. When a save was running, board 3's save line is added.</div>
+<div class="note"><span class="lab">Report a problem…</span>Opens the project's issue page with the diagnostics filled in. Until the app may open outside links, it shows the address with Copy instead.</div>
+</div></div>
+<div class="others"><h3>After Copy diagnostics</h3><div class="ogrid"><div><div class="olab">The button confirms in place, and a screen reader hears it</div><div class="mini"><div class="btns" style="margin:0"><span class="btn">Restart</span><span class="btn focus">✓ Copied</span><span class="btn">Report a problem…</span><span class="btn">Quit</span></div><p class="copied" style="margin:8px 0 0">Copied: version, system, window engine, the cause in words, restarts (3), time (UTC). No folders, names or amounts.</p></div></div></div></div>
+</section>
+
+<!-- 5 -->
+<section class="board" id="b5"><div class="bh"><h2>5 · This window could not load its page</h2><p>The service runs, but the app did not load (a blank window today). Drawn by the app itself; also reachable at any time from the menu.</p></div>
+<div class="shot"><div><div class="stitle">The page failed to load</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack</span></div>
+<div class="shellpage"><div class="brand">Finzytrack</div>
+<div class="card bcard" role="alert"><div class="hrow"><span class="ico red">!</span><div class="col">
+<h1>This window could not load its page</h1>
+<p class="mut">Reload the window. If this keeps happening, copy the diagnostics and report a problem.</p>
+<div class="btns"><span class="btn p focus">Reload window <kbd>↵</kbd></span><span class="btn">Copy diagnostics</span><span class="btn">Quit <kbd>⌘Q</kbd></span></div>
+</div></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> focus on <b>Reload window</b>; Tab: Reload window → Copy diagnostics → Quit. The menu item View → Reload window (⌥⌘R; Ctrl+Alt+R) works even when the page is frozen, on all three systems, and is listed under ? with the other keys.</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">The cheap form</span>A menu item that always works, and this page. Finding a frozen page by itself is left for later, so there is no "the window was reloaded" notice: you did it yourself.</div>
+<div class="note"><span class="lab">The key</span>⌥⌘R, because ⌘R already reads the page's data again. On Linux the chord is checked against the usual desktops before it is fixed.</div>
+</div></div></section>
+
+<!-- 6 -->
+<section class="board" id="b6"><div class="bh"><h2>6 · Closing</h2><p>Closing the window quits Finzytrack on all three systems, as 0.3 did. The closing card is built; this board changes its end.</p></div>
+<div class="shot"><div><div class="stitle">The service has finished; the app is ending it</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack is closing</span></div>
+<div class="app" style="min-height:330px"><nav class="side inact"><div class="name">Finzytrack</div><div class="ws">Household</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i setb">Settings <span>⌘,</span></div></nav>
+<div class="mainw"><div class="top"><span class="ib">‹</span><span class="ib">›</span><span class="ib">↻</span><span class="srch"><span>Go to a page…</span><kbd>⌘K</kbd></span><span class="sp"></span><span class="ib">🔔</span><span class="ib">◐</span></div>
+<div class="stage"><div class="card bcard" role="status"><h1>Finzytrack is closing.</h1><div class="bar"><i></i></div></div></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> nothing to press; focus rests on the card. While a save runs, the built card shows "Finishing your last change…" and, after the display delay, Quit anyway… (it asks first).</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">No "Everything is saved."</span>Not true after Quit anyway or after discarding edits, so the card does not say it.</div>
+<div class="note"><span class="lab">No Quit now</span>This card appears only once the service has said that nothing is running. If the service then lingers, the app ends it itself after the display delay and quits; nothing is lost, so nobody needs to press anything.</div>
+<div class="note"><span class="lab">macOS</span>Finzytrack does not stay in the Dock after its window closes; it is one window, as on Windows and Linux.</div>
+</div></div></section>
+
+<!-- 7 -->
+<section class="board" id="b7"><div class="bh"><h2>7 · Notices the shell adds</h2><p>New lines for the built notice band. They follow its rules: data notices first, at most three lines, Dismiss on each.</p></div>
+<div class="shot"><div><div class="stitle">The band with the new lines (shown together here; they rarely meet)</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Accounts - Finzytrack</span></div>
+<div class="app" style="min-height:300px"><nav class="side"><div class="name">Finzytrack</div><div class="ws">Household</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i" style="background:var(--sidebar-accent);color:var(--sidebar-accent-fg);font-weight:600">Accounts <span>⌘4</span></div><div class="i setb">Settings <span>⌘,</span></div></nav>
+<div class="mainw"><div class="top"><span class="ib">‹</span><span class="ib">›</span><span class="ib">↻</span><span class="srch"><span>Go to a page…</span><kbd>⌘K</kbd></span><span class="sp"></span><span class="ib bell">🔔<b>2</b></span><span class="ib">◐</span></div>
+<div class="band"><span>⚠</span><b>Your ledger has 2 errors.</b><span class="act">Show details</span><span class="act foc">Learn more</span><span class="x">Dismiss</span></div>
+<div class="band"><span>⚠</span><b>Finzytrack is already running with another data folder.</b><span>To use that folder, quit Finzytrack, then open it again with that folder.</span><span class="x">Dismiss</span></div>
+<div class="band info"><span>ⓘ</span><b>Your window settings were reset.</b><span>Theme, sidebar width and table columns are back to their defaults.</span><span class="x">Dismiss</span></div>
+<div class="main"><div class="ph"><h2>Accounts</h2><p>Your accounts and their balances.</p></div></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> unchanged band rules: Tab goes Show details → Learn more → Dismiss, then the next line. Learn more opens the docs page in your browser; focus stays on it.</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">Learn more</span>Comes with the app's link opener. Until then the notice has no Learn more at all, as today: a link, not an action that might become possible.</div>
+<div class="note"><span class="lab">Another data folder</span>A second launch with another data folder is handed to this window, which says so, gives the next step, and does nothing else.</div>
+<div class="note"><span class="lab">Settings reset</span>Only if the window's address had to change (one of the owner's choices on where the window loads from); shown once, as information.</div>
+<div class="note"><span class="lab">Not here</span>"The window was reloaded" exists only if the app reloads a frozen page by itself, which is left for later; it would then be information, not a warning.</div>
+</div></div></section>
+
+<!-- 8 -->
+<section class="board" id="b8"><div class="bh"><h2>8 · Signing in to Finzytrack on a server</h2><p>Finzytrack running on a server, opened in a browser. Only there; the desktop app never asks. Drawn for the recommended answer: the access token is typed once and exchanged for a session the browser keeps out of reach of scripts.</p></div>
+<div class="shot"><div><div class="stitle">First visit, a wrong token</div>
+<div class="screen"><div class="chrome br"><i></i><i></i><i></i><span class="url">https://money.example.net</span></div>
+<div class="shellpage"><div class="brand">Finzytrack</div>
+<div class="card bcard" style="gap:6px"><h1>Sign in to Finzytrack on this server</h1>
+<p class="mut">Use the access token you set up for this server.</p>
+<div class="fld"><span class="lab">Access token</span><div class="box foc err"><span>••••••••••••••••••••••••••••••••••••••••••</span><span class="sh">Show</span></div><span class="ferr">That token is not right.</span></div>
+<label class="check" style="margin-top:6px"><i class="on">✓</i>Remember on this browser for 30 days</label>
+<div class="btns"><span class="btn p">Sign in <kbd>↵</kbd></span></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> focus starts in the field; Enter signs in; Tab: field → Show → Remember → Sign in. A wrong token keeps focus in the field with its error under it. Sign out later: the workspace menu, or ⌘K "Sign out of this server".</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">Remember</span>On: the sign-in lasts 30 days on this browser. Off: it ends when the browser closes. The token itself is never kept by the browser.</div>
+<div class="note"><span class="lab">Short tokens</span>The server refuses to start with a token shorter than 32 characters, so a guessable one never protects it. No lockout: a long random token cannot be guessed.</div>
+<div class="note"><span class="lab">No account names</span>One person uses Finzytrack on a server; there is nobody else to name.</div>
+</div></div>
+<div class="others"><h3>Its other states</h3><div class="ogrid">
+<div><div class="olab">Signing in</div><div class="mini"><div class="card bcard" style="margin:0 auto;gap:6px"><h1>Sign in to Finzytrack on this server</h1><div class="fld"><span class="lab">Access token</span><div class="box"><span>••••••••••••••••••••••••••••••</span><span class="sh">Show</span></div></div><div class="btns"><span class="btn p dis">Signing in…</span></div></div></div></div>
+<div><div class="olab">The server's token was changed</div><div class="mini"><div class="card bcard" style="margin:0 auto;gap:6px"><h1>Sign in to Finzytrack on this server</h1><div class="amber">The access token of this server was changed. Sign in with the new one.</div><div class="fld"><span class="lab">Access token</span><div class="box foc"><span></span><span class="sh">Show</span></div></div><div class="btns"><span class="btn p">Sign in <kbd>↵</kbd></span></div></div></div></div>
+<div><div class="olab">The server does not answer</div><div class="mini"><div class="card bcard" role="alert" style="margin:0 auto"><div class="hrow"><span class="ico red">!</span><div class="col"><h1>Finzytrack on this server does not answer</h1><p class="mut">Check that it runs on the server, then try again.</p><div class="btns"><span class="btn p">Try again <kbd>↵</kbd></span></div></div></div></div></div></div>
+<div><div class="olab">Plain http on another computer</div><div class="mini"><div class="card bcard" style="margin:0 auto;gap:6px"><h1>Sign in to Finzytrack on this server</h1><div class="amber">This connection is not encrypted, so Finzytrack cannot keep you signed in here. Use the server's https address.</div><div class="btns"><span class="btn p dis">Sign in</span></div><p class="fhelp">Signing in works over https, or on this computer itself.</p></div></div></div>
+<div><div class="olab">Phone width (390 px)</div><div class="mini"><div class="phone"><div class="card bcard" style="gap:6px"><h1>Sign in to Finzytrack on this server</h1><p class="mut">Use the access token you set up for this server.</p><div class="fld"><span class="lab">Access token</span><div class="box"><span>••••••••••••••••••••</span><span class="sh">Show</span></div></div><label class="check"><i class="on">✓</i>Remember on this browser for 30 days</label><div class="btns"><span class="btn p" style="width:100%;justify-content:center">Sign in</span></div></div></div></div></div>
+</div></div>
+</section>
+
+<!-- 9 -->
+<section class="board" id="b9"><div class="bh"><h2>9 · A workspace that cannot open: two more buttons</h2><p>The built card, with Forget (from the accepted Workspaces design) and Copy diagnostics. Choosing a folder's new place stays out for now.</p></div>
+<div class="shot"><div><div class="stitle">The workspace's folder is missing</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack cannot open Household</span></div>
+<div class="app" style="min-height:360px"><nav class="side inact"><div class="name">Finzytrack</div><div class="ws">Household</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i setb">Settings <span>⌘,</span></div></nav>
+<div class="mainw"><div class="top"><span class="ib">‹</span><span class="ib">›</span><span class="ib">↻</span><span class="srch"><span>Go to a page…</span><kbd>⌘K</kbd></span><span class="sp"></span><span class="ib">🔔</span><span class="ib">◐</span></div>
+<div class="stage"><div class="card bcard wide" role="alert"><div class="hrow"><span class="ico warn">!</span><div class="col">
+<h1 class="foc">Finzytrack cannot open Household</h1>
+<p>The folder <span class="path">~/Documents/Finzytrack/Household</span> is not there. It may have been moved or deleted, or its drive is not connected.</p>
+<p class="mut">Check that the folder is there and its drive is connected, then press Retry. If you moved it, forget it here and open the folder at its new place.</p>
+<div class="btns"><span class="btn p">Retry <kbd>↵</kbd></span><span class="btn">Forget…</span><span class="btn">Open another workspace</span><span class="btn">Copy diagnostics</span></div>
+</div></div></div></div></div></div></div>
+<p class="keys"><b>Keyboard:</b> as built: focus on the heading on arrival; Tab: Retry → Forget… → Open another workspace → Copy diagnostics. Forget… asks first, focus on Cancel.</p>
+</div>
+<div class="notes">
+<div class="note"><span class="lab">Forget…</span>The step text says "forget it here", so the card has the button that does it; its question is the Workspaces design's.</div>
+<div class="note"><span class="lab">Copy diagnostics</span>Last and outline, as on every error card. Copies the version, system, window engine, the problem's code and the start phase; never the folder.</div>
+<div class="note"><span class="lab">Retry, not Try again</span>This built card says Retry; the app's own pages say Try again. Kept as built, a known difference.</div>
+</div></div></section>
+
+<!-- 10 -->
+<section class="board" id="b10"><div class="bh"><h2>10 · Finzytrack on a server for AI apps: the command line</h2><p>No window and no browser: an AI app on the same server reaches Finzytrack through its connector. The words, for review.</p></div>
+<div class="shot"><div><div class="term"><span class="c">$ finzytrack --headless --workspace ~/books/household</span>
+Finzytrack 0.4.0 is running for AI apps on this computer. It has no window.
+Workspace: household. Stop it with Ctrl-C or with your service manager.
+
+<span class="c">$ finzytrack status</span>
+Finzytrack is running for AI apps. Workspace: household. AI apps: allowed.
+
+<span class="c">$ finzytrack agents allow on</span>
+Finzytrack is running. Stop it first, then try again. AI apps are managed only while Finzytrack is stopped.
+
+<span class="c">$ finzytrack agents create Hermes --may change --per-hour 30 --config server</span>
+Made a key for Hermes. It is shown once. Keep it in a file only you can read, and point Hermes at that file.
+ftk_…
+
+<span class="c">(stopped by the service manager while a save runs)</span>
+Finishing a save before stopping…
+Stopped.</div></div>
+<div class="notes">
+<div class="note"><span class="lab">Until the browser half</span>There is no screen on the server to review or undo what an AI app changed: ask an AI app to list and undo changes, or read the workspace folder. Keys change only while Finzytrack is stopped.</div>
+<div class="note"><span class="lab">Same user</span>The AI app must run as the same user as Finzytrack: the connector trusts only files that user owns.</div>
+</div></div></section>
+
+<!-- 11 -->
+<section class="board" id="b11"><div class="bh"><h2>11 · Not drawn: the startup gate</h2><p>Finzytrack 0.3's blocking "startup tasks" dialog. Proposed cut.</p></div>
+<div class="shot"><div><div class="cut"><b>Nothing to gate in 0.4.0.</b> 0.3's gate ran two tasks: upgrading dashboards and offering new shipped dashboards. In 0.4 an older dashboard is upgraded in memory and written on its next save, with a line in its editor, and a newer shipped version is offered on that dashboard (Compare… · Use the new version · Keep mine). Every other file Finzytrack keeps is at its first format, is read by its version, or is rebuilt, so nothing can need an upgrade before a later version changes one. The gate, with its consent dialog, comes back with that first change.</div></div>
+<div class="notes"><div class="note"><span class="lab">If kept</span>A question dialog that traps focus, listing each file it would change, with "Upgrade" and "Not now"; a board would be added for it.</div></div></div></section>
+
+</body></html>

@@ -538,7 +538,7 @@ class GuardTest(GuardBase):
 
 class HeavyRuns(GuardBase):
     """S1000 (BL-0626): a heavy run goes through the machine-wide gate (`scripts/heavy_gate.py`), which holds one of
-    two slots for the run's life and starts it only when the load rule holds; the guard refuses it bare."""
+    three slots (S1033) for the run's life and starts it only when the load rule holds; the guard refuses it bare."""
 
     HEAVY = [
         "cd backend && .venv/bin/pytest -q -x -n auto", ".venv/bin/pytest -q", "pytest", "pytest -n 4 tests/test_a.py",

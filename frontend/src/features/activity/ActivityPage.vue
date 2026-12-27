@@ -62,7 +62,7 @@ import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
 import { KEYS } from '../../components/app/keyActions'
 import { chordOf, pageKey } from '../../components/app/keyGroups'
-import { useTablePort } from '../../components/app/table/tablePort'
+import { useClipboard } from '../../components/app/clipboard'
 import type { PageKey, RowMenuItem } from '../../components/app/table/types'
 import { Button } from '../../components/ui/button'
 import UpdatingNote from '../../components/app/UpdatingNote.vue'
@@ -72,7 +72,7 @@ import { useQueryState } from '../../components/app/useQueryState'
 import { showToast } from '../../components/app/useToasts'
 import { formatCount } from '../../domain/format'
 import { nowMs } from '../../platform/clock'
-import { systemTimeZone } from '../../platform/timeZone'
+import { useTimeZone } from '../../components/app/timeZone'
 import {
   activityFilters,
   narrowed,
@@ -100,10 +100,10 @@ const route = useRoute()
 const router = useRouter()
 const api = useApi()
 const client = useQueryClient()
-const port = useTablePort()
 const confirm = useConfirm()
 const ws = String(route.params['ws'] ?? '')
-const zone = systemTimeZone()
+const zone = useTimeZone()()
+const copyText = useClipboard()
 
 const filters = useFilters(activityFilters(zone), { limits: queryLimitsOf(LIST) })
 const params = computed((): ReadParams<typeof LIST> => ({ path: { ws }, query: filters.input.value }))
@@ -307,7 +307,7 @@ async function openChange(id: string): Promise<void> {
 }
 async function copyLink(id: string): Promise<void> {
   const href = router.resolve(changeRoute(ws, id)).href
-  const done = await port.copy(new URL(href, window.location.origin).toString())
+  const done = await copyText(new URL(href, window.location.origin).toString())
   showToast(
     done
       ? { tone: 'success', title: 'Copied the link to this change.' }
@@ -599,7 +599,7 @@ function clearFilters(): void {
               action="Clear filters"
               @action="clearFilters"
             />
-            <EmptyState v-else title="No changes yet." body="Changes you or an agent save appear here." />
+            <EmptyState v-else title="No changes yet." body="Changes you or an AI save appear here." />
           </template>
         </DataTable>
       </template>

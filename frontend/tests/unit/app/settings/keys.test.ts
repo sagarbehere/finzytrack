@@ -61,6 +61,6 @@ describe('[CAP-MCP-KEYS] the connect form', () => {
   it('sends the trimmed name, the level and the limit as a number', () => {
     const values = { name: ' Tallyfox ', may: 'change' as const, perHour: '25' }
     expect(keyProblems(values)).toEqual({ name: null, perHour: null })
-    expect(keyRequest(values)).toEqual({ name: 'Tallyfox', may: 'change', per_hour: 25 })
+    expect(keyRequest(values, 'rid-1')).toEqual({ request_id: 'rid-1', name: 'Tallyfox', may: 'change', per_hour: 25 })
   })
 })

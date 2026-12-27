@@ -12,14 +12,21 @@ The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `vers
 `idempotent` follows from the kind. Five fields this file adds, each a policy the registry checks (the third,
 `queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`; the fourth, `own_answers`,
 S0307 fix round 1: a stage whose state keeps the answers its repeats get, else the kernel's answer book does,
-`app.workspaces.answers`; the fifth, `agents_at_once`, S0311: how many agent calls of it may run at once):
+`app.workspaces.answers`; the fifth, `agents_at_once`, S0311: how many agent calls of it may run at once; the sixth,
+`declared_writes`, S1038 below):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
 - `joined`: concurrent calls of the same open share one run until it marks itself started (`OpContext.started`), so a
   burst of requests holds at most two worker threads (S0205 verifier V1: the focus check, `workspace.version`). Only
   an operation with no input fields may be joined (every caller asks the same question), and only one per registry,
-  since the open workspace's container holds one join (`app.workspaces.containers.CheckJoin`).
+  since the open workspace's container holds one join (`app.workspaces.containers.CheckJoin`);
+- `declared_writes` (S1038, BL-1036, Θ2 P1; the owner's OQ-1 B, 2026-12-18: "every durable action is a registry
+  operation, marked window-only or AI-allowed; AI-allowed ones propose and apply with their trail entry and Undo"):
+  `config` for a stage that writes an app or workspace config file directly, with no plan (the AI apps' switch and
+  keys, `app.agents`; later L-assistant's `settings.app.set`, L-workspaces' `workspaces.rename`). The registry admits
+  it only on a window-only stage (`agents=False`); a config write an AI may make goes through propose and
+  `changes.apply` (BL-1134). `writes` (`x-ft-writes`) is `ledger` for the apply, else what is declared.
 """
 
 from __future__ import annotations
@@ -30,8 +37,8 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel
 
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode
-from app.platform.plans import PlanCaller
 
 if TYPE_CHECKING:
     from app.ops.context import OpContext
@@ -39,8 +46,7 @@ if TYPE_CHECKING:
 __all__ = [
     "APP_ERRORS",
     "WORKSPACE_ERRORS",
-    "Caller",
-    "CallerKind",
+    "DeclaredWrites",
     "Kind",
     "NoInput",
     "Op",
@@ -56,7 +62,7 @@ __all__ = [
 type Kind = Literal["query", "propose", "stage", "apply"]
 type Scope = Literal["ledger", "config", "app"]
 type Transport = Literal["get", "post"]
-type CallerKind = Literal["window", "agent", "assistant"]
+type DeclaredWrites = Literal["none", "config"]
 
 APP_ERRORS: Final = frozenset({ErrorCode.VALIDATION_FAILED, ErrorCode.INTERNAL})
 """What every operation may answer: its input refused, or a fault of ours."""
@@ -77,28 +83,6 @@ def implied_errors(scope: Scope) -> frozenset[str]:
     """The codes the dispatcher itself may answer for an operation of `scope`, declared for it (shared-layer §2.1:
     `errors` are the operation's own)."""
     return APP_ERRORS if scope == "app" else WORKSPACE_ERRORS
-
-
-@dataclass(frozen=True, slots=True)
-class Caller:
-    """Who calls (shared-layer §2.1): the window, an outside AI app over MCP, or the built-in assistant;
-    `conversation` the assistant's or app's thread, if any. An AI app is its key (S1006, K1c): `key` the id of the key
-    the list admitted at the MCP route (`app.api.mcp_route`; the dispatcher checks it again, `check_caller`), `client`
-    the key's name at the call (chosen by the user; what the app calls itself is only its "last seen as"). Identity is
-    `same` (`PlanCaller.same`), never the name."""
-
-    kind: CallerKind
-    client: str | None = None
-    conversation: str | None = None
-    key: str | None = None
-
-    def as_plan(self) -> PlanCaller:
-        """The caller as a plan and the activity trail keep it (S0238)."""
-        return PlanCaller(self.kind, self.client, self.conversation, self.key)
-
-    def same(self, other: Caller) -> bool:
-        """Whether `other` is this very caller (`PlanCaller.same`)."""
-        return self.as_plan().same(other.as_plan())
 
 
 class NoInput(BaseModel, frozen=True, extra="forbid"):
@@ -152,6 +136,8 @@ class Op[I: BaseModel, O: BaseModel]:
     confusion (conventions §7)."""
     wrong_tool: tuple[WrongTool, ...] = ()
     """S0333: the inputs that show the caller wanted another tool's job, refused before validation."""
+    declared_writes: DeclaredWrites = "none"
+    """S1038 (the module's docstring): `config` for a window-only stage that writes a config file directly."""
 
     @property
     def idempotent(self) -> bool:
@@ -164,9 +150,10 @@ class Op[I: BaseModel, O: BaseModel]:
         return "GET" if self.kind == "query" and self.transport == "get" else "POST"
 
     @property
-    def writes(self) -> Literal["ledger", "none"]:
-        """What a successful call changes (`x-ft-writes`): only `changes.apply` writes a ledger (§2.1)."""
-        return "ledger" if self.kind == "apply" else "none"
+    def writes(self) -> Literal["ledger", "config", "none"]:
+        """What a successful call changes (`x-ft-writes`): only `changes.apply` writes a ledger (§2.1); a window-only
+        stage that declares it writes config (S1038)."""
+        return "ledger" if self.kind == "apply" else self.declared_writes
 
     @property
     def mcp_name(self) -> str:
@@ -268,9 +255,12 @@ def stage[I: BaseModel, O: BaseModel](
     use_for: tuple[str, ...] = (),
     not_for: tuple[str, ...] = (),
     wrong_tool: tuple[WrongTool, ...] = (),
+    writes: DeclaredWrites = "none",
 ) -> Op[I, O]:
-    """A `stage` operation: machine-local working state only (§2.1). Its input has a required `request_id` (§2.8,
-    B-J13; the registry refuses one without): a repeat answers the first result and changes nothing."""
+    """A `stage` operation: machine-local working state (§2.1), or, declared `writes="config"` and window-only, a
+    direct write of a config file with no plan (S1038). Its input has a required `request_id` (§2.8, B-J13; the
+    registry refuses one without): in a workspace, a repeat answers the first result and changes nothing; an app
+    stage has no answer book yet, so a repeat runs again (`app.ops.fields.RerunRequestId`)."""
     return Op(
         name,
         version,
@@ -287,4 +277,5 @@ def stage[I: BaseModel, O: BaseModel](
         use_for=use_for,
         not_for=not_for,
         wrong_tool=wrong_tool,
+        declared_writes=writes,
     )

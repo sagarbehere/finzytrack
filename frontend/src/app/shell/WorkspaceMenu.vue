@@ -17,7 +17,7 @@ import { KEYS } from '../../components/app/keyActions'
 import type { BootWorkspace } from '../boot/view'
 import type { Strip } from '../switch/view'
 import { usePlatform } from './platform'
-import { rovingIndex } from './roving'
+import { rovingIndex } from '../../components/app/roving'
 import { switcherPress, type SwitcherRow } from './switcher'
 import { useWorkspaces } from './useWorkspaces'
 

@@ -16,6 +16,7 @@ from typing import Annotated, Any
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.responses import StreamingResponse
+from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
@@ -23,7 +24,7 @@ from app.api import create_app as product_create_app
 from app.api.callers import TOKEN_HEADER, Callers
 from app.api.envelope import Envelope, ok
 from app.api.health import health_router
-from app.api.routes import declare
+from app.api.routes import declare, hand_route_keys
 from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
@@ -52,6 +53,21 @@ CALLERS = Callers.loopback(PORT, TOKEN, AGENT_TOKEN)
 (`tests.mcp.support.Agent`) sends the agent token to `POST /mcp` (S0232)."""
 
 
+def hand_routes_of(routers: Sequence[APIRouter]) -> frozenset[tuple[str, str]]:
+    """The product's hand routes (`hand_route_keys()`) and every API route of `routers` by method and path: the list a
+    test app that serves probe routes of its own names (S1038 fix round 1: `create_app` refuses an unlisted one)."""
+    probe = FastAPI()
+    for router in routers:
+        probe.include_router(router)
+    served = {
+        (method, ctx.path or "")
+        for ctx in iter_route_contexts(probe.routes)
+        if isinstance(ctx.original_route, APIRoute)
+        for method in ctx.methods or ()
+    }
+    return hand_route_keys() | served
+
+
 def create_app(
     container_factory: Any,
     routers: Sequence[APIRouter] | None = None,
@@ -63,7 +79,8 @@ def create_app(
     the product's operations (`app.main.REGISTRY`, S0228) unless `ops` names others, with a strict dispatcher: an
     operation's undeclared error code fails the test (shared-layer §2.1). `fresh_agents` (S0248): an agent's ledger
     read checks the ledger on disk first, as the product does; off here, since these apps' workspaces have no engine
-    to ask (`tests/mcp/test_freshness.py` turns it on, `tests/test_main.py` runs the product's)."""
+    to ask (`tests/mcp/test_freshness.py` turns it on, `tests/test_main.py` runs the product's). Routers of the test's
+    own are listed as hand routes (`hand_routes_of`); the product's list holds the rest."""
     return product_create_app(
         container_factory,
         routers,
@@ -71,6 +88,7 @@ def create_app(
         ops=REGISTRY if ops is None else ops,
         strict_ops=True,
         fresh_agents=fresh_agents,
+        hand_routes=None if routers is None else hand_routes_of(routers),
     )
 
 
@@ -165,7 +183,7 @@ class EmptyListing:
 
 
 class FakeSwitch:
-    """`app.api.container.AgentSwitchPort` over a `FakeContainer`'s `agents`: a failed write leaves agents off."""
+    """`app.ops.ports.AgentSwitchPort` over a `FakeContainer`'s `agents`: a failed write leaves agents off."""
 
     def __init__(self, container: FakeContainer) -> None:
         self.container = container
@@ -183,8 +201,8 @@ class FakeSwitch:
 
 @dataclass
 class FakeKeys:
-    """`app.api.container.AgentKeysPort`'s agent half (S0331): admits `AGENT_KEY` only, as a key named "Tests" that may
-    change, and records each use (`uses`); the window's key routes take a real `AgentKeys` (`FakeContainer.keys`)."""
+    """`app.ops.ports.AgentKeysPort`'s agent half (S0331): admits `AGENT_KEY` only, as a key named "Tests" that may
+    change, and records each use (`uses`); the key operations' tests take a real `AgentKeys` (`FakeContainer.keys`)."""
 
     uses: list[tuple[str, str | None]] = field(default_factory=lambda: [])
     checked: list[str] = field(default_factory=lambda: [])
@@ -244,7 +262,7 @@ class FakeContainer:
 
     @property
     def agent_keys(self) -> Any:
-        """The AI app keys (S0323, `app.api.agent_keys`): the store a test put in `keys`."""
+        """The AI app keys (S0323; `app.agents.operations` since S1038): the store a test put in `keys`."""
         return self.keys
 
     def agents_allowed(self) -> bool:
@@ -259,7 +277,7 @@ class FakeContainer:
 
     @property
     def agent_switch(self) -> FakeSwitch:
-        """The switch's port over `agents` (S0248, `app.api.agents`)."""
+        """The switch's port over `agents` (S0248; `app.agents.operations` since S1038)."""
         return FakeSwitch(self)
 
     def workspace(self, key: str, /) -> Any:
@@ -286,7 +304,9 @@ class Counted(BaseModel):
 
 
 def probe_router(calls: list[str]) -> APIRouter:
-    """`GET /api/w/{ws}/probe` and `POST /api/w/{ws}/save`: each records that it ran."""
+    """`GET /api/w/{ws}/probe` and `POST /api/w/{ws}/save`: each records that it ran. Hand routes declare no write
+    (S1038, BL-1036: a route that writes is a registry operation), so the POST probes declare `none`; they probe the
+    gate, which runs for every workspace route whatever it declares."""
     router = workspace_router()
 
     @router.get("/probe", openapi_extra=declare("ledger"))
@@ -294,17 +314,17 @@ def probe_router(calls: list[str]) -> APIRouter:
         calls.append(f"probe {ws}")
         return ok(request, Probe(ws=ws))
 
-    @router.post("/save", openapi_extra=declare("ledger", writes="ledger"))
+    @router.post("/save", openapi_extra=declare("ledger"))
     async def save(request: Request, ws: Annotated[WorkspaceKey, Depends(open_workspace)]) -> Envelope[Probe]:
         calls.append(f"save {ws}")
         return ok(request, Probe(ws=ws))
 
-    @router.post("/body", openapi_extra=declare("ledger", writes="ledger"))
+    @router.post("/body", openapi_extra=declare("ledger"))
     async def with_body(request: Request, payload: Counted) -> Envelope[Counted]:
         calls.append("body")
         return ok(request, payload)
 
-    @router.post("/plain", openapi_extra=declare("ledger", writes="ledger"))
+    @router.post("/plain", openapi_extra=declare("ledger"))
     async def plain(request: Request) -> Envelope[Counted]:
         """Takes no workspace parameter: the router's gate must still run."""
         calls.append("plain")

@@ -135,6 +135,25 @@ export const KEYS = {
     next_not_reviewed: act('activity.next_not_reviewed', 'Next change not reviewed', 'page', 'activity', [alt('j')]),
     undo: act('activity.undo', 'Undo the change', 'page', 'activity', [alt('z')]),
   },
+  /** The Accounts page's keys (`features/accounts/AccountsPage.vue`; A-accounts.md "Keyboard maps"), on its tree. */
+  accounts: {
+    /** S0329 fix round 1 (INV-33): the "incl." words' list by keyboard (MR3-1's "Enter on those words": Enter is the
+     * row's Show Transactions, and the words are no Tab stop in a one-stop table). */
+    incl: act('accounts.incl', 'Show what the balance includes', 'page', 'accounts', [alt('i')]),
+    /** S0337 (A-accounts UI1b; conventions §5's one ⌥J meaning, MR3-27): a failing check, expanding its branch. Board
+     * 11's words; "or a reconciliation you left open" joins them with RC2a (BL-0601; fix round 1, V7). */
+    next_needing_you: act(
+      'accounts.next_needing_you',
+      'Next account that needs you: a failing check',
+      'page',
+      'accounts',
+      [alt('j')],
+    ),
+    /** S0337: the row's ⋯ menu item Show Activity (this account and its sub-accounts; JA-37). */
+    activity: act('accounts.activity', 'Show Activity', 'page', 'accounts', [alt('h')]),
+    /** S0337 (INV-33): "+3 more"'s list, every commodity of the balance (MR3-23; the words are no Tab stop). */
+    breakdown: act('accounts.breakdown', 'Show every commodity of the balance', 'page', 'accounts', [alt('e')]),
+  },
   /** A change's page (`features/activity/ChangeDetailPage.vue`). */
   change: {
     looks_right: act('change.looks_right', 'Looks right: mark the change reviewed', 'page', 'change', [alt('r')]),

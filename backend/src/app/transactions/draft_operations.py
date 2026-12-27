@@ -28,7 +28,7 @@ caller's: the window's is its kept draft (J-D2), an agent's the one it stages in
   window's discard of a draft it cannot read removes it (a damaged draft's owner cannot be told).
 
 **One owner** (shared-layer §2.8): a draft is read, staged into and discarded only by the caller that made it
-(`PlanCaller.same`: kind, key, conversation; never the name, S1006); any other caller's id is `DRAFT_UNKNOWN`, as one
+(`Caller.same`: kind, key, conversation; never the name, S1006); any other caller's id is `DRAFT_UNKNOWN`, as one
 never made, so its existence is not told. Unlike an import session, the window neither reads nor discards an AI's
 draft (the design gives that exception to imports and reconciliations only). A draft whose files do not read is
 `DRAFT_UNREADABLE {draft_id}` to the window and `DRAFT_UNKNOWN` to an AI caller (whose it is cannot be told); one whose
@@ -55,8 +55,9 @@ from pydantic_core import PydanticSerializationError, to_json
 from app.domain.errors import Issue
 from app.ops.context import OpContext
 from app.ops.fields import RequestId, SessionId, request_digest
-from app.ops.op import Caller, Op
+from app.ops.op import Op
 from app.ops.paging import Cursor, Direction, Page, PageInput, decode_cursor, encode_cursor, filters_digest
+from app.platform.callers import Caller
 from app.platform.errors import (
     DraftDetails,
     DraftsFullDetails,
@@ -65,7 +66,6 @@ from app.platform.errors import (
     ErrorCode,
     error,
 )
-from app.platform.plans import PlanCaller
 from app.platform.sessions import (
     Answered,
     Damaged,
@@ -176,7 +176,7 @@ def _answer(added: list[str], v: View) -> dict[str, Any]:
 def _check_removes(store: SessionStore, ctx: OpContext, draft_id: str, remove: list[str]) -> None:
     """Each id in `remove` must name a step this draft added: its request id one this draft applied, whose answer lists
     the id (O(1) per id: the answer file). Else `VALIDATION_FAILED` at the id, nothing changed."""
-    owner = ctx.caller.as_plan()
+    owner = ctx.caller
     answers: dict[str, Any] = {}
     issues: list[Issue] = []
     for i, sid in enumerate(remove):
@@ -211,7 +211,7 @@ def _unreadable(draft_id: str) -> Exception:
 def _stage(ctx: OpContext, inp: StageDraft) -> Staged:
     ctx.read()  # the answer's ledger_version
     store = _store(ctx)
-    owner = ctx.caller.as_plan()
+    owner = ctx.caller
     body = request_digest(inp)
     if inp.draft_id is None:
         ops, added = line_ops(inp.request_id, inp.append, [])
@@ -304,7 +304,7 @@ def _read_page(draft_id: str, inp: GetDraft, view: View, log: Callable[[], Itera
 def _get(ctx: OpContext, inp: GetDraft) -> DraftAnswer:
     ctx.read()
     store = _store(ctx)
-    owner = ctx.caller.as_plan()
+    owner = ctx.caller
     damaged: list[str] = []
     draft_id = inp.draft_id
     if draft_id is None:
@@ -336,7 +336,7 @@ never proposed), `saved`, `not_saved`, `unknown` (an earlier run's save, or one 
 changes may already be in the ledger; Activity tells)."""
 
 
-def proposed_save(ctx: OpContext, store: SessionStore, owner: PlanCaller, draft_id: str) -> PlanHeld | None:
+def proposed_save(ctx: OpContext, store: SessionStore, owner: Caller, draft_id: str) -> PlanHeld | None:
     """What became of the plan of a draft the window proposed (S1013; owner's policy A of 2026-12-18, "a proposed
     draft is final"), asked of this run's plan store (`WorkspaceApplies.release_plan`, which also lets the plan go
     when no apply holds it, so a draft given up is never saved by its old plan after); None when the draft is not
@@ -363,7 +363,7 @@ def _discard(ctx: OpContext, inp: DiscardDraft) -> DraftDiscarded:
     (`DRAFT_HELD`); otherwise it goes ahead, its answer saying what the last save did (`last_save`)."""
     ctx.read()
     store = _store(ctx)
-    owner = ctx.caller.as_plan()
+    owner = ctx.caller
     try:
         save = proposed_save(ctx, store, owner, inp.draft_id)
         if save == "in_flight":
@@ -389,7 +389,7 @@ def _discard(ctx: OpContext, inp: DiscardDraft) -> DraftDiscarded:
 
 def _stage_queue(caller: Caller, inp: StageDraft) -> tuple[str, ...]:
     if inp.draft_id is None:  # a create adds to its owner's count
-        kind, who = count_key(caller.as_plan())
+        kind, who = count_key(caller)
         return (creation_key(NAME, kind, who),)
     return (session_key(NAME, inp.draft_id),)
 

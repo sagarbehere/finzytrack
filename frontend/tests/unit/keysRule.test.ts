@@ -172,8 +172,8 @@ const NATIVE: Record<string, number> = {
   'components/app/DateField.vue': 1,
   'components/app/PageTabs.vue': 2,
   'components/app/accounts/AccountCombobox.vue': 6,
-  'components/app/filters/AddFilter.vue': 2,
+  'components/app/filters/AddFilter.vue': 1,
   'components/app/filters/FilterBar.vue': 1,
-  'components/app/filters/PeriodControl.vue': 2,
+  'components/app/filters/PeriodControl.vue': 1,
   'components/app/useFieldErrors.ts': 2,
 }

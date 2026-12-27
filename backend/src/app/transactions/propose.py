@@ -70,8 +70,9 @@ from app.ops.context import OpContext, unavailable
 from app.ops.declared import require_declared
 from app.ops.fields import MAX_REASON, SessionId, Untrusted
 from app.ops.guard import account_kinds, breaks_reconciled
-from app.ops.op import Caller, Op
+from app.ops.op import Op
 from app.ops.proposal import DropsImportKey, Proposal, ReviewReason, proposal_from
+from app.platform.callers import Caller
 from app.platform.engine import PreviewEntry
 from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, TargetRef, TargetsDetails, error
 from app.platform.plans import Binding
@@ -301,7 +302,7 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
         reasons.append(DropsImportKey(kind="drops_import_key", count=folded.import_keys_deleted))
     binding = Binding(
         op=f"{op}@1",
-        proposer=ctx.caller.as_plan(),
+        proposer=ctx.caller,
         reason=reason,
         review_reasons=tuple((r.kind, r.count) for r in reasons),
     )
@@ -338,7 +339,7 @@ def _draft_steps(view: View, log: Any) -> tuple[View, list[tuple[str, StepInput]
 
 def _from_draft(ctx: OpContext, inp: ProposeChanges, draft_id: str) -> BatchProposal:
     store = _store(ctx)
-    owner = ctx.caller.as_plan()
+    owner = ctx.caller
     try:
         got = store.read_edits(owner, draft_id, _draft_steps)
     except Unreadable:

@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Finzytrack docs for 0.4: site structure, mock-up 2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#ffffff;--bg-nav:#f6f6f8;--line:#e2e3e8;--fg:#23262f;--muted:#5d6170;--accent:#4b5fd6;--accent-soft:#eceffd;
+  --code:#f3f4f7;--ok:#1d7a46;--bad:#b42318;
+  --note:#fff6c4;--note-edge:#d9a400;--note-fg:#3a2f00;
+  --page:#e9eaee;
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;color:var(--fg);background:var(--page)}
+.top{position:sticky;top:0;z-index:5;background:#1f2330;color:#fff;padding:10px 18px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.top h1{font-size:15px;margin:0 12px 0 0;font-weight:650}
+.top button{background:#2e3446;color:#dfe3f1;border:1px solid #444b61;border-radius:6px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer}
+.top button[aria-pressed="true"]{background:#fff;color:#1f2330;border-color:#fff}
+.legend{font-size:12.5px;color:#c9cde0;margin-left:auto;display:flex;align-items:center;gap:6px}
+.legend .sw{display:inline-block;width:14px;height:14px;background:var(--note);border-left:5px solid var(--note-edge);border-radius:2px}
+.board{display:none;padding:22px 18px 40px;gap:20px;grid-template-columns:minmax(0,1fr) 300px;max-width:1500px;margin:0 auto}
+.board.on{display:grid}
+.notes{display:flex;flex-direction:column;gap:12px;padding-top:4px}
+.note{background:var(--note);border:1px solid #efd77a;border-left:5px solid var(--note-edge);border-radius:6px;padding:10px 12px;font-size:13.5px;line-height:1.47;color:var(--note-fg);box-shadow:0 2px 5px rgba(120,90,0,.14)}
+.note .lab{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--note-edge);color:#fff;border-radius:4px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.board-title{grid-column:1/-1;margin:0;font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.02em}
+/* the docs site */
+.site{background:var(--bg);border:1px solid #cfd1d9;border-radius:10px;overflow:hidden;box-shadow:0 4px 14px rgba(20,24,40,.08)}
+.sh{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line)}
+.logo{font-weight:700;font-size:17px;display:flex;align-items:center;gap:8px}
+.logo i{display:inline-block;width:20px;height:20px;border-radius:5px;background:linear-gradient(135deg,#4b5fd6,#29a37a)}
+.search{flex:1;max-width:380px;margin-left:24px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--muted);font-size:14px;display:flex;justify-content:space-between;background:#fafafb}
+.plat{margin-left:auto;display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;font-size:12.5px}
+.plat button{border:0;background:#fff;padding:5px 9px;font:inherit;cursor:pointer;color:var(--muted)}
+.plat button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.sb-gh{font-size:13px;color:var(--muted)}
+.cols{display:grid;grid-template-columns:250px minmax(0,1fr) 180px;min-height:640px}
+.cols.home{grid-template-columns:250px minmax(0,1fr)}
+nav.side{background:var(--bg-nav);border-right:1px solid var(--line);padding:14px 10px 20px;font-size:14px}
+nav.side .g{margin:2px 0}
+nav.side .gl{display:flex;justify-content:space-between;align-items:center;font-weight:650;padding:5px 8px;color:var(--fg);cursor:pointer;border-radius:6px}
+nav.side .gl:hover{background:#ececf0}
+nav.side .gl .chev{color:var(--muted);font-size:11px}
+nav.side ul{list-style:none;margin:0 0 4px;padding:0 0 0 8px}
+nav.side li a{display:block;padding:3px 8px;border-radius:6px;color:#3a3e4b;text-decoration:none}
+nav.side li a.cur{background:var(--accent-soft);color:var(--accent);font-weight:600}
+nav.side .sub{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:6px 8px 2px}
+main.c{padding:26px 34px 40px;max-width:760px}
+main.c h1{font-size:30px;line-height:1.2;margin:0 0 6px}
+main.c .lede{color:var(--muted);font-size:16.5px;margin:0 0 18px}
+main.c h2{font-size:20px;margin:26px 0 8px;padding-top:4px}
+main.c h3{font-size:16px;margin:18px 0 6px}
+main.c p{margin:8px 0}
+main.c ol,main.c ul{padding-left:22px;margin:8px 0}
+main.c li{margin:5px 0}
+.crumb{font-size:12.5px;color:var(--muted);margin-bottom:6px}
+.badge{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border-radius:4px;padding:1px 6px;margin-left:6px;vertical-align:3px}
+.b-task{background:#e3f4ea;color:#1d6b3f}.b-ref{background:#e9ecfb;color:#3346a8}.b-con{background:#f6ebfa;color:#7a2f99}
+kbd{font:12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;background:#f3f4f7;border:1px solid #d6d8e0;border-bottom-width:2px;border-radius:5px;padding:2px 5px;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:650;color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.aside{border-left:4px solid var(--accent);background:#f5f6fd;padding:9px 13px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14.5px}
+.aside.limit{border-color:#b7791f;background:#fdf7ec}
+details{border:1px solid var(--line);border-radius:7px;padding:7px 12px;margin:8px 0}
+details summary{cursor:pointer;font-weight:600}
+.result{color:var(--ok);font-weight:600}
+.seealso{margin-top:24px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
+.seealso a,main.c a{color:var(--accent);text-decoration:none}
+.toc{padding:26px 14px;font-size:13px;color:var(--muted);border-left:1px solid var(--line)}
+.toc b{display:block;color:var(--fg);margin-bottom:6px;font-size:12.5px}
+.toc a{display:block;color:var(--muted);text-decoration:none;padding:2px 0}
+.toc a.cur{color:var(--accent);font-weight:600}
+.shot{border:1px dashed #b8bccb;border-radius:8px;background:repeating-linear-gradient(45deg,#fafafc,#fafafc 8px,#f2f3f7 8px,#f2f3f7 16px);height:120px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;margin:10px 0}
+.pn{display:flex;justify-content:space-between;margin-top:22px;gap:12px}
+.pn a{flex:1;border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:13.5px;color:var(--fg);text-decoration:none}
+.pn a span{display:block;color:var(--muted);font-size:12px}
+/* home */
+.hero{padding:30px 34px 10px}
+.hero h1{font-size:34px;margin:0 0 6px}
+.hero p{font-size:17px;color:var(--muted);margin:0 0 20px;max-width:620px}
+.doors{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:0 34px}
+.door{border:1px solid var(--line);border-radius:10px;padding:16px;text-decoration:none;color:var(--fg);display:block}
+.door:hover{border-color:var(--accent)}
+.door h3{margin:0 0 4px;font-size:16.5px}
+.door p{margin:0;color:var(--muted);font-size:14px}
+.door .go{margin-top:10px;color:var(--accent);font-weight:600;font-size:14px}
+.jobs{padding:18px 34px 6px}
+.jobs h2{font-size:18px;margin:10px 0 8px}
+.jobgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 18px;font-size:14.5px}
+.jobgrid a{color:var(--accent);text-decoration:none}
+.promise{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:16px 34px 30px;font-size:14px;color:var(--muted)}
+.promise b{display:block;color:var(--fg);font-size:14.5px}
+/* tree board */
+.tree{padding:20px 26px;font-size:14px}
+.tree h2{font-size:19px;margin:0 0 4px}
+.tree .tg{margin:14px 0 4px;font-weight:700}
+.tree .tg small{font-weight:500;color:var(--muted)}
+.tree ul{margin:0;padding-left:18px}
+.tree li{margin:2px 0}
+.tree .t{font-size:10.5px;font-weight:700;border-radius:3px;padding:0 4px;margin-left:5px}
+.tree .aud{font-size:11.5px;color:var(--muted);margin-left:4px}
+.tree .new{font-size:10.5px;color:#9a5a00;margin-left:4px;font-weight:700}
+.treecols{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+</style>
+</head>
+<body>
+
+<div class="top" role="toolbar" aria-label="Boards">
+  <h1>Docs for 0.4: structure, mock-up 2</h1>
+  <button data-b="home" aria-pressed="true">1 Home</button>
+  <button data-b="tree" aria-pressed="false">2 Sidebar tree</button>
+  <button data-b="task" aria-pressed="false">3 Task page</button>
+  <button data-b="ref" aria-pressed="false">4 Reference page</button>
+  <button data-b="con" aria-pressed="false">5 Concept page</button>
+  <button data-b="keys" aria-pressed="false">6 Keyboard page</button>
+  <span class="legend"><span class="sw"></span>Yellow note: an explanation for you, not part of the site</span>
+</div>
+
+<!-- ============ BOARD 1: HOME ============ -->
+<section class="board on" id="b-home">
+  <p class="board-title">Board 1 · The home page (docs.finzytrack.com)</p>
+  <div class="site">
+    <div class="sh"><span class="logo"><i></i>Finzytrack</span><span class="search"><span>Search the docs</span><kbd data-mac="⌘K" data-pc="Ctrl+K">⌘K</kbd></span><span class="plat" role="group" aria-label="Keys for"><button aria-pressed="true" data-p="mac">Mac</button><button aria-pressed="false" data-p="pc">Windows · Linux</button></span><span class="sb-gh">GitHub</span></div>
+    <div class="cols home">
+      <nav class="side" data-cur="Welcome"></nav>
+      <div>
+        <div class="hero">
+          <h1>Finzytrack</h1>
+          <p>Personal finance on your own computer. Your books stay in a plain-text ledger you own. Every change Finzytrack saves is listed in Activity, and you can undo it.</p>
+        </div>
+        <div class="doors">
+          <a class="door" href="#"><h3>New to Finzytrack</h3><p>Install it, open or start a ledger, and bring in your first statement.</p><div class="go">Start here →</div></a>
+          <a class="door" href="#"><h3>Moving from an older version</h3><p>Copy your ledger, dashboards and rules across. Your old app keeps working.</p><div class="go">Moving from an older version →</div></a>
+          <a class="door" href="#"><h3>AI in Finzytrack</h3><p>The built-in AI Assistant reads statements and answers questions. AI apps such as Claude Desktop can connect too.</p><div class="go">AI in Finzytrack →</div></a>
+        </div>
+        <div class="jobs">
+          <h2>Common tasks</h2>
+          <div class="jobgrid">
+            <a href="#">Import a statement file</a><a href="#">Add a transaction</a><a href="#">Explore a dashboard</a>
+            <a href="#">Categorise faster</a><a href="#">Check an account's balance</a><a href="#">Set up a budget</a>
+            <a href="#">See what changed, and undo it</a><a href="#">Reconcile an account</a><a href="#">Keyboard shortcuts</a>
+          </div>
+        </div>
+        <div class="promise">
+          <div><b>Private</b>Runs on your computer. Nothing leaves it unless you use AI, email import, prices or the update check.</div>
+          <div><b>Your data, in plain text</b>Readable by any text editor and by other Beancount tools.</div>
+          <div><b>AI is optional</b>Everything works without it. With it, the AI Assistant asks "Looks right?" before it saves.</div>
+        </div>
+        <p style="padding:0 34px 24px;font-size:13.5px;color:var(--muted)">Still on Finzytrack 0.2? <a href="#" style="color:var(--accent);text-decoration:none">Docs for 0.2 →</a></p>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><span class="lab">Note</span><b>Three doors first.</b> Today's home page is about 800 words of features before "Get started". Here the three kinds of reader who arrive with a goal get a door each. The third door is about AI as a whole: the built-in AI Assistant first, then AI apps.</div>
+    <div class="note"><span class="lab">Note</span><b>"Docs for 0.2"</b> leads to a frozen copy of today's site. Every docs link inside the 0.2 app also lands there, so 0.2 users never read about a different app.</div>
+    <div class="note"><span class="lab">Note</span><b>Common tasks</b> are the nine jobs a daily user searches for most often (my estimate; to be replaced by the site's visit counts once 0.4 is out).</div>
+    <div class="note"><span class="lab">Note</span><b>The promises stay</b>, cut to one line each. The full privacy text moves to "Privacy and working offline".</div>
+    <div class="note"><span class="lab">Note</span><b>The Mac / Windows · Linux switch</b> in the header starts on the reader's own system, changes every key on the site (⌘ becomes Ctrl, ⌥ becomes Alt) and is remembered. An existing plugin for the docs site does this. Try it on board 3 or 6.</div>
+  </div>
+</section>
+
+<!-- ============ BOARD 2: TREE ============ -->
+<section class="board" id="b-tree">
+  <p class="board-title">Board 2 · The whole sidebar, every group open (the site shows Start here and Everyday tasks open, the rest closed)</p>
+  <div class="site">
+    <div class="tree">
+      <h2>Sidebar, in order</h2>
+      <p style="color:var(--muted);margin:0 0 6px">Tags: <span class="t b-task">TASK</span> how to · <span class="t b-con">CONCEPT</span> the idea in plain words · <span class="t b-ref">REF</span> behaviour only. Readers: N new · D daily · M moving from 0.2/0.3 · AI AI-app user · P power user. <span class="new">NEW</span> = no page today.</p>
+      <div class="treecols">
+        <div>
+          <div class="tg">Start here <small>open; Previous/Next in this order</small></div>
+          <ul>
+            <li>Welcome <span class="aud">N M AI</span></li>
+            <li>Install <span class="t b-task">TASK</span><span class="aud">N</span></li>
+            <li>First run <span class="t b-task">TASK</span><span class="aud">N</span></li>
+            <li>Accounts and categories <span class="t b-con">CONCEPT</span><span class="aud">N</span></li>
+            <li>The everyday routine <span class="t b-task">TASK</span><span class="aud">N D</span><span class="new">NEW</span></li>
+            <li>Moving from an older version <span class="t b-task">TASK</span><span class="aud">M</span><span class="new">NEW</span></li>
+            <li>Update Finzytrack <span class="t b-task">TASK</span><span class="aud">D</span><span class="new">NEW</span></li>
+            <li>What's new <span class="t b-con">CONCEPT</span><span class="aud">M D</span><span class="new">NEW</span></li>
+          </ul>
+          <div class="tg">Everyday tasks <small>open; sub-groups closed</small></div>
+          <ul>
+            <li><b>Import</b>: Import a statement file · Import from email · Read a PDF, photo or text with AI · Make or fix an import rule · Finish an import later</li>
+            <li><b>Transactions</b>: Add a transaction <span class="new">NEW</span> · Find transactions · Edit, split or delete transactions · Categorise faster · Record a payment in another currency · Record an invoice with tax withheld · Attach receipts and documents</li>
+            <li><b>Accounts</b>: Set up your accounts · Check an account's balance <span class="new">NEW</span> · Reconcile an account <span class="new">NEW</span> · Close, merge or rename an account</li>
+            <li><b>Investments</b>: Bring in your holdings · Record a buy, sale or dividend · Fixed deposits: open, mature, renew · Update prices · Reconcile holdings <span class="new">NEW</span> · Indian mutual funds: import a CAS</li>
+            <li>Set up a budget</li>
+            <li><b>Dashboards</b>: Explore a dashboard · Change or make a dashboard</li>
+            <li>See what changed, and undo it <span class="new">NEW</span></li>
+            <li>Work with several ledgers <span class="new">NEW</span></li>
+            <li>Edit your ledger in another program <span class="new">NEW</span></li>
+            <li><b>AI</b>: Set up the AI Assistant · Ask the AI Assistant · Connect an AI app <span class="new">NEW</span> · Undo an AI app's recent changes <span class="new">NEW</span></li>
+          </ul>
+          <div class="tg">Understand <small>closed</small></div>
+          <ul>
+            <li>How Finzytrack keeps your books <span class="aud">N</span></li>
+            <li>Balance checks, Pad and reconciling <span class="aud">N D</span><span class="new">NEW</span></li>
+            <li>Transfers between your own accounts <span class="aud">D</span><span class="new">NEW</span></li>
+            <li>Currencies and holdings <span class="aud">D</span></li>
+            <li>Investments in plain words <span class="aud">D</span></li>
+            <li>Budgets in plain words <span class="aud">D</span></li>
+            <li>AI in Finzytrack <span class="aud">N AI</span><span class="new">NEW</span></li>
+            <li>Privacy and working offline <span class="aud">N</span></li>
+          </ul>
+        </div>
+        <div>
+          <div class="tg">Page by page <small>closed · one per page of the app, in the app's order</small></div>
+          <ul>
+            <li>Across every page <span class="t b-ref">REF</span><span class="new">NEW</span></li>
+            <li>Dashboards · Import · Transactions · Accounts · Budgets · Investments · Activity <span class="new">NEW</span> · AI Assistant · Settings <span class="t b-ref">REF</span></li>
+          </ul>
+          <div class="tg">Reference <small>closed</small></div>
+          <ul>
+            <li>Keyboard shortcuts <span class="aud">D</span><span class="new">NEW</span></li>
+            <li>Dashboard file format · Dashboard catalog · SQL in dashboards · Dashboard themes <span class="aud">P</span></li>
+            <li>CSV and Excel import rules · Email import rules · Category rules <span class="aud">P</span></li>
+            <li>Budget entries · Investments reference · Ledger metadata · Commodities and currencies <span class="aud">P</span></li>
+            <li>Multi-file ledgers and plugins · What Finzytrack changes in your files <span class="aud">P</span></li>
+            <li>Where to keep your ledger · Finzytrack on Windows <span class="aud">D</span></li>
+            <li>Files, folders, backups and logs · Settings files and command line · Run on a server <span class="aud">D P</span></li>
+            <li>What is shared with AI services · AI app tools and levels · Choosing an AI model <span class="aud">AI D</span></li>
+          </ul>
+          <div class="tg">Help <small>closed</small></div>
+          <ul><li>FAQ · Messages and what to do <span class="new">NEW</span> · When Finzytrack cannot start or open a ledger · Glossary <span class="new">NEW</span> · Get help</li></ul>
+          <div class="tg">For developers <small>closed, last</small></div>
+          <ul><li>Building · Other backends</li></ul>
+          <div class="tg">Docs for 0.2 <small>a frozen copy at /0.2/, not in the sidebar or search</small></div>
+          <ul><li>Today's site as it is; every docs link in the 0.2 app lands here</li></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><span class="lab">Note</span><b>Jobs before screens.</b> Today the sidebar is Views and Reference, so "how do I reconcile?" has no page. Tasks are grouped by job; each app page is still there, as a reference you reach from the app.</div>
+    <div class="note"><span class="lab">Note</span><b>About 75 short pages</b> against today's 37 long ones. A task page fits on two screens, so search and the app's links land on the answer.</div>
+    <div class="note"><span class="lab">Note</span><b>Every page has a home.</b> Each page of the app, each design and each capability group maps to at least one page here (the draft's §5 lists them).</div>
+    <div class="note"><span class="lab">Note</span><b>Gone from the live site:</b> the Query page's docs (SQL lives in dashboards now) and the 0.2 upgrade notes; both stay in the 0.2 copy. "What's new" says where each thing went.</div>
+    <div class="note"><span class="lab">Note</span><b>One-page groups are flat</b> (Set up a budget, Work with several ledgers…), and "Install and run" is gone: Update is in Start here, the server page in Reference, "cannot start" in Help.</div>
+  </div>
+</section>
+
+<!-- ============ BOARD 3: TASK ============ -->
+<section class="board" id="b-task">
+  <p class="board-title">Board 3 · A task page: "Reconcile an account"</p>
+  <div class="site">
+    <div class="sh"><span class="logo"><i></i>Finzytrack</span><span class="search"><span>Search the docs</span><kbd data-mac="⌘K" data-pc="Ctrl+K">⌘K</kbd></span><span class="plat" role="group" aria-label="Keys for"><button aria-pressed="true" data-p="mac">Mac</button><button aria-pressed="false" data-p="pc">Windows · Linux</button></span><span class="sb-gh">GitHub</span></div>
+    <div class="cols">
+      <nav class="side" data-cur="Reconcile an account"></nav>
+      <main class="c">
+        <div class="crumb">Everyday tasks › Accounts</div>
+        <h1>Reconcile an account <span class="badge b-task">Task</span></h1>
+        <p class="lede">Check that your ledger agrees with a bank statement, and fix what does not.</p>
+        <p><b>Before you start:</b> the statement as a file (CSV, Excel, OFX), a PDF or picture the AI Assistant can read for you (the From AI tab), or its closing balance on paper.</p>
+        <h2 id="steps">Steps</h2>
+        <ol>
+          <li>On <b>Accounts</b>, select the account and press <b>Reconcile…</b> <kbd data-mac="⌥B" data-pc="Alt+B">⌥B</kbd>.</li>
+          <li>Drop the statement file, or <b>Choose a file</b> <kbd data-mac="⌥F" data-pc="Alt+F">⌥F</kbd>. Check the dates and the closing balance, then press <b>Compare</b> <kbd data-mac="⌘↵" data-pc="Ctrl+Enter">⌘↵</kbd>.</li>
+          <li>Read the balance line, for example: <i>Statement 4,210.50 EUR · Your ledger 4,188.50 EUR · to agree, your ledger needs +22.00 EUR</i>.</li>
+          <li>Under <b>On the statement, not in your ledger</b>, give each line a category. It is added when you reconcile.</li>
+          <li>Under <b>In your ledger, not on the statement</b>, keep each line (<b>Keep</b> <kbd data-mac="⌥K" data-pc="Alt+K">⌥K</kbd>) or delete it <kbd data-mac="⌘⌫" data-pc="Ctrl+Backspace">⌘⌫</kbd>.</li>
+          <li>When the bottom bar says <i>agrees</i>, press <b>Reconcile</b> <kbd data-mac="⌘S" data-pc="Ctrl+S">⌘S</kbd>.</li>
+        </ol>
+        <p class="result">The account shows ✓ Reconciled through 2026-11-30.</p>
+        <p>Changed your mind? Press <b>Undo</b> in the message, or undo it later in Activity.</p>
+        <div class="shot">Screenshot: Reconcile, with the balance line and the three lists (from the app's own test run, demo data)</div>
+        <h2 id="if1">If a small amount is left that you cannot explain</h2>
+        <p>Open <b>More tools</b> and write it off against an account you choose, such as Expenses:Bank-Fees. It is saved as one adjustment transaction.</p>
+        <h2 id="if2">If the statement starts at a different balance from your ledger</h2>
+        <p>Choose <b>Use a statement that starts earlier</b>, or <b>Go on from here</b>.</p>
+        <h2 id="if3">If you only have the closing balance on paper</h2>
+        <p>Use the <b>Manual</b> tab and tick each transaction that is on the paper.</p>
+        <h2 id="limits">Limits</h2>
+        <div class="aside limit">One statement per reconciliation, and one currency at a time. Securities are reconciled on Investments.</div>
+        <div class="seealso"><b>See also:</b> <a href="#">Balance checks, Pad and reconciling</a> · <a href="#">App page: Accounts</a> · <a href="#">Reconcile holdings</a></div>
+      </main>
+      <aside class="toc"><b>On this page</b><a class="cur" href="#">Steps</a><a href="#">If a small amount is left</a><a href="#">If the statement starts differently</a><a href="#">If you only have paper</a><a href="#">Limits</a></aside>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><span class="lab">Note</span><b>The usual case in six steps.</b> One action per step, with the key after the control's name. Less usual cases follow as plain headings, open on the page, so search and a reader scrolling both find them.</div>
+    <div class="note"><span class="lab">Note</span><b>Every key follows the switch.</b> Press "Windows · Linux" in the header: ⌥B becomes Alt+B, ⌘⌫ becomes Ctrl+Backspace.</div>
+    <div class="note"><span class="lab">Note</span><b>The words are the app's words</b> ("to agree, your ledger needs", "Keep", "Reconcile"), so what you read is what you see on screen.</div>
+    <div class="note"><span class="lab">Note</span><b>Limits are stated plainly</b>, with no workaround that only seems to work.</div>
+    <div class="note"><span class="lab">Note</span><b>One screenshot at most</b>, taken by the app's own test suite on the demo workspace, so it is re-taken whenever the screen changes.</div>
+  </div>
+</section>
+
+<!-- ============ BOARD 4: REFERENCE ============ -->
+<section class="board" id="b-ref">
+  <p class="board-title">Board 4 · A reference page: the app page "Activity" (behaviour only)</p>
+  <div class="site">
+    <div class="sh"><span class="logo"><i></i>Finzytrack</span><span class="search"><span>Search the docs</span><kbd data-mac="⌘K" data-pc="Ctrl+K">⌘K</kbd></span><span class="plat" role="group" aria-label="Keys for"><button aria-pressed="true" data-p="mac">Mac</button><button aria-pressed="false" data-p="pc">Windows · Linux</button></span><span class="sb-gh">GitHub</span></div>
+    <div class="cols">
+      <nav class="side" data-cur="Activity"></nav>
+      <main class="c">
+        <div class="crumb">Page by page</div>
+        <h1>Activity <span class="badge b-ref">Reference</span></h1>
+        <p class="lede">Every change Finzytrack saved in this workspace, newest first. Go there with <kbd data-mac="⌘7" data-pc="Ctrl+7">⌘7</kbd>.</p>
+        <h2 id="shows">What it shows</h2>
+        <table>
+          <tr><th>Column</th><th>Shows</th></tr>
+          <tr><td>Status</td><td>Problems first: a broken balance (red), Not saved, Undone. Empty for a normal save.</td></tr>
+          <tr><td>(a row across the list)</td><td>"Outside change, no Undo": a file was changed outside Finzytrack between two changes.</td></tr>
+          <tr><td>When</td><td>The time of the save, e.g. 2026-12-02 14:32.</td></tr>
+          <tr><td>Who</td><td>You, AI Assistant, or an AI app's name with the AI-app icon.</td></tr>
+          <tr><td>What</td><td>The change in one line, e.g. "Saved 12 transactions". An AI's reason is under it.</td></tr>
+          <tr><td>Net effect</td><td>The balances it changed, e.g. "Checking −42.00 EUR", then "+3 more".</td></tr>
+          <tr><td>Reviewed</td><td>"Not reviewed" on an AI's change until someone marks it.</td></tr>
+        </table>
+        <h2 id="do">What you can do</h2>
+        <table>
+          <tr><th>Control</th><th>Key</th><th>Does</th></tr>
+          <tr><td>Undo</td><td><kbd data-mac="⌥Z" data-pc="Alt+Z">⌥Z</kbd></td><td>Undoes the focused change. The undo is a change of its own in the list.</td></tr>
+          <tr><td>Looks right</td><td><kbd data-mac="⌥R" data-pc="Alt+R">⌥R</kbd></td><td>Marks the selected changes reviewed.</td></tr>
+          <tr><td>Next not reviewed</td><td><kbd data-mac="⌥J" data-pc="Alt+J">⌥J</kbd></td><td>Moves to the next change not yet reviewed.</td></tr>
+          <tr><td>Period, Account, Who, Reviewed</td><td></td><td>Filter the list. Account includes the accounts under it.</td></tr>
+        </table>
+        <h2 id="states">States</h2>
+        <ul>
+          <li><b>Empty:</b> "No changes yet." With filters: "No changes match these filters." and Clear filters.</li>
+          <li><b>A change record is damaged:</b> the list cannot be shown until you set the damaged records aside.</li>
+        </ul>
+        <h2 id="limits">Limits</h2>
+        <div class="aside limit">Each change is undone once. An undo has no Undo of its own: to get the change back, make it again.</div>
+        <div class="seealso"><b>See also:</b> <a href="#">See what changed, and undo it</a> · <a href="#">Keyboard shortcuts</a></div>
+      </main>
+      <aside class="toc"><b>On this page</b><a class="cur" href="#">What it shows</a><a href="#">What you can do</a><a href="#">States</a><a href="#">Limits</a></aside>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><span class="lab">Note</span><b>Behaviour only.</b> What each column shows and what each control does, in tables. Steps and advice live on task pages, history on "What's new".</div>
+    <div class="note"><span class="lab">Note</span><b>One page per page of the app.</b> The app's key list (?) ends with "About this page ↗", which opens this page. Keys appear once, in the Key column, filled in from the app's own list of keys.</div>
+    <div class="note"><span class="lab">Note</span><b>"AI Assistant" and "an AI app"</b> are the only two names for AI, as in the app.</div>
+    <div class="note"><span class="lab">Note</span><b>States in one line each:</b> what an empty or failing page says, so a reader who sees it can find this page by searching its words.</div>
+  </div>
+</section>
+
+<!-- ============ BOARD 5: CONCEPT ============ -->
+<section class="board" id="b-con">
+  <p class="board-title">Board 5 · A concept page: "Balance checks, Pad and reconciling"</p>
+  <div class="site">
+    <div class="sh"><span class="logo"><i></i>Finzytrack</span><span class="search"><span>Search the docs</span><kbd data-mac="⌘K" data-pc="Ctrl+K">⌘K</kbd></span><span class="plat" role="group" aria-label="Keys for"><button aria-pressed="true" data-p="mac">Mac</button><button aria-pressed="false" data-p="pc">Windows · Linux</button></span><span class="sb-gh">GitHub</span></div>
+    <div class="cols">
+      <nav class="side" data-cur="Balance checks, Pad and reconciling"></nav>
+      <main class="c">
+        <div class="crumb">Understand</div>
+        <h1>Balance checks, Pad and reconciling <span class="badge b-con">Concept</span></h1>
+        <p class="lede">How Finzytrack knows your ledger matches your bank.</p>
+        <p>A <b>balance check</b> says: "at the end of this day, this account held this much." Finzytrack adds up your transactions and compares. When they agree, everything up to that day is <b>reconciled</b>.</p>
+        <h2 id="ex">An example</h2>
+        <table>
+          <tr><th></th><th>End of 2026-11-30</th></tr>
+          <tr><td>Your bank statement says</td><td>4,210.50 EUR</td></tr>
+          <tr><td>Your ledger adds up to</td><td>4,188.50 EUR</td></tr>
+          <tr><td>To agree, your ledger needs</td><td>+22.00 EUR</td></tr>
+        </table>
+        <p>A refund of 22.00 is on the statement but not in your ledger. Add it, and the check agrees: <span class="result">✓ Reconciled through 2026-11-30</span>.</p>
+        <h2 id="pad">Pad and write-off</h2>
+        <p><b>Pad</b> fills a difference from an account you choose, such as Equity:Opening-Balances, so that the next balance check agrees. Use it for a new account's starting balance, or on a balance check you write yourself. Finzytrack always shows how much a pad filled.</p>
+        <p><b>A write-off</b> is for the small rest left at the end of a reconcile, say 0.37: one adjustment transaction against an account you choose, such as Expenses:Bank-Fees. Reconcile never pads.</p>
+        <div class="aside">For a missing transaction, add the transaction. A pad or a write-off would hide it.</div>
+        <h2 id="screen">How Finzytrack shows it</h2>
+        <table>
+          <tr><th>Mark</th><th>Means</th></tr>
+          <tr><td>✓</td><td>Reconciled through a date, and how many transactions came after it.</td></tr>
+          <tr><td>◐</td><td>A reconciliation is in progress.</td></tr>
+          <tr><td>✕</td><td>A balance check fails.</td></tr>
+          <tr><td>○</td><td>Not reconciled yet.</td></tr>
+        </table>
+        <h2 id="file">In your ledger file</h2>
+        <p><code style="background:var(--code);padding:2px 6px;border-radius:4px;font-size:13.5px">2026-12-01 balance Assets:Bank:Checking 4210.50 EUR</code></p>
+        <p>Beancount checks a balance at the start of the day written, so the check for the end of 30 November is dated 1 December. Finzytrack's screens name it by the end of 30 November.</p>
+        <h2 id="gtk">Good to know</h2>
+        <ul>
+          <li>A check is named by the end of the day it confirms: "the check at the end of 2026-11-30".</li>
+          <li>Delete the newest check and "reconciled through" moves back to the one before.</li>
+          <li>A transaction marked pending (!) is never counted as reconciled.</li>
+        </ul>
+        <div class="seealso"><b>Do it:</b> <a href="#">Reconcile an account</a> · <a href="#">Set up your accounts</a> (starting balances)</div>
+      </main>
+      <aside class="toc"><b>On this page</b><a href="#">An example</a><a href="#">Pad and write-off</a><a href="#">How Finzytrack shows it</a><a href="#">In your ledger file</a><a href="#">Good to know</a></aside>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><span class="lab">Note</span><b>The idea first, in everyday words</b>, then one worked example with small numbers. Finance terms are explained the first time they appear.</div>
+    <div class="note"><span class="lab">Note</span><b>Pad beside the write-off.</b> Beancount's own word "Pad" is kept, as in the app. Pad is for starting balances and checks you write; the small rest at the end of a reconcile is written off as one transaction.</div>
+    <div class="note"><span class="lab">Note</span><b>"In your ledger file"</b> shows the line Finzytrack writes, for readers who open the file, and why its date is the next day.</div>
+    <div class="note"><span class="lab">Note</span><b>"How Finzytrack shows it"</b> ties the idea to the marks you see on the Accounts page.</div>
+    <div class="note"><span class="lab">Note</span><b>Ends with "Do it"</b>, which links to the task pages. A concept page has no steps of its own.</div>
+  </div>
+</section>
+
+<!-- ============ BOARD 6: KEYS ============ -->
+<section class="board" id="b-keys">
+  <p class="board-title">Board 6 · The keyboard page (reference), written from the app's own list of keys</p>
+  <div class="site">
+    <div class="sh"><span class="logo"><i></i>Finzytrack</span><span class="search"><span>Search the docs</span><kbd data-mac="⌘K" data-pc="Ctrl+K">⌘K</kbd></span><span class="plat" role="group" aria-label="Keys for"><button aria-pressed="true" data-p="mac">Mac</button><button aria-pressed="false" data-p="pc">Windows · Linux</button></span><span class="sb-gh">GitHub</span></div>
+    <div class="cols">
+      <nav class="side" data-cur="Keyboard shortcuts"></nav>
+      <main class="c">
+        <div class="crumb">Reference</div>
+        <h1>Keyboard shortcuts <span class="badge b-ref">Reference</span></h1>
+        <p class="lede">Everything in Finzytrack works from the keyboard. Press <kbd data-mac="?" data-pc="?">?</kbd> in the app to see these keys.</p>
+        <h2 id="every">Everywhere</h2>
+        <table>
+          <tr><th>Keys</th><th>Does</th></tr>
+          <tr><td><kbd data-mac="⌘1" data-pc="Ctrl+1">⌘1</kbd> … <kbd data-mac="⌘8" data-pc="Ctrl+8">⌘8</kbd></td><td>Go to Dashboards, Import, Transactions, Accounts, Budgets, Investments, Activity, AI Assistant</td></tr>
+          <tr><td><kbd data-mac="⌘," data-pc="Ctrl+,">⌘,</kbd></td><td>Settings</td></tr>
+          <tr><td><kbd data-mac="⌘K" data-pc="Ctrl+K">⌘K</kbd></td><td>Search for a page</td></tr>
+          <tr><td><kbd data-mac="⌘[" data-pc="Ctrl+[">⌘[</kbd> <kbd data-mac="⌘]" data-pc="Ctrl+]">⌘]</kbd></td><td>Back, forward</td></tr>
+          <tr><td><kbd data-mac="⌘R" data-pc="Ctrl+R">⌘R</kbd></td><td>Read the data again</td></tr>
+          <tr><td><kbd data-mac="⌘O" data-pc="Ctrl+O">⌘O</kbd></td><td>The workspace menu</td></tr>
+          <tr><td><kbd data-mac="⌘J" data-pc="Ctrl+J">⌘J</kbd></td><td>The AI Assistant beside the page; again closes it</td></tr>
+          <tr><td><kbd data-mac="?" data-pc="?">?</kbd> <kbd data-mac="⌘/" data-pc="Ctrl+/">⌘/</kbd></td><td>All keys</td></tr>
+          <tr><td><kbd data-mac="⌥J" data-pc="Alt+J">⌥J</kbd></td><td>Next thing that needs you</td></tr>
+          <tr><td><kbd data-mac="Esc" data-pc="Esc">Esc</kbd></td><td>Close a popup, clear the selection, give focus back</td></tr>
+        </table>
+        <h2 id="most">On most pages</h2>
+        <table>
+          <tr><th>Keys</th><th>Does</th></tr>
+          <tr><td><kbd data-mac="⌘S" data-pc="Ctrl+S">⌘S</kbd></td><td>Save (on a page with unsaved changes)</td></tr>
+          <tr><td><kbd data-mac="⌘↵" data-pc="Ctrl+Enter">⌘↵</kbd></td><td>The main button of the open dialog</td></tr>
+          <tr><td><kbd data-mac="⌥N" data-pc="Alt+N">⌥N</kbd></td><td>New: a transaction, an account, Record… or a dashboard, by page</td></tr>
+        </table>
+        <h2 id="grids">In tables</h2>
+        <table>
+          <tr><th>Keys</th><th>Does</th></tr>
+          <tr><td><kbd data-mac="⌘F" data-pc="Ctrl+F">⌘F</kbd></td><td>The page's search field</td></tr>
+          <tr><td><kbd data-mac="Enter" data-pc="Enter">Enter</kbd> <kbd data-mac="F2" data-pc="F2">F2</kbd></td><td>Edit the cell</td></tr>
+          <tr><td><kbd data-mac="⌘D" data-pc="Ctrl+D">⌘D</kbd></td><td>Fill down</td></tr>
+          <tr><td><kbd data-mac="⇧F10" data-pc="Shift+F10">⇧F10</kbd></td><td>The row's ⋯ menu</td></tr>
+        </table>
+        <p style="color:var(--muted);font-size:14px">Then one section per page of the app: Dashboards, Import, Transactions, …</p>
+        <h2 id="gtk">Good to know</h2>
+        <ul>
+          <li>⌥ letter keys work by their place on the keyboard, so they work on every layout.</li>
+          <li>⌥ letter keys never fire while you type in a field.</li>
+          <li>Every dropdown filters as you type; arrows and Enter pick.</li>
+        </ul>
+      </main>
+      <aside class="toc"><b>On this page</b><a class="cur" href="#">Everywhere</a><a href="#">On most pages</a><a href="#">In tables</a><a href="#">Good to know</a></aside>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><span class="lab">Note</span><b>One list, three places.</b> The same keys appear in task steps, in "Keys on this page" on each app page, and here. All come from the app's own list of keys, the one its <kbd>?</kbd> window shows, so the docs cannot disagree with the app.</div>
+    <div class="note"><span class="lab">Note</span><b>The switch starts on your own system</b> (a Mac reader sees ⌘, a Windows or Linux reader Ctrl) and can be changed; the choice is remembered on every page.</div>
+    <div class="note"><span class="lab">Note</span><b>Short on purpose:</b> the full list is generated, grouped as the app groups it. This board shows the first three groups only.</div>
+  </div>
+</section>
+
+<script>
+const TREE = [
+  ["Start here", true, ["Welcome","Install","First run","Accounts and categories","The everyday routine","Moving from an older version","Update Finzytrack","What's new"]],
+  ["Everyday tasks", true, [
+    ["Import", ["Import a statement file","Import from email","Read a PDF, photo or text with AI","Make or fix an import rule","Finish an import later"]],
+    ["Transactions", ["Add a transaction","Find transactions","Edit, split or delete transactions","Categorise faster","Record a payment in another currency","Record an invoice with tax withheld","Attach receipts and documents"]],
+    ["Accounts", ["Set up your accounts","Check an account's balance","Reconcile an account","Close, merge or rename an account"]],
+    ["Investments", ["Bring in your holdings","Record a buy, sale or dividend","Fixed deposits: open, mature, renew","Update prices","Reconcile holdings","Indian mutual funds: import a CAS"]],
+    "Set up a budget",
+    ["Dashboards", ["Explore a dashboard","Change or make a dashboard"]],
+    "See what changed, and undo it",
+    "Work with several ledgers",
+    "Edit your ledger in another program",
+    ["AI", ["Set up the AI Assistant","Ask the AI Assistant","Connect an AI app","Undo an AI app's recent changes"]]
+  ]],
+  ["Understand", false, ["How Finzytrack keeps your books","Balance checks, Pad and reconciling","Transfers between your own accounts","Currencies and holdings","Investments in plain words","Budgets in plain words","AI in Finzytrack","Privacy and working offline"]],
+  ["Page by page", false, ["Across every page","Dashboards","Import","Transactions","Accounts","Budgets","Investments","Activity","AI Assistant","Settings"]],
+  ["Reference", false, ["Keyboard shortcuts","Dashboard file format","Dashboard catalog","SQL in dashboards","Dashboard themes","CSV and Excel import rules","Email import rules","Category rules","Budget entries","Investments reference","Ledger metadata","Commodities and currencies","Multi-file ledgers and plugins","What Finzytrack changes in your files","Where to keep your ledger","Finzytrack on Windows","Files, folders, backups and logs","Settings files and command line","Run on a server","What is shared with AI services","AI app tools and levels","Choosing an AI model"]],
+  ["Help", false, ["FAQ","Messages and what to do","When Finzytrack cannot start or open a ledger","Glossary","Get help"]],
+  ["For developers", false, ["Building","Other backends"]]
+];
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;")}
+function contains(items,cur){return items.some(it=>Array.isArray(it)?it[1].includes(cur):it===cur)}
+function renderSide(nav){
+  const cur = nav.dataset.cur; let h="";
+  for(const [label,open,items] of TREE){
+    const isOpen = open || contains(items,cur);
+    h += `<div class="g"><div class="gl" tabindex="0" role="button" aria-expanded="${isOpen}">${esc(label)}<span class="chev">${isOpen?"▾":"▸"}</span></div>`;
+    if(isOpen){
+      h += "<ul>";
+      for(const it of items){
+        if(Array.isArray(it)){
+          const subOpen = it[1].includes(cur);
+          h += `<li><div class="gl" tabindex="0" role="button" aria-expanded="${subOpen}" style="font-weight:600;padding-left:8px">${esc(it[0])}<span class="chev">${subOpen?"▾":"▸"}</span></div>`;
+          if(subOpen){h += "<ul>"+it[1].map(x=>`<li><a href="#" class="${x===cur?"cur":""}">${esc(x)}</a></li>`).join("")+"</ul>";}
+          h += "</li>";
+        } else h += `<li><a href="#" class="${it===cur?"cur":""}">${esc(it)}</a></li>`;
+      }
+      h += "</ul>";
+    }
+    h += "</div>";
+  }
+  nav.innerHTML = h;
+}
+document.querySelectorAll("nav.side").forEach(renderSide);
+// boards
+document.querySelectorAll(".top button").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll(".top button").forEach(x=>x.setAttribute("aria-pressed", x===b));
+  document.querySelectorAll(".board").forEach(s=>s.classList.toggle("on", s.id==="b-"+b.dataset.b));
+  window.scrollTo(0,0);
+}));
+// platform switch, remembered
+function setPlat(p){
+  document.querySelectorAll("kbd[data-mac]").forEach(k=>{k.textContent = p==="pc" ? k.dataset.pc : k.dataset.mac;});
+  document.querySelectorAll(".plat button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.p===p));
+  try{localStorage.setItem("ft-docs-plat",p)}catch(e){}
+}
+document.querySelectorAll(".plat button").forEach(b=>b.addEventListener("click",()=>setPlat(b.dataset.p)));
+const own = /Mac|iPhone|iPad/.test((navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||navigator.userAgent) ? "mac" : "pc";
+let saved=own; try{saved=localStorage.getItem("ft-docs-plat")||own}catch(e){}
+setPlat(saved);
+</script>
+</body>
+</html>

@@ -69,14 +69,14 @@ async function shell(over: Parameters<typeof routes>[0] = {}) {
 describe('[ADR-0018] [CAP-UI-ROUTER] every page lives under its workspace', () => {
   it('a path without a workspace is rehomed to the open one, its query kept, with no Back entry left', async () => {
     const { router, path } = await shell()
-    expect(path()).toBe(`/w/${A}/accounts`) // mountShell opened /accounts
+    expect(path()).toBe(`/w/${A}/assistant`) // mountShell opened /assistant
     await router.push('/transactions?search=rent')
     await settle()
     expect(path()).toBe(`/w/${A}/transactions?search=rent`)
     expect(document.querySelector('main h1')?.textContent).toBe('Transactions')
     router.back()
     await settle()
-    expect(path()).toBe(`/w/${A}/accounts`)
+    expect(path()).toBe(`/w/${A}/assistant`)
   })
 
   it('/ and the cut Query page (/analyze) go to Dashboards', async () => {
@@ -107,31 +107,31 @@ describe('[ADR-0018] [CAP-UI-ROUTER] every page lives under its workspace', () =
 describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S0221)", () => {
   it("names the workspace, never shows the open one's page, and reads nothing of it; Go to focuses the page's heading (V4)", async () => {
     const { server, router, path } = await shell()
-    await router.push(`/w/${B}/accounts`)
+    await router.push(`/w/${B}/assistant`)
     await settle()
     expect(document.querySelector('main h1')?.textContent.trim()).toBe(
       'This page belongs to the workspace “Business”, which is not open.',
     )
-    expect(document.title).toBe('Accounts - Finzytrack') // unchanged (Part B, B.1.3)
+    expect(document.title).toBe('AI Assistant - Finzytrack') // unchanged (Part B, B.1.3)
     expect(server.sent.filter((s) => s.path.startsWith(`/api/w/${B}/`))).toEqual([])
     expect(button('Open Business')).not.toBeNull()
-    button('Go to Accounts in Personal')?.click()
+    button('Go to AI Assistant in Personal')?.click()
     await settle()
-    expect(path()).toBe(`/w/${A}/accounts`)
+    expect(path()).toBe(`/w/${A}/assistant`)
     const heading = document.querySelector('main h1')
-    expect(heading?.textContent).toBe('Accounts')
+    expect(heading?.textContent).toBe('AI Assistant')
     expect(focused()).toBe(heading)
   })
 
   it('an unregistered key says it is not on this computer, and offers no Open', async () => {
     const { router } = await shell()
-    await router.push('/w/ffffffffffffffff/accounts')
+    await router.push('/w/ffffffffffffffff/assistant')
     await settle()
     expect(document.querySelector('main h1')?.textContent.trim()).toBe(
       'This link names a workspace that is not on this computer.',
     )
     expect([...document.querySelectorAll('main button')].map((b) => b.textContent.trim())).toEqual([
-      'Go to Accounts in Personal',
+      'Go to AI Assistant in Personal',
     ])
   })
 
@@ -141,7 +141,7 @@ describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S
       'GET /api/switch': [S.IDLE, S.ASSESSING, S.OPENED],
     })
     editor(ref(true))
-    void router.push(`/w/${B}/accounts`)
+    void router.push(`/w/${B}/assistant`)
     await settle()
     // the move to the card itself asked first (T1): Discard to reach it
     await answer('Discard')
@@ -156,12 +156,12 @@ describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S
     await settle()
     await answer('Discard')
     expect(server.posts().map((p) => p.path)).toEqual(['/api/workspaces/bbbbbbbbbbbbbbbb/open'])
-    for (let i = 0; i < 3 && document.querySelector('main h1')?.textContent !== 'Accounts'; i += 1) {
+    for (let i = 0; i < 3 && document.querySelector('main h1')?.textContent !== 'AI Assistant'; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 600)) // the switch's 500 ms poll
       await settle()
     }
-    expect(path()).toBe(`/w/${B}/accounts`)
-    expect(document.querySelector('main h1')?.textContent).toBe('Accounts')
+    expect(path()).toBe(`/w/${B}/assistant`)
+    expect(document.querySelector('main h1')?.textContent).toBe('AI Assistant')
   })
   const cardHeading = () => document.querySelector('main h1')?.textContent.trim()
   const BUSINESS = 'This page belongs to the workspace “Business”, which is not open.'
@@ -171,7 +171,7 @@ describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S
   it('a re-read of the list (the window shown again) keeps the card, Open and the focus on Open', async () => {
     const again = held()
     const { router } = await shell({ 'GET /api/workspaces': [W.FOUR, again] })
-    await router.push(`/w/${B}/accounts`)
+    await router.push(`/w/${B}/assistant`)
     await settle()
     const open = button('Open Business')
     open?.focus()
@@ -189,7 +189,7 @@ describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S
   it('opening the switcher over the card (the same list read again) keeps the card naming Business', async () => {
     const again = held()
     const { router } = await shell({ 'GET /api/workspaces': [W.FOUR, again] })
-    await router.push(`/w/${B}/accounts`)
+    await router.push(`/w/${B}/assistant`)
     await settle()
     key('o', { metaKey: true })
     await settle()
@@ -205,7 +205,7 @@ describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S
     const link = navLinks().find((a) => a.textContent.includes('Transactions'))
     link?.focus()
     expect(focused()).toBe(link)
-    await router.push(`/w/${B}/accounts`)
+    await router.push(`/w/${B}/assistant`)
     await settle()
     expect(cardHeading()).toBe(BUSINESS)
     expect(focused()).toBe(link)
@@ -215,7 +215,7 @@ describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S
   it('a refused Open shows its strip on the card, and the card stays; a double press sends one request', async () => {
     const answer = held()
     const { server, router } = await shell({ [`POST /api/workspaces/${B}/open`]: [answer] })
-    await router.push(`/w/${B}/accounts`)
+    await router.push(`/w/${B}/assistant`)
     await settle()
     button('Open Business')?.click()
     button('Open Business')?.click()
@@ -250,25 +250,25 @@ describe('[L9.M-3] [ADR-0035] [INV-16] T1: the same page in another workspace as
   it('asks "Discard unsaved changes?" with Cancel focused; Cancel keeps the page, Discard moves', async () => {
     const { router, path } = await shell()
     editor(ref(true))
-    void router.push(`/w/${B}/accounts`)
+    void router.push(`/w/${B}/assistant`)
     await settle()
     expect(question()?.textContent).toContain('Discard unsaved changes?')
     expect(focused()?.textContent.trim()).toBe('Cancel')
     await answer('Cancel')
-    expect(path()).toBe(`/w/${A}/accounts`)
-    void router.push(`/w/${B}/accounts`)
+    expect(path()).toBe(`/w/${A}/assistant`)
+    void router.push(`/w/${B}/assistant`)
     await settle()
     await answer('Discard')
-    expect(path()).toBe(`/w/${B}/accounts`)
+    expect(path()).toBe(`/w/${B}/assistant`)
   })
 
   it('a query change on the same page in the same workspace asks nothing', async () => {
     const { router, path } = await shell()
     editor(ref(true))
-    void router.push(`/w/${A}/accounts?tab=x`)
+    void router.push(`/w/${A}/assistant?tab=x`)
     await settle()
     expect(question()).toBeNull()
-    expect(path()).toBe(`/w/${A}/accounts?tab=x`)
+    expect(path()).toBe(`/w/${A}/assistant?tab=x`)
   })
 })
 
@@ -290,8 +290,8 @@ describe('[CAP-WS-SWITCH] [ADR-0018] after a switch', () => {
       await new Promise((resolve) => setTimeout(resolve, 600)) // the switch's 500 ms poll
       await settle()
     }
-    expect(path()).toBe(`/w/${B}/accounts`)
-    expect(document.querySelector('main h1')?.textContent).toBe('Accounts')
+    expect(path()).toBe(`/w/${B}/assistant`)
+    expect(document.querySelector('main h1')?.textContent).toBe('AI Assistant')
     expect(focused()).toBe(document.querySelector('main h1'))
   })
 
@@ -300,7 +300,7 @@ describe('[CAP-WS-SWITCH] [ADR-0018] after a switch', () => {
       'POST /api/workspaces/bbbbbbbbbbbbbbbb/open': [S.OPENED],
       'GET /api/switch': [S.IDLE, S.OPENED],
     })
-    await router.push(`/w/${A}/accounts?tab=x`)
+    await router.push(`/w/${A}/assistant?tab=x`)
     await settle()
     const before = wrapper.findComponent(EmptyPage).vm
     key('o', { metaKey: true })
@@ -311,8 +311,8 @@ describe('[CAP-WS-SWITCH] [ADR-0018] after a switch', () => {
     row?.click()
     await settle()
     await settle()
-    expect(path()).toBe(`/w/${B}/accounts`)
-    expect(document.querySelector('main h1')?.textContent).toBe('Accounts')
+    expect(path()).toBe(`/w/${B}/assistant`)
+    expect(document.querySelector('main h1')?.textContent).toBe('AI Assistant')
     expect(wrapper.findComponent(EmptyPage).vm).not.toBe(before)
   })
 
@@ -335,7 +335,7 @@ describe('[CAP-WS-SWITCH] [ADR-0018] after a switch', () => {
     await settle()
     await settle()
     watch.disconnect()
-    expect(router.currentRoute.value.fullPath).toBe(`/w/${B}/accounts`)
+    expect(router.currentRoute.value.fullPath).toBe(`/w/${B}/assistant`)
     expect(seen).toBe(false)
   })
 })

@@ -49,6 +49,10 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.callers:CallerGate.__call__.replay", "body.pop"): "hands on a body message already read (memory)",
     ("app.api.callers:_declared_length", "values[0].isdigit"): MEMORY,
     ("app.api.callers:_read_body", "messages.append"): MEMORY,
+    # S1038 fix round 1: `NoStore` rewrites the answer's start message's headers, in memory
+    ("app.api.no_store:NoStore.__call__.no_store", "message.get"): "a dict read of an ASGI message",
+    ("app.api.no_store:NoStore.__call__.no_store", "bytes(k).lower"): MEMORY,
+    ("app.api.no_store:NoStore.__call__.no_store", "headers.append"): MEMORY,
     ("app.api.callers:_read_body", "message.get"): "a dict read of an ASGI message",
     ("app.api.callers:_refuse", "JSONResponse"): "Starlette renders the body to bytes in memory",
     ("app.api.boot:boot_router.boot", "container.boot.state"): (
@@ -191,6 +195,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     # S0307 fix round 1 (F9): the kernel's answer book (`app.workspaces.answers`): an ordered dict and asyncio futures
     ("app.ops.dispatcher:Dispatcher._once", "inp.model_dump"): "the validated input's one field, request_id (memory)",
     ("app.ops.dispatcher:Dispatcher._once", "partial"): "builds a callable for the worker thread (memory)",
+    ("app.ops.dispatcher:Dispatcher._once", "ctx.caller.identity"): "the caller's three fields (memory; S1035)",
     ("app.ops.dispatcher:Dispatcher._once", "inp.model_dump(include={'request_id'}).get"): "a dict's get (memory)",
     ("app.workspaces.answers:StageAnswers.once", "self._entries.get"): "the answer book's bookkeeping in memory",
     ("app.workspaces.answers:StageAnswers.once", "asyncio.ensure_future"): "schedules the call's task, no wait",

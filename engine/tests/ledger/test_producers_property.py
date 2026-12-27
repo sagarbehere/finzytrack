@@ -4,18 +4,21 @@ test producer to every real one).
 
 One Hypothesis test runs over every producer registered in `ledger_engine.ledger.preview.PRODUCERS`, each with its own
 generator of requests (`GENERATORS`); a registered producer with no generator fails, so each new producer adds its
-generator in its own slice (lane/accounts' `account.edit` adds its own when it merges, BL-0620).
+generator in its own slice (lane/accounts' `account.edit` added its own when it merged `next`, BL-0620; S2000's
+`balance.add` its own).
 
 **The ledgers** are generated here from blocks whose exact place the generator records (it never asks the code under
 test where an entry is): a root file with the options, the opens and an optional `include`, and an optional second
-file with an optional Fava `insert-entry` option; each file LF or CRLF, with or without a final newline; transactions
-with or without a payee (quotes, backslashes and non-ASCII among them), a narration over two lines, tags, links, a
-comment on the first line, a line of tags of its own, typed metadata, comment lines, postings with an amount left out,
-a total cost with a date and a label and a total price (`{{...}} @@`), a price per unit (`@`), posting metadata, inline
-comments; column-0 comments, org headings and blank lines between them; an optional `pushtag` and an optional
-`pushmeta` region (the D1 corpus's shapes among them, B.2.4; S0330 round 1, V7). `txn.batch`'s requests also
-edit those postings (S1010, TS3: `posting_ops`): account, units, commodity, cost, price, an amount left out, a posting
-removed and one added; and delete other generated transactions, or add one by the builder (S1011, TS4: `added`).
+file with an optional Fava `insert-entry` option; each `open` with up to two metadata lines (text, a bank id, a
+number), recorded as an `open` block for `account.edit`; each file LF or CRLF, with or without a final newline;
+transactions with or without a payee (quotes, backslashes and non-ASCII among them), a narration over two lines,
+tags, links, a comment on the first line, a line of tags of its own, typed metadata, comment lines, postings with an
+amount left out, a total cost with a date and a label and a total price (`{{...}} @@`), a price per unit (`@`),
+posting metadata, inline comments; column-0 comments, org headings and blank lines between them; an optional
+`pushtag` and an optional `pushmeta` region (the D1 corpus's shapes among them, B.2.4; S0330 round 1, V7).
+`txn.batch`'s requests also edit those postings (S1010, TS3: `posting_ops`): account, units, commodity, cost, price,
+an amount left out, a posting removed and one added; and delete other generated transactions, or add one by the
+builder (S1011, TS4: `added`).
 
 **Two tiers** (as `test_write_sequence_model.py`'s): 40 examples per producer at every push and in T1;
 `FT_PRODUCERS_PROPERTY=deep` runs 400 per producer (about 3 s each) for T2 and the owner's long runs.
@@ -45,12 +48,13 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from beancount.core import data as bdata
 from beancount.parser import parser
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import entry_keys, text_rules, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import account_edit, balance_add, entry_keys, text_rules, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -65,6 +69,8 @@ LINKS = ("r1", "inv/2")
 BROKER = "Assets:Broker"
 """Opened with no currency: it holds the costs' and prices' commodities."""
 EXAMPLES = 400 if os.environ.get("FT_PRODUCERS_PROPERTY") == "deep" else 40
+OPEN_META = (("memo", '"m"'), (account_edit.BANK_IDS, '"AB1 CD2"'), ("rate", "4.50"))
+"""An `open`'s generated metadata lines: a text, a bank-id set and a number."""
 OPTION = '2000-01-01 custom "fava-option" "insert-entry" "Expenses:Food"'
 ROOT = "main.beancount"
 MORE = "more.beancount"
@@ -90,6 +96,8 @@ class Block:
 class Gen:
     texts: dict[str, str]
     blocks: list[Block]
+    opens: list[Block]
+    """Each account's `open` in the root file (`narration` holds the account's name, `keys` its metadata keys)."""
 
 
 def q(text: str) -> str:
@@ -146,6 +154,7 @@ def ledgers(draw: st.DrawFn) -> Gen:
     names = [ROOT, MORE] if two else [ROOT]
     texts: dict[str, str] = {}
     blocks: list[Block] = []
+    opens: list[Block] = []
     count = 0
     for name in names:
         nl = draw(st.sampled_from(["\n", "\r\n"]))
@@ -161,9 +170,14 @@ def ledgers(draw: st.DrawFn) -> Gen:
 
         if name == ROOT:
             put('option "operating_currency" "USD"')
-            for a in ACCOUNTS:
-                put(f"2020-01-01 open {a} USD")
-            put(f"2020-01-01 open {BROKER}")
+            for a in (*ACCOUNTS, BROKER):
+                start = offset
+                put(f"2020-01-01 open {a}" + ("" if a == BROKER else " USD"))
+                open_keys: list[str] = []
+                for key, value in draw(st.lists(st.sampled_from(OPEN_META), max_size=2, unique=True)):
+                    put(f"  {key}: {value}")
+                    open_keys.append(key)
+                opens.append(Block(name, start, offset, a, (), (), tuple(open_keys), pushed=False))
             if two:
                 put(f'include "{MORE}"')
         elif draw(st.booleans()):
@@ -200,11 +214,11 @@ def ledgers(draw: st.DrawFn) -> Gen:
         text = "".join(parts)
         if not draw(st.booleans()):
             text = text.removesuffix(nl)
-            for b in blocks:
+            for b in (*blocks, *opens):
                 if b.name == name:
                     b.end = min(b.end, len(text))
         texts[name] = text
-    return Gen(texts, blocks)
+    return Gen(texts, blocks, opens)
 
 
 @dataclasses.dataclass
@@ -404,6 +418,55 @@ def posting_ops(draw: st.DrawFn, b: Block) -> list[dict[str, Any]]:
     return ops
 
 
+def gen_account(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    """One account's `open` edited (S0326's request; BL-0620): its metadata set, overwritten or removed, its bank ids
+    added or removed, its currencies, booking method or date changed. The generated ledgers have no `close`, so a
+    close-date edit is left to `test_account_edit.py`."""
+    b = draw(st.sampled_from(w.gen.opens))
+    entries = parser.parse_string(files[w.root].decode(), w.root)[0]
+    found = [
+        got.digest
+        for (cls, _), got in entry_keys.parse_keys(entries, {}).items()
+        if cls is bdata.Open and got is not None and got.names is not None and got.names[0] == b.narration
+    ]
+    assert len(found) == 1, found  # the generator's own record of the open, read by Beancount's parse
+    request: dict[str, Any] = {"account": b.narration, "open": found[0]}
+    sets: list[dict[str, Any]] = []
+    if draw(st.booleans()):
+        key, kind, value = draw(
+            st.sampled_from(
+                [
+                    ("memo", "text", "new é"),
+                    ("rate", "number", "-0.010"),
+                    ("due", "date", "2025-01-31"),
+                    ("closed-ok", "bool", "TRUE"),
+                    ("payer", "account", "Assets:Cash"),
+                ]
+            )
+        )
+        sets.append({"key": key, "kind": kind, "value": value})
+        request["overwrite"] = True
+    if sets:
+        request["set_meta"] = sets
+    removable = [k for k in b.keys if k != account_edit.BANK_IDS and k not in {s["key"] for s in sets}]
+    if removable and draw(st.booleans()):
+        request["remove_meta"] = [draw(st.sampled_from(removable))]
+    if draw(st.booleans()):
+        request["add_bank_ids"] = sorted(draw(st.sets(st.sampled_from(["EF3", "GH4"]), min_size=1, max_size=2)))
+    if account_edit.BANK_IDS in b.keys and draw(st.booleans()):
+        request["remove_bank_ids"] = [draw(st.sampled_from(["AB1", "CD2"]))]
+    if draw(st.booleans()):
+        request["currencies"] = draw(st.sampled_from([["USD"], ["USD", "EUR"], []]))
+    if draw(st.booleans()):
+        request["booking"] = draw(st.sampled_from(["FIFO", "STRICT", None]))
+    if draw(st.booleans()):
+        day = datetime.date(2019, 1, 1) + datetime.timedelta(days=draw(st.integers(0, 600)))
+        request["open_date"] = day.isoformat()
+    if len(request) == 2:
+        request["set_meta"] = [{"key": "note", "kind": "text", "value": "added"}]
+    return account_edit.produce(se.Snapshot(files), request, w.root), "replace"
+
+
 def record(change_id: str, out: contract.Prepared) -> dict[str, Any]:
     """The trail's record of a saved change (as `app.changes` writes it from the preview's answer)."""
     return {
@@ -424,7 +487,7 @@ def record(change_id: str, out: contract.Prepared) -> dict[str, Any]:
 
 def gen_undo(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     """A change made by another producer and saved, then its undo: the producer under test is `data.undo`."""
-    made, _ = draw(st.sampled_from([gen_add, gen_batch]))(draw, w, files)
+    made, _ = draw(st.sampled_from([gen_add, gen_batch, gen_account]))(draw, w, files)
     assume(isinstance(made, sd.Produced))
     assert isinstance(made, sd.Produced)
     first = contract.prepare(files, made, w.root, Counter(), DESKTOP)
@@ -436,10 +499,31 @@ def gen_undo(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     return undo.produce(se.Snapshot(files), request, w.root), "undo"
 
 
+def gen_balance(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    """A balance check (S2000's request): one or two commodities on a generated account, with or without a pad from
+    another; the pad routed by its account or its source, so the check and its pad may land in two files."""
+    date = datetime.date(2024, 1, 1) + datetime.timedelta(days=draw(st.integers(0, 400)))
+    account, source = draw(st.lists(st.sampled_from(ACCOUNTS), min_size=2, max_size=2, unique=True))
+    commodities = draw(st.lists(st.sampled_from(["USD", "EUR"]), min_size=1, max_size=2, unique=True))
+    numbers = draw(st.lists(st.sampled_from(["0", "12.30", "-7.5", "1000.000"]), min_size=2, max_size=2))
+    request = {
+        "account": account,
+        "date": date.isoformat(),
+        "amounts": [{"number": n, "commodity": c} for n, c in zip(numbers, commodities, strict=False)],
+        "pad_from": draw(st.one_of(st.none(), st.just(source))),
+    }
+    # a check alone is one entry, routed once: one file; with its pad, each entry is routed on its own (Fava's rule)
+    return balance_add.produce(se.Snapshot(files), request, w.root), "insert" if request[
+        "pad_from"
+    ] is None else "inserts"
+
+
 GENERATORS: Mapping[str, Callable[[st.DrawFn, World, dict[str, bytes]], Made]] = {
     txn_add.MUTATOR: gen_add,
     undo.MUTATOR: gen_undo,
     txn_batch.MUTATOR: gen_batch,
+    account_edit.MUTATOR: gen_account,
+    balance_add.MUTATOR: gen_balance,
 }
 
 
@@ -469,18 +553,21 @@ def content_ranges(w: World, name: str) -> list[tuple[int, int]]:
     return out
 
 
-def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
+def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes], most: int = 1) -> None:
+    """Each changed file is its old text with one inserted run, at a point inside no entry's text; at most `most`
+    files change: one for a producer that routes one insert point (`txn.add`, a check with no pad), two for
+    `balance.add`'s pad and checks, each routed on its own (kind `inserts`; S2000 round 1, Q2)."""
     changed = [p for p in new if new[p] != old[p]]
-    assert len(changed) == 1, changed
-    (path,) = changed
-    a, b = old[path].decode(), new[path].decode()
-    extra = len(b) - len(a)
-    assert extra > 0
-    pre = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), len(a))
-    points = [p for p in range(max(0, pre - extra), pre + 1) if b[:p] == a[:p] and b[p + extra :] == a[p:]]
-    assert points, "the new text is not the old one with one inserted run"
-    name = Path(path).name
-    assert any(not any(s < p < e for s, e in content_ranges(w, name)) for p in points)
+    assert 1 <= len(changed) <= most, changed
+    for path in changed:
+        a, b = old[path].decode(), new[path].decode()
+        extra = len(b) - len(a)
+        assert extra > 0
+        pre = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), len(a))
+        points = [p for p in range(max(0, pre - extra), pre + 1) if b[:p] == a[:p] and b[p + extra :] == a[p:]]
+        assert points, "the new text is not the old one with one inserted run"
+        name = Path(path).name
+        assert any(not any(s < p < e for s, e in content_ranges(w, name)) for p in points)
 
 
 def check_replace(w: World, made: sd.Produced, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
@@ -492,7 +579,7 @@ def check_replace(w: World, made: sd.Produced, old: Mapping[str, bytes], new: Ma
             continue
         assert isinstance(edit, se.Replace | se.Delete), edit
         name = Path(edit.span.target.path).name
-        block = next(b for b in w.gen.blocks if b.name == name and b.start == edit.span.start)
+        block = next(b for b in (*w.gen.blocks, *w.gen.opens) if b.name == name and b.start == edit.span.start)
         assert block.end == edit.span.end, (block, edit.span)
         by_name.setdefault(name, []).append((block, edit))
     for path, data in new.items():
@@ -575,6 +662,8 @@ def test_every_producer_keeps_the_four_properties(mutator: str, data: st.DataObj
         # (2) only the targeted entries' bytes change
         if kind == "insert":
             check_insert(w, before, new)
+        elif kind == "inserts":
+            check_insert(w, before, new, most=2)
         elif kind == "replace":
             check_replace(w, made, before, new)
         # (3) applied, then undone: the original bytes; for an undo, its result is the bytes before its change

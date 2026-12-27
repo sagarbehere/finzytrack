@@ -74,9 +74,11 @@ from app.ops.encoding import chunked_json
 from app.ops.envelope import Envelope, Meta
 from app.ops.fields import request_digest
 from app.ops.gate import served
-from app.ops.op import Caller, Kind, Op
+from app.ops.op import Kind, Op
+from app.ops.ports import AppPorts
 from app.ops.registry import Registry
 from app.platform.agent_keys import May
+from app.platform.callers import Caller
 from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
@@ -118,8 +120,9 @@ def http_json(envelope: Envelope[Any]) -> bytes:
     return chunked_json(envelope)
 
 
-class OpsHost(Protocol):
-    """What the dispatcher needs from the user container (`app.main.UserContainer`; the API's `ApiContainer`)."""
+class OpsHost(AppPorts, Protocol):
+    """What the dispatcher needs from the user container (`app.main.UserContainer`; the API's `ApiContainer`): the app's
+    ports too, handed to every run as `OpContext.app` (S1038)."""
 
     @property
     def workspaces(self) -> WorkspaceAccess: ...
@@ -221,7 +224,9 @@ class Dispatcher:
         inp = _validated(op, payload)
         rid = request_id if request_id is not None else self.host.ids.new_id()
         admitted = self._admitted(op, ws)
-        ctx = OpContext(caller, admitted, self.host.current_workspace, stopped=partial(self._stopped, admitted))
+        ctx = OpContext(
+            caller, admitted, self.host.current_workspace, self.host, stopped=partial(self._stopped, admitted)
+        )
         if op.joined and admitted is not None:
             outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
             return await self.offload(partial(self._finish, op, admitted, outcome, rid, encode))
@@ -242,9 +247,8 @@ class Dispatcher:
         request = inp.model_dump(include={"request_id"}).get("request_id")  # every registered stage has one
         if not isinstance(request, str):  # pragma: no cover (a test's unchecked registry): run as any call
             return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
-        caller = ctx.caller
-        # S1006: the caller's identity (kind, key, conversation), never its name (design S-K §10)
-        key = (caller.kind, caller.key or "", caller.conversation or "", op.name, request)
+        # S1006: the caller's identity (kind, key, conversation), never its name (design S-K §10; one `identity`, S1035)
+        key = (*ctx.caller.identity(), op.name, request)
         work = partial(self.offload, partial(self._envelope, op, admitted, ctx, inp, rid))
         try:
             body = await self.offload(partial(request_digest, inp))  # a sha256 of the input: a worker thread's

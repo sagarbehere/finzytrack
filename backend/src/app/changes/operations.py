@@ -13,10 +13,11 @@
   directly and are reviewed afterwards in Activity, "Not reviewed" with Undo): an AI caller applies only a plan it
   proposed itself (S0286, BL-0476: the same kind, claimed name and conversation), else `PLAN_NOT_PROPOSED_BY_CALLER`
   before anything; the window applies any plan. No review reason refuses an AI caller's apply (ADR-0076 decision 1).
-  `txn.add` and `data.undo` are promoted since S0281 (W2e; ADR-0014 as amended), so the window's apply saves on a
-  real ledger; a plan of any other mutator is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER` there. An undo's plan
-  (`changes.propose_undo`) is applied the same way and recorded with `undoes`, the change it undoes, from the plan's
-  binding (S0276, W2d, BL-0453): W2a's rule then reads that change undone, and the undo is never undone (INV-13).
+  `txn.add` and `data.undo` are promoted since S0281 (W2e; ADR-0014 as amended), `balance.add` since S2001, so the
+  window's apply saves them on a real ledger; a plan of any other mutator is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`
+  there. An undo's plan (`changes.propose_undo`) is applied the same way and recorded with `undoes`, the change it
+  undoes, from the plan's binding (S0276, W2d, BL-0453): W2a's rule then reads that change undone, and the undo is never
+  undone (INV-13).
 - **`changes.get {change_id}`** (a query, offered to agents): the change's status (`queued`, `pending`, `applied`,
   `not_applied`, `unknown`; the rule is `app.workspaces.applies`'), or `CHANGE_NOT_FOUND` for an id this session did
   not issue here that this workspace's trail has no record of (S0238 round 1), the registry code that said "not
@@ -135,10 +136,11 @@ from app.ops.op import Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.ops.proposal import FileDiff
 from app.platform.agent_keys import KEY_ID_PATTERN
+from app.platform.callers import CallerKind
 from app.platform.engine import PreviewPosting
 from app.platform.errors import ErrorCode, error, spec_for
 from app.platform.trail import CHANGE_ID_PATTERN, OLD_FIELDS, OldValues, PendingRecord, RecordedDiff, TrailEntry
-from app.workspaces.applies import ChangeStatus, Listed, Summary
+from app.workspaces.applies import ChangeStatus, Listed, Status, Summary
 
 __all__ = [
     "AGENT_MAX_ENTRIES",
@@ -180,7 +182,6 @@ __all__ = [
 MAX_KEYS: Final = 1000
 MAX_MARKS: Final = 1000
 """The most changes one `changes.mark_reviewed` names (S-U2 B.2 item 3; the trail keeps 1000, `TrailPolicy`)."""
-STATUS = Literal["queued", "pending", "applied", "not_applied", "unknown"]
 LIST_NAME: Final = "changes.list"
 MAX_ROW_DELTAS: Final = 20
 """The most net-effect lines a list row holds, the first in the server's order (S0251); `net_effect_more` counts the
@@ -210,7 +211,7 @@ class Applied(BaseModel, frozen=True, extra="forbid"):
     origin)."""
 
     change_id: str
-    status: STATUS
+    status: Status
     link: str | None
 
 
@@ -293,9 +294,10 @@ class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
 
 
 class RecordedError(BaseModel, frozen=True, extra="forbid"):
-    """A new ledger error the change was saved with (S0256; ADR-0067: "Saved with 1 warning accepted"), as its record
-    holds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the
-    entry it names (null when that entry has none). Texts untrusted."""
+    """A new ledger error, or a piece of Finzytrack's advice, the change was saved with (S0256; ADR-0067: "Saved with 1
+    warning accepted"), as its record holds it: its key (as in `acknowledged_error_keys`), its type and message
+    (Beancount's, or for advice Finzytrack's own type, `BalanceCheckExists` or `PadFillsMore`, S2000), and the account
+    and date of the entry it names (null when that entry has none). Texts untrusted."""
 
     key: str
     type: Untrusted
@@ -345,7 +347,7 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     was written by a newer Finzytrack, so this one reads only its time and place)."""
 
     change_id: str
-    status: STATUS
+    status: Status
     code: Untrusted | None
     reason: str | None
     """S0300 (BL-0463): why it was not saved in the registry's words (`code`'s `message`); null with no code or one
@@ -522,7 +524,7 @@ def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False, u
 
 def _apply(ctx: OpContext, inp: ApplyInput) -> Applied:
     ctx.read()  # the answer's ledger_version: the generation published when the apply was asked
-    out = ctx.ws.apply(inp.plan_id, inp.preview_hash, frozenset(inp.acknowledged_error_keys), ctx.caller.as_plan())
+    out = ctx.ws.apply(inp.plan_id, inp.preview_hash, frozenset(inp.acknowledged_error_keys), ctx.caller)
     if isinstance(out, DomainError):
         raise out
     return Applied(change_id=out.change_id, status=out.status, link=ctx.ws.change_link(out.change_id))
@@ -584,8 +586,8 @@ class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
         pattern=r"^[0-9a-f]{64}$",
         description="An entry's content_hash or key_digest: every change that names it.",
     )
-    kind: Literal["window", "agent", "assistant"] | None = Field(
-        default=None,  # `CallerKind`, inline for the query string
+    kind: CallerKind | None = Field(
+        default=None,  # a plain alias: inline in the schema, as the query string needs
         description="Who took part, as either party (who proposed it or who applied it).",
     )
     flagged: bool | None = Field(
@@ -648,7 +650,7 @@ class ListedChange(BaseModel, frozen=True, extra="forbid"):
     with a record that cannot be read is `TRAIL_UNREADABLE`)."""
 
     change_id: str
-    status: STATUS
+    status: Status
     code: Untrusted | None
     proposer: Party
     applier: Party

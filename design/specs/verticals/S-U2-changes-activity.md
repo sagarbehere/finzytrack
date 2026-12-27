@@ -1,6 +1,6 @@
 # S-U2: ChangeView, ProposalReview, Undo and Activity, design
 
-- **Status:** picked. Part A and the mock-up are approved, with the design reviewer's D1-D10 accepted and Q1-Q4 answered (owner, 2026-12-06, in session; Reviews below). The technical review's T1-T10 are adopted (Part B). This closes the one design pass (ADR-0072 decision 4): no further mock-up rounds. Written 2026-12-06 on `lane/shared-fe` at d4b27eb9, amended after the reviews at e703ddc2. Docs only: PROCESS.md §3 "Vertical design review" (IMP-0102).
+- **Status:** picked. Part A and the mock-up are approved, with the design reviewer's D1-D10 accepted and Q1-Q4 answered (owner, 2026-12-06, in session; Reviews below). The technical review's T1-T10 are adopted (Part B). This closes the one design pass (ADR-0072 decision 4): no further mock-up rounds. Written 2026-12-06 on `lane/shared-fe` at d4b27eb9, amended after the reviews at e703ddc2. Docs only: PROCESS.md §3.8 (IMP-0102).
 - **Name:** S-U2 is the shared layer's slice 9 (`design/specs/shared-layer.md` §8 row 9; roadmap §1 S9), not a lane's vertical, so the file takes the slice's name in place of `<milestone>` (README).
 - **Basis:** v0.3 has none of these screens. Owner, 2026-12-06, in session: "Since v0.3 did not have these screens, go ahead and propose some in the same visual design language that we are using for the rest. Of course, if you really need the screenshots, we'll wait until I'm back at my desk". So there is no "faithful" option (roadmap §3.3): the screens are designed fresh in v0.4's look (`visual-language.md`, the approved Transactions boards). The words and flow stay close to what the owner knows from v0.3: "Save Changes (N)" became ⌘S with "Saved N transactions." (`TransactionsView.vue`), the warning line "AI can make mistakes — review output carefully." (`AssistantView.vue`, `AIImportPanel.vue`), the bell's list (CAP-NOTIFY-PANEL). No decision below needed a v0.3 screenshot.
 - **Capabilities:** CAP-AI-PROPOSALS (the UI half), CAP-DATA-UNDO (the UI half), CAP-TXN-SAVE and CAP-TXN-OPLOG (the review dialog and the toast's Undo that lane A's draft calls). CAP-SET-ACTIVITY-CLEAR stays the Settings lane's (Q1 (a)); its flow is sketched here for that lane. **Gap:** no capability row names the Activity page, "Looks right" or "Show in Activity"; the first slice adds them (CAP-ACT-PAGE, CAP-ACT-REVIEWED, CAP-ACT-SHOW-IN; IDs to be confirmed by the orchestrator).
@@ -142,7 +142,7 @@ Undo is a change like any other: its own entry in Activity ("Undo of 'Add 1 tran
 
 **States** (visual-language §6; board 7, 8):
 - **Loading:** nothing for 300 ms, then skeleton rows, "Still working…" after 2 s (a large list can take seconds: Part B, Risks).
-- **Empty (no change at all):** "No changes yet. Changes you or an agent save appear here, each with Undo." No button.
+- **Empty (no change at all):** "No changes yet. Changes you or an AI save appear here, each with Undo." No button. ("an AI", not "an agent": conventions §1, text that covers the AI Assistant and AI apps; S1036.)
 - **Empty (filters):** "No changes match these filters. Clear a filter or choose a longer period." with "Clear filters".
 - **Stale** (a re-read failed with rows on screen): "Could not update the activity list. Showing what was read at 14:32." with Try again; the rows stay readable; Undo and Looks right are disabled meanwhile ("Try again first: the list may be out of date.").
 - **`TRAIL_UNREADABLE`:** the error card "Finzytrack could not read its activity list." "Try again in a moment. If it keeps happening, copy the diagnostics and report a problem." Try again, Copy diagnostics.
@@ -307,7 +307,7 @@ All are operations (shared-layer §2): HTTP `…/ops/<name>`, MCP tools from the
 - **As built (S0269, BL-0444; BL-0441's rest):** S0255's fold is gone: `rows.ts`'s `partyView` gives each party its words and the agent mark (`named`, `nameless` for "An agent", or none for You and AI Assistant); `claimedName` only draws a character outside printable ASCII as U+FFFD. `features/activity/WhoText.ts` draws the Who column, the card and the detail page's Who; `components/app/AgentMark.vue` is the icon (Lucide `Bot`, `aria-hidden`, followed by the screen-reader words "(agent)", left out after "An agent"); the Who menu's names and its button carry it (`MenuChoice.agent`), and the button's name says "(agent)". ⌘C, the band and the bell write "(agent)" after the name (`whoText`, `partyName`): the shell's notices take text. Harmless names that hold "you" ("Toy Outlet") are drawn as given.
 - **`joined`** (T6 asked to declare `changes.list` joined): the operations kernel allows `joined` only for an operation with no input and one per registry (`app.ops.op`), so `changes.list` cannot be joined as the kernel stands. The window's own dedup and the trailing pause carry the burst case; the cost that remains is in B.8.
 
-### B.5 Neighbours, per mechanism (PROCESS.md §3 step 2, IMP-0100)
+### B.5 Neighbours, per mechanism (PROCESS.md §3.2, IMP-0100)
 
 | Mechanism | (1) Ways in | (2) What it shares | (3) What stays silent | Tests |
 |---|---|---|---|---|

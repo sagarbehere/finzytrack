@@ -1,4 +1,4 @@
-// [CAP-MCP-AGENT-SWITCH] The "Allow AI agents" section's state per answer of `GET /api/app/agents` (S0248, BL-0392;
+// [CAP-MCP-AGENT-SWITCH] The "Allow AI agents" section's state per answer of `agents.get` (S0248, BL-0392;
 // shared-layer §4.2: off by default; "turning it on shows the one-time setup for Claude Desktop"). The box shows the
 // server's answer only, never a press before its answer.
 import { describe, expect, it } from 'vitest'

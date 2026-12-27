@@ -61,6 +61,8 @@ Owner, 2026-10-27, in session, answering the S0044 verifier's question Q3 (a led
 
 Agent, within decision 3 (engine-scheduler spec §15, quick check 9 F3). A sidecar stuck in the kernel on a dead disk keeps the app-instance lock until the disk answers, also after the shell's "Quit now". A relaunch is still refused (decision 3 unchanged). When the new shell's single-instance check found no other Finzytrack window, the holder can only be such a leftover, so the shell shows "Finzytrack is still closing from last time. Try again in a moment." instead of "Finzytrack is already running."; headless mode keeps "Finzytrack is already running."
 
+*Replaced in part on 2026-12-26 (the Platform and shell design, `design/specs/platform-shell.md` §3.2 items 2 and 6; S1036):* there is no "Quit now" (after `DONE` the shell ends a lingering sidecar itself), and the relaunch text is "Finzytrack is still closing from last time. It opens by itself when that is done." with no Try again: the start retries by itself, and after the display delay adds "If this does not end, restart your computer." Decision 3 and the headless text are unchanged.
+
 ## Amendment (2026-10-31): the legacy lock tried with portalocker's own call on POSIX
 
 Owner, 2026-10-31, in session, answering `design/inbox/answered/20261030-legacy-lock-primitive.md` (raised by S0063) with the option labelled "Direct flock (Recommended)" (that file's option 2): "Direct flock (option 1) is fine."

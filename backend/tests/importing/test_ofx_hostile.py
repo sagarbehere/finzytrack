@@ -23,6 +23,7 @@ from hypothesis import strategies as st
 
 from app.importing.adapters.ofx import read_ofx
 from app.importing.core.buckets import Line, Rejected, UnreadableFile, tally
+from tests.importing import linear_time
 from tests.importing.linear_time import SHAPES
 from tests.importing.ofx_files import bank, body, card, header_v1, to_xml, trn, v1, v2
 
@@ -159,15 +160,42 @@ def test_every_pass_costs_linear_time(shape: str) -> None:
 
 
 def test_the_linear_time_guard_fails_a_quadratic_pass() -> None:
-    """BL-0521's must-not-pass: a pass that looks back over the whole input at every tag, measured in three processes
-    of its own on the shape whose quarantine S1031 lifted, is failed by the rule in at least two of them. The guard is
-    probabilistic per run (`linear_time`'s docstring; owner, 2026-12-26: "Test states odds (Rec.)"): one noisy try
-    among six can pass a quadratic, so one run of three may."""
-    outs = [_measured("unclosed-aggregates", "quadratic") for _ in range(3)]
+    """BL-0521's must-not-pass: a pass that looks back over the whole input at every tag, measured in up to three
+    processes of its own on the shape whose quarantine S1031 lifted, is failed by the rule in at least two of them. The
+    guard is probabilistic per run (`linear_time`'s docstring, with the odds S1043 measured; owner, 2026-12-26: "Test
+    states odds (Rec.)"): one try among six under the bound passes a quadratic, so one run of three may. It stops at
+    the second run caught."""
+    outs: list[dict[str, Any]] = []
+    while len(outs) < 3 and sum(not out["linear"] for out in outs) < 2:
+        outs.append(_measured("unclosed-aggregates", "quadratic"))
     caught = [out for out in outs if not out["linear"]]
-    assert len(caught) >= 2, outs
+    assert len(caught) >= 2, json.dumps(outs)
     for out in caught:
-        assert all(ratio >= bound for ratio, bound in out["tries"]), out
+        assert all(ratio >= bound for ratio, bound in out["tries"]), json.dumps(out)
+
+
+def test_the_linear_time_rules_sizes_and_bounds_are_the_specified_ones() -> None:
+    """The rule's growth (four times the input) and bound (under eight times the time, widened only by the reference)
+    are S0304's, and each shape's sizes are S0304's and S1031's. The must-not-pass above guards only a bound below
+    the quadratic's own ratio (about 13), so a bound loosened to 12 is caught here, not there (S1037's verifier, F2,
+    on the engine's twin)."""
+    assert (linear_time.GROWTH, linear_time.BOUND) == (4, 8)
+    assert {shape: sizes for shape, (_, sizes) in SHAPES.items()} == {
+        "xml-declaration-spaces": (100, 1_000_000),
+        "leading-tabs": (20_000, 1_000_000),
+        "v1-header-spaces": (10_000, 1_000_000),
+        "lt-spaces": (20_000, 1_000_000),
+        "xml-attribute-spaces": (200, 1_000_000),
+        "ofx-declaration-spaces": (200, 1_000_000),
+        "cdata-openers": (20_000,),
+        "cdata-closed": (2_000,),
+        "plain-statement-v1": (2_000,),
+        "plain-statement-v2": (2_000,),
+        "many-statements": (500,),
+        "rejected-rows": (2_000,),
+        "deep-nesting": (20_000,),
+        "unclosed-aggregates": (20_000,),
+    }
 
 
 # --- what a reader of bank statements refuses first --------------------------------------------------------------

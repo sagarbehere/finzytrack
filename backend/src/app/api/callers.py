@@ -5,9 +5,9 @@ refuses a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`. A web page
 requests to the loopback port (writes as CSRF) and, through DNS rebinding, read the answers; it has neither our token
 nor our `Host`.
 
-`CallerGate` is the outermost of our ASGI middlewares, so it runs before the edge (`app.api.errors.Edge`) makes a
-request context, calls the container factory or reads the body. In order, for every HTTP request, whatever its route,
-method or path:
+`CallerGate` wraps the edge, inside only `app.api.no_store.NoStore` (which adds a header to the answer and reads
+nothing; S1038), so it runs before the edge (`app.api.errors.Edge`) makes a request context, calls the container
+factory or reads the body. In order, for every HTTP request, whatever its route, method or path:
 
 1. exactly one `Host` header, byte for byte `127.0.0.1:<port>` or `localhost:<port>` for the port this sidecar bound;
 2. exactly one `X-FT-Token` header, equal to the launch's token (compared in constant time);
@@ -128,7 +128,6 @@ def valid_token(text: str) -> bool:
     return _TOKEN.fullmatch(text) is not None
 
 
-type Admitted = Literal["window", "agent"]
 type Seen = Literal["window", "hello", "call"]
 
 

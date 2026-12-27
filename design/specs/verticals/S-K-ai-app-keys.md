@@ -277,10 +277,13 @@ finzytrack agents remove <name>
 (Finzytrack is stopped): it edits `agent_keys.json` under the lock. Held: "Finzytrack is running. Use Settings, AI apps
 (in the app, or in your browser on a server), or stop Finzytrack first."
 
-While the app runs, keys change only through the window's routes `/api/app/agents/keys…` (shell token only). **Routes,
-not registry operations** (reviewer's Q-b): the precedent is `POST /api/app/agents`; the registry's kinds (query,
-propose, stage, apply) model the ledger and its plans, a key write is an app-file write with no plan, and config writes
-wait for their own lane (shared-layer §3.3), so an operation would bend a kind for no gain.
+While the app runs, keys change only through the window's operations `agents.keys.*` (shell token only).
+~~Routes, not registry operations~~ (reviewer's Q-b) **amended by S1038** (BL-1036; the G2 broad review's R-14; owner,
+2026-12-18, OQ-1 B: "every durable action is a registry operation, marked window-only or AI-allowed"): the key writes
+and the switch are **window-only registry operations** (`agents.keys.list`, `.create`, `.change`, `.revoke`,
+`.remove`; `agents.get`, `agents.allow`), app-scope stages declared `writes="config"` and `agents=False`, so no AI
+app and not the assistant can call them; still no plan and no Undo (a revoke's Undo would re-arm a key, which is why
+OQ-1's option C was not taken). The routes `/api/app/agents…` are gone.
 
 ## 9. Settings → AI apps (mock-up: `assets/S-K-ai-app-keys/mockup.html`)
 
@@ -330,7 +333,8 @@ Copy key; Done never disabled.
 - Activity's words follow the amended conventions §1: the key's name, the AI-app icon, "(connected AI app)" at first
   mention.
 - **As built (K1c, S1006):** `Caller.key` and `PlanCaller.key` (the admitted key's id; the MCP route sets `client` to
-  the key's name, the app's claim going only to "last seen as"); identity is `PlanCaller.same` (kind, key,
+  the key's name, the app's claim going only to "last seen as"); identity is `PlanCaller.same` (since S1035 the one
+  `app.platform.callers.Caller.same`) (kind, key,
   conversation), used by `may_apply` (an AI app without a key never applies), the dispatcher's answer book, the
   session store (owner, reads, repeats, the count: `count_key` is `(kind, key)`; an owner is written as four items and
   one of three, written before, still reads), Import's `read_only`, `changes.list`'s `key` filter (either party,
@@ -363,7 +367,7 @@ Copy key; Done never disabled.
 | K2 (S1008) | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team. Hand-off: S1008 |
 | K3a | Settings → AI apps, all §9 states; conventions §5 keys | K1a-K2 | Full (UI, keys, a11y) |
 | K3b | "Undo recent changes": a start into S0280's chain, `chainOf` by key, the workspace named | K1c, K3a | Full + data-safety red team (the new start and filter) |
-| K4 | CLI `agents …` (offline under the instance lock); the server path is the bridge over SSH (§4.2, with K1b's `--key-file`); §4.3 only if BL-0519's brief finds Hermes cannot run a command | K1a-K2; BL-0359 for headless | Full + security red team (with M2's exit red team) |
+| K4 | CLI `agents …` (offline under the instance lock); the server path is the bridge over SSH (§4.2, with K1b's `--key-file`); §4.3 only if BL-0519's brief finds Hermes cannot run a command | K1a-K2; HL1 for headless (BL-1118, `specs/platform-shell.md` §2.2; S1036) | Full + security red team (with M2's exit red team) |
 
 BL-0529 (switch-off generation) stays switch-off only (T28): a revoke or a lower level needs no plan drop, since the
 proposer rule and the level check refuse such an apply anyway.

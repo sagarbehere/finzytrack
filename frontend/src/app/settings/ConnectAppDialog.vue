@@ -15,17 +15,19 @@ import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 import type { CreatedAgentKey } from '../../api/schemas'
 import { useApi } from '../../api/client'
 import { AppError } from '../../api/errors'
+import { newRequestId } from '../../api/requestId'
 import DialogShell from '../../components/app/DialogShell.vue'
 import FormField from '../../components/app/FormField.vue'
 import { useFieldErrors } from '../../components/app/useFieldErrors'
 import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
-import { copyText } from '../../platform/clipboard'
+import { useClipboard } from '../../components/app/clipboard'
 import { useErrors } from '../errors'
 import { INITIAL, keyProblems, keyRequest, LEVELS, PER_HOUR_MOST, type KeyValues } from './keys'
 import { copyNote } from './view'
 
+const copyText = useClipboard()
 const open = defineModel<boolean>('open', { default: false })
 
 const FIELDS: readonly (keyof KeyValues)[] = ['name', 'may', 'perHour']
@@ -71,7 +73,7 @@ async function create(): Promise<void> {
   if (attempt === null) return
   busy.value = true
   try {
-    const answer = await api.post('/api/app/agents/keys', {}, keyRequest(attempt.values))
+    const answer = await api.post('/api/ops/agents.keys.create', {}, keyRequest(attempt.values, newRequestId()))
     shown.value = answer.data
     await nextTick()
     const el = copyKey.value?.$el as HTMLElement | undefined

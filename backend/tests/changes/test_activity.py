@@ -39,16 +39,16 @@ from app.changes.activity import (
     select,
     timeline,
 )
+from app.platform.callers import Caller
 from app.platform.engine import PreviewDelta
-from app.platform.plans import PlanCaller
 from app.platform.trail import Newer, TrailPolicy, TrimFacts, trimmed
 from app.workspaces.applies import FileChange, Listed, Summary
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22"), pytest.mark.op("changes.list")]
 
 T0 = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
-WINDOW = PlanCaller("window")
-CLAUDE = PlanCaller("agent", "Claude Desktop", "conv-1", "AbCdEfGh-_1")
+WINDOW = Caller("window")
+CLAUDE = Caller("agent", "Claude Desktop", "conv-1", "AbCdEfGh-_1")
 MAIN = "/L/main.beancount"
 OTHER = "/L/2026.beancount"
 D1 = "d" * 64
@@ -69,8 +69,8 @@ def change(
     status: str = "applied",
     files: tuple[tuple[str, int, int], ...] = ((MAIN, 0, 0),),
     accounts: tuple[str, ...] = ("Assets:Cash", "Expenses:Food"),
-    proposer: PlanCaller = WINDOW,
-    applier: PlanCaller = WINDOW,
+    proposer: Caller = WINDOW,
+    applier: Caller = WINDOW,
     names: bool | None = None,
     marker: bool | None = False,
     at: datetime | None = None,
@@ -189,7 +189,7 @@ def test_find_by_entry_lists_every_change_that_names_it_never_one() -> None:
     ],
 )
 def test_reviewed_is_the_windows_apply_or_the_marker(
-    applier: PlanCaller, marker: bool | None, reviewed: bool | None
+    applier: Caller, marker: bool | None, reviewed: bool | None
 ) -> None:
     assert reviewed_of(change(1, applier=applier, marker=marker)) is reviewed
 
@@ -524,7 +524,7 @@ def test_after_a_trim_the_outside_rule_holds_over_the_changes_kept() -> None:
 
 # -- who and the flag (S0251, BL-0428; S-U2 B.2 item 1, D2) -----------------------------------------------------------
 
-ASSISTANT = PlanCaller("assistant", "AI Assistant")
+ASSISTANT = Caller("assistant", "AI Assistant")
 
 
 def flagged_change(n: int, breaks: int | None, **kw: Any) -> Listed:
@@ -583,9 +583,9 @@ def test_kind_and_flagged_combine_with_the_other_filters_and_hide_outside_rows()
 def test_the_key_filter_selects_the_keys_changes_whatever_name_each_was_recorded_under() -> None:
     """Every change whose proposer or applier has the key, under the name each was made with; never another key, nor
     an app without a key (a format 1-2 record), that had the same name. Must not pass: a filter by name."""
-    renamed = PlanCaller("agent", "Ledger helper", "conv-1", "AbCdEfGh-_1")
-    same_name = PlanCaller("agent", "Claude Desktop", "conv-1", "ZyXwVuTs012")
-    keyless = PlanCaller("agent", "Claude Desktop", "conv-1")
+    renamed = Caller("agent", "Ledger helper", "conv-1", "AbCdEfGh-_1")
+    same_name = Caller("agent", "Claude Desktop", "conv-1", "ZyXwVuTs012")
+    keyless = Caller("agent", "Claude Desktop", "conv-1")
     lines = timeline(
         [
             change(1, proposer=CLAUDE, applier=CLAUDE),
@@ -697,18 +697,18 @@ def test_the_order_is_one_total_order_whatever_order_the_lines_come_in(
 # -- the names in the trail (S0251; T10) ------------------------------------------------------------------------------
 
 
-def named(n: int, proposer: PlanCaller, applier: PlanCaller = WINDOW, **kw: Any) -> Listed:
+def named(n: int, proposer: Caller, applier: Caller = WINDOW, **kw: Any) -> Listed:
     return change(n, proposer=proposer, applier=applier, files=((MAIN, n - 1, n),), **kw)
 
 
 def test_the_names_are_newest_first_by_place_each_once_and_the_window_has_none() -> None:
-    codex = PlanCaller("agent", "Codex")
+    codex = Caller("agent", "Codex")
     listed = [
         named(1, CLAUDE),
         named(2, codex, at=T0 - timedelta(days=1)),  # the clock stepped back: the place still says newer
         named(3, WINDOW),
         named(4, CLAUDE, ASSISTANT),
-        named(5, PlanCaller("agent", "Claude desktop")),  # another name: matched exactly, as the filter is
+        named(5, Caller("agent", "Claude desktop")),  # another name: matched exactly, as the filter is
     ]
     assert clients_of(listed, 50) == (["Claude desktop", "Claude Desktop", "AI Assistant", "Codex"], 0)
     assert clients_of(list(reversed(listed)), 50) == clients_of(listed, 50)  # the place, not the order handed in
@@ -717,7 +717,7 @@ def test_the_names_are_newest_first_by_place_each_once_and_the_window_has_none()
 
 
 def test_the_names_are_cut_at_the_most_and_the_rest_counted() -> None:
-    listed = [named(n, PlanCaller("agent", f"agent {n:02d}")) for n in range(1, 8)]
+    listed = [named(n, Caller("agent", f"agent {n:02d}")) for n in range(1, 8)]
     assert clients_of(listed, 3) == (["agent 07", "agent 06", "agent 05"], 4)
     assert clients_of(listed, 7) == ([f"agent {n:02d}" for n in range(7, 0, -1)], 0)
     assert clients_of([], 3) == ([], 0)
@@ -782,7 +782,7 @@ def test_mark_all_goes_by_place_never_by_the_clock() -> None:
 def test_mark_all_marks_only_what_the_filters_select() -> None:
     listed = [
         *agents(1),
-        flagged_change(2, 0, proposer=PlanCaller("agent", "Codex"), applier=PlanCaller("agent", "Codex")),
+        flagged_change(2, 0, proposer=Caller("agent", "Codex"), applier=Caller("agent", "Codex")),
         *agents(3),
     ]
     got = mark_through(listed, cid(3), Filters(client="Claude Desktop", reviewed=False), skip_flagged=False)
@@ -1066,9 +1066,7 @@ def test_s0301_mark_all_marks_an_undone_flagged_change_and_never_counts_it_left(
         pytest.param(ASSISTANT, ASSISTANT, 1, id="the assistant's undo: left"),
     ],
 )
-def test_s0310_mark_all_leaves_a_change_undone_by_an_agent(
-    proposer: PlanCaller, applier: PlanCaller, left: int
-) -> None:
+def test_s0310_mark_all_leaves_a_change_undone_by_an_agent(proposer: Caller, applier: Caller, left: int) -> None:
     """The owner's answer (2026-12-12, inbox `20261212-agent-self-undo-and-mark-all`: "Only a person's undo
     (Recommended)"): an undo made by an agent or the assistant leaves the change it undid flagged, so Mark all leaves
     it and counts it, until a person looks. Must-not-pass: a change an agent undid marked by Mark all, or a change a

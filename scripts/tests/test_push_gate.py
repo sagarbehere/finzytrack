@@ -1092,6 +1092,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "frontend/tests/tempGuard.ts": "readdirSync over the run's own temp folder (S0193)",
         "frontend/tests/unit/rawColours.test.ts": "readdirSync under frontend/src",
         "frontend/tests/unit/keysRule.test.ts": "readdirSync under frontend/src and its own temp tree (S0295)",
+        "frontend/tests/unit/oneWay.test.ts": "readdirSync under frontend/src (S1041: the import pins)",
         "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
         "frontend/tests/unit/app/heavyRunWorkers.test.ts": "readdirSync of its own scratch folder (S1002)",
     }
@@ -1222,6 +1223,7 @@ class HookModes(Scratch):
         self.write("scripts/git_env.py", (SCRIPTS / "git_env.py").read_bytes())  # S0229: the hook clears git's variables
         self.write("scripts/gate_timer.py", STUB_TIMER)
         self.write("scripts/heavy_gate.py", (SCRIPTS / "heavy_gate.py").read_bytes())  # S1000: the real gate, below
+        self.write("scripts/machine_clock.py", (SCRIPTS / "machine_clock.py").read_bytes())  # S1033: its clock
         for gate in ("backend/pyproject.toml", "engine/pyproject.toml", "shell/src-tauri/Cargo.toml",
                      "frontend/package.json"):  # every package section of the hook is entered
             self.write(gate, "\n")

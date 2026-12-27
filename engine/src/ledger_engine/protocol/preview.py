@@ -36,6 +36,7 @@ from ledger_engine.protocol.messages import (
     PreviewError,
     PreviewFile,
     PreviewOld,
+    PreviewPad,
     PreviewParams,
     PreviewPosting,
     PreviewResult,
@@ -47,12 +48,13 @@ from ledger_engine.protocol.save import app_cache_of, engine_build
 
 TABLE: Final = "engine.preview"
 TYPE_CHARS: Final = 128  # `PreviewError.type`
-TABLE_VERSION: Final = 6  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
+TABLE_VERSION: Final = 7  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
 # a `not_fresh` answer carries the generation's stamp of this ledger as the rebuild's hint; 3 (S0192 round 1, F1): a
 # load's `reason` by its protocol name (`LOAD_REASONS`), in the answer and the decision alike; 4 (S0235): the plan's
 # effect (protocol v3), its counts in the decision (`net_effect`, `entries`: how many, never what); 5 (S0262): how many
 # later changes an undo's refusal names (`later`); 6 (S0268): `entries` counts the removed and changed entries too
-# (protocol v6), still how many, never what
+# (protocol v6), still how many, never what; 7 (S2000 round 3): how many fills the plan's pads make (`pads`,
+# protocol v7), never what
 MAX_LIST_BYTES: Final = 32 * 1024 * 1024
 """The largest list of entries a preview sends, measured as it is sent (its JSON in UTF-8); over it `entries` is null,
 never a cut list (owner, 2026-12-08, policy 3; S0268 round 1, F5: bytes, not a number of entries). The change's
@@ -204,6 +206,22 @@ def result_of(a: preview.Answer) -> PreviewResult:
         net_effect=net,
         entries=entries,
         later=[] if r is None else list(r.later),
+        pads=[]
+        if p is None
+        else [
+            PreviewPad(
+                pad_date=f.pad_date.isoformat(),
+                account=f.account,
+                source=f.source,
+                amount=f.amount,
+                commodity=f.commodity,
+                check_account=f.check_account,
+                check_date=f.check_date.isoformat(),
+                new_pad=f.new_pad,
+                new_check=f.new_check,
+            )
+            for f in p.pads
+        ],
     )
 
 
@@ -232,6 +250,7 @@ def run(params: Message, ctx: PreviewJob) -> Message:
         "net_effect": len(out.net_effect),
         "entries": None if out.entries is None else len(out.entries),
         "later": len(out.later),
+        "pads": len(out.pads),
     }
     ctx.decide(TABLE, TABLE_VERSION, inputs, a.outcome)
     return out

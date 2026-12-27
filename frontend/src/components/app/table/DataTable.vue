@@ -178,6 +178,7 @@ import {
   type Selection,
 } from './selection'
 import { Button } from '../../ui/button'
+import { useClipboard } from '../clipboard'
 import { useTablePort } from './tablePort'
 import { moveColumn, resizeColumn, setDensity, toggleColumn, WIDTH_STEP, widthOf, type Density } from './tableSettings'
 import type {
@@ -221,6 +222,8 @@ const props = withDefaults(
     gridLines?: 'rows' | 'ledger'
     /** Enter opens the active row. */
     onOpen?: ((block: B) => void) | null
+    /** What Enter does, in the `?` list ("Show Transactions"; S0329 fix round 1, board 11); "Open the row" without it. */
+    openWords?: string
     /** `/` moves focus to the page's filter bar. */
     focusFilter?: (() => void) | null
     /** The read's state (`useQueryState`): skeleton rows, the empty message, the bar. Without it: the data. */
@@ -229,8 +232,22 @@ const props = withDefaults(
     rowMenu?: ((block: B) => readonly RowMenuItem[]) | null
     /** A row's name for its ⋯ and menu ("Market Hall, 2026-11-29"); "this row" without it. */
     rowLabel?: ((block: B) => string) | null
-    /** The page's keys (B.1.5): run with the active block and the selection; listed under "This table". */
+    /** The row's accessible name (row mode, not cards; S0329 fix round 1): what a screen reader says of the row, for a
+     * fact a cell draws as a control out of the Tab order (Accounts' "incl." words). Without it the row is named by its
+     * cells. */
+    rowName?: ((block: B) => string) | null
+    /** The page's keys (B.1.5): run with the active block and the selection; listed under `keysTitle`. */
     keys?: readonly PageKey<B>[]
+    /** The `?` group's heading for the table's and the page's keys: "This table" by default; a page's own name where
+     * its board lists them under it (S0337 fix round 1, BL-0633: board 11's "Accounts"). */
+    keysTitle?: string
+    /** The words while the first read loads, shown above the skeleton rows (S0337 fix round 1, BL-0633: Accounts'
+     * "Reading your accounts…", MR3-30); without them "Loading <noun>…" is said to screen readers only. */
+    loadingWords?: string | null
+    /** Room for the ⋯ at the row's end (S0337 fix round 1, V4): a column of its own, so the button never covers the
+     * last column's words (Accounts' end-aligned balances); without it the ⋯ sits over the row's right edge
+     * (Transactions, B.1.4 "Row actions": no column added). */
+    menuRoom?: boolean
     /** A save that rewrote ids (S0224): the active block's new id, or null for the neighbour rule. */
     remapFocus?: ((oldId: string) => string | null) | null
     /** The table's name for its stored column settings, unique in the app ("transactions"); with it the table shows
@@ -262,11 +279,16 @@ const props = withDefaults(
     selectable: false,
     gridLines: 'rows',
     onOpen: null,
+    openWords: 'Open the row',
     focusFilter: null,
     state: null,
     rowMenu: null,
     rowLabel: null,
+    rowName: null,
     keys: () => [],
+    keysTitle: 'This table',
+    loadingWords: null,
+    menuRoom: false,
     remapFocus: null,
     tableId: null,
     densityToggle: false,
@@ -294,6 +316,7 @@ const CARD_PADDING_PX = 30
 const OVERSCAN = 6
 
 const port = useTablePort()
+const copyText = useClipboard()
 const registry = useKeyRegistry()
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const head = useTemplateRef<HTMLElement>('head')
@@ -400,6 +423,8 @@ onBeforeUnmount(() => {
 const copyColumns = computed(() => model.layout.value.map((c) => c.column).filter((c) => c.id !== SELECT_COLUMN))
 /** The ⋯ column (zero wide, after the others) is drawn when the page gives a row menu. */
 const hasMenu = computed(() => props.rowMenu !== null)
+/** The ⋯'s own column: 40 px with `menuRoom` (the button, 28 px, and its 6 px inset each side), else none. */
+const menuWidth = computed(() => (hasMenu.value && props.menuRoom ? 40 : 0))
 /** The grid's columns: one in card mode (the card holds its checkbox and ⋯). */
 const colCount = computed(() => (cardMode.value ? 1 : model.layout.value.length + (hasMenu.value ? 1 : 0)))
 
@@ -1220,7 +1245,7 @@ useKeyGroup(() => {
       ]
   if (sortable.value.length > 0)
     rows.push({ what: 'Sort by a column (↑ from the first row to the headers; again reverses)', keys: k(T.enter) })
-  if (props.onOpen !== null && !cellMode) rows.push({ what: 'Open the row', keys: k(T.enter) })
+  if (props.onOpen !== null && !cellMode) rows.push({ what: props.openWords, keys: k(T.enter) })
   // S0313: a tree's keys
   if (props.tree !== null)
     rows.push(
@@ -1241,7 +1266,7 @@ useKeyGroup(() => {
   if (props.focusFilter !== null) rows.push({ what: T.filter.words, keys: k(T.filter) })
   if (hasMenu.value) rows.push({ what: T.menu.words, keys: k(T.menu) })
   for (const p of pageKeys.value) rows.push({ what: p.label, keys: chordText(p.key, port.apple) })
-  return { name: 'This table', rows }
+  return { name: props.keysTitle, rows }
 })
 
 // --- Keys and pointer ------------------------------------------------------------------------------------------
@@ -1255,7 +1280,7 @@ async function copy(): Promise<void> {
     props.nounOf ?? undefined,
   )
   if (plan === null) return
-  const ok = await port.copy(tsv(copyColumns.value, plan.blocks))
+  const ok = await copyText(tsv(copyColumns.value, plan.blocks))
   if (ok) showToast({ tone: 'info', title: plan.copied })
   else showToast({ tone: 'error', title: COPY_REFUSED })
 }
@@ -1607,7 +1632,10 @@ defineExpose({ selection, activeCell, activateBlock })
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <slot name="toolbar" />
       <p role="status" aria-live="polite" class="text-muted-foreground">{{ status }}</p>
-      <p role="status" class="sr-only">{{ kind === 'loading' ? `Loading ${props.noun.other}…` : '' }}</p>
+      <p v-if="props.loadingWords !== null" role="status" class="text-muted-foreground">
+        {{ kind === 'loading' ? props.loadingWords : '' }}
+      </p>
+      <p v-else role="status" class="sr-only">{{ kind === 'loading' ? `Loading ${props.noun.other}…` : '' }}</p>
       <p role="status" aria-live="polite" class="sr-only">{{ columnStatus }}</p>
       <div class="ml-auto flex items-center gap-3">
         <span v-if="kind === 'data'" class="text-muted-foreground">{{ showing }}</span>
@@ -1691,7 +1719,7 @@ defineExpose({ selection, activeCell, activateBlock })
           :aria-colcount="colCount"
           :aria-multiselectable="props.selectable ? 'true' : undefined"
           class="text-table table-fixed border-separate border-spacing-0"
-          :style="{ width: cardMode || kind !== 'data' ? '100%' : `${String(model.width.value)}px` }"
+          :style="{ width: cardMode || kind !== 'data' ? '100%' : `${String(model.width.value + menuWidth)}px` }"
           @keydown="onKeydown"
           @pointerdown="onPointerdown"
           @click="onClick"
@@ -1708,7 +1736,7 @@ defineExpose({ selection, activeCell, activateBlock })
               :key="c.column.id"
               :style="kind === 'data' ? { width: `${String(c.width)}px` } : undefined"
             />
-            <col v-if="hasMenu" :style="{ width: '0px' }" />
+            <col v-if="hasMenu" :style="{ width: `${String(menuWidth)}px` }" />
           </colgroup>
           <thead v-if="!cardMode" ref="head">
             <tr aria-rowindex="1">
@@ -1830,6 +1858,7 @@ defineExpose({ selection, activeCell, activateBlock })
               :focused="focusedId === item.entry.id"
               :ledger="props.gridLines === 'ledger'"
               :actions-label="hasMenu ? labelOf(item.entry.block) : null"
+              :row-name="props.rowName === null ? null : props.rowName(item.entry.block)"
               :actions-shown="activeId === item.entry.id || focusedId === item.entry.id"
               :open-menu="pressMenu"
               :cell-mode="cellMode"

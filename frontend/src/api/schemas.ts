@@ -26,9 +26,15 @@ export type LedgerErrorItem = Schemas['LedgerErrorItem']
 /** One declared account as `accounts.list` gives it (S0231, SQ1): its name (ledger text), canonical kind or null, open
  * and close dates (S0241: the accounts catalog, `catalog/accounts.ts`). */
 export type AccountItem = Schemas['AccountItem']
-/** The answer of `GET /api/app/agents` and of its POST: "Allow AI agents" and Claude Desktop's config (S0248). */
+/** One account's figure of `accounts.balances` (S0324), its closed accounts' list included (S0329). */
+export type AccountBalance = Schemas['AccountBalance']
+/** One account of `reconcile.status` (S0328, S0334): its reconciliation marker's state and, per commodity, what its
+ * detail says (S0337: the Accounts page's marker). */
+export type AccountMark = Schemas['AccountMark']
+export type CommodityMark = Schemas['CommodityMark']
+/** The answer of `agents.get` and of `agents.allow`: "Allow AI agents" and Claude Desktop's config (S0248; S1038). */
 export type AgentsData = Schemas['AgentsData']
-/** The body of `POST /api/app/agents/keys` and its answer: a new AI app key, told once (S0323, BL-0518). */
+/** The body of `agents.keys.create` and its answer: a new AI app key, told once (S0323, BL-0518; S1038). */
 export type NewAgentKey = Schemas['NewAgentKey']
 export type CreatedAgentKey = Schemas['CreatedAgentKey']
 /** A row of `GET /api/w/{ws}/ops/changes.list` (S0240, S0251; S0252: the Activity page): a change, or an outside row. */

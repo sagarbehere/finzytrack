@@ -91,9 +91,10 @@ from app.mcp.encoding import Wrapping, tool_error, tool_result
 from app.mcp.jobs import describe
 from app.ops.dispatcher import Dispatcher, level_allows
 from app.ops.envelope import Envelope
-from app.ops.op import Caller, Op
+from app.ops.op import Op
 from app.ops.registry import Registry
 from app.platform.agent_keys import KeyEntry
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode, error
 from app.platform.observability.events import API_INTERNAL_ERROR
 

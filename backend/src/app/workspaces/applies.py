@@ -4,7 +4,7 @@
 `WorkspaceApplies.apply` is `changes.apply`'s use case. In order:
 
 0. **The proposer rule** (S0286, BL-0476; S0269 verifier F3; INV-13; `may_apply`): an AI caller (an agent or the
-   assistant) applies only a plan it proposed itself, the same caller by `PlanCaller.same` (kind, key, conversation:
+   assistant) applies only a plan it proposed itself, the same caller by `Caller.same` (kind, key, conversation:
    an AI app is its key since S1006, K1c, whatever its name), else `PLAN_NOT_PROPOSED_BY_CALLER`; an AI app without a
    key never applies. The window applies any plan (ADR-0033: the person confirms an AI's proposal; S-U2's
    "Claude Desktop, saved by You"). It is asked of the plan store before anything else (`PlanStore.proposer_of`: a
@@ -148,6 +148,7 @@ from typing import Final, Literal
 
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
+from app.platform.callers import Caller
 from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
@@ -155,7 +156,7 @@ from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spe
 from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, JobTicket, WorkResult
 from app.platform.errors import ErrorCode, WritesPausedDetails, error
 from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITTEN, TRAIL_TRIMMED
-from app.platform.plans import PlanCaller, WritePlan
+from app.platform.plans import WritePlan
 from app.platform.trail import (
     MAX_SEQ,
     Newer,
@@ -224,7 +225,9 @@ def change_link(ui_origin: str | None, key: str, change_id: str) -> str | None:
     return None if ui_origin is None else f"{ui_origin}/w/{key}/activity/{change_id}"
 
 
-type Status = Literal["queued", "pending", "applied", "not_applied", "unknown"]
+Status = Literal["queued", "pending", Settled]
+"""A change's status, the one literal of it (S1035, BL-1037): queued or pending in this session, else what its outcome
+record says (`Settled`). A plain alias, so a Pydantic model that names it keeps the inline enum in the API's schema."""
 type PlanHeld = Literal["free", "applied", "in_flight", "unknown"]
 """Whether a save of a draft's plan may still land (`WorkspaceApplies.release_plan`, S1013)."""
 type Phase = Literal["queued", "started", "pending", "ended"]
@@ -279,8 +282,8 @@ class Summary:
     keeps none)."""
 
     at: datetime
-    proposer: PlanCaller
-    applier: PlanCaller
+    proposer: Caller
+    applier: Caller
     reason: str | None
     summary: str
     accounts: tuple[str, ...]
@@ -535,9 +538,9 @@ class ChangeMemory:
             return None if f is None else (f.phase, f.status, f.code)
 
 
-def may_apply(proposer: PlanCaller, applier: PlanCaller) -> bool:
+def may_apply(proposer: Caller, applier: Caller) -> bool:
     """The proposer rule (the module's docstring, step 0): the window applies any plan; an AI caller only one it
-    proposed itself: the same kind, key and conversation (`PlanCaller.same`; S1006, never the name). An AI app without
+    proposed itself: the same kind, key and conversation (`Caller.same`; S1006, never the name). An AI app without
     a key never applies (every dispatched one has a key: fail closed)."""
     if applier.kind == "window":
         return True
@@ -600,7 +603,7 @@ class WorkspaceApplies:
         plan_id: str,
         preview_hash: str,
         acknowledged: frozenset[str],
-        applier: PlanCaller,
+        applier: Caller,
     ) -> Applied | DomainError:
         """Apply the kept plan and wait for its save (blocking: a worker thread, EP-25); the module's docstring."""
         if ledger.lineage is None:
@@ -822,7 +825,7 @@ class WorkspaceApplies:
 
         threading.Thread(target=finish, name="apply-finish", daemon=True).start()
 
-    def _reserve(self, applier: PlanCaller, plan: PlanRef) -> Reservation | DomainError | None:
+    def _reserve(self, applier: Caller, plan: PlanRef) -> Reservation | DomainError | None:
         """Step 2a: an AI app's change reserved against its key's changes per hour (None: the window and the built-in
         assistant, which have no key and no limit). An AI app without a key never applies (`may_apply` refused it
         already; fail closed)."""
@@ -856,7 +859,7 @@ class WorkspaceApplies:
         target: WriteTarget,
         plan: WritePlan,
         change_id: str,
-        applier: PlanCaller,
+        applier: Caller,
         acknowledged: frozenset[str],
     ) -> Callable[[JobContext], WorkResult]:
         services, memory, trail, key = self.services, self.memory, self.trail, target.workspace
@@ -912,7 +915,7 @@ def _pending(
     change_id: str,
     target: WriteTarget,
     plan: WritePlan,
-    applier: PlanCaller,
+    applier: Caller,
     acknowledged: frozenset[str],
     services: WriteServices,
     journal_tag: str,

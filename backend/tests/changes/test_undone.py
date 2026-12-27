@@ -31,7 +31,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app.changes.undone import undone_of
-from app.platform.plans import PlanCaller
+from app.platform.callers import Caller
 from app.platform.trail import Newer, TrailPolicy, TrimFacts, trimmed
 from app.workspaces.applies import FileChange, Listed, Summary, summary_of
 from tests.platform.test_trail import pending
@@ -39,7 +39,7 @@ from tests.platform.test_trail import pending
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22"), pytest.mark.op("changes.list")]
 
 T0 = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)
-WINDOW = PlanCaller("window")
+WINDOW = Caller("window")
 NOT_UNDONE = (False, None)
 
 

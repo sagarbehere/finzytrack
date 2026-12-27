@@ -60,6 +60,9 @@ class ErrorCode(StrEnum):
     ACK_REQUIRED = "ACK_REQUIRED"
     ACCOUNT_UNKNOWN = "ACCOUNT_UNKNOWN"
     EDIT_SENT_TO_ADD = "EDIT_SENT_TO_ADD"
+    PAD_NOT_OFFERED = "PAD_NOT_OFFERED"
+    EARLIER_PAD_FILLS_SECURITY = "EARLIER_PAD_FILLS_SECURITY"
+    CHECK_DOES_NOT_AGREE = "CHECK_DOES_NOT_AGREE"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
@@ -421,9 +424,34 @@ class AckRequiredDetails:
 @dataclass(frozen=True, slots=True)
 class AccountUnknownDetails:
     """The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in
-    the order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing."""
+    the order the request gave them, or the one name `accounts.get` was asked for that the ledger does not have
+    (S0325). Compared exactly as written: no case folding, no Unicode normalizing."""
 
     accounts: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PadNotOfferedDetails:
+    """Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1): a
+    pad could add a security's units with no cost. `holds_security`: the account or an account under it holds or allows
+    a security; `checks_security`: the check names one (owner, 2026-12-16: "Refuse Pad for a security");
+    `pads_security`: Beancount's own load of the plan shows the pad filling one, for a later check that fails today
+    (owner, 2026-12-16: "Ask Beancount, then refuse/advise"; a pad fills the next failing check of every commodity on
+    the account and the accounts under it)."""
+
+    why: Literal["holds_security", "checks_security", "pads_security"]
+
+
+@dataclass(frozen=True, slots=True)
+class EarlierPadFillsSecurityDetails:
+    """The older pad that would fill a new balance check with a security's units, with no cost (S2000 fix round 3,
+    `reconcile.propose_check`; owner, 2026-12-16: "Refuse, same as a new pad (Recommended)"): its date, the account it
+    pads (the checked account or one above it) and its source, and the security; the pad to change or remove first."""
+
+    pad_date: str
+    account: str
+    source: str
+    commodity: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -786,24 +814,75 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ACK_REQUIRED,
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,  # the user decides: Save anyway or Cancel (ADR-0067)
-            message="This change adds new errors to your ledger, so Finzytrack did not save it yet.",
+            # S2000 round 2 (verifier W3): a plan may list only Finzytrack's advice, which adds no ledger error
+            message="This change has new errors or advice to accept, so Finzytrack did not save it yet.",
             data_safe=True,  # nothing of this change was written
             # S0317 (verifier V1-F2): one text true for the window (its review's save) and an agent (its acknowledged
             # keys), never a window button's name: an agent relays it
-            next_step="Check the new errors listed. To save the change anyway, accept them and save it again.",
+            next_step=(
+                "Check the new errors and advice listed. To save the change anyway, accept them and save it again."
+            ),
             details=AckRequiredDetails,
         ),
         # S0236 (INV-15; shared-layer §2.7): a propose that names an account the ledger does not declare is refused
-        # before anything is planned; Finzytrack never creates an account the user has not approved
+        # before anything is planned; Finzytrack never creates an account the user has not approved. S0325: a read of
+        # one account (`accounts.get`) that the ledger does not have answers it too, so the words fit both
         ErrorSpec(
             ErrorCode.ACCOUNT_UNKNOWN,
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,  # the same accounts are unknown the next time
-            message="This change names an account your ledger does not have, so Finzytrack did not prepare it.",
+            message="Your ledger does not have this account. Nothing was changed.",
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Use one of your ledger's accounts, or open the new account first.",
             details=AccountUnknownDetails,
             see="accounts_list",
+        ),
+        ErrorSpec(
+            ErrorCode.PAD_NOT_OFFERED,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the account, the check or the later checks are the same the next time
+            # S2000 round 2 (verifier W1): one text true for every reason (`why`): the account may hold nothing
+            message=(
+                "Pad is not offered for this check: a pad could add units of shares, funds or metals with no cost."
+                " Nothing was changed."
+            ),
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step="Record the balance check without a pad, and record what happened as transactions.",
+            details=PadNotOfferedDetails,
+            # S2000: Investments' holdings reconciliation (its own tool) is not built yet
+            see=None,
+        ),
+        ErrorSpec(
+            ErrorCode.EARLIER_PAD_FILLS_SECURITY,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same pad fills it the next time too
+            # S2000 fix round 3 (verifier X1): Beancount's older, still active pad fills the new check, no pad asked
+            message=(
+                "An earlier pad on this account would meet this check with units of shares, funds or metals, with no"
+                " cost. Nothing was changed."
+            ),
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step="Change or remove that pad first (the details name its date and source), then record the check.",
+            details=EarlierPadFillsSecurityDetails,
+            see=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CHECK_DOES_NOT_AGREE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the ledger and the check are the same the next time
+            # S2003 (ADR-0076 decision 5): an AI records a balance check only when the ledger already agrees; a failing
+            # check ("Save anyway") is the window's. One text for every kind of failure (the generic-cause rule)
+            message=(
+                "Your ledger does not agree with this balance check, and an AI may record a check only when it does."
+                " Nothing was changed."
+            ),
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step=(
+                "Find and fix the difference first, or record the check yourself in Finzytrack, where you can save it"
+                " anyway."
+            ),
+            details=None,
+            see=None,
         ),
         ErrorSpec(
             ErrorCode.EDIT_SENT_TO_ADD,
@@ -823,7 +902,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,
             # S0117 round 1 (verifier V2): ACK_REQUIRED's words ("adds new errors") are false when none is listed
-            message="This change adds no new errors, but the request accepted some, so Finzytrack did not save it.",
+            message=(
+                "This change has no new errors or advice to accept, but the request accepted some, so Finzytrack did"
+                " not save it."
+            ),
             data_safe=True,  # nothing of this change was written
             next_step="Preview the change again.",
             details=None,
@@ -1556,7 +1638,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
             details=None,
         ),
-        # S0323 (BL-0518, K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3): the window's AI app key routes
+        # S0323 (BL-0518, K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3): the window's AI app key operations
+        # (routes until S1038)
         ErrorSpec(
             ErrorCode.AGENT_KEYS_UNAVAILABLE,
             ErrorClass.UNAVAILABLE,
