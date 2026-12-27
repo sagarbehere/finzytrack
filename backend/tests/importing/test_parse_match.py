@@ -146,6 +146,7 @@ def test_each_line_is_matched_against_the_ledger_before_it_is_staged(rig: Sessio
             "account": CHK,
             "days_apart": 0,
             "payee_likeness": 100,
+            "shared": False,
         }
     ]
 
@@ -400,9 +401,7 @@ def test_transfer_counterparts_are_matched_the_most_at_parse(tmp_path: Path) -> 
 
 
 def test_a_later_files_closer_line_takes_the_hand_typed_posting(tmp_path: Path) -> None:
-    # V-3: one assignment over the import's lines: the second file's line, one day from the hand-typed -50.00, takes
-    # it from the first file's line (two days), whose draft is marked again in the same call: a possible duplicate of
-    # it all the same (S1510 fix round 2: never silently new)
+    # V-3: one assignment over the import's lines and the hand-typed -50.00
     ledger = [T("2026-03-20", "Grocer", "", (P(CHK, "-50.00"), P("Expenses:Food", "50.00")), id="hand-1")]
     rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
     first = parse(rig, write(tmp_path, late(trn("-50.00", "GROCER", "20260318", "A-1")), "a.ofx"))
@@ -410,15 +409,17 @@ def test_a_later_files_closer_line_takes_the_hand_typed_posting(tmp_path: Path) 
     second = parse(
         rig, write(tmp_path, late(trn("-50.00", "GROCER", "20260321", "B-1")), "b.ofx"), session_id=first["session_id"]
     )
+    # every candidate of the amount (owner, 2026-12-27: "Flag them all (Rec.)"): the lines are three days apart, so the
+    # most pairs are the first line with the posting and the second line with the first: both flagged
     got = by_ref(second)["B-1"]["status"]
-    assert (got["match"]["kind"], got["match"]["matches"][0]["target"]["id"], got["needs"]) == (
+    assert (got["match"]["kind"], got["match"]["against"], got["needs"]) == (
         "possible",
-        "hand-1",
+        "session",
         ["category", "review"],
     )
+    assert got["match"]["matches"][0]["draft_id"] == by_ref(first)["A-1"]["draft_id"]
     now = listed(rig, first)["drafts_page"]
-    assert now["session_revision"] == second["session_revision"]
-    (status,) = [d["status"] for d in now["items"]]  # the first file's line is still reviewed: never silently new
+    (status,) = [d["status"] for d in now["items"]]
     assert status["needs"] == ["category", "review"]
     assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "hand-1")
 
@@ -839,4 +840,103 @@ def test_an_earlier_line_given_any_match_needs_review(kind: str) -> None:
     new = restatus(earlier_line(held), {"kind": kind, "against": "ledger", "matches": []})
     assert new is not None
     assert new["needs"] == ["category", "review"]
-    assert restatus(earlier_line({**held, "status": new}), None) == {"needs": ["category"], "match": None}
+    # a flag is never cleared by a later file (RT2-3): a line whose match went is re-opened for the user's decision
+    assert restatus(earlier_line({**held, "status": new}), None) == {"needs": ["category", "review"], "match": None}
+
+
+# --- fix round 4 (owner, 2026-12-27: "Group copies first (Rec.)", "Flag them all (Rec.)") ---------------------------
+
+
+def _all(rig: SessionRig, session_id: str, sources: list[str]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for s in sources:
+        out += rig.get("import.drafts.list", session_id=session_id, source_id=s)["data"]["items"]
+    return out
+
+
+@pytest.mark.parametrize("second", [["10", "12", "14"], ["10", "11"]])
+def test_leaving_out_the_copies_keeps_every_real_line(tmp_path: Path, second: list[str]) -> None:
+    # RT2-1 (the data-safety red team's probe 7b): two overlapping downloads of coffees a day or two apart. Leaving out
+    # every "already in this import" and keeping every possible duplicate keeps every real coffee; no flag points at a
+    # line that is itself a copy
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    rig.rule("bank.yaml", CSV_RULE)
+    first_days = ["08", "10", "12"] if len(second) == 3 else ["08", "10"]
+    one = "Date,Description,Amount\n" + "".join(f"{d}/03/2026,CAFE,-3.50\n" for d in first_days)
+    two = "Date,Description,Amount\n" + "".join(f"{d}/03/2026,CAFE,-3.50\n" for d in second)
+    a = parse(rig, write(tmp_path, one, "bank_1.csv"))
+    b = parse(rig, write(tmp_path, two, "bank_2.csv"), session_id=a["session_id"])
+    drafts = _all(rig, a["session_id"], [a["source"]["source_id"], b["source"]["source_id"]])
+    copies = {
+        d["draft_id"]
+        for d in drafts
+        if d["status"]["match"]
+        and (d["status"]["match"]["kind"], d["status"]["match"]["against"]) == ("exact", "session")
+    }
+    for d in drafts:
+        m = d["status"]["match"]
+        assert m is None or m["matches"][0]["draft_id"] not in copies
+    kept = sorted(d["date"] for d in drafts if d["draft_id"] not in copies)
+    assert kept == sorted(f"2026-03-{x}" for x in set(first_days) | set(second))
+
+
+def test_a_reworded_line_a_day_from_its_ledger_twin_is_flagged(tmp_path: Path) -> None:
+    # Q2 (owner, 2026-12-27: "Flag them all (Rec.)"): a bank that changed its id scheme and reworded the payee, the
+    # line a day from its ledger twin: a possible duplicate, never silently new; and V3-1 at parse (25 lines of one day)
+    def keyed(payee: str, key: str, tid: str) -> T:
+        legs = (P(CHK, "-10.00", meta={"import-key": key}), P("Expenses:Food", "10.00"))
+        return T("2026-03-04", payee, "", legs, id=tid)
+
+    ledger = [
+        keyed("POS 4411 SWIGGY", "v1:ofx:OLD-0", "s0"),
+        *(keyed(f"SHOP {k}", f"v1:ofx:OLD{k}", f"t{k}") for k in range(1, 25)),
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    lines = [
+        trn("-10.00", "UPI/SWIGGY/BLR", "20260305", "NEW-0"),
+        *(trn("-10.00", f"SHOP {k}", "20260304", f"NEW{k}") for k in range(1, 25)),
+    ]
+    out = parse(rig, write(tmp_path, ofx(*lines)))
+    items = rig.get("import.drafts.list", session_id=out["session_id"])["data"]["items"]
+    assert len(items) == 25
+    assert [d["payee"] for d in items if d["status"]["match"] is None] == []
+
+
+def test_a_line_with_no_pair_of_its_own_says_so_in_its_evidence(tmp_path: Path) -> None:
+    # RT2-4: `shared` reaches the draft: two coffees against one hand-typed coffee, the second has no pair of its own
+    ledger = [T("2026-03-11", "Coffee", "", (P(CHK, "-3.00"), P("Expenses:Food", "3.00")), id="c1")]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    drafts = by_ref(
+        parse(
+            rig,
+            write(tmp_path, ofx(trn("-3.00", "COFFEE", "20260311", "C-1"), trn("-3.00", "COFFEE", "20260311", "C-2"))),
+        )
+    )
+    shared = sorted(d["status"]["match"]["matches"][0]["shared"] for d in drafts.values())
+    assert shared == [False, True]
+
+
+def test_a_file_in_another_currency_never_clears_an_earlier_lines_flag(tmp_path: Path) -> None:
+    # V3-3 (the verifier's test): the earlier lines read are the anchor's in the file's currency; a USD file never
+    # re-matches the EUR lines. Must not pass: the EUR line losing `review`
+    ledger = [
+        T(
+            "2026-03-04",
+            "Corner Bakery",
+            "",
+            (P(CHK, "-12.50", meta={"import-key": "v1:ofx:F-1"}), P("Expenses:Food", "12.50")),
+            id="k1",
+        )
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    first = parse(rig, write(tmp_path, ofx(trn("-12.50", "CORNER BAKERY", "20260304", "F-1")), "eur.ofx"))
+    assert first["drafts_page"]["items"][0]["status"]["needs"] == ["category", "review"]
+    usd = v1(bank(trn("-5.00", "SHOP", "20260305", "U-1"), acct="CHK-0042", end="20260316", curdef="USD"))
+    r = rig.post(
+        "import.parse_file",
+        {"request_id": uid(), "session_id": first["session_id"], "file": {"path": write(tmp_path, usd, "usd.ofx")}},
+    )
+    assert r.status_code == 200, r.text
+    items = listed(rig, first)["drafts_page"]["items"]
+    assert items[0]["status"]["match"] is not None
+    assert items[0]["status"]["needs"] == ["category", "review"]

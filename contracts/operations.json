@@ -5755,6 +5755,11 @@
               "payee_likeness": {
                 "title": "Payee Likeness",
                 "type": "integer"
+              },
+              "shared": {
+                "description": "True when this line got no pair of its own: its target is also another line's pair (S1510).",
+                "title": "Shared",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5765,7 +5770,8 @@
               "amount",
               "account",
               "days_apart",
-              "payee_likeness"
+              "payee_likeness",
+              "shared"
             ],
             "title": "MatchEntry",
             "type": "object"
@@ -6369,6 +6375,11 @@
               "payee_likeness": {
                 "title": "Payee Likeness",
                 "type": "integer"
+              },
+              "shared": {
+                "description": "True when this line got no pair of its own: its target is also another line's pair (S1510).",
+                "title": "Shared",
+                "type": "boolean"
               }
             },
             "required": [
@@ -6379,7 +6390,8 @@
               "amount",
               "account",
               "days_apart",
-              "payee_likeness"
+              "payee_likeness",
+              "shared"
             ],
             "title": "MatchEntry",
             "type": "object"

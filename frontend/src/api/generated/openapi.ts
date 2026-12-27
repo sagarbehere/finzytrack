@@ -5416,6 +5416,11 @@ export interface components {
             };
             /** Payee Likeness */
             payee_likeness: number;
+            /**
+             * Shared
+             * @description True when this line got no pair of its own: its target is also another line's pair (S1510).
+             */
+            shared: boolean;
             target: components["schemas"]["MatchTarget"] | null;
         };
         /**

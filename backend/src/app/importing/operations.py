@@ -498,6 +498,9 @@ class MatchEntry(BaseModel, frozen=True):
     account: Untrusted
     days_apart: int
     payee_likeness: int
+    shared: bool = Field(
+        description="True when this line got no pair of its own: its target is also another line's pair (S1510)."
+    )
 
 
 class DraftMatch(BaseModel, frozen=True):

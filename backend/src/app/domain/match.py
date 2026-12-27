@@ -39,40 +39,43 @@ or (import mode, `files` given) a line of another file of the import. An element
 3. **Transfer counterpart** (T11; ledger candidates only): a posting that carries no element of its own, whose
    transaction's other leg carries another account's key, with the same amount, within the narrow window
    (`Thresholds.window_days`).
-4. **Possible duplicate by amount**: the same amount within the narrow window, unless both carry an element of a kind
-   that tells lines apart (`ofx` or a bank reference) and no such base of one is the other's (an id and its `~dup<n>`
-   are one id here, so a line numbered `~dup` is at most a possible duplicate of its own base's lines).
-5. **Possible duplicate by payee** (v0.3's same-day rule, `duplicate_detector`; the data-safety red team's DR-5): two
-   lines with different ids (rule 4's exception), the same amount, the same date and payees at least
-   `Thresholds.payee_alike` alike: a bank that changed its id scheme.
-6. **One assignment** (ADR-0028: "two identical payments on nearby dates would both match one entry"; S1510 fix round
-   2): a rank-maximal matching (`_assign`) over the import's lines and the ledger together: the most exact pairs, then
+4. **Possible duplicate by amount**: the same amount within the narrow window, whatever the ids and payees (owner,
+   2026-12-27: "Flag them all (Rec.)": "Any line with a same-amount candidate within the window gets a
+   possible-duplicate flag, whatever its ID or payee"; v0.3's same-day look-alike rule, fix round 2's rule 5, is
+   folded in).
+5. **Copies first** (import mode; owner, 2026-12-27: "Group copies first (Rec.)"): the exact copies of one bank line
+   in the import's files (rule 1 between lines: a shared plain element, the amount and the date) are one group, joined
+   in the one order (rule 6), never two lines of one file in one group (they are two bank lines). The group's first
+   line in the one order stands for it; every other line of it is "already in this import" against that first line.
+   Rules 1-4 and 6-7 then run on the groups only: a flag never points at a copy, and groups that hold a line of one
+   file are never compared (two bank lines of one statement).
+6. **One assignment** (ADR-0028: "two identical payments on nearby dates would both match one entry"; S1510 fix rounds
+   2 and 4): a rank-maximal matching (`_assign`) over the groups and the ledger together: the most exact pairs, then
    among those the most transfer pairs, then the most pairs in all; within a tier the closest dates, then the most
-   alike payees, then the line's order, then the candidate's (the ledger's postings before the import's lines). The
-   lines are taken in one order that does not depend on the order the files were added: by date, then by `files`
-   (which the caller numbers by the files' content), then by their order in their file. A line may point at a ledger
-   posting or at a line of another file that comes before it in that order (`against: session`: already in this import,
-   or a possible duplicate of it), so no two lines point at each other, every chain of pairs ends at a ledger posting
-   or at a line with no pair, and adding the same files in any order gives every line the same match.
-7. **Never silently new** (import mode): a line left without a pair that has a candidate (by rules 1-5, in the ledger
-   or in any other file of the import, other than the line that points at it) is a possible duplicate of its best
-   candidate, which another line holds too (`Found.shared`): truthful and reviewed. In reconcile mode only a crowded
-   line (rule 8) is so marked (a pair to check); any other line left over is Reconcile's.
-8. **Crowds** (S1510 fix rounds 1 and 2, V-4, R2-2, R2-4): each line reads at most `MAX_PAIRS` candidates of each
-   list it reads: exact ones by `(currency, plain element, amount)` on its date, ids by `(currency, plain element)`
-   within the wide window (rules 1 and 2 read no further), `~dup` relatives by `(currency, base, amount)` and amounts
-   by `(currency, amount, the kinds that tell lines apart)` within the narrow window (other ids among them count on
-   the line's own date only, rule 5). Nearest dates first (of
-   the import's lines on the same date, the nearest files first); where a date holds more than the room left, lines
-   that read the same list on the same date each take their own turn of it, so a crowd of like lines meets a crowd of
-   like candidates one to one. An exact list holds one line per file and the ledger's postings of that element, amount
+   alike payees, then the group's order, then the candidate's (the ledger's postings before the import's). The lines
+   are taken in one order that does not depend on the order the files were added: by date, then by `files` (which the
+   caller numbers by the files' content), then by their order in their file. A group may point at a ledger posting or
+   at a group before it in that order (`against: session`: a possible duplicate of it), so no two point at each
+   other, every chain of pairs ends at a ledger posting or at a group with no pair, and adding the same files in any
+   order gives every line the same match.
+7. **Never silently new** (import mode): a group left without a pair that has a candidate (by rules 1-4, in the ledger
+   or among the other groups, other than one whose chain of pairs ends at it) is a possible duplicate of its best
+   candidate, which another group may hold too (`Found.shared`): truthful and reviewed. In reconcile mode only a
+   crowded line (rule 8) is so marked (a pair to check); any other line left over is Reconcile's.
+8. **Crowds** (S1510 fix rounds 1, 2 and 4, V-4, R2-2, R2-4, V3-1): each line reads at most `MAX_PAIRS` candidates of
+   each list: exact ones by `(currency, plain element, amount)` on its date, ids by `(currency, plain element)` within
+   the wide window (rules 1 and 2 read no further), amounts by `(currency, amount)` within the narrow window. Nearest
+   dates first (of the import's groups on the same date, the nearest files first); where a date holds more than the
+   room left, lines that read the same list on the same date each take their own turn of it, so a crowd of like lines
+   meets a crowd of like candidates one to one; a group sharing a file with the reader takes no room (at most
+   `SCAN_LIMIT` entries of a block are looked at). An exact list holds the ledger's postings of that element, amount
    and date, so every line of it finds an exact partner whenever the list has room for one.
 
 **Payee likeness** (`likeness`): v0.3's measure (inventory 8.3), the best of four `rapidfuzz` scores (`ratio`,
 `partial_ratio`, `token_sort_ratio`, `token_set_ratio`) on the first `LIKENESS_CHARS` characters of the two texts in
-lower case, as a whole percent rounded down; 0 when either is empty. In `import` mode it decides rule 5 and otherwise
-only ranks, computed only for pairs whose order it decides and for the answer; in `reconcile` mode a possible pair
-counts only when it is at least `Thresholds.payee_alike` (JA-16, JB-18: "Probably the same line").
+lower case, as a whole percent rounded down; 0 when either is empty. In `import` mode it only ranks, computed only for
+pairs whose order it decides and for the answer; in `reconcile` mode a possible pair counts only when it is at least
+`Thresholds.payee_alike` (JA-16, JB-18: "Probably the same line").
 
 **Mode** (JA-16, JB-18, JA-5): `import` answers `exact`, `possible` and `transfer_counterpart`; `reconcile` answers
 `matched` (an exact pair or a transfer counterpart), `probable` (a possible pair whose payees are alike) and
@@ -144,6 +147,8 @@ REFERENCE_KINDS: Final = frozenset({"upi", "imps", "neft", "rrn"})
 DISTINCT_KINDS: Final = frozenset({"ofx", "upi", "imps", "neft", "rrn"})
 """Kinds whose differing values tell two lines apart (rule 4): `ofx` and the bank references."""
 STOP_EVERY: Final = 1024
+SCAN_LIMIT: Final = 128
+"""The most entries of one block a line looks at to fill its room from lines of other files (rule 8)."""
 MAX_PAIRS: Final = 16
 """The most candidates a line reads of each list (rule 8)."""
 LIKENESS_CHARS: Final = 64
@@ -398,8 +403,13 @@ def match(
     within = files is not None and mode == "import"
     numbers = list(files) if within and files is not None else [0] * n
     order = sorted(range(n), key=lambda i: (lines[i].day, numbers[i], i))  # the one order (rule 6)
-    ls = [lines[i] for i in order]
-    fs = [numbers[i] for i in order]
+    every = [lines[i] for i in order]
+    groups = _copies(every, [numbers[i] for i in order]) if within else [[k] for k in range(n)]
+    # rule 6: the exact copies of one bank line in several files are one unit, its first line kept and the others
+    # marked "already in this import" against it; the units are what is matched against the ledger and each other
+    ls = [_unit(every, g) for g in groups]
+    fs = [numbers[order[g[0]]] for g in groups]
+    sets = [frozenset(numbers[order[k]] for k in g) for g in groups]
     base = len(ledger)
     targets = [*ledger, *(Candidate(x.day, x.amount, x.currency, x.payee, frozenset(x.elements)) for x in ls)]
     alike = _Likeness(ls, targets)
@@ -408,21 +418,78 @@ def match(
         own = _Pool(targets[base:], fs)
         pools.append((own, base, "before"))
         pools.append((own, base, "after"))
-    edges, later, crowded = _edges(ls, fs, pools, thresholds, mode, steps)
+    edges, later, crowded = _edges(ls, fs, sets, pools, thresholds, mode, steps)
     chosen = _assign(edges, alike, steps)
-    out: list[Found | None] = [None] * n
+    units: list[Found | None] = [None] * len(groups)
     for e in chosen:
-        out[e.line] = _found(e, base, alike)
+        units[e.line] = _found(e, base, alike)
     if mode == "import":
-        _never_silent(out, [*edges, *later], base, alike, None)
+        _never_silent(units, [*edges, *later], base, alike, None)
     else:
-        _never_silent(out, edges, base, alike, crowded)
+        _never_silent(units, edges, base, alike, crowded)
+    out: list[Found | None] = [None] * n
+    for u, g in enumerate(groups):
+        f = units[u]
+        if f is not None and f.against == "session":  # a unit's place is its first line's
+            f = Found(f.kind, f.against, groups[f.target][0], f.days_apart, f.likeness, f.basis, f.shared)
+        out[g[0]] = f
+        for k in g[1:]:
+            out[k] = Found(
+                "exact", "session", g[0], 0, likeness(every[k].payee, every[g[0]].payee), _copy_basis(every, g, k)
+            )
     answer: list[Found | None] = [None] * n
     for place, f in enumerate(out):
         if f is not None and f.against == "session":
             f = Found(f.kind, f.against, order[f.target], f.days_apart, f.likeness, f.basis, f.shared)
         answer[order[place]] = f
     return answer
+
+
+def _copies(ls: Sequence[Item], fs: Sequence[int]) -> list[list[int]]:
+    """The import's lines (in the one order) grouped into exact copies of one bank line (rule 6): lines of other
+    files that share a plain element, the amount and the date, joined in the one order; a join that would put two
+    lines of one file in one group is not made (two lines of one file are two bank lines). Answers each group's places
+    in order, the groups in the order of their first line."""
+    parent = list(range(len(ls)))
+    held = [{f} for f in fs]
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    keys: dict[tuple[str, str, Decimal, date], list[int]] = {}
+    for i, x in enumerate(ls):
+        for e in sorted(e for e in x.elements if _plain(e)):
+            keys.setdefault((x.currency, e, x.amount, x.day), []).append(i)
+    for key in sorted(keys, key=lambda k: (keys[k][0], k[1])):
+        members = keys[key]
+        for k in members[1:]:
+            a, b = root(members[0]), root(k)
+            if a == b or held[a] & held[b]:
+                continue
+            if len(held[a]) < len(held[b]):
+                a, b = b, a
+            parent[b] = a
+            held[a] |= held[b]
+    out: dict[int, list[int]] = {}
+    for i in range(len(ls)):
+        out.setdefault(root(i), []).append(i)
+    return sorted(out.values(), key=lambda g: g[0])
+
+
+def _unit(ls: Sequence[Item], g: Sequence[int]) -> Item:
+    """A group of copies as one line: its first line's date, amount, currency and payee, and every copy's elements."""
+    x = ls[g[0]]
+    return Item(x.day, x.amount, x.currency, x.payee, tuple(dict.fromkeys(e for k in g for e in ls[k].elements)))
+
+
+def _copy_basis(ls: Sequence[Item], g: Sequence[int], k: int) -> Basis:
+    """Why line `k` is a copy in group `g`: a shared id of a kind other than a bank reference, or a reference alone."""
+    mine = {e for e in ls[k].elements if _plain(e)}
+    shared = {e for j in g if j != k for e in ls[j].elements if e in mine}
+    return "key" if any(element_kind(e) not in REFERENCE_KINDS for e in shared) else "reference"
 
 
 def _found(e: _Edge, base: int, alike: _Likeness, *, shared: bool = False) -> Found:
@@ -493,30 +560,25 @@ class _List:
 
 class _Pool:
     """The candidates indexed for the pairs a line can make (rule 8): the exact lists by `(currency, plain element,
-    amount)`, the id lists by `(currency, plain element)`, the relatives by `(currency, base, amount)` and the amounts
-    by `(currency, amount)` then the kinds that tell lines apart. With `files`, codes order by date then file."""
+    amount)`, the id lists by `(currency, plain element)` and the amount lists by `(currency, amount)`. With `files`,
+    codes order by date then file."""
 
     def __init__(self, cands: Sequence[Candidate], files: Sequence[int] | None) -> None:
         self.cands = cands
-        self.kinds = [_kinds(c.elements) for c in cands]
         self.plains = [frozenset(e for e in c.elements if _plain(e)) for c in cands]
-        self.bases = [_bases(c.elements) for c in cands]
         self.width = 1 if files is None else max(files, default=0) + 1
         rows = sorted(
             (c.day.toordinal() * self.width + (0 if files is None else files[j]), j) for j, c in enumerate(cands)
         )
         self.exact: dict[tuple[str, str, Decimal], _List] = {}
         self.ids: dict[tuple[str, str], _List] = {}
-        self.relatives: dict[tuple[str, str, Decimal], _List] = {}
-        self.amounts: dict[tuple[str, Decimal], dict[frozenset[str], _List]] = {}
+        self.amounts: dict[tuple[str, Decimal], _List] = {}
         for code, j in rows:
             c = cands[j]
             for e in self.plains[j]:
                 _put(self.exact.setdefault((c.currency, e, c.amount), _List()), code, j)
                 _put(self.ids.setdefault((c.currency, e), _List()), code, j)
-            for b in {base_of(e) for e in c.elements}:
-                _put(self.relatives.setdefault((c.currency, b, c.amount), _List()), code, j)
-            _put(self.amounts.setdefault((c.currency, c.amount), {}).setdefault(self.kinds[j], _List()), code, j)
+            _put(self.amounts.setdefault((c.currency, c.amount), _List()), code, j)
 
     def lists(self, x: Item, plains: frozenset[str], t: Thresholds) -> Iterator[tuple[_List, int]]:
         """The lists line `x` reads, each with the days either side it reads (rule 8)."""
@@ -525,19 +587,8 @@ class _Pool:
                 yield got, 0
             if (got := self.ids.get((x.currency, e))) is not None:
                 yield got, WIDE_WINDOW_DAYS
-        for b in sorted({base_of(e) for e in x.elements}):
-            if (got := self.relatives.get((x.currency, b, x.amount))) is not None:
-                yield got, t.window_days
-        for got in self.amounts.get((x.currency, x.amount), {}).values():
-            yield got, t.window_days  # rule 4, and rule 5 for other ids (nearest dates first: their own date)
-
-
-def _kinds(values: Iterable[str]) -> frozenset[str]:
-    return frozenset(k for v in values if (k := element_kind(v)) in DISTINCT_KINDS)
-
-
-def _bases(values: Iterable[str]) -> frozenset[str]:
-    return frozenset(base_of(v) for v in values if element_kind(v) in DISTINCT_KINDS)
+        if (got := self.amounts.get((x.currency, x.amount))) is not None:
+            yield got, t.window_days  # rule 4: every candidate of the amount, whatever its id and payee
 
 
 def _put(lst: _List, code: int, j: int) -> None:
@@ -548,6 +599,7 @@ def _put(lst: _List, code: int, j: int) -> None:
 def _edges(
     ls: Sequence[Item],
     fs: Sequence[int],
+    sets: Sequence[frozenset[int]],
     pools: Sequence[tuple[_Pool, int, _Side]],
     t: Thresholds,
     mode: Mode,
@@ -562,8 +614,11 @@ def _edges(
     for i, x in enumerate(ls):
         at = x.day.toordinal()
         plains = frozenset(e for e in x.elements if _plain(e))
-        kinds = _kinds(x.elements)
-        bases = _bases(x.elements)
+        mine = sets[i]
+
+        def other(j: int, mine: frozenset[int] = mine) -> bool:  # a line no file of this one holds (never compared)
+            return not (mine & sets[j])
+
         for pool, offset, side in pools:
             near: dict[int, int] = {}
             for lst, days in pool.lists(x, plains, t):
@@ -575,11 +630,11 @@ def _edges(
                     if over:
                         crowded.add(i)
                 else:
-                    _read_lines(lst, at, days, pool.width, fs[i], side, turn, near)
+                    _read_lines(lst, at, days, pool.width, fs[i], side, turn, near, other)
             for j in sorted(near):
                 steps.tick()
                 c = pool.cands[j]
-                e = _edge(i, x, plains, kinds, bases, offset + j, c, pool, j, t, mode, ledger=side is None)
+                e = _edge(i, x, plains, offset + j, c, pool, j, t, mode, ledger=side is None)
                 if e is not None:
                     (later if side == "after" else edges).append(e)
     return edges, later, crowded
@@ -605,7 +660,15 @@ def _read(lst: _List, at: int, days: int, turn: int, out: dict[int, int]) -> boo
 
 
 def _read_lines(
-    lst: _List, at: int, days: int, width: int, f: int, side: Literal["before", "after"], turn: int, out: dict[int, int]
+    lst: _List,
+    at: int,
+    days: int,
+    width: int,
+    f: int,
+    side: Literal["before", "after"],
+    turn: int,
+    out: dict[int, int],
+    keep: Callable[[int], bool],
 ) -> None:
     """The import's lines of other files in a list, `before` the line in the one order (dates before its own, and its
     own date's lines of files numbered below its own) or `after` it, within `days`, into `out`: all when they are at
@@ -617,7 +680,7 @@ def _read_lines(
         lo, hi = bisect_left(lst.codes, at * width + f + 1), bisect_left(lst.codes, (at + days + 1) * width)
     if hi - lo <= MAX_PAIRS:
         for k in range(lo, hi):
-            if lst.codes[k] % width != f:
+            if lst.codes[k] % width != f and keep(lst.idx[k]):
                 out[lst.idx[k]] = _gap(lst.codes[k] // width, at)
         return
     room = MAX_PAIRS
@@ -627,21 +690,21 @@ def _read_lines(
         while room and end > lo and lst.codes[end - 1] >= at * width:
             g = lst.codes[end - 1] % width
             first = bisect_left(lst.codes, at * width + g, lo, end)
-            room -= _take(lst, [(first, end)], room, turn, 0, out)
+            room -= _take(lst, [(first, end)], room, turn, 0, out, keep)
             end = first
     else:
         start = lo
         while room and start < hi and lst.codes[start] < (at + 1) * width:
             g = lst.codes[start] % width
             last = bisect_left(lst.codes, at * width + g + 1, start, hi)
-            room -= _take(lst, [(start, last)], room, turn, 0, out)
+            room -= _take(lst, [(start, last)], room, turn, 0, out, keep)
             start = last
     for apart in range(1, days + 1):
         if room == 0:
             break
         d = at - apart if side == "before" else at + apart
         spans = [_span(lst, d * width, d * width + f, lo, hi), _span(lst, d * width + f + 1, (d + 1) * width, lo, hi)]
-        room -= _take(lst, spans, room, turn, apart, out)
+        room -= _take(lst, spans, room, turn, apart, out, keep)
 
 
 def _span(lst: _List, first: int, last: int, lo: int, hi: int) -> tuple[int, int]:
@@ -650,31 +713,43 @@ def _span(lst: _List, first: int, last: int, lo: int, hi: int) -> tuple[int, int
     return a, bisect_left(lst.codes, last, a, hi)
 
 
-def _take(lst: _List, spans: Sequence[tuple[int, int]], room: int, turn: int, apart: int, out: dict[int, int]) -> int:
+def _take(
+    lst: _List,
+    spans: Sequence[tuple[int, int]],
+    room: int,
+    turn: int,
+    apart: int,
+    out: dict[int, int],
+    keep: Callable[[int], bool] | None = None,
+) -> int:
     """At most `room` entries of the spans (one block) into `out` at `apart` days: all when they fit, else `room` in a
-    row from `turn * room` on, round the block, so lines that read the same block in turn take different entries.
-    Answers how many it took."""
+    row from `turn * room` on, round the block, so lines that read the same block in turn take different entries. With
+    `keep`, an entry it refuses (a line sharing a file with the reader) takes no room; at most `SCAN_LIMIT` entries of
+    the block are looked at. Answers how many it took."""
     size = sum(b - a for a, b in spans)
     if size == 0:
         return 0
-    take = min(size, room)
     start = 0 if size <= room else (turn * room) % size
-    for q in range(take):
+    took = 0
+    for q in range(min(size, SCAN_LIMIT)):
+        if took == room:
+            break
         k = (start + q) % size
         for a, b in spans:
             if k < b - a:
-                out[lst.idx[a + k]] = apart
+                j = lst.idx[a + k]
+                if keep is None or keep(j):
+                    out[j] = apart
+                    took += 1
                 break
             k -= b - a
-    return take
+    return took
 
 
 def _edge(
     i: int,
     x: Item,
     plains: frozenset[str],
-    kinds: frozenset[str],
-    bases: frozenset[str],
     target: int,
     c: Candidate,
     pool: _Pool,
@@ -693,19 +768,12 @@ def _edge(
         if same and days == 0:  # rule 1: the same id, amount and date (owner, 2026-12-27)
             return _Edge(i, target, _EXACT, "matched" if mode == "reconcile" else "exact", basis, days)
         return _Edge(i, target, _POSSIBLE, "pair_to_check" if mode == "reconcile" else "possible", basis, days)
-    if not same or days > t.window_days:
+    if not same:  # read within the narrow window (the amount lists): rules 3 and 4
         return None
     if ledger and not c.elements and c.other_leg_keyed:  # rule 3
         return _Edge(
             i, target, _TRANSFER, "matched" if mode == "reconcile" else "transfer_counterpart", "transfer", days
         )
-    if kinds & pool.kinds[j] and not (bases & pool.bases[j]):  # two different ids: rule 5 only
-        if days != 0:
-            return None
-        alike = likeness(x.payee, c.payee)
-        if alike < t.payee_alike:
-            return None
-        return _Edge(i, target, _POSSIBLE, "probable" if mode == "reconcile" else "possible", "payee", days, alike)
     if mode == "reconcile":
         alike = likeness(x.payee, c.payee)
         return _Edge(i, target, _POSSIBLE, "probable", "amount", days, alike) if alike >= t.payee_alike else None

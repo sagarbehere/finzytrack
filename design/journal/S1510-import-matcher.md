@@ -536,3 +536,71 @@ Asked (2026-12-27, question dialog): "Import matcher (S1510): your "Stricter exa
 - **Self-mutation** (plan `s1510-fix2/mutants5.toml`, under the heavy gate, each run on its copy's own `backend/src`): an
   exact match's draft not flagged, a transfer half's draft not flagged, an earlier line's exact restatus not flagged:
   3 tried, 3 killed.
+
+## Verifier round 3 and data-safety red team run 2 (at ebd6f557)
+
+Both failed. This is the matcher's fourth round; the owner decided it (2026-12-27, question dialog), verbatim:
+Asked (2026-12-27, question dialog): "Import matcher (S1510), fourth round: everything is now flagged and nothing is silent, but with two overlapping statements in one import the flags can chain. The 03-10 coffee's "already in this import" copy points at a line that is itself flagged "possible duplicate" of the 03-08 coffee. If you then press "Leave out all already in this import" and confirm the possible duplicates, real coffees are lost (in the red team's example, 1 of 4 survives). This happens whenever two overlapping statements in one import share an amount within 3 days. How should it be fixed?" The owner's answer: **"Group copies first (Rec.)"**, whose option text was: "First group the exact copies of one bank line across files into one transaction, kept once with its copies flagged against it. Then look for possible duplicates only between those groups and the ledger, so a possible flag never points at a line that is itself a copy. Removes the chain at its root." Asked (same dialog): "Your "Stricter exact" rule flags lines with DIFFERENT bank IDs only on the same day with payees at least 80% alike (v0.3's rule). So when a bank changes its ID scheme, a line dated a day off from its ledger twin, or with a reworded payee ("POS 4411 SWIGGY" vs "UPI/SWIGGY/BLR"), comes in as new with no flag, and could be saved twice. Should every same-amount candidate within the 3-day window be flagged, whatever the IDs and payee?" The owner's answer: **"Flag them all (Rec.)"**: "Any line with a same-amount candidate within the window gets a possible-duplicate flag, whatever its ID or payee. More review clicks on busy days with repeated amounts (each a one-click "keep"), never a silent double save."
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT2-1 | High | a | Fixed (the owner's "Group copies first (Rec.)"): copies are grouped before matching; a flag never points at a copy; groups holding lines of one file are never compared. `test_copies_are_one_line_and_no_flag_points_at_a_copy` (probes 7 and 7b's shapes, both file orders: every real coffee kept by "leave out all already in this import" plus keeping the possibles), `test_a_copy_of_a_line_in_the_ledger_points_at_its_first_line_never_at_the_ledger`, `test_two_lines_of_one_file_never_join_one_group`, at parse `test_leaving_out_the_copies_keeps_every_real_line`; the brute-force property checks the groups (no flag at a copy, one first line per group, no two lines of one file, exact copies apart only where they share a file). |
+| RT2-2 / V3-1 | High | a | Fixed (the owner's "Flag them all (Rec.)"): every same-amount candidate within the window is a possible duplicate whatever its id and payee, so every candidate read qualifies (the amount lists are no longer split by kind). `test_every_candidate_of_the_amount_in_the_window_is_possible_whatever_its_id_and_payee`, `test_a_line_behind_a_crowd_of_other_ids_is_never_silently_new` and `test_a_day_read_again_under_a_new_id_scheme_flags_every_line` (the verifier's tests; payees reworded so they depend on the owner's rule), at parse `test_a_reworded_line_a_day_from_its_ledger_twin_is_flagged`. |
+| RT2-3 | High | a | Fixed: `restatus` never clears a flag: a line that was flagged keeps `review` when its match goes (its decision re-opened); BL-1529 item 1, BL-1542 (4) and A-import B.2 "Revalidation" say a decision is re-opened when its line's match changes. `test_an_earlier_line_given_any_match_needs_review`. |
+| RT2-4 | Medium | d | Fixed: `shared` reaches the draft's evidence (`MatchEntry.shared`). `test_a_line_with_no_pair_of_its_own_says_so_in_its_evidence`. |
+| RT2-5, RT2-6 | Low | – | Deferred as the red team graded them (no change here). |
+| V3-2 | Medium | d | Fixed: the stale "left out" texts rewritten per "1. A": BL-1529 item 1, A-import B.2 "Revalidation", B.3 item 3, the F2 row, Flow 2's overlapping files, the agent's reply, CAP-IMP-DEDUPE's v04_note. |
+| V3-3 | Medium | c | Fixed: `test_a_file_in_another_currency_never_clears_an_earlier_lines_flag` (the verifier's test, made strict). It passes at ebd6f557 too: it is the test that kills the currency filter's mutant (M22). |
+| V3-4 | Low | c | Fixed: the reconcile crowd test counts the two lines left over. |
+| V3-5, V3-6 | Low | c/d | Not addressed: the inputs I had named them only as "the tests and wording", with no detail; to be read from the verifier's report. |
+| V3-7 | Low | a (latent) | Noted on B.7's I8 row and BL-1542 (5): a kept possible duplicate whose plain id another kept line or posting holds is written with the next free `~dup<n>`. |
+
+## Decisions, fix round 4
+- **Copies first** (the owner's first answer): `_copies` joins the import's lines that share a plain element, the
+  amount and the date, in the one order (each key's lines joined to its first line's group), never two lines of one
+  file in one group (a join that would is not made: they are two bank lines). The group's first line in the one order
+  stands for it (its elements all the copies'); every other line is "already in this import" against that first line.
+  Matching then runs on the groups. Two groups that hold a line of one file are never compared (two bank lines of
+  one statement), which is round 2's "two lines of one file are never compared" for groups. The brief's "the one
+  matching the ledger if the group is exact against the ledger" needs no rule of its own: every line of a group has
+  the group's id, amount and date, so the first line is exact against that posting as any copy would be.
+- **Every candidate of the amount** (the second answer): round 2's rule 5 (other ids only on the same day with alike
+  payees) and rule 4's exception for differing ids are withdrawn; the amount lists are one per currency and amount.
+  Reconcile mode keeps its "alike" requirement for a probable pair (JA-16), unchanged.
+- **Only qualifying candidates take room** (V3-1): with the owner's rule every same-amount candidate in the window
+  qualifies; the one remaining non-candidate, a group sharing a file with the reader, is skipped without taking
+  room, looking at most at 128 entries of one block (`SCAN_LIMIT`, a cost bound; stated limit).
+- **A flag is never cleared by a later file** (RT2-3): `restatus` keeps `review` on a line that had it when its match
+  goes; the line then shows no match and needs review (its decision re-opened). Under copies-first a line keeps a
+  match whenever it has a candidate (rule 7), so this guards the rare case; Save's gate and I6's decision re-open
+  are BL-1542 (4).
+- **`shared` in the evidence** (RT2-4): a new required field of `MatchEntry` (the contract regenerated).
+
+- **Each rule's window in its reads, again** (from the mutants): the narrow window now lives in the amount lists'
+  read window (`_edge` no longer checks it twice), as the 30 days live in the id lists'.
+
+## Hand-off, fix round 4
+- **Checks changed, each with its must-not-pass test** (`backend/tests/domain/test_match.py` unless named):
+  - copies grouped first → `test_copies_are_one_line_and_no_flag_points_at_a_copy` (RT2-1's shapes, both orders),
+    `test_a_copy_of_a_line_in_the_ledger_points_at_its_first_line_never_at_the_ledger`,
+    `test_two_lines_of_one_file_never_join_one_group`, `test_groups_sharing_a_file_are_never_compared_even_in_a_crowd`,
+    `test_parse_match.py::test_leaving_out_the_copies_keeps_every_real_line`; the brute-force property (`_check`:
+    no flag points at a copy, one first line per group, never two lines of one file in a group, exact copies left apart
+    only where they share a file, the tiers' counts over the groups against `_brute`, never silently new, no cycle);
+  - every candidate of the amount → `test_every_candidate_of_the_amount_in_the_window_is_possible_whatever_its_id_and_payee`,
+    `test_a_line_behind_a_crowd_of_other_ids_is_never_silently_new`, `test_a_day_read_again_under_a_new_id_scheme_flags_every_line`,
+    `test_parse_match.py::test_a_reworded_line_a_day_from_its_ledger_twin_is_flagged`; must-not-pass
+    `test_another_amount_or_a_day_past_the_window_is_no_candidate_whatever_the_ids`;
+  - a flag never cleared → `test_parse_match.py::test_an_earlier_line_given_any_match_needs_review`;
+  - `shared` in the evidence → `test_parse_match.py::test_a_line_with_no_pair_of_its_own_says_so_in_its_evidence`;
+  - V3-3 and V3-4 → `test_parse_match.py::test_a_file_in_another_currency_never_clears_an_earlier_lines_flag`,
+    `test_in_reconcile_mode_only_a_crowded_line_left_over_is_a_pair_to_check`.
+- **Base-commit run** (`git archive` of ebd6f557, `PYTHONPATH` in the tree, `app.__file__` printed there): the new
+  and changed tests fail there except the guards (`test_two_lines_of_one_file_never_join_one_group`,
+  `test_ties_go_to_the_earlier_line_in_the_one_order`, `test_another_amount_or_a_day_past_the_window_is_no_candidate_whatever_the_ids`,
+  and V3-3/V3-4's tests, which kill the verifier's surviving mutants M22 and M30).
+- **Self-mutation** (plans `s1510-fix2/mutants6.toml`, `mutants7.toml`, under the heavy gate, each run on its copy's
+  own `backend/src`): no copy groups, a group ignoring files, a copy pointing at a copy, groups of one file compared, a
+  read ignoring the file check, the amount window checked nowhere, a flag cleared by restatus, `shared` not carried:
+  first run 8 tried, 6 killed, 2 survived (`take-ignores-keep`: a crowd test added; `amount-any-distance`: the window
+  checked twice, now once, in the read); second run 2 tried, 2 killed. In all 10 tried, 10 killed.

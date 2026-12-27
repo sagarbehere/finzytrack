@@ -182,12 +182,13 @@ def earlier_line(draft: Mapping[str, Any]) -> Earlier:
 
 def restatus(line: Earlier, match: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """An earlier line's new `status` for its new `match`, or None when it is unchanged: `review` in `needs` for any
-    match, its other needs as held."""
+    match, and kept on a line that was flagged before (its match changed, so its decision is re-opened, never
+    cleared; RT2-3), its other needs as held."""
     status: dict[str, Any] = json.loads(line.status, parse_float=Decimal)
     held: list[str] = [str(n) for n in status.get("needs") or ()]
     needs = [n for n in held if n != "review"]
-    if match is not None:  # every match is the user's to decide (owner, 2026-12-27: "1. A")
-        needs.append("review")
+    if match is not None or "review" in held:  # every match is the user's to decide (owner, 2026-12-27: "1. A");
+        needs.append("review")  # a flag is never cleared by a later file: a line whose match went is re-opened (RT2-3)
     if _canonical(match) == line.match and needs == held:
         return None
     return {**status, "needs": needs, "match": None if match is None else dict(match)}
@@ -258,4 +259,5 @@ def status_fields(
         }
     entry["days_apart"] = found.days_apart
     entry["payee_likeness"] = found.likeness
+    entry["shared"] = found.shared  # its target is also another line's pair (RT2-4)
     return {"kind": found.kind, "against": found.against, "matches": [entry]}
