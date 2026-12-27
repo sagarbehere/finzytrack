@@ -176,15 +176,15 @@ def earlier_line(draft: Mapping[str, Any]) -> Earlier:
         _payee(draft.get("payee") or "", draft.get("narration") or ""),
         tuple(draft.get("keys") or ()),
     )
-    status = draft.get("status") or {}
+    status: Mapping[str, Any] = draft.get("status") or {}
     return Earlier(draft["draft_id"], anchor["amount"], _canonical(status), _canonical(status.get("match")), item)
 
 
 def restatus(line: Earlier, match: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """An earlier line's new `status` for its new `match`, or None when it is unchanged: `review` in `needs` for a
     possible duplicate only, its other needs as held."""
-    status: dict[str, Any] = json.loads(line.status)
-    held = list(status.get("needs") or ())
+    status: dict[str, Any] = json.loads(line.status, parse_float=Decimal)
+    held: list[str] = [str(n) for n in status.get("needs") or ()]
     needs = [n for n in held if n != "review"]
     if match is not None and match["kind"] == "possible":
         needs.append("review")

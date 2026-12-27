@@ -42,6 +42,7 @@ from app.domain.match import (
     Found,
     Item,
     KeyRow,
+    Mode,
     Stopped,
     Thresholds,
     likeness,
@@ -932,8 +933,9 @@ def test_a_crowd_of_like_lines_meets_a_crowd_of_like_postings_one_to_one() -> No
     # modes (reconcile: no false "missing from your ledger")
     lines = [line("-3.00", 0, "COFFEE", f"v1:h:{k}") for k in range(20)]
     posts = [post("-3.00", 0, "Coffee") for _ in range(20)]
-    for mode in ("import", "reconcile"):
-        got = match(lines, posts, mode=mode)  # type: ignore[arg-type]
+    modes: tuple[Mode, ...] = ("import", "reconcile")
+    for mode in modes:
+        got = match(lines, posts, mode=mode)
         assert all(f is not None and not f.shared for f in got)
         assert sorted(f.target for f in got if f is not None) == list(range(20))
 

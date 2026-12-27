@@ -402,10 +402,11 @@ def match(
     base = len(ledger)
     targets = [*ledger, *(Candidate(x.day, x.amount, x.currency, x.payee, frozenset(x.elements)) for x in ls)]
     alike = _Likeness(ls, targets)
-    pools = [(_Pool(ledger, None), 0, None)]
+    pools: list[tuple[_Pool, int, _Side]] = [(_Pool(ledger, None), 0, None)]
     if within:
         own = _Pool(targets[base:], fs)
-        pools += [(own, base, "before"), (own, base, "after")]
+        pools.append((own, base, "before"))
+        pools.append((own, base, "after"))
     edges, later, crowded = _edges(ls, fs, pools, thresholds, mode, steps)
     chosen = _assign(edges, alike, steps)
     out: list[Found | None] = [None] * n
