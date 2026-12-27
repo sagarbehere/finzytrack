@@ -153,7 +153,7 @@ PAYEE_ALIKE: Final = 80
 """The default "alike" threshold (`payee_alike`), percent: v0.3's fuzzy duplicate threshold (inventory 8.3)."""
 REFERENCE_KINDS: Final = frozenset({"upi", "imps", "neft", "rrn"})
 """The bank payment references: a candidate sharing only these is found "by reference"."""
-BANK_KINDS: Final = frozenset({"ofx", "email", *REFERENCE_KINDS})
+BANK_KINDS: Final = frozenset({"ofx", "email", "upi", "imps", "neft", "rrn"})
 """The element kinds the bank gives (an OFX FITID, an email's Message-ID, a payment reference; a legacy key is read as
 one of these kinds): only these make a candidate identical ("Bank IDs only (Rec.)"). Never `h:`, Finzytrack's own."""
 STOP_EVERY: Final = 1024

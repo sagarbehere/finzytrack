@@ -823,7 +823,8 @@ Asked (2026-12-27, question dialog): "Import matcher (S1510), 6th round. A real 
   identical ignoring the repeat, `same_details` for any kind or never, its repeat flag dropped, the pair's window the
   line's own or the candidate's only, the count by the line's own window, the windows' range and length unchecked,
   the files numbered in reverse, every line given the current file's window, the stored window ignored or not stored:
-  16 tried, 16 killed, 0 survived.
+  16 tried, 16 killed, 0 survived. `BANK_KINDS` was then written as a literal (the globals check could not read the
+  starred form); its three mutants (`h` in, `email` out, `rrn` out; `mutants2.toml`) run again on it: 3 tried, 3 killed.
 - **Cost** (V4-6, two runs per shape, `s1510-fix6/measure_cost.py`): memory against the plain twin `files_same` 1.50,
   `session_long_same` 1.29, `session_same` 1.12, `keylist_same` 1.12, `ledger_same` 1.01, `ledger_long_same` 1.00,
   `editlog_same` 2.32-2.37; CPU 1.3-1.9, the edit log's 3.4.
