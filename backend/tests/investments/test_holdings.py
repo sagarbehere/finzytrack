@@ -49,6 +49,7 @@ def account(
     currencies: list[str] | None = None,
     closed: str | None = None,
     booking: str | None = None,
+    facts: dict[str, str] | None = None,
     **meta: str,
 ) -> dict[str, Any]:
     return {
@@ -58,7 +59,7 @@ def account(
         "close_date": closed,
         "currencies_json": json.dumps(currencies or []),
         "booking": booking,
-        "metadata_json": json.dumps({"filename": "/books/main.beancount", "lineno": 1, **meta}),
+        "metadata_json": json.dumps({"filename": "/books/main.beancount", "lineno": 1, **meta, **(facts or {})}),
     }
 
 
@@ -72,9 +73,9 @@ ACCOUNTS = [
         FD,
         "2026-03-31",
         institution="Kaveri",
-        **{"account-type": "cd", "interest-rate": "7.10", "maturity-date": "2027-03-31", "paid-into": SAVINGS},
+        facts={"account-type": "cd", "interest-rate": "7.10", "maturity-date": "2027-03-31", "paid-into": SAVINGS},
     ),
-    account(SAVINGS, institution="Kaveri", **{"account-type": "savings"}),
+    account(SAVINGS, institution="Kaveri", facts={"account-type": "savings"}),
     account(FOLIO, institution="Lotus Mutual Fund", folio="99887766"),
     account(K401),
     account(TEAK_CASH, institution="Teak Investing"),

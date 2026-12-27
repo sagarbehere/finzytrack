@@ -27,11 +27,11 @@ pytestmark = [pytest.mark.op("metadata.vocabulary"), pytest.mark.cap("CAP-INV-SE
 
 OP = "metadata.vocabulary"
 
-CASH = {"kinds": ["Assets"], "cash_only": True, "holds_security": False}
-SECURITY = {"kinds": ["Assets"], "cash_only": False, "holds_security": True}
-HELD = {"kinds": ["Assets", "Liabilities"], "cash_only": False, "holds_security": False}
-INCOME = {"kinds": ["Income"], "cash_only": False, "holds_security": False}
-NONE = {"kinds": [], "cash_only": False, "holds_security": False}
+CASH: dict[str, Any] = {"kinds": ["Assets"], "cash_only": True, "holds_security": False}
+SECURITY: dict[str, Any] = {"kinds": ["Assets"], "cash_only": False, "holds_security": True}
+HELD: dict[str, Any] = {"kinds": ["Assets", "Liabilities"], "cash_only": False, "holds_security": False}
+INCOME: dict[str, Any] = {"kinds": ["Income"], "cash_only": False, "holds_security": False}
+NONE: dict[str, Any] = {"kinds": [], "cash_only": False, "holds_security": False}
 
 
 def item(key: str, scope: str, label: str, hint: str, kind: str, applies_to: dict[str, Any], **more: Any) -> Any:
