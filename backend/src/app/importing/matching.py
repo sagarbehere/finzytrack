@@ -22,9 +22,9 @@ the rules are `app.domain.match`'s.
   files are numbered by their content (`signature`), never by the order they were added: adding the same files in
   any order gives every line the same match (owner, 2026-12-27: "Stricter exact (Rec.)": "no file order").
 - **The draft's status** (`status_fields`, `restatus`): `keys`, and `status.match` `{kind, against, matches:
-  [{target?, draft_id?, date, payee, amount, account, days_apart, payee_likeness}]}`; a possible duplicate adds
-  `review` to `needs`. An exact match and a transfer counterpart are left out by default (their `decision` is I6's),
-  and keep `category` in `needs`: `needs` says what the line lacks, not what the user decided.
+  [{target?, draft_id?, date, payee, amount, account, days_apart, payee_likeness}]}`; every match, whatever its kind,
+  adds `review` to `needs`: nothing is left out by default, the user decides each flagged line (owner, 2026-12-27,
+  "Flag everything, decide nothing": "1. A"; S1510 fix round 3). Save waits until each is decided (I8/I10, BL-1542).
 """
 
 from __future__ import annotations
@@ -181,12 +181,12 @@ def earlier_line(draft: Mapping[str, Any]) -> Earlier:
 
 
 def restatus(line: Earlier, match: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """An earlier line's new `status` for its new `match`, or None when it is unchanged: `review` in `needs` for a
-    possible duplicate only, its other needs as held."""
+    """An earlier line's new `status` for its new `match`, or None when it is unchanged: `review` in `needs` for any
+    match, its other needs as held."""
     status: dict[str, Any] = json.loads(line.status, parse_float=Decimal)
     held: list[str] = [str(n) for n in status.get("needs") or ()]
     needs = [n for n in held if n != "review"]
-    if match is not None and match["kind"] == "possible":
+    if match is not None:  # every match is the user's to decide (owner, 2026-12-27: "1. A")
         needs.append("review")
     if _canonical(match) == line.match and needs == held:
         return None

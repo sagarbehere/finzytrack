@@ -3717,8 +3717,8 @@ export interface components {
         /**
          * DraftMatch
          * @description The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a
-         *     possible duplicate: needs review) or `transfer_counterpart` (the other half of a transfer already in your ledger);
-         *     `exact` and `transfer_counterpart` are left out by default.
+         *     possible duplicate) or `transfer_counterpart` (the other half of a transfer already in your ledger);
+         *     every kind needs review; none is left out by default (the user decides; owner, 2026-12-27: "1. A").
          */
         DraftMatch: {
             /**

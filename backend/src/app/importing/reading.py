@@ -235,11 +235,11 @@ def draft_of(
 ) -> dict[str, Any]:
     """One line's draft (the module's docstring); a fresh id (`draft_id`, made by the caller when another line's match
     names this one before it is written), never reused in its session (the store's contract). `keys` are the line's
-    import key elements and `match` its `status.match` (the matcher's, I5; `app.importing.matching`): a possible
-    duplicate needs review."""
+    import key elements and `match` its `status.match` (the matcher's, I5; `app.importing.matching`): every matched
+    line needs review, whatever its kind; none is left out by default (owner, 2026-12-27: "1. A", S1510 fix round 3)."""
     memo = _text(line.memo)
     status: dict[str, Any] = {
-        "needs": ["category", "review"] if match and match["kind"] == "possible" else ["category"]
+        "needs": ["category"] if match is None else ["category", "review"]  # every match is the user's to decide
     }
     status["match"] = None if match is None else dict(match)
     return {

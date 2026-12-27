@@ -133,7 +133,7 @@ def test_each_line_is_matched_against_the_ledger_before_it_is_staged(rig: Sessio
     assert [d["keys"] for d in drafts.values()] == [[f"v1:ofx:F-{n}"] for n in range(1, 8)]
 
     exact = drafts["F-1"]["status"]
-    assert exact["needs"] == ["category"]  # left out by default; nothing to review
+    assert exact["needs"] == ["category", "review"]  # flagged for the user to decide, never left out by default
     assert exact["match"]["kind"] == "exact"
     assert exact["match"]["against"] == "ledger"
     assert exact["match"]["matches"] == [
@@ -156,7 +156,7 @@ def test_each_line_is_matched_against_the_ledger_before_it_is_staged(rig: Sessio
     assert (entry["target"]["id"], entry["days_apart"], entry["payee_likeness"]) == ("hand-1", 0, 100)
 
     transfer = drafts["F-4"]["status"]
-    assert transfer["needs"] == ["category"]
+    assert transfer["needs"] == ["category", "review"]
     assert transfer["match"]["kind"] == "transfer_counterpart"
     assert (transfer["match"]["matches"][0]["target"]["id"], transfer["match"]["matches"][0]["days_apart"]) == (
         "k:v1:ofx:S-9",
@@ -793,3 +793,50 @@ def test_the_ledger_is_read_only_around_each_lines_date(rig: SessionRig) -> None
         assert listing.match_candidates(con, CHK, "EUR", []) == []
     finally:
         con.close()
+
+
+# --- fix round 3: flag everything, decide nothing (owner, 2026-12-27: "1. A") ----------------------------------------
+
+
+def test_no_match_kind_leaves_a_line_out_by_default(rig: SessionRig, tmp_path: Path) -> None:
+    # every matched line, whatever its kind (already in your ledger, already in this import, the other half of a
+    # transfer, a possible duplicate), is flagged for review with its evidence; none is decided for the user. Must not
+    # pass: a match kind whose line carries no `review` (it would be left out, or saved, without the user's decision)
+    first = parse(rig, write(tmp_path, ofx(*LINES)))
+    second = parse(rig, write(tmp_path, ofx(LINES[0], LINES[2]), "b.ofx"), session_id=first["session_id"])
+    seen: set[tuple[str, str]] = set()
+    for page in (listed(rig, first)["drafts_page"]["items"], second["drafts_page"]["items"]):
+        for d in page:
+            m = d["status"]["match"]
+            if m is None:
+                assert "review" not in d["status"]["needs"]
+                continue
+            seen.add((m["kind"], m["against"]))
+            assert d["status"]["needs"] == ["category", "review"], d
+            assert m["matches"]  # its evidence
+    assert {
+        ("exact", "ledger"),
+        ("exact", "session"),
+        ("transfer_counterpart", "ledger"),
+        ("possible", "ledger"),
+    } <= seen
+
+
+@pytest.mark.parametrize("kind", ["exact", "transfer_counterpart", "possible"])
+def test_an_earlier_line_given_any_match_needs_review(kind: str) -> None:
+    # the restatus of an earlier file's line follows the same rule as a new line's draft: every match needs review
+    from app.importing.matching import earlier_line, restatus
+
+    held = {
+        "draft_id": "d1",
+        "date": "2026-03-04",
+        "payee": "SHOP",
+        "narration": "",
+        "keys": ["v1:h:1"],
+        "anchor": {"account": CHK, "amount": "-1.00", "currency": "EUR"},
+        "status": {"needs": ["category"], "match": None},
+    }
+    new = restatus(earlier_line(held), {"kind": kind, "against": "ledger", "matches": []})
+    assert new is not None
+    assert new["needs"] == ["category", "review"]
+    assert restatus(earlier_line({**held, "status": new}), None) == {"needs": ["category"], "match": None}

@@ -30,7 +30,8 @@ or (import mode, `files` given) a line of another file of the import. An element
 `~dup<n>`; its *base* is the element without it.
 1. **Exact** when they share a plain element (any kind, a legacy key included), have the same amount (sign included)
    and the same date (owner, 2026-12-27: "Stricter exact (Rec.)": "\"Already in your ledger\" needs the same ID, the
-   same amount AND the same date"). Left out by default.
+   same amount AND the same date"). Flagged for the user to decide, never left out by default (owner, 2026-12-27:
+   "1. A"; Import's draft carries `needs: review`).
 2. **The same id otherwise**: a shared plain element within the wide window (`WIDE_WINDOW_DAYS`, 30 days either side;
    T20) with another amount (owner, 2026-12-26: "Same amount, else review (Rec.)") or another date (a bank that
    re-sends a line weeks later with a new date) is a possible duplicate (reconcile mode: a pair to check). A reversal
@@ -51,8 +52,8 @@ or (import mode, `files` given) a line of another file of the import. An element
    lines are taken in one order that does not depend on the order the files were added: by date, then by `files`
    (which the caller numbers by the files' content), then by their order in their file. A line may point at a ledger
    posting or at a line of another file that comes before it in that order (`against: session`: already in this import,
-   or a possible duplicate of it), so no two lines point at each other, every chain of lines left out ends at a ledger
-   posting or at a line that is kept, and adding the same files in any order gives every line the same match.
+   or a possible duplicate of it), so no two lines point at each other, every chain of pairs ends at a ledger posting
+   or at a line with no pair, and adding the same files in any order gives every line the same match.
 7. **Never silently new** (import mode): a line left without a pair that has a candidate (by rules 1-5, in the ledger
    or in any other file of the import, other than the line that points at it) is a possible duplicate of its best
    candidate, which another line holds too (`Found.shared`): truthful and reviewed. In reconcile mode only a crowded
@@ -916,12 +917,12 @@ def transfer_halves(
     files: Sequence[int],
     thresholds: Thresholds = Thresholds(),  # noqa: B008 (frozen)
 ) -> dict[int, int]:
-    """The direct transfer's other half within one import (A-import Flow 2, T1; D7): line `b` is left out as the other
-    half of line `a` when `a`'s category names `b`'s account, the amounts are opposite and the dates within the narrow
-    window. When each names the other's account, the earlier date stays, then the file added first (`files`), then
-    the earlier line. One to one. Answers `{b: a}`. `accounts[i]` is line i's anchor account, `categories[i]` the
-    accounts its other postings name."""
-    pairs: list[tuple[int, int, int, int]] = []  # (days, file of the kept, kept, left out)
+    """The direct transfer's other half within one import (A-import Flow 2, T1; D7): line `b` is flagged as the other
+    half of line `a` (for the user to decide; owner, 2026-12-27: "1. A") when `a`'s category names `b`'s account, the
+    amounts are opposite and the dates within the narrow window. When each names the other's account, the earlier date
+    stays, then the file added first (`files`), then the earlier line. One to one. Answers `{b: a}`. `accounts[i]` is
+    line i's anchor account, `categories[i]` the accounts its other postings name."""
+    pairs: list[tuple[int, int, int, int]] = []  # (days, file of the kept, kept, the other half)
     for a, line_a in enumerate(lines):
         for b, line_b in enumerate(lines):
             if a == b or accounts[b] not in categories[a] or line_a.currency != line_b.currency:

@@ -508,3 +508,31 @@ D6). The owner's answers (2026-12-27, in session), verbatim:
   0.96 s / 158 MB against 0.43 s / 139 MB); `files_same` 0.64 s / 174 MB against 0.36 s / 158 MB (base 0.65 s / 165 MB
   against 0.43 s / 149 MB); `editlog_same` 1.19 s / 223 MB against 0.39 s / 169 MB (base 1.04 s / 215 MB against
   0.42 s / 154 MB). All within 1.5 times the memory and 5 times the time.
+
+## Decisions, fix round 3
+Asked (2026-12-27, question dialog): "Import matcher (S1510): your "Stricter exact" pick said "already in your ledger" needs the same ID, amount AND date. Earlier you had confirmed (2026-12-17, ADR-0027) that a match on a bank reference alone (UPI, IMPS, NEFT, RRN, with no shared OFX or email ID) is exact on the same amount within the narrow window (default 3 days). The agent applied your newer rule to bank references too: an email alert dated a day away from its statement line now asks you to review it, instead of being skipped automatically. Should that stand?" The owner's answer: **"Same date for all (Rec.)"**. Asked (same dialog): "Import matcher (S1510): a transfer between your own accounts, e.g. checking to savings, is today left out automatically as "the other half of a transfer" when the same amount appears within the narrow window (3 days) on the other account and that other leg carries an import key. Your "anything near becomes a possible duplicate" could be read to cover this. No reviewer found harm. Should it change?" The owner's answer (verbatim, as recorded): "I'm concerned by what you mean when you said "..inspect out automatically". I hope the import isn't trying to guess things and leave out transactions.. if yes, we need to first talk about that. My view is that import should raise for review its findings, not automatically discard anything". The orchestrator explained that exact matches ("Already in your ledger", "Already in this import") and transfer halves then started unticked (left out of the save by default, visible, re-tickable, reported in the toast), and offered: A "Flag everything, decide nothing (Recommended, Cleanest): every match is a flagged row with its evidence; nothing starts unticked; Save waits until each flagged row is decided; one button per group (e.g. "Leave out all 37 already in your ledger") keeps re-importing an overlapping statement to one click; never save a line twice still holds because Save can't pass an undecided match"; B "pre-decide only exact repeats"; C "keep the design". The owner answered: **"1. A"**.
+- **A bank reference alone: the same date** (the first answer): fix round 2 already built it; recorded here, in A-import
+  B.2 and its Reviews, and in ADR-0027's amendment of 2026-12-27.
+- **Nothing left out by default** (the second answer, "1. A"): the matcher's statuses stay (exact, transfer
+  counterpart, possible, each with its evidence); every matched line's `needs` gains `review` (`reading.draft_of`,
+  `matching.restatus`), so no match kind leaves a line out until the user decides. No other "left out by default"
+  existed in code: the draft has no include or decision field yet (I6 adds the decision), and the default was only
+  `needs` lacking `review` on an exact match or a transfer half. The docstrings that said "left out by default" are
+  rewritten.
+- **Save's gate and the per-group buttons are not built here** (Import's Save and review slices): A-import Part A (job
+  4, Flow 1 steps 3 and 6, the chips, the direct transfer, revalidation, the review's re-match at propose, the boards'
+  unticked rows) and B.2 say what they build; B.7's I8, I10 and I10b carry a note; BL-1542 names the gate and the bulk
+  actions with the owner's answer. "Never save a line twice" (job 4) is now the gate's: Save cannot pass an undecided
+  match.
+
+## Hand-off, fix round 3
+- **Checks changed, each with its must-not-pass test:** every match needs review →
+  `tests/importing/test_parse_match.py::test_no_match_kind_leaves_a_line_out_by_default` (exact against the ledger,
+  exact within the import, a transfer counterpart, a possible duplicate; must not pass: a match kind whose line carries
+  no `review`), and `test_each_line_is_matched_against_the_ledger_before_it_is_staged` (exact and transfer now
+  `["category", "review"]`; a line with no match never needs review), `test_an_earlier_line_given_any_match_needs_review`
+  (the restatus of an earlier file's line, each kind). Run against a `git archive` of 53383c19 with `PYTHONPATH` in the
+  tree (`app.__file__` printed there): all fail except the `possible` case, which already held.
+- **Self-mutation** (plan `s1510-fix2/mutants5.toml`, under the heavy gate, each run on its copy's own `backend/src`): an
+  exact match's draft not flagged, a transfer half's draft not flagged, an earlier line's exact restatus not flagged:
+  3 tried, 3 killed.
