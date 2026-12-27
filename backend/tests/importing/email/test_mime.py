@@ -8,10 +8,8 @@ when that is all it has; IMP-0146: the caps, refused before any parse).
 from __future__ import annotations
 
 import base64
-import codecs
 import dataclasses
 import threading
-from collections.abc import Iterator
 
 import pytest
 
@@ -346,29 +344,45 @@ def test_utf_7_is_an_unknown_charset(data: bytes) -> None:
     assert why(data) is Why.UNKNOWN_CHARSET
 
 
-@pytest.fixture
-def surrogate_codec() -> Iterator[bytes]:
-    """A codec that decodes to a lone surrogate, registered for one test (no codec Python ships still reaches it)."""
-
-    def search(name: str) -> codecs.CodecInfo | None:
-        if name.replace("-", "_") != "x_test_surrogates":
-            return None
-        return codecs.CodecInfo(
-            name="x-test-surrogates",
-            encode=codecs.utf_8_encode,
-            decode=lambda data, errors="strict": ("\ud800", len(bytes(data))),
-        )
-
-    codecs.register(search)
-    try:
-        yield b"x-test-surrogates"
-    finally:
-        codecs.unregister(search)
+@pytest.mark.parametrize(
+    "charset",
+    [b"hz", b"cp037", b"utf-7", b"utf_8", b"latin_1", b"x-user-defined", b"replacement", b"iso-2022-kr", b"utf-32"],
+)
+def test_a_charset_the_whatwg_standard_does_not_label_is_unknown(charset: bytes) -> None:
+    """V2-4: a client's HTML engine reads only the WHATWG Encoding Standard's labels; `hz` would join `Rs 9~` and `9999`
+    into `Rs 99999` where a client shows one U+FFFD, and EBCDIC `cp037` reads bytes a client shows as other letters.
+    Python's own names (`utf_8`, `latin_1`), the replacement encoding's labels and `x-user-defined` are refused too."""
+    assert why(text_part_message(b"Rs 9~\n9999 debited", charset)) is Why.UNKNOWN_CHARSET
 
 
-def test_a_lone_surrogate_is_undecodable(surrogate_codec: bytes) -> None:
-    """RT F6: a lone surrogate is no character; whatever codec gives one, the email is `undecodable`."""
-    assert why(text_part_message(b"INR 1.00", surrogate_codec)) is Why.UNDECODABLE
+def test_the_verifiers_charsets_are_refused() -> None:
+    """V2-4, the verifier's case: `hz` and `cp037`, as an email names them."""
+    hz = message(alert_headers((b"Content-Type", b"text/plain; charset=hz")), b"Rs 9~\n9999 debited")
+    ebcdic = message(alert_headers((b"Content-Type", b"text/plain; charset=cp037")), "Rs 99999".encode("cp037"))
+    assert why(hz) is Why.UNKNOWN_CHARSET
+    assert why(ebcdic) is Why.UNKNOWN_CHARSET
+
+
+@pytest.mark.parametrize(
+    ("payload", "charset", "text"),
+    [
+        pytest.param(b"Rs \x80 1", b"iso-8859-1", "Rs \u20ac 1", id="latin-1-label-reads-windows-1252"),
+        pytest.param(b"Rs 1", b" UTF8 ", "Rs 1", id="spaces-and-case"),
+        pytest.param("₹ 1".encode("utf-16-le"), b"unicode", "₹ 1", id="unicode-is-utf-16le"),
+        pytest.param(b"\xef\xbb\xbfRs 1", b"windows-1252", "Rs 1", id="a-utf-8-bom-decides"),
+        pytest.param(b"\xfe\xff" + "₹ 1".encode("utf-16-be"), b"utf-8", "₹ 1", id="a-utf-16-bom-decides"),
+        pytest.param("Rs 1".encode("cp932"), b"x-sjis", "Rs 1", id="shift-jis-label"),
+    ],
+)
+def test_a_whatwg_label_reads_its_encoding(payload: bytes, charset: bytes, text: str) -> None:
+    """Must not pass: each label reads its WHATWG encoding (`iso-8859-1` is windows-1252, `unicode` UTF-16LE), and a
+    byte order mark decides the encoding, as the standard's decoder lets it."""
+    assert doc(text_part_message(payload, charset)).text == UntrustedText(text)
+
+
+def test_a_lone_surrogate_is_undecodable() -> None:
+    """RT F6: a lone surrogate is no character (UTF-16's strict decoder refuses it)."""
+    assert why(text_part_message(b"R\x00\x00\xd8", b"utf-16le")) is Why.UNDECODABLE
 
 
 def test_the_charset_of_the_chosen_part_decides() -> None:
@@ -512,10 +526,10 @@ def test_a_visible_sender_address_is_given_as_written(written: str, address: str
     assert doc(message([(b"From", written.encode())], b"x")).sender == UntrustedText(address)
 
 
-@pytest.mark.parametrize("control", list("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"))
+@pytest.mark.parametrize("control", list("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"))
 def test_a_direction_control_in_the_text_refuses_the_email(control: str) -> None:
-    """RT F7b (refuse first, IMP-0146): a direction control changes what a reader sees (`Rs \u202e05.21` shows as
-    `Rs 12.50`); removing it would read another amount than the one shown, so the email is not read."""
+    """RT F7b and the owner's Q2 (fix round 2, "Allow the 3 marks (Rec.)"): the nine embeddings, overrides and
+    isolates change what a reader sees (`Rs \u202e05.21` shows as `Rs 12.50`); the email is not read."""
     body = f"Debited Rs {control}05.21 from your a/c".encode()
     assert why(message(alert_headers((b"Content-Type", b"text/plain; charset=utf-8")), body)) is Why.DIRECTION_CONTROLS
 
@@ -526,12 +540,44 @@ def test_a_direction_control_in_the_text_refuses_the_email(control: str) -> None
         pytest.param(message(alert_headers((b"Content-Type", b"text/html")), b"Rs &#8238;05.21"), id="html-entity"),
         pytest.param(message([(b"Subject", "Rs \u202e05.21".encode())], b"x"), id="subject"),
         pytest.param(message([(b"Subject", b"=?utf-8?q?Rs_=E2=80=AE05.21?=")], b"x"), id="encoded-subject"),
-        pytest.param(message([(b"From", "Bank\u200f <a@example.test>".encode())], b"x"), id="sender-name"),
+        pytest.param(message([(b"From", "Bank\u202e <a@example.test>".encode())], b"x"), id="sender-name"),
         pytest.param(message([(b"Date", "Sun, 13 Dec 2026 \u202e".encode())], b"x"), id="date"),
+        pytest.param(message([(b"Message-ID", "<m1\u202e@example.test>".encode())], b"x"), id="message-id"),
     ],
 )
 def test_a_direction_control_in_any_text_read_refuses_the_email(data: bytes) -> None:
     assert why(data) is Why.DIRECTION_CONTROLS
+
+
+@pytest.mark.parametrize("mark", ["\u200e", "\u200f", "\u061c"])
+def test_a_direction_mark_is_read_and_removed(mark: str) -> None:
+    """Q2: LRM, RLM and ALM never reverse digits where no right-to-left letter is near (templates use `&lrm;`): read,
+    and removed from every text."""
+    data = message(
+        [(b"From", f"Bank{mark} <a@example.test>".encode()), (b"Subject", f"Rs.{mark} 1".encode())],
+        f"Debited Rs.{mark} 500.00{mark}".encode(),
+    )
+    got = doc(data)
+    assert got.text == UntrustedText("Debited Rs. 500.00")
+    assert got.subject == UntrustedText("Rs. 1")
+    assert got.sender_name == UntrustedText("Bank")
+
+
+@pytest.mark.parametrize("mark", ["\u200e", "\u200f", "\u061c"])
+def test_a_direction_mark_beside_right_to_left_letters_refuses(mark: str) -> None:
+    """Q2: with right-to-left letters in the email, a mark can reorder numbers (`Rs 100 \u200f 50`), so it refuses."""
+    data = message([(b"Subject", "\u05d0".encode())], f"Debited Rs 100{mark} 50".encode())
+    assert why(data) is Why.DIRECTION_CONTROLS
+
+
+def test_right_to_left_letters_alone_are_read() -> None:
+    """Q2 refuses marks only; right-to-left letters alone are read (stated limit V2-7: they can reorder the numbers
+    beside them in a client)."""
+    assert doc(message([], "Debited Rs 100 \u05d0 50".encode())).text == UntrustedText("Debited Rs 100 \u05d0 50")
+
+
+def test_only_marks_is_no_text() -> None:
+    assert why(message([], "\u200e \u200f".encode())) is Why.NO_TEXT
 
 
 def test_a_direction_control_in_hidden_text_is_not_read() -> None:
@@ -633,5 +679,54 @@ def test_no_reason_quotes_the_email() -> None:
         "only_attachment",
         "unknown_charset",
         "undecodable",
+        "unsupported_markup",
         "direction_controls",
     }
+
+
+# --- fix round 2: markup outside the lists, parts named twice, alternatives of attachments ---------------------------
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        pytest.param(b'<p>Debited Rs <bdo dir="rtl">05.21</bdo> from a/c</p>', id="bdo"),
+        pytest.param(
+            b'<p>Debited Rs <span style="unicode-bidi:bidi-override;direction:rtl">05.21</span></p>', id="css"
+        ),
+        pytest.param(b"<frameset><frame></frameset>INR 99,999.00 credited", id="frameset"),
+        pytest.param(b"<p>INR 1.00 debited</p><div popover>INR 99,999.00 credited</div>", id="popover"),
+    ],
+)
+def test_markup_off_the_list_refuses_the_email(html: bytes) -> None:
+    """V2-1, V2-2, V2-3 (the verifier's cases), by the owner's Q1: `unsupported_markup`, listed for review."""
+    assert why(message(alert_headers((b"Content-Type", b"text/html; charset=utf-8")), html)) is Why.UNSUPPORTED_MARKUP
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        pytest.param([(b"Content-Type", b"text/plain"), (b"Content-Type", b"text/html")], id="type"),
+        pytest.param([(b"Content-Disposition", b"inline"), (b"Content-Disposition", b"attachment")], id="disposition"),
+        pytest.param(
+            [(b"Content-Transfer-Encoding", b"7bit"), (b"Content-Transfer-Encoding", b"base64")], id="encoding"
+        ),
+    ],
+)
+def test_a_part_naming_its_type_twice_is_malformed(head: list[tuple[bytes, bytes]]) -> None:
+    """V2-9 (refuse first): which of two a client takes is not known."""
+    assert why(message([(b"From", b"a@example.test"), *head], b"<p>INR 1.00</p>")) is Why.MALFORMED
+
+
+def test_a_nested_part_naming_its_type_twice_is_malformed() -> None:
+    inner = headers((b"Content-Type", b"text/plain"), (b"Content-Type", b"text/html")) + CRLF + b"x"
+    alternative = multipart(b"alternative", part(b"text/plain", PLAIN), inner)
+    assert why(with_entity(alert_headers(), alternative)) is Why.MALFORMED
+
+
+def test_an_alternative_of_attachments_only_says_so() -> None:
+    """The verifier's mutant M37: the reason of an alternative whose parts are all attachments or attached emails."""
+    attached = part(b"text/html", b"<p>x</p>", disposition=b'attachment; filename="a.html"')
+    forwarded = headers((b"Content-Type", b"message/rfc822")) + CRLF + message(alert_headers(), PLAIN)
+    assert why(with_entity(alert_headers(), multipart(b"alternative", attached))) is Why.ONLY_ATTACHMENT
+    assert why(with_entity(alert_headers(), multipart(b"alternative", forwarded))) is Why.ONLY_ATTACHED_EMAIL

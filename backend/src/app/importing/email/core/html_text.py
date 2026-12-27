@@ -1,648 +1,712 @@
-"""An email's HTML to the plain text its reader sees, hardened (A-email-import B.6 "HTML to text, hardened"; F-E21).
+"""An email's HTML to the plain text its reader sees, read only from known markup (A-email-import B.6 "HTML to text,
+hardened"; F-E21; the owner, 2026-12-27, S1512 fix round 2, Q1: "Read only known markup (Rec.)").
 
-The promise: **text is lost, never a decoy kept.** Where the walk cannot be sure an element ended where a browser
-ends it, the element stays open, so hidden text stays hidden (journal S1512, fix round 1).
+`html_to_text(html)` gives the text, or None when the HTML uses anything outside the lists below; the reader then
+answers `unsupported_markup`. A browser's display rules are too large to follow, so such an email is refused rather
+than read where its text could differ from what a client shows. The lists are a policy, widened only from evidence
+(EM3 measures how many real alerts they refuse).
 
-The stdlib `html.parser` tokenizes (no network, no entity fetching, no script; `<![CDATA[` in HTML is a bogus comment
-that ends at the first `>`, as a browser reads it); a flat walk with a stack of open elements, no recursion, linear
-time (an end tag finds its element, and what lies open above it, in constant time):
+**Elements** (`ELEMENTS`): `html`, `head`, `body`, `title`, `meta`, `style`; `p`, `div`, `span`, `br`, `hr`,
+`center`, `blockquote`, `pre`, `h1`-`h6`, `ul`, `ol`, `li`; `table`, `caption`, `thead`, `tbody`, `tfoot`, `tr`, `td`,
+`th`; `a`, `b`, `strong`, `i`, `em`, `u`, `small`, `big`, `font`, `code`, `sup`, `sub`; `img` (its `alt` is not read).
+`head`, `title` and `style` show nothing (a `<style>` is read as a style sheet, below).
 
-- dropped with their contents: `<script>`, `<style>`, `<head>`, `<title>`, `<template>`, `<noscript>`, `<svg>` and
-  `<math>`; what a mail client never shows: `<iframe>`, `<noembed>`, `<noframes>`, `<object>`, `<video>`, `<audio>`,
-  `<canvas>`, `<datalist>`, `<select>` with all its options, `<textarea>`, `<rp>`, a `<dialog>` without `open`, and a
-  `<details>` without `open` but for its first `<summary>`; and an element with the `hidden` attribute or an inline
-  style that hides it: `display:none`, `visibility:hidden` or `collapse`, `content-visibility:hidden`, `font-size:0`
-  (or a zero size in the `font` shorthand), `max-height:0`, `opacity:0`, or Outlook's `mso-hide:all` (the "preheader"
-  decoys); the style is read after HTML's entities, CSS escapes and CSS comments; one hiding declaration hides, even
-  where a later one would show it;
-- dropped: comments (Outlook's conditional ones too), processing instructions, declarations and CDATA sections;
-- v0.3's layout (`html_extractor.py`, so v0.3 rules see the same text): each text node is set apart by a space (table
-  cells too), a block element and `<br>` put a line end before and after themselves, a line end in the source text
-  stays one, spaces in a line are collapsed and the line trimmed, runs of empty lines become one;
-- where elements end, as HTML's tree builder ends them wherever a decoy could hide behind a difference:
-  - a new `<p>`, `<li>`, `<td>`, `<th>`, `<tr>`, `<dt>`, `<dd>` or `<option>` ends the open one of its kind on top
-    of the stack; a start tag that closes a paragraph in both of HTML's modes ends an open `<p>` in button scope with
-    what is open above it (never `<table>`: in quirks mode, the mode of an email without a doctype, a table nests in
-    the paragraph); a start tag or text that cannot be in `<head>` ends it; a table's part outside a table is ignored
-    with its attributes, as HTML ignores it;
-  - an end tag ends its element only where HTML does: the end tag of an ordinary element is ignored while a
-    "special" element (`<div>`, `<p>`, `<td>`, ...) is open above it; the end tag of a special element is ignored
-    while its scope is closed by an element open above it (a cell, a table, an object); the end tag of a formatting
-    element (`<b>`, `<font>`, `<i>`, ...) is ignored while a special element is open above it (HTML's adoption agency
-    would move it); `</body>` and `</html>` end nothing (HTML reads on into the body); a `<body>` or `<html>` start
-    tag that hides drops the whole text (HTML adds its attributes to the one body);
-  - **a hidden element ends only by its own end tag or an implied end of its own**: an end tag (or a closed paragraph)
-    that would end a hidden element open above its own element is ignored, so a difference between this walk's stack
-    and the browser's (a formatting element HTML reopens around the text after it, an element HTML closed earlier)
-    can lose text but never show a hidden one;
-  - a `<script>` whose end tag HTML reads as script text (the double-escaped state, `<!--<script>`) and an `<svg>`
-    or `<math>` that HTML may leave before this walk does (an HTML element, a raw-text element, an integration point,
-    a CDATA section, `</p>` or `</br>` inside it) drop the rest of the document; MathML's and SVG's special names are
-    special only inside `<svg>` and `<math>`, where `<![CDATA[` is a CDATA section;
-  - `/>` on an element that is not void is ignored, as HTML ignores it;
-- entities decoded once (the parser's `convert_charrefs`); then `plain_text`'s clean-up.
+**Attributes** (`ATTRIBUTES`, and any `aria-*`, `data-*`, `xmlns:*`): presentational and inert ones; `dir` only as
+`ltr`; colours (`bgcolor`, `color`) only as `#rgb`, `#rrggbb`, `rgb(r,g,b)` or a named colour of `_NAMED_COLOURS`;
+`color`, `face` and `size` only on `<font>` and `<hr>`, `type` only on `<style>`; `hidden` hides. An attribute given
+twice refuses (a browser keeps the first).
+
+**Inline CSS** (`style`): the properties and values of `_valid`; a value with `url(`, `calc(`, `var(`, `expression(`,
+a backslash or a brace, a negative length, an unknown property or value, or a declaration that does not parse refuses.
+Hiding is read by the cascade of the element's own declarations (the last wins, `!important` first): `display:none`,
+the `hidden` attribute (unless the element's own `display` shows it) and `opacity:0` hide the element and all inside
+it; `visibility:hidden` or `collapse` is inherited and may be undone inside; a `font-size` of zero hides the text it
+sizes. On a shown element, `mso-hide:all` (Outlook only), any other opacity and every property that moves, clips,
+reorders or reverses text (`position`, `transform`, `float`, `overflow`, `direction`, `unicode-bidi`, `text-shadow`,
+...: not on the list) refuse.
+
+**Style sheets** (`<style>`): rules and `@media` blocks only (any other `@` rule refuses), with the inline list's
+declarations but `display`, `visibility`, `opacity`, `font-size` and `mso-hide` (which elements a rule reaches is not
+evaluated, so these could hide); a colour or background colour in a style sheet may reach any text, so it joins every
+text's possible colours.
+
+**What a reader can see:** each shown text is checked: a font size under 6 px refuses (0 hides it); a contrast ratio
+under 1.5 between any of its possible colours and any of its possible backgrounds (WCAG's formula; the page white, the
+text black, a link `#0000ee` or `#551a8b` unless coloured) refuses.
+
+**Structure:** the stdlib `html.parser` tokenizes (no network, no entity fetching, no script; `<![CDATA[` is a bogus
+comment, as HTML reads it); a flat walk with a stack, no recursion, linear time (each open element carries the stack
+heights of the nearest formatting, special, cell-scope, list-scope and table element at or below it). The walk reads
+only markup whose tree it knows to be HTML's; what HTML would repair refuses: an end tag whose element has a formatting
+element open above it (HTML would reopen it), an ordinary element's end tag with a "special" element open above it, a
+special element's end tag with a table or cell open above it, a table end tag with another table above it; a `<table>`
+in an open `<p>`; text or a non-table element directly in a table or row (HTML moves it); a table's part outside a
+table, or a cell outside a row; a heading's end tag while another heading is open (HTML ends any); a table part's end
+tag that is not open inside a table (HTML may end an implied row or section); a `<li>` that would end one open deeper;
+a nested `<a>`; a second `<html>`, `<head>` or `<body>` start tag, or one after body content; `</br>`; a `style` or
+`hidden` on `head`, `title`, `style` or `meta` (a style could show a `<title>`'s raw text). HTML's implied ends are
+applied: a new `<p>`, block or list item ends an open `<p>` (a formatting element open above it refuses), a new
+`<li>`, cell, row or section ends the one on top, a heading ends a heading on top, text or a body element ends
+`<head>`. Comments, Outlook's conditional comments and `<![if]>` sections, processing instructions and the doctype
+show nothing.
+
+Layout (v0.3's `html_extractor.py`, so v0.3 rules see the same text): each text node is set apart by a space, a block
+element and `<br>` put a line end before and after themselves, a line end in the source text stays one, spaces in a
+line are collapsed and the line trimmed, runs of empty lines become one; entities are decoded once; then `plain_text`.
 
 `plain_text` is the clean-up every email text gets, HTML or plain: line ends to LF (CR LF, CR, U+2028 and U+2029),
-every other Unicode space to a space, every character that shows nothing removed (`INVISIBLE`: the controls, every
-format character and every default-ignorable code point: zero-width characters, soft hyphens, tag characters,
-variation selectors, fillers), then v0.3's line rules. **Direction controls are kept** (`DIRECTION_CONTROLS`): they can
-reorder what an amount reads, so the reader refuses an email that holds one rather than remove them silently.
+every other Unicode space to a space, every character that shows nothing removed (`INVISIBLE`), then v0.3's line
+rules. **Direction controls are kept** (`DIRECTION_CONTROLS`), for the reader's rule on them.
 
-Stated limits (text is lost, never a decoy kept): text hidden by a CSS class (a `<style>` rule) is not evaluated, so it
-stays; so is text hidden by other inline means (`height:0` with `overflow:hidden`, a position off the screen, a
-`transform` or `clip` to nothing, a colour on its own background, a tiny but non-zero font or opacity). Dropped though
-a client may show it: the rest of the document after a hidden element never closed; a hidden element's run to its
-parent's end where its implied end lies deeper than the top of the stack; the text after an end tag that HTML
-applies to an element with a hidden one open inside it (`<div><span hidden>x</div>y` loses `y`); text inside
-`<svg>`, `<math>`, `<noscript>`, `<select>`, `<textarea>`; an image's `alt`; text HTML moves out of a hidden table; an
-element whose first `style` shows it and a second hides it."""
+Stated limits: text in an image is not read; Outlook-only content (`<!--[if mso]>`, which Outlook shows) is not read; a
+style sheet's colour is assumed to reach every text; a client's dark mode is not modelled."""
 
 from __future__ import annotations
 
 import re
-import sys
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import override
 
-__all__ = ["DIRECTION_CONTROLS", "INVISIBLE", "SPACES", "html_to_text", "plain_text"]
+__all__ = ["ATTRIBUTES", "DIRECTION_CONTROLS", "ELEMENTS", "INVISIBLE", "SPACES", "html_to_text", "plain_text"]
 
-_DROPPED = frozenset(
-    {
-        "script",
-        "style",
-        "head",
-        "title",
-        "template",
-        "noscript",
-        "svg",
-        "math",
-        "iframe",
-        "noembed",
-        "noframes",
-        "object",
-        "video",
-        "audio",
-        "canvas",
-        "datalist",
-        "select",
-        "textarea",
-        "rp",
-    }
-)
-"""Dropped with their contents: never shown, or shown by a mail client only where it cannot show the element."""
-_FOREIGN = frozenset({"svg", "math"})
-_VOID = frozenset(
-    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
-)
-_BLOCK = frozenset(
-    {
-        "address",
-        "article",
-        "aside",
-        "blockquote",
-        "br",
-        "center",
-        "dd",
-        "div",
-        "dl",
-        "dt",
-        "fieldset",
-        "figcaption",
-        "figure",
-        "footer",
-        "form",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "header",
-        "hr",
-        "li",
-        "main",
-        "nav",
-        "ol",
-        "p",
-        "pre",
-        "section",
-        "table",
-        "tr",
-        "ul",
-    }
-)
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
-_CLOSES_P = _HEADINGS | frozenset(
-    {
-        "address",
-        "article",
-        "aside",
-        "blockquote",
-        "center",
-        "details",
-        "dialog",
-        "dir",
-        "div",
-        "dl",
-        "dd",
-        "dt",
-        "fieldset",
-        "figcaption",
-        "figure",
-        "footer",
-        "form",
-        "header",
-        "hgroup",
-        "hr",
-        "li",
-        "listing",
-        "main",
-        "menu",
-        "nav",
-        "ol",
-        "p",
-        "plaintext",
-        "pre",
-        "search",
-        "section",
-        "summary",
-        "ul",
-        "xmp",
-    }
-)
-"""Start tags that end an open `<p>` in both of HTML's modes (`<table>` is not one: in quirks mode it nests)."""
-_IN_HEAD = frozenset(
-    {"base", "basefont", "bgsound", "link", "meta", "title", "noscript", "noframes", "style", "script", "template"}
-)
-_SCOPE = frozenset({"applet", "caption", "html", "table", "td", "th", "marquee", "object", "template"})
-"""HTML's "has an element in scope" closers among HTML elements."""
-_FOREIGN_SPECIAL = frozenset({"mi", "mo", "mn", "ms", "mtext", "annotation-xml", "foreignobject", "desc", "title"})
-"""MathML's and SVG's special elements, which also close every scope but a table's: only inside `<svg>` or `<math>`
-(an HTML element of the name, outside them, is an ordinary one)."""
-_TABLE_SCOPE = frozenset({"html", "table", "template"})
-_TABLE_PARTS = frozenset({"table", "tbody", "thead", "tfoot", "tr", "td", "th", "caption"})
+_FORMATTING = frozenset({"a", "b", "strong", "i", "em", "u", "small", "big", "font", "code"})
+_INLINE = frozenset({"span", "sup", "sub"})
+_TABLE_PARTS = frozenset({"caption", "thead", "tbody", "tfoot", "tr", "td", "th"})
 _SPECIAL = (
-    _SCOPE
-    | _HEADINGS
-    | frozenset(
-        {
-            "address",
-            "area",
-            "article",
-            "aside",
-            "base",
-            "basefont",
-            "bgsound",
-            "blockquote",
-            "body",
-            "br",
-            "button",
-            "center",
-            "col",
-            "colgroup",
-            "dd",
-            "details",
-            "dir",
-            "div",
-            "dl",
-            "dt",
-            "embed",
-            "fieldset",
-            "figcaption",
-            "figure",
-            "footer",
-            "form",
-            "frame",
-            "frameset",
-            "head",
-            "header",
-            "hgroup",
-            "hr",
-            "iframe",
-            "img",
-            "input",
-            "keygen",
-            "li",
-            "link",
-            "listing",
-            "main",
-            "menu",
-            "meta",
-            "nav",
-            "noembed",
-            "noframes",
-            "noscript",
-            "ol",
-            "p",
-            "param",
-            "plaintext",
-            "pre",
-            "script",
-            "search",
-            "section",
-            "select",
-            "source",
-            "style",
-            "summary",
-            "tbody",
-            "textarea",
-            "tfoot",
-            "thead",
-            "tr",
-            "track",
-            "ul",
-            "wbr",
-            "xmp",
-        }
-    )
-)
-"""HTML's "special" HTML elements (the parsing spec's list)."""
-_FORMATTING = frozenset(
-    {"a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"}
-)
-_FOREIGN_DOUBT = (
     _HEADINGS
-    | frozenset(
-        {
-            "b",
-            "big",
-            "blockquote",
-            "body",
-            "br",
-            "center",
-            "code",
-            "dd",
-            "div",
-            "dl",
-            "dt",
-            "em",
-            "embed",
-            "font",
-            "head",
-            "hr",
-            "i",
-            "img",
-            "li",
-            "listing",
-            "menu",
-            "meta",
-            "nobr",
-            "ol",
-            "p",
-            "pre",
-            "ruby",
-            "s",
-            "small",
-            "span",
-            "strong",
-            "strike",
-            "sub",
-            "sup",
-            "table",
-            "tt",
-            "u",
-            "ul",
-            "var",
-            "script",
-            "style",
-            "xmp",
-            "iframe",
-            "noembed",
-            "noframes",
-            "textarea",
-            "title",
-            "plaintext",
-        }
-    )
-    | _FOREIGN_SPECIAL
+    | _TABLE_PARTS
+    | frozenset({"html", "head", "body", "title", "meta", "style", "p", "div", "br", "hr", "center", "blockquote"})
+    | frozenset({"pre", "ul", "ol", "li", "table", "img"})
 )
-"""Inside `<svg>` or `<math>`: HTML's breakout tags (which leave the foreign element), the elements this tokenizer
-reads as raw text where HTML reads markup, and the integration points (where HTML is read inside): after one, where
-HTML left the foreign element is not known here."""
+ELEMENTS = _SPECIAL | _FORMATTING | _INLINE
+"""The elements read (the module's list); any other refuses."""
+_VOID = frozenset({"br", "hr", "img", "meta"})
+_NOT_SHOWN = frozenset({"head", "title", "style"})
+_IN_HEAD = frozenset({"title", "meta", "style"})
+_BLOCK = _HEADINGS | frozenset({"br", "div", "p", "hr", "center", "blockquote", "pre", "ul", "ol", "li", "table", "tr"})
+_CLOSES_P = _HEADINGS | frozenset({"p", "div", "hr", "center", "blockquote", "pre", "ul", "ol", "li"})
+_CELL_SCOPE = frozenset({"html", "table", "td", "th", "caption"})
+"""What ends the scope in which a start tag looks for an open `<p>` (with `ul` and `ol`, for an open `<li>`)."""
+_LIST_SCOPE = _CELL_SCOPE | frozenset({"ul", "ol"})
+_TABLE_CONTEXT = frozenset({"table", "thead", "tbody", "tfoot", "tr"})
+_ROW_PARENTS = frozenset({"table", "tbody", "thead", "tfoot"})
+_CELL_PARENTS = frozenset({"tr"})
+"""Where each table part may start (after the open cell, row or section on top is ended): HTML adds an implied row or
+section where one is missing, which changes nothing read."""
+
+ATTRIBUTES = (
+    frozenset({"style", "class", "id", "lang", "title", "align", "valign", "width", "height", "border"})
+    | frozenset({"cellpadding", "cellspacing", "bgcolor", "color", "face", "size", "noshade", "href", "target", "rel"})
+    | frozenset({"name", "src", "alt", "colspan", "rowspan", "nowrap", "hidden", "role", "dir", "xmlns", "type"})
+    | frozenset({"media", "charset", "content", "http-equiv", "bordercolor"})
+)
+"""The attributes read (the module's list), with any `aria-*`, `data-*` and `xmlns:*`; any other refuses."""
+_ATTRIBUTE_PREFIXES = ("aria-", "data-", "xmlns:")
+
+type Rgb = tuple[int, int, int]
+
+_NAMED_COLOURS: tuple[tuple[str, Rgb], ...] = (
+    ("black", (0, 0, 0)),
+    ("silver", (192, 192, 192)),
+    ("gray", (128, 128, 128)),
+    ("grey", (128, 128, 128)),
+    ("white", (255, 255, 255)),
+    ("maroon", (128, 0, 0)),
+    ("red", (255, 0, 0)),
+    ("purple", (128, 0, 128)),
+    ("fuchsia", (255, 0, 255)),
+    ("green", (0, 128, 0)),
+    ("lime", (0, 255, 0)),
+    ("olive", (128, 128, 0)),
+    ("yellow", (255, 255, 0)),
+    ("navy", (0, 0, 128)),
+    ("blue", (0, 0, 255)),
+    ("teal", (0, 128, 128)),
+    ("aqua", (0, 255, 255)),
+    ("orange", (255, 165, 0)),
+)
+"""HTML 4's sixteen colours, `grey` and `orange`; any other colour name refuses."""
+
+_WHITE: Rgb = (255, 255, 255)
+_BLACK: Rgb = (0, 0, 0)
+_LINKS: tuple[Rgb, ...] = ((0, 0, 238), (85, 26, 139))
+MIN_SIZE = 6.0
+"""Text under this size in px (but 0, which hides it) refuses."""
+MIN_CONTRAST = 1.5
+"""Text under this contrast ratio against its background refuses."""
 
 
-def _ends(tag: str) -> frozenset[str]:
-    """The open elements a start tag ends when one is on top of the stack (HTML's implied end tags)."""
-    match tag:
-        case "p" | "li" | "option":
-            return frozenset({tag})
-        case "td" | "th":
-            return frozenset({"td", "th"})
-        case "tr":
-            return frozenset({"tr", "td", "th"})
-        case "dt" | "dd":
-            return frozenset({"dt", "dd"})
+class _Unsupported(Exception):
+    """Markup outside the lists: the walk stops and the email is refused."""
+
+
+_HEX = re.compile(r"#([0-9a-f]{3}|[0-9a-f]{6})")
+_RGB = re.compile(r"rgb\((\d{1,3}),(\d{1,3}),(\d{1,3})\)")
+
+
+def _colour(value: str) -> Rgb:
+    """A colour (`#rgb`, `#rrggbb`, `rgb(r,g,b)`, a named colour), or a refusal."""
+    value = value.strip().lower()
+    if match := _HEX.fullmatch(value):
+        digits = match.group(1)
+        if len(digits) == 3:
+            digits = "".join(d * 2 for d in digits)
+        return int(digits[0:2], 16), int(digits[2:4], 16), int(digits[4:6], 16)
+    if (match := _RGB.fullmatch("".join(value.split()))) and all(int(p) <= 255 for p in match.groups()):
+        return int(match.group(1)), int(match.group(2)), int(match.group(3))
+    for name, rgb in _NAMED_COLOURS:
+        if value == name:
+            return rgb
+    raise _Unsupported
+
+
+def _luminance(rgb: Rgb) -> float:
+    """WCAG 2's relative luminance."""
+
+    def channel(c: int) -> float:
+        s = c / 255
+        return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (channel(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: Rgb, b: Rgb) -> float:
+    """WCAG 2's contrast ratio of two colours (1 to 21)."""
+    high, low = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+_NUMBER = r"(?:\d+(?:\.\d*)?|\.\d+)"
+_LENGTH = re.compile(rf"\+?({_NUMBER})(px|pt|em|rem|%|ex|ch|cm|mm|in|pc)?")
+_SIZE_KEYWORDS = (
+    ("xx-small", 9.0),
+    ("x-small", 10.0),
+    ("small", 13.0),
+    ("medium", 16.0),
+    ("large", 18.0),
+    ("x-large", 24.0),
+    ("xx-large", 32.0),
+)
+
+
+def _length(value: str) -> bool:
+    """A non-negative length (a number without a unit only as 0, as CSS reads one), `auto`, `none` or `normal`."""
+    if value in {"auto", "none", "normal"}:
+        return True
+    match = _LENGTH.fullmatch(value)
+    return match is not None and (match.group(2) is not None or float(match.group(1)) == 0)
+
+
+def _lengths(value: str, most: int) -> bool:
+    words = value.split()
+    return 1 <= len(words) <= most and all(_length(w) for w in words)
+
+
+def _font_size(value: str, parent: float) -> float:
+    """The size in px a `font-size` gives, or a refusal."""
+    for keyword, size in _SIZE_KEYWORDS:
+        if value == keyword:
+            return size
+    if value == "smaller":
+        return parent / 1.2
+    if value == "larger":
+        return parent * 1.2
+    match = _LENGTH.fullmatch(value)
+    if match is None:
+        raise _Unsupported
+    number = float(match.group(1))
+    match match.group(2):
+        case "px":
+            return number
+        case "pt":
+            return number * 4 / 3
+        case "em":
+            return number * parent
+        case "rem":
+            return number * 16
+        case "%":
+            return number * parent / 100
+        case None if number == 0:
+            return 0.0
         case _:
-            return frozenset()
+            raise _Unsupported
 
 
-_CSS_COMMENT = re.compile(r"/\*.*?(?:\*/|$)", re.DOTALL)
-_CSS_ESCAPE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})[ \t\r\n\f]?|(.))", re.DOTALL)
-_ZERO = re.compile(r"[+-]?(?:0+(?:\.0*)?|\.0+)(?:[a-z]+|%)?")
-"""A CSS length or number that is zero (`0`, `0px`, `0.0em`, `.0pt`, `-0`, `0%`)."""
+_KEYWORDS: tuple[tuple[str, frozenset[str]], ...] = (
+    (
+        "font-weight",
+        frozenset(
+            {"normal", "bold", "bolder", "lighter", "100", "200", "300", "400", "500", "600", "700", "800", "900"}
+        ),
+    ),
+    ("font-style", frozenset({"normal", "italic", "oblique"})),
+    ("font-variant", frozenset({"normal", "small-caps"})),
+    ("text-align", frozenset({"left", "right", "center", "justify", "start", "end"})),
+    ("text-transform", frozenset({"none", "uppercase", "lowercase", "capitalize"})),
+    ("vertical-align", frozenset({"baseline", "top", "middle", "bottom", "sub", "super", "text-top", "text-bottom"})),
+    ("white-space", frozenset({"normal", "nowrap", "pre", "pre-wrap", "pre-line"})),
+    ("border-collapse", frozenset({"collapse", "separate"})),
+    ("table-layout", frozenset({"auto", "fixed"})),
+    ("box-sizing", frozenset({"content-box", "border-box"})),
+    ("word-break", frozenset({"normal", "break-all", "keep-all", "break-word"})),
+    ("word-wrap", frozenset({"normal", "break-word", "anywhere"})),
+    ("overflow-wrap", frozenset({"normal", "break-word", "anywhere"})),
+    ("list-style-type", frozenset({"none", "disc", "circle", "square", "decimal"})),
+    ("list-style-position", frozenset({"inside", "outside"})),
+    ("-webkit-text-size-adjust", frozenset({"none", "auto", "100%"})),
+    ("-ms-text-size-adjust", frozenset({"none", "auto", "100%"})),
+    (
+        "display",
+        frozenset({"none", "block", "inline", "inline-block", "table", "table-row", "table-cell", "list-item"})
+        | frozenset({"table-row-group", "table-header-group", "table-footer-group"}),
+    ),
+    ("visibility", frozenset({"visible", "hidden", "collapse"})),
+)
+"""The properties that take one of a few keywords, and the keywords on the list."""
+_BORDER_WORDS = frozenset({"none", "hidden", "solid", "dashed", "dotted", "double", "groove", "ridge", "inset"}) | (
+    frozenset({"outset", "thin", "medium", "thick"})
+)
+_DECORATION_WORDS = frozenset({"none", "underline", "overline", "line-through", "solid", "double", "dotted"})
+_FONT_NAMES = re.compile(r"""(?:[a-z0-9 _-]+|'[^']*'|"[^"]*")(?:,(?:[a-z0-9 _-]+|'[^']*'|"[^"]*"))*""")
+_SHEET_REFUSED = frozenset({"display", "visibility", "opacity", "font-size", "mso-hide"})
+"""Properties a style sheet may not set: which elements a rule reaches is not evaluated, so these could hide."""
 
 
-def _css_unescape(match: re.Match[str]) -> str:
-    hex_digits, char = match.group(1), match.group(2)
-    if hex_digits is None:
-        return char
-    code = int(hex_digits, 16)
-    return chr(code) if 0 < code <= sys.maxunicode and not 0xD800 <= code <= 0xDFFF else "\ufffd"
+def _words(value: str, words: frozenset[str]) -> bool:
+    """Each word a keyword of `words`, a length, or a colour (a refusal otherwise)."""
+    for word in value.split():
+        if word not in words and not _length(word):
+            _colour(word)
+    return True
 
 
-def _zero_font(value: str) -> bool:
-    """Whether a `font` shorthand gives a zero size: one of its words (a size, or a size/line-height) is zero."""
-    return any(_ZERO.fullmatch(word.partition("/")[0]) for word in value.replace("!important", " ").split())
+def _valid(name: str, value: str) -> bool:
+    """Whether a declaration is on the module's list (a bad colour or size refuses here too)."""
+    for keyword, values in _KEYWORDS:
+        if name == keyword:
+            return value in values
+    if name.startswith("mso-"):
+        return name != "mso-hide" or value == "none"
+    if name.startswith(("padding-", "margin-")) and name.count("-") == 1:
+        return _lengths(value, 1)
+    if name == "border" or (name.startswith("border-") and name not in {"border-radius", "border-spacing"}):
+        return _words(value, _BORDER_WORDS)
+    match name:
+        case "font-family":
+            return _FONT_NAMES.fullmatch(value) is not None
+        case "color":
+            _colour(value)
+            return True
+        case "background-color" | "background":
+            if value != "transparent":
+                _colour(value)
+            return True
+        case "font-size":
+            return _font_size(value, 16.0) >= 0
+        case "opacity":
+            return re.fullmatch(_NUMBER, value) is not None and float(value) in {0.0, 1.0}
+        case "line-height":
+            return re.fullmatch(_NUMBER, value) is not None or _length(value)
+        case "letter-spacing" | "word-spacing" | "text-indent":
+            return _lengths(value, 1)
+        case "border-spacing":
+            return _lengths(value, 2)
+        case "padding" | "margin" | "border-radius":
+            return _lengths(value, 4)
+        case "width" | "min-width" | "max-width" | "height" | "min-height" | "max-height":
+            return _lengths(value, 1)
+        case "text-decoration" | "text-decoration-line":
+            return _words(value, _DECORATION_WORDS)
+        case _:
+            return False
 
 
-def _hides(style: str) -> bool:
-    """Whether an inline style hides its element (the module's list)."""
-    style = _CSS_ESCAPE.sub(_css_unescape, _CSS_COMMENT.sub("", style)).lower()
-    for declaration in style.split(";"):
-        name, colon, written = declaration.partition(":")
-        if not colon:
+_UNSAFE = re.compile(r"url\(|calc\(|var\(|expression\(|attr\(|env\(|\\|[{}<>]")
+_QUOTED = re.compile(r"""'[^']*'|"[^"]*\"""")
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_IMPORTANT = re.compile(r"\s*!\s*important\s*$")
+_PROPERTY = re.compile(r"-?[a-z][a-z0-9-]*")
+
+
+def _declarations(css: str) -> list[tuple[str, str, bool]]:
+    """`name: value` declarations (lower-cased, spaces collapsed), each with whether it is `!important`; whatever does
+    not parse as one refuses (a quote around a `;` or `:`, a lone quote, a backslash, a brace, an open comment)."""
+    css = _CSS_COMMENT.sub(" ", css)
+    if "/*" in css or _UNSAFE.search(css):
+        raise _Unsupported
+    quoted = _QUOTED.findall(css)
+    if any(";" in q or ":" in q for q in quoted) or re.search("['\"]", _QUOTED.sub("", css)):
+        raise _Unsupported
+    out: list[tuple[str, str, bool]] = []
+    for part in css.split(";"):
+        if not part.strip():
             continue
-        name = "".join(name.split())
-        value = "".join(written.split()).removesuffix("!important")
-        match name:
-            case "display":
-                if value == "none":
-                    return True
-            case "visibility":
-                if value in {"hidden", "collapse"}:
-                    return True
-            case "content-visibility":
-                if value == "hidden":
-                    return True
-            case "font-size" | "max-height" | "opacity":
-                if _ZERO.fullmatch(value):
-                    return True
-            case "font":
-                if _zero_font(written):
-                    return True
-            case "mso-hide":
-                if value == "all":
-                    return True
-            case _:
-                pass
-    return False
+        name, colon, value = part.partition(":")
+        name = name.strip().lower()
+        if not colon or not _PROPERTY.fullmatch(name):
+            raise _Unsupported
+        important = _IMPORTANT.search(value) is not None
+        value = " ".join(_IMPORTANT.sub("", value).lower().split())
+        if not value:
+            raise _Unsupported
+        out.append((name, value, important))
+    return out
 
 
-def _hidden(attrs: list[tuple[str, str | None]]) -> bool:
-    """Whether an element's attributes hide it: `hidden`, or an inline style that hides."""
-    return any(name == "hidden" or (name == "style" and value is not None and _hides(value)) for name, value in attrs)
+def _cascade(declarations: list[tuple[str, str, bool]]) -> dict[str, str]:
+    """Each property's value by the cascade within one declaration list: the last wins, `!important` first."""
+    won: dict[str, tuple[bool, str]] = {}
+    for name, value, important in declarations:
+        if name not in won or important or not won[name][0]:
+            won[name] = (important, value)
+    return {name: value for name, (_, value) in won.items()}
 
 
-def _closed(tag: str, attrs: list[tuple[str, str | None]]) -> bool:
-    """A `<dialog>` or `<details>` without `open` (a closed details still shows its first summary)."""
-    return tag in {"dialog", "details"} and all(name != "open" for name, _ in attrs)
+_RULE = re.compile(r"\s*([^{}@;]+)\{([^{}]*)\}")
+_MEDIA = re.compile(r"\s*@media\b[^{}@;]*\{")
+_CLOSE = re.compile(r"\s*\}")
+_END = re.compile(r"\s*\Z")
 
 
-@dataclass(slots=True)
+def _style_sheet(css: str) -> tuple[set[Rgb], set[Rgb]]:
+    """A `<style>`'s possible text colours and backgrounds; a rule outside the module's list refuses."""
+    css = _CSS_COMMENT.sub(" ", css).replace("<!--", " ").replace("-->", " ")  # the old hiding from old browsers
+    colours: set[Rgb] = set()
+    backgrounds: set[Rgb] = set()
+    at, in_media = 0, False
+    while not _END.match(css, at):
+        if media := _MEDIA.match(css, at):
+            if in_media:
+                raise _Unsupported
+            in_media, at = True, media.end()
+        elif in_media and (close := _CLOSE.match(css, at)):
+            in_media, at = False, close.end()
+        elif rule := _RULE.match(css, at):
+            for name, value in _cascade(_declarations(rule.group(2))).items():
+                if name in _SHEET_REFUSED or not _valid(name, value):
+                    raise _Unsupported
+                if name == "color":
+                    colours.add(_colour(value))
+                elif name in {"background-color", "background"} and value != "transparent":
+                    backgrounds.add(_colour(value))
+            at = rule.end()
+        else:
+            raise _Unsupported
+    if in_media:
+        raise _Unsupported
+    return colours, backgrounds
+
+
+_FONT_SIZES = (10.0, 13.0, 16.0, 18.0, 24.0, 32.0, 48.0)
+"""The px of `<font size>` 1 to 7."""
+_HEADING_SIZES = (2.0, 1.5, 1.17, 1.0, 0.83, 0.67)
+"""The em of `<h1>` to `<h6>`."""
+
+
+def _font_attribute(value: str) -> float:
+    """A `<font size>` in px (1 to 7, or 3 plus or minus n), or a refusal."""
+    match = re.fullmatch(r"\s*([+-]?)(\d)\s*", value)
+    if match is None:
+        raise _Unsupported
+    sign, digit = match.group(1), int(match.group(2))
+    size = 3 + digit if sign == "+" else 3 - digit if sign == "-" else digit
+    return _FONT_SIZES[min(7, max(1, size)) - 1]
+
+
+@dataclass(frozen=True, slots=True)
 class _Open:
-    """One open element: whether its content is dropped, whether it hides itself, whether the content around it is
-    dropped (`outer`, which a closed `<details>` gives its first `<summary>`), and the stack heights of the nearest
-    special element and scope closers at or below it, so an end tag is checked in constant time."""
+    """One open element: what it gives the text inside it, and the stack heights of the nearest formatting, special,
+    cell-scope, list-scope and table element at or below it (-1 for none)."""
 
     tag: str
-    drops: bool
-    hides: bool
-    outer: bool
-    summary_due: bool
+    dropped: bool
+    visible: bool
+    colours: tuple[Rgb, ...]
+    background: Rgb
+    size: float
+    formatting: int
     special: int
-    scope: int
-    list_scope: int
-    button_scope: int
-    table_scope: int
-    hider: int
-    """The stack height of the nearest element at or below it that hides itself (-1 when none)."""
-
-
-_ESCAPES = re.compile(r"<!--|-->|<script[\t\n\f\r />]|</script[\t\n\f\r />]")
-
-
-def _double_escaped(script: str) -> bool:
-    """Whether HTML's tokenizer is in a script's double-escaped state at its end, so that its end tag is script text:
-    `<!--` escapes, `<script` inside that double-escapes, `</script` steps back, `-->` ends both."""
-    escaped = double = False
-    text = script.lower()
-    for match in _ESCAPES.finditer(text):
-        mark = match.group()
-        if mark == "<!--":
-            if not escaped:
-                at = match.end()
-                while at < len(text) and text[at] == "-":
-                    at += 1
-                escaped = not text.startswith(">", at)  # `<!-->` and `<!--->` end at once
-        elif mark == "-->":
-            escaped = double = False
-        elif mark.startswith("</"):
-            double = False
-        elif escaped:
-            double = True
-    return double
+    cell: int
+    list: int
+    table: int
 
 
 class _Walk(HTMLParser):
-    """The flat walk: the stack of open elements, the stack heights of each open element name, and whether the rest of
-    the document is dropped."""
+    """The flat walk (the module's rules): the stack of open elements, the stack heights of each open element name,
+    the style sheets' colours, every shown text's colours and background, the text."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        # In HTML `<![CDATA[` is a bogus comment (the parsing spec); 3.13.16's parser reads this flag.
-        self._support_cdata = False
+        self._support_cdata = False  # in HTML `<![CDATA[` is a bogus comment (3.13.16's parser reads this flag)
         self.out: list[str] = []
-        self.stack: list[_Open] = []
+        self.stack: list[_Open] = [_Open("#document", False, True, (_BLACK,), _WHITE, 16.0, -1, -1, -1, -1, -1)]
         self.at: dict[str, list[int]] = {}
-        self.foreign = 0
-        self.foreign_doubt = False
-        self.script: list[str] = []
-        self.rest_dropped = False
+        self.sheet_colours: set[Rgb] = set()
+        self.sheet_backgrounds: set[Rgb] = set()
+        self.seen: set[tuple[tuple[Rgb, ...], Rgb]] = set()
+        self.started: set[str] = set()
+        self.body_content = False
+        self.style: list[str] = []
 
-    def _dropping(self) -> bool:
-        return self.rest_dropped or (bool(self.stack) and self.stack[-1].drops)
+    def _top(self) -> _Open:
+        return self.stack[-1]
 
-    def _top(self) -> str | None:
-        return self.stack[-1].tag if self.stack else None
+    def _height(self, tag: str) -> int:
+        heights = self.at.get(tag)
+        return heights[-1] if heights else -1
 
-    def _line_end(self, tag: str) -> None:
-        if tag in _BLOCK and not self._dropping():
-            self.out.append("\n")
-
-    def _push(self, tag: str, hides: bool, *, summary_due: bool = False) -> None:
-        below = self.stack[-1] if self.stack else None
-        height = len(self.stack)
-        foreign = self.foreign > 0
-        special = tag in (_FOREIGN_SPECIAL if foreign else _SPECIAL)
-        closes = tag in (_FOREIGN_SPECIAL if foreign else _SCOPE)
-        outer = below is not None and below.drops
-        if tag == "summary" and below is not None and below.summary_due:
-            below.summary_due = False
-            outer = below.outer
-
-        def nearest(here: bool, previous: int | None) -> int:
-            return height if here else -1 if previous is None else previous
-
-        self.stack.append(
-            _Open(
-                tag=tag,
-                drops=outer or hides,
-                hides=hides,
-                outer=outer,
-                summary_due=summary_due,
-                special=nearest(special, below and below.special),
-                scope=nearest(closes, below and below.scope),
-                list_scope=nearest(closes or (not foreign and tag in {"ol", "ul"}), below and below.list_scope),
-                button_scope=nearest(closes or (not foreign and tag == "button"), below and below.button_scope),
-                table_scope=nearest(not foreign and tag in _TABLE_SCOPE, below and below.table_scope),
-                hider=nearest(hides, below and below.hider),
-            )
-        )
-        self.at.setdefault(tag, []).append(height)
-        if tag in _FOREIGN:
-            self.foreign += 1
-            self._support_cdata = True  # inside `<svg>` and `<math>`, `<![CDATA[` is a CDATA section
-
-    def _pop(self) -> _Open:
-        """The top element popped."""
-        element = self.stack.pop()
-        heights = self.at[element.tag]
-        heights.pop()
-        if not heights:
-            del self.at[element.tag]
-        if element.tag in _FOREIGN:
-            self.foreign -= 1
-            if self.foreign_doubt:
-                self.rest_dropped = True
-            if not self.foreign:
-                self.foreign_doubt = False
-                self._support_cdata = False
-        if element.tag == "script":
-            if _double_escaped("".join(self.script)):
-                self.rest_dropped = True
-            self.script.clear()
-        return element
+    def _push(self, element: _Open) -> None:
+        self.at.setdefault(element.tag, []).append(len(self.stack))
+        self.stack.append(element)
 
     def _pop_to(self, height: int) -> None:
-        """The elements from the top down to `height` popped, each visible block leaving its line end."""
-        while len(self.stack) > height:
-            element = self._pop()
-            if element.tag in _BLOCK and not element.drops and not self.rest_dropped:
+        """The elements from the top down to `height` ended, each visible block leaving its line end."""
+        while len(self.stack) > max(height, 1):
+            element = self.stack.pop()
+            self.at[element.tag].pop()
+            if element.tag == "style":
+                colours, backgrounds = _style_sheet("".join(self.style))
+                self.sheet_colours |= colours
+                self.sheet_backgrounds |= backgrounds
+                self.style.clear()
+            if element.tag in _BLOCK and not element.dropped:
                 self.out.append("\n")
 
+    def finish(self) -> None:
+        """The elements left open ended (an unclosed style sheet still applies)."""
+        self._pop_to(1)
+
     def _end_top(self) -> None:
-        """An implied end of the element on top."""
         self._pop_to(len(self.stack) - 1)
 
-    def _close_p(self) -> None:
-        """HTML's "close a p element" for a start tag that ends a paragraph: an open `<p>` in button scope ends, with
-        what is open above it, unless an element above it hides itself (the walk never ends a hidden element but by
-        its own end; text is lost, never a decoy kept)."""
-        heights = self.at.get("p")
-        if heights:
-            top = self.stack[-1]
-            if top.button_scope <= heights[-1] and top.hider <= heights[-1]:
-                self._pop_to(heights[-1])
+    def _attributes(self, tag: str, attrs: list[tuple[str, str | None]]) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for name, value in attrs:
+            if name in out or (name not in ATTRIBUTES and not name.startswith(_ATTRIBUTE_PREFIXES)):
+                raise _Unsupported
+            out[name] = value or ""
+        if "dir" in out and out["dir"].strip().lower() != "ltr":
+            raise _Unsupported
+        if any(name in out for name in ("color", "face", "size", "noshade")) and tag not in {"font", "hr"}:
+            raise _Unsupported
+        if "type" in out and tag != "style":
+            raise _Unsupported
+        if tag in _NOT_SHOWN | {"meta"} and ("style" in out or "hidden" in out):
+            raise _Unsupported  # a style could show what a browser never shows (a `<title>`'s raw text)
+        return out
+
+    def _start(self, tag: str) -> None:
+        """HTML's implied ends for a start tag, and the start tags HTML would repair (refused)."""
+        if self._top().tag == "head" and tag not in _IN_HEAD:
+            self._end_top()
+        if tag in {"html", "head", "body"}:
+            if (
+                tag in self.started
+                or self.body_content
+                or (tag == "html" and self.started)
+                or (tag == "head" and "body" in self.started)
+            ):
+                raise _Unsupported  # HTML adds a late one's attributes to the element it already has
+            self.started.add(tag)
+            return
+        if tag not in _IN_HEAD:
+            self.body_content = True
+        top = self._top().tag
+        if top in _TABLE_CONTEXT and tag not in _TABLE_PARTS and tag != "style":
+            raise _Unsupported  # HTML moves it out of the table
+        if tag in _TABLE_PARTS:
+            self._table_part(tag)
+            return
+        if tag == "table" and self._in_scope("p", "cell") >= 0:
+            raise _Unsupported  # in quirks mode a table nests in the paragraph; otherwise it ends it
+        if tag in _CLOSES_P and (height := self._in_scope("p", "cell")) >= 0:
+            if self._top().formatting > height:
+                raise _Unsupported  # HTML would reopen the formatting element after the paragraph
+            self._pop_to(height)
+        if tag == "li" and (height := self._in_scope("li", "list")) >= 0:
+            if height != len(self.stack) - 1:
+                raise _Unsupported
+            self._end_top()
+        if tag in _HEADINGS and self._top().tag in _HEADINGS:
+            self._end_top()
+        if tag == "a" and self._height("a") >= 0:
+            raise _Unsupported
+
+    def _in_scope(self, tag: str, scope: str) -> int:
+        """The topmost open `tag` with no closer of the scope above it, or -1."""
+        height = self._height(tag)
+        closer = self._top().cell if scope == "cell" else self._top().list
+        return height if height >= 0 and closer < height else -1
+
+    def _table_part(self, tag: str) -> None:
+        if tag != "caption" and self._top().tag in {"td", "th"}:
+            self._end_top()
+        if tag in {"tr", "thead", "tbody", "tfoot"} and self._top().tag == "tr":
+            self._end_top()
+        if tag in {"thead", "tbody", "tfoot"} and self._top().tag in {"thead", "tbody", "tfoot"}:
+            self._end_top()
+        parents = _CELL_PARENTS if tag in {"td", "th"} else _ROW_PARENTS if tag == "tr" else frozenset({"table"})
+        if self._top().tag not in parents:
+            raise _Unsupported
+
+    def _element(self, tag: str, attributes: dict[str, str]) -> _Open:
+        """What the element gives the text inside it (the module's CSS rules)."""
+        parent = self._top()
+        height = len(self.stack)
+        style = _cascade(_declarations(attributes.get("style", "")))
+        display = style.get("display")
+        opacity = style.get("opacity", "1")
+        hidden = "hidden" in attributes and (display in {None, "none"} or attributes["hidden"].lower() == "until-found")
+        dropped = (
+            parent.dropped
+            or tag in _NOT_SHOWN
+            or display == "none"
+            or hidden
+            or (re.fullmatch(_NUMBER, opacity) is not None and float(opacity) == 0)
+        )
+        visible, colours, background, size = parent.visible, parent.colours, parent.background, parent.size
+        if not dropped:
+            for name, value in style.items():
+                if not _valid(name, value):
+                    raise _Unsupported
+            if "visibility" in style:
+                visible = style["visibility"] == "visible"
+            if tag in _HEADINGS:
+                size *= _HEADING_SIZES[int(tag[1]) - 1]
+            elif tag in {"small", "sup", "sub"}:
+                size /= 1.2
+            elif tag == "big":
+                size *= 1.2
+            if tag == "font" and "size" in attributes:
+                size = _font_attribute(attributes["size"])
+            if "font-size" in style:
+                size = _font_size(style["font-size"], parent.size)
+            if tag == "a" and "href" in attributes:
+                colours = _LINKS
+            if tag == "font" and "color" in attributes:
+                colours = (_colour(attributes["color"]),)
+            if "color" in style:
+                colours = (_colour(style["color"]),)
+            if "bgcolor" in attributes:
+                background = _colour(attributes["bgcolor"])
+            for name in ("background-color", "background"):
+                if name in style and style[name] != "transparent":
+                    background = _colour(style[name])
+        return _Open(
+            tag,
+            dropped,
+            visible,
+            colours,
+            background,
+            size,
+            height if tag in _FORMATTING else parent.formatting,
+            height if tag in _SPECIAL else parent.special,
+            height if tag in _CELL_SCOPE else parent.cell,
+            height if tag in _LIST_SCOPE else parent.list,
+            height if tag == "table" else parent.table,
+        )
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if self.rest_dropped:
-            return
-        if tag in {"html", "body"} and _hidden(attrs):
-            self.out.clear()  # HTML adds the attributes to the one body: everything is hidden
-            self.rest_dropped = True
-            return
-        if self.foreign and tag in _FOREIGN_DOUBT:
-            self.foreign_doubt = True
-        if self._top() == "head" and tag not in _IN_HEAD:
-            self._end_top()
-        if tag in _TABLE_PARTS - {"table"} | {"col", "colgroup"} and "table" not in self.at:
-            return  # HTML ignores a table's part outside a table, its attributes too
-        if self._top() in _ends(tag):
-            self._end_top()
-        if tag in _CLOSES_P:
-            self._close_p()
+        if tag not in ELEMENTS:
+            raise _Unsupported
+        attributes = self._attributes(tag, attrs)
+        self._start(tag)
+        element = self._element(tag, attributes)
+        if tag in _BLOCK and not element.dropped:
+            self.out.append("\n")
         if tag in _VOID:
-            self._line_end(tag)
-            self._line_end(tag)
+            if tag in _BLOCK and not element.dropped:
+                self.out.append("\n")
             return
-        by_attributes = _hidden(attrs)
-        closed = _closed(tag, attrs)
-        hides = tag in _DROPPED or by_attributes or closed
-        if not (hides or self._dropping()):
-            self._line_end(tag)
-        self._push(tag, hides, summary_due=tag == "details" and closed and not by_attributes)
+        self._push(element)
 
     @override
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)  # `/>` means nothing on an element that is not void (HTML)
 
-    def _ends_here(self, tag: str, height: int) -> bool:
-        """Whether HTML ends the open `tag` at stack height `height` for its end tag (the module's rules)."""
-        top = self.stack[-1]
-        if height == len(self.stack) - 1:
-            return True
-        if tag in _FORMATTING or self.stack[height].special != height:
-            return top.special < height
-        if tag in _TABLE_PARTS:
-            closer = top.table_scope
-        elif tag == "li":
-            closer = top.list_scope
-        elif tag == "p":
-            closer = top.button_scope
-        else:
-            closer = top.scope
-        return closer <= height
-
     @override
     def handle_endtag(self, tag: str) -> None:
-        if self.rest_dropped or tag in {"body", "html"}:
+        if tag not in ELEMENTS or tag == "br":
+            raise _Unsupported  # an unknown element, or `</br>`, which HTML reads as `<br>`
+        if tag in {"body", "html"}:
             return  # HTML reads on into the body after `</body>` and `</html>`
-        if self.foreign and tag in {"p", "br"}:
-            self.foreign_doubt = True  # HTML leaves the foreign element for these
-        heights = self.at.get(tag)
-        if not heights:
-            return  # no such element open: ignored (`</br>` and stray end tags)
-        height = heights[-1]
-        if (tag == "head" and self._top() != "head") or not self._ends_here(tag, height):
-            return
-        if self.stack[-1].hider > height:
-            return  # an element above it hides itself: the walk never ends a hidden element but by its own end
+        if tag in _HEADINGS and max(self._height(h) for h in _HEADINGS) > self._height(tag):
+            raise _Unsupported  # HTML ends any open heading for a heading's end tag
+        height = self._height(tag)
+        if height < 0 and tag in _TABLE_PARTS and self._height("table") >= 0:
+            raise _Unsupported  # HTML may have an implied row or section open that this end tag ends
+        if height < 0:
+            return  # no such element open: HTML ignores the end tag (`</p>` adds an empty paragraph)
+        top = self._top()
+        if tag == "table" or tag in _TABLE_PARTS:
+            ok = top.table <= height
+        elif tag in _FORMATTING:
+            ok = height == len(self.stack) - 1
+        elif tag in _SPECIAL:
+            ok = top.formatting < height and top.cell <= height
+        else:
+            ok = top.formatting < height and top.special < height
+        if not ok:
+            raise _Unsupported  # HTML would end it otherwise, or not at all
         self._pop_to(height)
 
     @override
-    def unknown_decl(self, data: str) -> None:
-        if self.foreign:
-            self.foreign_doubt = True  # a CDATA section, which HTML reads as a comment in an integration point
-
-    @override
     def handle_data(self, data: str) -> None:
-        if self.rest_dropped:
-            return
         top = self._top()
-        if top == "script":
-            self.script.append(data)
-        elif top == "head" and data.strip(" \t\n\r\f"):
+        if top.tag == "style":
+            self.style.append(data)
+            return
+        if not data.strip(" \t\n\r\f"):
+            if not top.dropped:
+                self.out.append(data)
+            return
+        if top.tag == "head":
             self._end_top()  # text cannot be in <head>: it ends it
-        if not self._dropping():
-            self.out.append(" ")
-            self.out.append(data)
-            self.out.append(" ")
+            top = self._top()
+        if top.tag != "title":
+            self.body_content = True
+        if top.tag in _TABLE_CONTEXT:
+            raise _Unsupported  # HTML moves text out of a table
+        if top.dropped or not top.visible or top.size == 0:
+            return
+        if top.size < MIN_SIZE:
+            raise _Unsupported
+        self.seen.add((top.colours, top.background))
+        self.out.append(" ")
+        self.out.append(data)
+        self.out.append(" ")
+
+    def readable(self) -> bool:
+        """Whether every shown text has its contrast against every background it may have."""
+        for colours, background in self.seen:
+            for colour in (*colours, *self.sheet_colours):
+                for ground in (background, *self.sheet_backgrounds):
+                    if contrast(colour, ground) < MIN_CONTRAST:
+                        return False
+        return True
 
 
-def html_to_text(html: str) -> str:
-    """The text an HTML email shows its reader (the module's rules)."""
+def html_to_text(html: str) -> str | None:
+    """The text an HTML email shows its reader, or None when it uses markup outside the module's lists."""
     walk = _Walk()
-    walk.feed(html)
-    walk.close()
+    try:
+        walk.feed(html)
+        walk.close()
+        walk.finish()
+    except _Unsupported:
+        return None
+    if not walk.readable():
+        return None
     return plain_text("".join(walk.out))
 
 
 DIRECTION_CONTROLS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
-"""Unicode's `Bidi_Control` characters: marks, embeddings, overrides and isolates (a test holds the list to Python's
-Unicode data). Kept by `plain_text`: they can make `12.50` read as `05.21`, so the reader refuses an email holding
-one (`direction_controls`) rather than remove them silently."""
+"""Unicode's `Bidi_Control` characters (a test holds the list to Python's Unicode data): kept by `plain_text` for the
+reader's rule on them (A-email-import B.6)."""
 
 _INVISIBLE_RANGES = (
     "\x00-\x09\x0b-\x1f\x7f-\x9f"

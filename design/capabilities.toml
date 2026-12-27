@@ -1546,7 +1546,7 @@ legacy_entry = "`components/import/EmailImportPanel.vue`; `composables/useEmailI
 demo = "no"
 backlog = ["L11.M-4", "L11.M-3", "L4-11", "L3-10", "L8.M-10"]
 adrs = []
-code = ["backend/src/app/importing/email/core/mime.py", "backend/src/app/importing/email/core/html_text.py", "backend/src/app/importing/email/core/keys.py"]
+code = ["backend/src/app/importing/email/core/mime.py", "backend/src/app/importing/email/core/html_text.py", "backend/src/app/importing/email/core/charsets.py", "backend/src/app/importing/email/core/keys.py"]
 tests = ["backend/tests/importing/email/test_mime.py", "backend/tests/importing/email/test_html_text.py", "backend/tests/importing/email/test_email_element.py", "backend/tests/importing/email/test_email_hostile.py", "backend/tests/importing/email/test_runtime.py", "backend/tests/importing/email/test_v03_email_characterisation.py"]
 
 [[capability]]

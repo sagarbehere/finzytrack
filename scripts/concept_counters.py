@@ -319,10 +319,25 @@ REVIEWED: dict[Site, str] = {
     ),
     Site(
         "app.importing.email.core.html_text",
-        "_hides",
+        "_declarations",
         "account-grammar",
         "an account name taken apart by hand (.partition)",
     ): "splits an inline CSS declaration (`display: none`) at its colon (S1512), not an account name",
+    Site(
+        "app.importing.email.core.html_text",
+        "_luminance.channel",
+        "balance-check",
+        "a value compared with a fixed tolerance",
+    ): "WCAG's relative luminance of one colour channel (S1512 fix round 2: an email text's contrast), no balance",
+    Site("app.importing.email.core.html_text", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_NUMBER` and `_LENGTH` read a CSS length or number in an email's style (S1512 fix round 2), no amount"
+    ),
+    Site("app.importing.email.core.html_text", "_valid", "number-parsing", "a regex on written numbers"): (
+        "checks a CSS `opacity` or `line-height` value in an email's style (S1512 fix round 2), no amount"
+    ),
+    Site("app.importing.email.core.html_text", "_Walk._element", "number-parsing", "a regex on written numbers"): (
+        "reads a CSS `opacity` value in an email's inline style (S1512 fix round 2), no amount"
+    ),
     Site(
         "app.importing.email.core.keys",
         "_split",

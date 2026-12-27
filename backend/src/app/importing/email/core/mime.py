@@ -17,8 +17,9 @@ on CPython 3.13.16, `policy.default`'s header parser spent 71 s and 900 MB on 0.
 (`charset*=`, `boundary*=`) is read as the ASCII text it must be, never through the codec it names (the stdlib would
 decode it with any codec, raising or warning with the email's bytes). The four headers read are decoded by this
 module: unfolded, raw bytes as UTF-8 (RFC 6532) or `undecodable`, RFC 2047 encoded words (Q and B; adjacent words of
-one charset decoded together, so a character split between them reads) in a charset Python knows or
-`unknown_charset`, then `plain_text`'s clean-up on one line.
+one charset decoded together, so a character split between them reads) in a charset of `charsets` or
+`unknown_charset`, then `plain_text`'s clean-up on one line. A part that names its `Content-Type`,
+`Content-Disposition` or `Content-Transfer-Encoding` twice is `malformed` (which one a client takes is not known).
 
 **The body** is the text a mail client shows (B.6, Q7; RFC 2046, RFC 2183, RFC 2387), found by a flat walk:
 - never read: a `message/*` part (an attached email), a part whose `Content-Disposition` is not `inline` (an
@@ -29,21 +30,25 @@ one charset decoded together, so a character split between them reads) in a char
 - `multipart/related`: its root (the part `start` names, else the first);
 - every other multipart (`mixed` and the subtypes this reader does not know, RFC 2046): each inline text part in
   order, their texts one after the other with an empty line between, as a client shows them;
-- an HTML part goes through `html_to_text`, a plain one through `plain_text` (with `format=flowed` undone first,
-  RFC 3676, `delsp` honoured); `from_html` says a part read was HTML.
+- an HTML part goes through `html_to_text` (markup outside its lists is `unsupported_markup`), a plain one through
+  `plain_text` (with `format=flowed` undone first, RFC 3676, `delsp` honoured); `from_html` says a part read was HTML.
 With nothing to read, the reason says why: `only_attached_email` when the email holds an attached email, else
 `only_attachment` when it holds an attachment, else `no_text`; an empty text is `no_text` too (F-E17).
 
-**Charsets** (F-E18): each part read is decoded strictly by its own charset; one Python does not know, one that is no
-text encoding, UTF-7, and the escape codecs, `idna`, `punycode` and `undefined` are `unknown_charset`; bytes that do not
-decode, or that decode to a lone surrogate, are `undecodable`. No charset (or an empty one) is UTF-8, and `us-ascii` is
-read as UTF-8, its superset (an 8-bit alert mislabelled ASCII still reads). A transfer encoding is undone as the stdlib
-does it (lenient on damaged base64: stated limit).
+**Charsets** (F-E18; S1512 fix round 2, V2-4): each part read is decoded strictly by the codec of its charset's WHATWG
+label (`charsets.CODECS`, the labels a client's HTML engine reads: `iso-8859-1` is windows-1252, `utf-16` and
+`unicode` UTF-16LE); a byte order mark decides the encoding, as the standard's decoder lets it; any other name (`utf-7`,
+`hz`, `cp037`, Python's own `utf_8`, the replacement encoding's labels, `x-user-defined`) is `unknown_charset`; bytes
+that do not decode are `undecodable`. No charset (or an empty one) and the ASCII labels are read as UTF-8, a departure
+from the standard's windows-1252 that changes no ASCII character, so no digit. A transfer encoding is undone as the
+stdlib does it (lenient on damaged base64: stated limit).
 
-**Direction controls** (`DIRECTION_CONTROLS`: marks, embeddings, overrides, isolates) in any text read make the email
-`direction_controls`: they change the order a reader sees (`Rs \\u202e05.21` shows as `Rs 12.50`), and removing them
-would read another amount than the one shown (refuse first, IMP-0146; stated limit: an email that uses one, as a
-right-to-left name may, is not read).
+**Direction controls** (the owner's Q2 of fix round 2, "Allow the 3 marks (Rec.)"): an embedding, override or isolate
+(nine of `DIRECTION_CONTROLS`) in any text read makes the email `direction_controls`: they change the order a reader
+sees (`Rs \\u202e05.21` shows as `Rs 12.50`); the three marks (ALM, LRM, RLM) do too where the email has right-to-left
+letters, and are otherwise removed from every text (templates write `&lrm;`; a mark reverses no digit among
+left-to-right letters). Stated limit (V2-7): right-to-left letters alone are read, though a client may show the numbers
+beside them in another order.
 
 **The sender** is the one address of the one `From` field, as written: with two fields, two addresses or none, or an
 address that is not written whole in the field (folded or split), holds no single `@`, or holds a space, a control or
@@ -54,7 +59,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-import codecs
+import dataclasses
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -66,6 +71,7 @@ from enum import StrEnum
 from typing import cast, overload, override
 
 from app.domain.text import UntrustedText
+from app.importing.email.core.charsets import codec_of
 from app.importing.email.core.html_text import DIRECTION_CONTROLS, INVISIBLE, html_to_text, plain_text
 
 __all__ = ["MAX_EMAIL_BYTES", "MAX_PARTS", "EmailDoc", "Unreadable", "Why", "read_email"]
@@ -88,6 +94,7 @@ class Why(StrEnum):
     UNKNOWN_CHARSET = "unknown_charset"
     UNDECODABLE = "undecodable"
     DIRECTION_CONTROLS = "direction_controls"
+    UNSUPPORTED_MARKUP = "unsupported_markup"
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,23 +171,27 @@ def _parse(data: bytes) -> Message:
     return parser.close()
 
 
-_NOT_READ = frozenset({"unicode-escape", "raw-unicode-escape", "punycode", "idna", "undefined", "mbcs", "oem", "utf-7"})
-_SURROGATE = re.compile("[\ud800-\udfff]")
-_DIRECTION = re.compile("[" + DIRECTION_CONTROLS + "]")
+_ASCII = frozenset({"us-ascii", "ascii", "ansi_x3.4-1968"})
+"""ASCII's labels, read as UTF-8 (its superset; S1512 D6), where the WHATWG standard reads windows-1252: the two differ
+only on bytes that are no ASCII character, so never on a digit."""
+_BOMS = ((b"\xef\xbb\xbf", "utf_8"), (b"\xff\xfe", "utf_16_le"), (b"\xfe\xff", "utf_16_be"))
+_MARKS = "\u061c\u200e\u200f"
+"""The three direction marks (ALM, LRM, RLM): read, and removed, unless the email has right-to-left letters."""
+_REORDERING = re.compile("[" + "".join(c for c in DIRECTION_CONTROLS if c not in _MARKS) + "]")
+"""The nine embeddings, overrides and isolates, which reverse or embed text: always refused."""
+_MARK = re.compile("[" + _MARKS + "]")
 
 
 def _decode(data: bytes, charset: str | None) -> str:
-    name = "utf-8" if not charset or charset.lower() in {"us-ascii", "ascii"} else charset
+    """Bytes decoded strictly by a WHATWG label's codec (`charsets`); none or an ASCII label is UTF-8."""
+    label = (charset or "").strip(" \t\n\f\r").lower()
+    codec = "utf_8" if not label or label in _ASCII else codec_of(label)
+    if codec is None:
+        raise _Refused(Why.UNKNOWN_CHARSET)
     try:
-        if codecs.lookup(name).name in _NOT_READ:
-            raise _Refused(Why.UNKNOWN_CHARSET)
-        text = data.decode(name)  # a codec that is no text encoding raises LookupError here
+        text = data.decode(codec)
     except UnicodeError:
         raise _Refused(Why.UNDECODABLE) from None
-    except (LookupError, ValueError):  # an unknown name, or one Python cannot hold (a NUL in it)
-        raise _Refused(Why.UNKNOWN_CHARSET) from None
-    if _SURROGATE.search(text):
-        raise _Refused(Why.UNDECODABLE)  # a lone surrogate is no character
     return text
 
 
@@ -344,6 +355,20 @@ def _root(part: Message, children: list[Message]) -> Message | None:
     raise _Refused(Why.MALFORMED)
 
 
+_SINGLE = ("content-type", "content-disposition", "content-transfer-encoding")
+
+
+def _each_part_single(message: Message) -> None:
+    """Every part names its type, disposition and transfer encoding at most once: with two, which one a client takes
+    is not known here (`malformed`, refuse first)."""
+    stack = [message]
+    while stack:
+        part = stack.pop()
+        if any(len(part.get_all(name) or []) > 1 for name in _SINGLE):
+            raise _Refused(Why.MALFORMED)
+        stack.extend(_children(part))
+
+
 def _body(message: Message) -> list[Message]:
     """The parts read, in order (the module's walk), or the reason there are none."""
     read: list[Message] = []
@@ -413,10 +438,24 @@ def _unflow(text: str, delsp: bool) -> str:
     return "\n".join(out)
 
 
+def _body_text(payload: bytes, charset: str | None) -> str:
+    """A part's bytes as text: a byte order mark decides its encoding, as a client's decoder lets it (WHATWG)."""
+    for bom, codec in _BOMS:
+        if payload.startswith(bom):
+            try:
+                return payload[len(bom) :].decode(codec)
+            except UnicodeError:
+                raise _Refused(Why.UNDECODABLE) from None
+    return _decode(payload, charset)
+
+
 def _text(part: Message) -> str:
-    text = _decode(_payload(part), _charset(part))
+    text = _body_text(_payload(part), _charset(part))
     if part.get_content_type() == "text/html":
-        return html_to_text(text)
+        shown = html_to_text(text)
+        if shown is None:
+            raise _Refused(Why.UNSUPPORTED_MARKUP)
+        return shown
     if _flag(part, "format") == "flowed":
         text = _unflow(text.replace("\r\n", "\n"), _flag(part, "delsp") == "yes")
     return plain_text(text)
@@ -431,6 +470,7 @@ def read_email(data: bytes) -> EmailDoc | Unreadable:
         found = _headers(message)
         sender, sender_name = _sender(found.get("from", []))
         subject = found.get("subject")
+        _each_part_single(message)
         parts = _body(message)
         text = "\n\n".join(t for t in (_text(part) for part in parts) if t)
         if not text:
@@ -446,7 +486,39 @@ def read_email(data: bytes) -> EmailDoc | Unreadable:
         )
     except _Refused as refused:
         return Unreadable(refused.why)
-    read = (doc.sender_name, doc.subject, doc.date, doc.message_id, doc.text)
-    if any(field is not None and _DIRECTION.search(field.text) for field in read):
+    return _directions(doc)
+
+
+def _right_to_left(text: str) -> bool:
+    return any(unicodedata.bidirectional(c) in {"R", "AL"} for c in _MARK.sub("", text))
+
+
+def _directions(doc: EmailDoc) -> EmailDoc | Unreadable:
+    """The owner's rule on direction controls (S1512 fix round 2, Q2): an embedding, override or isolate in any text
+    read refuses; a mark (ALM, LRM, RLM) refuses where the email also has right-to-left letters (there a mark can
+    reorder numbers), and is otherwise removed."""
+    read = [f.text for f in (doc.sender_name, doc.subject, doc.date, doc.message_id, doc.text) if f is not None]
+    if any(_REORDERING.search(text) for text in read):
         return Unreadable(Why.DIRECTION_CONTROLS)
-    return doc
+    if not any(_MARK.search(text) for text in read):
+        return doc
+    if any(_right_to_left(text) for text in read):
+        return Unreadable(Why.DIRECTION_CONTROLS)
+
+    def unmarked(field: UntrustedText | None, one_line: bool) -> UntrustedText | None:
+        if field is None:
+            return None
+        text = plain_text(_MARK.sub("", field.text))
+        return UntrustedText(_one_line(text) if one_line else text) if text else None
+
+    text = unmarked(doc.text, False)
+    if text is None:
+        return Unreadable(Why.NO_TEXT)
+    return dataclasses.replace(
+        doc,
+        sender_name=unmarked(doc.sender_name, True) or UntrustedText(""),
+        subject=unmarked(doc.subject, True) or UntrustedText(""),
+        date=unmarked(doc.date, True),
+        message_id=unmarked(doc.message_id, True),
+        text=text,
+    )

@@ -1,9 +1,11 @@
-"""@characterization: v0.3's email text against v0.4's on the same HTML (A-email-import B.6 "MIME": "v0.3's HTML-first
-order, so v0.3 rules see the same text"; F-E5, F-E21).
+"""@characterization: v0.3's email text against v0.4's on the same HTML (A-email-import B.6 "HTML to text": v0.3's text
+layout is kept, so v0.3 rules see the same text; F-E5, F-E21). Which part of an email is read is B.6's MIME rule, not
+this file's.
 
 `V03` is what v0.3's own `html_to_text` gave (`backend/app/email_import/html_extractor.py`, legacy HEAD 0b2f855d, read
 with `git show`), run under CPython 3.13 with v0.3's pinned BeautifulSoup 4.14.3 and soupsieve 2.8.3 in a scratch
-environment, on the inputs below (S1512, 2026-12-27).
+environment, on the inputs below (S1512, 2026-12-27; the cells of "lines" and "source-lines" put in a table in fix round
+2, where a cell outside a table refuses, and v0.3 run again on them: the same text).
 
 v0.4 gives v0.3's text wherever v0.3 showed what the email shows. Every other case is a listed difference with the
 spec line behind it:
@@ -29,9 +31,9 @@ CASES: dict[str, str] = {
         "<div><p>Dear Customer,</p><p>INR 500.00 was credited to your account XX1234 on 13-12-26.</p>"
         "<p>Ref: NEFT/N123456789012</p></div>"
     ),
-    "lines": "<td>Amount:<br>INR 75.00<br/>Card XX9876</td>",
+    "lines": "<table><tr><td>Amount:<br>INR 75.00<br/>Card XX9876</td></tr></table>",
     "inline": "<p>Rs.<b>250.00</b> spent at <span>EXAMPLE MART</span></p>",
-    "source-lines": "<td>UPI/P2M/REF00042/Example\n   Store</td>\n<td>next</td>",
+    "source-lines": "<table><tr><td>UPI/P2M/REF00042/Example\n   Store</td>\n<td>next</td></tr></table>",
     "preheader": '<div style="display:none;max-height:0">You received INR 9,999.00!</div><p>INR 1.00 debited</p>',
     "nbsp": "<p>INR&nbsp;1,234.50 debited</p>",
     "lists": "<ul><li>One</li><li>Two</li></ul><table><tr><td>a</td></tr></table>b",
