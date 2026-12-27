@@ -48,5 +48,16 @@ Probes and logs in the session scratchpad (`s1043/`), never committed; each proc
 - Self-mutation (tooling, optional; `scripts/mutants.py`, plan in the session scratchpad; the command checks that `app` and `tests.cpu_time` import from the copy): 7 tried, 3 killed (`bound-8-to-12` by the pin test, `cost-wall-clock` by the waiting-child tests, `window-ignores-ticks` by the coarse-clock test), 4 survived. `harness-wall-clock`, `parse-wall-clock`, `splitter-wall-clock` (one call site's clock put back to `perf_counter`): equivalent on a quiet machine, where wall and CPU time agree; a test that kills them must load the machine or pause the process inside the measured call, which `tests/test_cpu_time.py` does for `cost` itself; at the call sites the clock is one named line each, and the load runs above are its evidence. `one-caught-enough` (the must-not-pass needing one run caught): equivalent at the measured rate (no miss in 20 runs); it loosens only the odds the owner accepted.
 - Population: the backend tests that time (Diagnosis, inventory): 19 files, 3 compare the costs of two sizes (all moved), 16 time deadlines or waits (left as they are).
 
+## Verifier
+- Round 1, head 53e05c62: **PASS WITH FINDINGS** (Light, tooling; 2 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | `cost` returning `spent / (calls + 1)` survived `tests/test_cpu_time.py`. Fixed with the verifier's test, `test_a_calls_cost_is_the_window_spent_divided_by_the_calls` (a clock with no step, a 30 ms call: the cost is exact); it fails on the verifier's off-by-one tree. |
+| F2 | Low | e | The suite's cost was not stated. Stated here and on BL-0521: the timing tests, quiet, `-n auto`, went from 35.4 s to 59.0 s wall (57.6 s to 96.3 s summed), and the must-not-pass takes about 138 s under load; the price of S1037's 0.2 s window. |
+
+## Landing
+- The fix changed tests and docs only, so no further review round (PROCESS.md §3 item 7). BL-0521 done.
+
 ## Retro
-- Build 150 min (most of it waiting for heavy slots on a busy machine), fix 0 min, 0 verifier rounds so far, findings 0H/0M/0L. Cheaper gate: S1037's verifier had already named the two in-process ratio tests; judging every timing test of a package at 3x oversubscription when its twin is fixed would have caught both in the same slice. Process checks: none fired.
+- Build 150 min (most of it waiting for heavy slots on a busy machine), fix 10 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: S1037's verifier had already named the two in-process ratio tests; judging every timing test of a package at 3x oversubscription when its twin is fixed would have caught both in the same slice. Process checks: none fired.

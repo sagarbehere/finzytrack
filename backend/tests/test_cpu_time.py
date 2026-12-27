@@ -66,3 +66,23 @@ def test_a_coarse_cpu_clock_still_gives_a_calls_cost_within_5_percent() -> None:
 
 def test_a_fine_clocks_window_is_a_fifth_of_a_second() -> None:
     assert cpu_time.window(1e-6) == 0.2
+
+
+class _FineClock:
+    """A CPU clock with no step: a reading costs nothing and shows the time spent exactly (S1043 verifier, F1)."""
+
+    def __init__(self, work: float) -> None:
+        self.spent, self.work = 0.0, work
+
+    def __call__(self) -> float:
+        return self.spent
+
+    def call(self) -> None:
+        self.spent += self.work
+
+
+def test_a_calls_cost_is_the_window_spent_divided_by_the_calls() -> None:
+    """Exactly the clock's spend divided by the calls: a 30 ms call fits about 7 times in a 0.2 s window, where an
+    off-by-one in the count is 12%."""
+    clock = _FineClock(0.03)
+    assert abs(cpu_time.cost(clock.call, 0.2, clock) - 0.03) < 1e-9
