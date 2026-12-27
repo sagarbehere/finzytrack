@@ -620,7 +620,8 @@ class RunLinks(unittest.TestCase):
                      f"github.com/acme/bankapp/actions/runs/{self.RUN}", f"{url}/", f"{url}/job/{self.JOB}/",
                      f"{url}/artifacts/{self.JOB}", f"{url}/job/{self.JOB}#step:4:12",
                      f"gh run view {self.RUN}", f"`gh run view --log-failed {self.RUN}`", f"gh run view -v {self.RUN}",
-                     f"gh run view --job {self.JOB} on the bank job", f"gh run view {j('1234', '5678', '9012')}",
+                     f"gh run view --log-failed --exit-status -w {self.RUN} on the bank job",
+                     f"gh run view {j('1234', '5678', '9012')}",
                      f"{url[:-len(self.RUN)]}{j('1234', '5678', '9012')}/job/1"):
             with self.subTest(text):
                 self.assertEqual(rules(text), [])
@@ -650,7 +651,10 @@ class RunLinks(unittest.TestCase):
                      f"https://github.com/acme/repo/actions/runs/{self.RUN}/logs/{self.ACCOUNT}",
                      f"https://github.com/acme/repo/actions/runs/{self.RUN}/attempts/2/x/{self.ACCOUNT}",
                      f"gh run list {self.ACCOUNT}", f"gh run viewer {self.ACCOUNT}", f"gh run view x {self.ACCOUNT}",
-                     f"gh run view --repo acme/repo {self.ACCOUNT}", f"agh run view {self.ACCOUNT}"):
+                     f"gh run view --repo acme/repo {self.ACCOUNT}", f"agh run view {self.ACCOUNT}",
+                     f"gh run view --job {self.ACCOUNT}", f"gh run view --logs {self.ACCOUNT}",
+                     f"gh run view -vw {self.ACCOUNT}", f"gh run view {self.ACCOUNT}-{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.ACCOUNT}-{self.ACCOUNT}"):
             with self.subTest(text):
                 # each account number found, and nothing else (the run ID of a real link stays excused)
                 found = [f.sample for f in ps.scan_text("x.md", text, []) if f.rule == "account-number"]
@@ -711,6 +715,43 @@ class OnlyRealRunLinkShapes(unittest.TestCase):
                      "gh run view " + j("98765432", "1012345678")):
             with self.subTest(text):
                 self.assertEqual(rule_set(text), ["account-number"])
+
+
+
+# The S1044 verifier's round-2 tests (R2-1 to R2-3), as written.
+U_V = "https://github.com/acme/repo/actions/runs/"
+
+
+class SplitCardInRunIds(unittest.TestCase):
+    """R2-1: a Luhn-valid card whose first 11-12 digits sit in an excused ID slot (the rest after a space, a dash or in
+    the job slot) is refused."""
+
+    def test_split_card_is_refused(self) -> None:
+        for text in (f"{U_V}{CARD_V[:12]} {CARD_V[12:]}", f"{U_V}{CARD_V[:11]} {CARD_V[11:]}",
+                     f"{U_V}{CARD_V[:12]}/job/{CARD_V[12:]}", f"gh run view {CARD_V[:12]} {CARD_V[12:]}",
+                     f"gh run view {CARD_V[:11]}-{CARD_V[11:]}",
+                     f"{U_V}{CARD_V[:4]}/job/{CARD_V[4:]}"):  # the card's start before the job ID (S1044)
+            with self.subTest(text):
+                self.assertNotEqual(rule_set(text), [])
+
+
+class FlagWordsAreGhFlags(unittest.TestCase):
+    """R2-2: only gh's own value-less flags of `gh run view` may come before the run ID."""
+
+    def test_account_word_as_flag_is_refused(self) -> None:
+        for text in (f"gh run view --acct {ACCOUNT_V}", f"gh run view --account-no {ACCOUNT_V}9"):
+            with self.subTest(text):
+                self.assertEqual(rule_set(text), ["account-number"])
+
+
+class HostShape(unittest.TestCase):
+    """R2-3: a subdomain host, and the case of host and path, are not GitHub's run link."""
+
+    def test_subdomain_is_not_github(self) -> None:
+        self.assertEqual(rule_set(f"https://x.github.com/acme/repo/actions/runs/{ACCOUNT_V}"), ["account-number"])
+
+    def test_case_is_exact(self) -> None:
+        self.assertEqual(rule_set(f"https://GITHUB.COM/acme/repo/ACTIONS/RUNS/{ACCOUNT_V}"), ["account-number"])
 
 
 if __name__ == "__main__":

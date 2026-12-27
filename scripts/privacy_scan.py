@@ -116,12 +116,19 @@ ACCOUNT_NEAR = re.compile(r"(?i)(?<![a-z0-9])(?:a/c|acct|acc|account|ac(?=\s*no\
 # BL-1023 (R-44; owner, 2026-12-18, OQ-6 B (3)): the digits of a GitHub run link are not an account number. Exactly
 # GitHub's own shapes are excused from the account-number rule, each ID of at most 12 digits (GitHub's run and job IDs
 # have 11 today; a longer number is read as before): `github.com/<owner>/<repo>/actions/runs/<id>`, optionally followed
-# by `/job/<id>`, `/attempts/<n>` or `/artifacts/<id>`, and not followed by another digit segment; and the first
-# number after `gh run view` and its flag words. The card rule, the link's query, its owner and repository segments
-# and every other number on the line are read as before (S1044 verifier V1, V2).
+# by `/job/<id>`, `/attempts/<n>` or `/artifacts/<id>`, and not followed by another digit segment; and the run ID
+# right after `gh run view` and gh's own value-less flags for that command (GH_RUN_VIEW_FLAGS). No ID is followed by a
+# word character, `.` or `-`. An ID is not excused when it and the digit group next to it (within SPLIT_DISTANCE
+# characters) together read as a card number (13-19 digits passing the Luhn check), so a card split across an ID and
+# what follows is still found (S1044 verifier round 2). The card rule, the link's query, its owner and repository
+# segments and every other number on the line are read as before (S1044 verifier V1, V2). Stated limit: the number
+# after `gh run view --job` or `--attempt` is read as before.
 RUN_LINK = re.compile(r"(?<![\w.-])github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/actions/runs/(\d{1,12})"
                       r"(?:/(?:job|attempts|artifacts)/(\d{1,12}))?(?![\w.-]|/\d)")
-GH_RUN_VIEW = re.compile(r"(?<![\w-])gh run view(?:[ \t]+-{1,2}[a-z][a-z-]*)*[ \t]+(\d{1,12})(?!\w)")
+GH_RUN_VIEW_FLAGS = ("--exit-status", "--log-failed", "--log", "--verbose", "--web", "-v", "-w")
+GH_RUN_VIEW = re.compile(r"(?<![\w-])gh run view(?:[ \t]+(?:" + "|".join(map(re.escape, GH_RUN_VIEW_FLAGS))
+                         + r")(?![\w-]))*[ \t]+(\d{1,12})(?![\w.-])")
+SPLIT_DISTANCE = 6
 DATE_SHAPED = re.compile(r"\d{4}[ \-]\d{1,2}[ \-]\d{1,2}|\d{1,2}[ \-]\d{1,2}[ \-]\d{4}")
 # S0033 (A05): a statement excerpt in prose: three or more lines within six that each read date, text, amount, with
 # column gaps (two spaces, a tab, `|`, `,` or `;`) between them, in Markdown and text files and in commit and tag
@@ -246,6 +253,18 @@ def load_denylist() -> list[str]:
     return items
 
 
+def split_card(line: str, span: tuple[int, int]) -> bool:
+    """BL-1023 (S1044 verifier round 2): the digits at `span` and the digit group nearest before or after them, within
+    SPLIT_DISTANCE characters, together read as a card number (13-19 digits passing the Luhn check)."""
+    a, b = span
+    after = re.match(rf"\D{{0,{SPLIT_DISTANCE}}}?(\d+)", line[b:])
+    before = re.search(rf"(\d+)\D{{0,{SPLIT_DISTANCE}}}$", line[:a])
+    for joined in ((line[a:b] + after.group(1)) if after else "", (before.group(1) + line[a:b]) if before else ""):
+        if 13 <= len(joined) <= 19 and luhn_ok(joined) and len(set(joined)) > 2:
+            return True
+    return False
+
+
 def _digits(s: str) -> str:
     return re.sub(r"\D", "", s)
 
@@ -278,6 +297,7 @@ def scan_text(path: str, text: str, denylist: list[str]) -> list[Finding]:
         account_spans: list[tuple[int, int]] = []
         run_ids = {m.span(g) for m in RUN_LINK.finditer(line) for g in (1, 2) if m.group(g)}
         run_ids |= {m.span(1) for m in GH_RUN_VIEW.finditer(line)}
+        run_ids = {span for span in run_ids if not split_card(line, span)}
         for m in DIGIT_RUN.finditer(line):
             digits = m.group(0)
             if digits in ALLOWED_NUMBERS or any(a <= m.start() < b for a, b in card_spans) or m.span() in run_ids:

@@ -54,3 +54,20 @@
 - Fix round 1 mutants on the changed lines (`plan_fix1.toml`, `plan_fix1b.toml`): 10 tried, 10 killed after one new test. `link-sub-id-unbounded` (a job or artifact ID of any length) first survived and is killed by `RunLinks.test_an_id_longer_than_12_digits_is_read`; also killed: any segment after the run, a trailing digit segment allowed, no end check, an unbounded run ID or `gh run view` ID, any word before the sub-ID, the whole line excused, and the key without the Python version (V3).
 - A fresh round is due before landing: the fix changes a guard of real-data privacy (PROCESS.md §3.5, BL-1023's row).
 - The privacy scan fired once on this fix round's own commit (the verifier's 18-digit literal in the test file); the literal is now built with `j()`, as the file's other numbers are.
+- Round 2, head cece7eac: PASS WITH FINDINGS, no High. Fixed as tightenings of the guard (a Light row; no fresh round, by the orchestrator's decision after round 2).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | c | A card split across an excused ID and what followed passed. Fixed: no ID followed by `-` or `.`, and no ID excused when it and the digit group within 6 characters read as a card (`privacy_scan.split_card`); the verifier's `SplitCardInRunIds`, plus the card's start before a job ID. |
+| R2-2 | Low | c | Any `--word` counted as a gh flag. Fixed: only `gh run view`'s value-less flags (`GH_RUN_VIEW_FLAGS`: `--exit-status`, `--log-failed`, `--log`, `--verbose`, `--web`, `-v`, `-w`); the number after `--job` or `--attempt` is read as before (stated limit); the verifier's `FlagWordsAreGhFlags`. |
+| R2-3 | Low | c | Host subdomain and case not pinned. Fixed: the verifier's `HostShape`. |
+
+- Fix round 2 mutants on the changed lines (`plan_fix2.toml`, `plan_fix2b.toml`): 11 tried, 11 killed after two new cases (`split-after-only`: the card's start before a job ID; `view-dash-after-id`: an ID followed by `-` and another number).
+
+## Landing
+- Verifier head: cece7eac (round 2, PASS WITH FINDINGS, 3 Low, fixed above). BL-1023 done.
+- Measured (the hand-off's numbers, the privacy part of pre-push): a docs-only push 37.2 s wall and about 250 CPU-s before, 1.85 s and 3.8 CPU-s after; a mid-slice code push 39.9 s and about 276 CPU-s before, 3.1 s and 12.2 CPU-s after; a full push unchanged (the whole-tree pass still runs).
+
+## Retro
+- Build 150 min, fix 60 min, 2 verifier rounds, findings 0H/1M/7L. Cheaper gate: a run-link case table written from GitHub's real URL shapes before the regex would have avoided V1, V2 and R2-1. Process checks: privacy scan 1 catch / 0 false positive (the verifier's 18-digit literal at commit); test_git_isolation 1 catch / 0 false positive (the scanner import outside the timer).
+- Owner: the pre-push whole-tree privacy scan (about 36 s on every core) now runs only on landing pushes or after a scanner or denylist change.
