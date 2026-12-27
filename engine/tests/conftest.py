@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from ledger_engine.fs import pathmodel, this_os
-from tests import temp_guard
+from tests import node_id_guard, temp_guard
 from tests.windows_pending import POSIX_PATH_MODULES
 
 # S0193 (BL-0346): the run's own temp folder, removed at its end; a run that leaves an entry in it fails
@@ -21,6 +21,11 @@ from tests.windows_pending import POSIX_PATH_MODULES
 pytest_configure = temp_guard.pytest_configure
 pytest_sessionfinish = temp_guard.pytest_sessionfinish
 pytest_unconfigure = temp_guard.pytest_unconfigure
+
+# S1511: a test id over 1,000 characters fails the run at collection (Windows caps `PYTEST_CURRENT_TEST`;
+# `tests/node_id_guard.py`).
+pytest_collection_modifyitems = node_id_guard.pytest_collection_modifyitems
+pytest_xdist_node_collection_finished = node_id_guard.pytest_xdist_node_collection_finished
 
 # INV-07 (ADR-0023 Consequences): the suite runs in a time zone west of UTC, set before any test and inherited by
 # every process a test starts (the engine itself among them), so a UTC "today" taken for the local one fails instead

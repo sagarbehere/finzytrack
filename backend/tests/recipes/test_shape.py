@@ -159,7 +159,7 @@ def test_F18_typ_is_suggested_as_type_on_a_parameter() -> None:
         ("emTxt", ["emptyText"], None),  # longer: distance 4
         ("abcd", ["abxy"], None),  # four letters at distance 2: too far (V1-F8: the limit's edge, `<= 4`)
         ("abcde", ["abxye"], "abxye"),  # five letters at distance 2: near
-        ("k" * 100_000, ["key"], None),  # a long key is never compared letter by letter (linear)
+        pytest.param("k" * 100_000, ["key"], None, id="a-key-of-100000-letters"),  # never compared letter by letter
         ("colr", ["color", "colx"], None),  # a tie at the closest distance: no guess
         ("cols", ["color", "col"], "col"),  # the single closest wins
     ],

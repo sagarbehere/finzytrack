@@ -62,7 +62,9 @@ def test_json_that_does_not_parse_says_where() -> None:
     assert checked.document is None
 
 
-@pytest.mark.parametrize("text", ["", "{", '{"a": NaN}', '{"a": Infinity}', "[" * 100_000])
+@pytest.mark.parametrize(
+    "text", ["", "{", '{"a": NaN}', '{"a": Infinity}', pytest.param("[" * 100_000, id="100000-open-brackets")]
+)
 def test_text_that_is_not_json_is_json_syntax_never_a_crash(text: str) -> None:
     (one,) = check_text(text).issues
     assert one.code.value == "JSON_SYNTAX"

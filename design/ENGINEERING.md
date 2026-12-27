@@ -440,6 +440,7 @@ log.event(Ev.IMPORT_DUPLICATE_FOUND, session=session_id, row_count=1)   # payee/
 - A property test names its property in its name or docstring.
 - Goldens stay small: one behaviour per golden, reviewed side by side when changed (`PROCESS.md` (golden change rule)).
 - A test removes every temp entry it makes: pytest's `tmp_path`, a context manager or `addCleanup`, never a bare `mkdtemp` (S0193, BL-0346: the runs had left about 58,000 folders in the user's temp folder).
+- A long parameter value gets a short id of what it means (`ids=` or `pytest.param(..., id=...)`): pytest writes a value into the test's id as it is, and on Windows the id goes into `PYTEST_CURRENT_TEST`, which may not pass 32,767 characters (S1511: a 140,000-character footer errored on the Windows runner only). The backend's and the engine's pytest refuse an id over 1,000 characters at collection (`tests/node_id_guard.py`, one file in both).
 
 **Why.** Tests coupled to internals block the refactors the rebuild relies on; sleeps and real time cause flakes, the main threat to speed (`PROCESS.md` (limits)).
 

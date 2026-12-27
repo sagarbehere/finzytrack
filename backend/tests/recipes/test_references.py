@@ -242,7 +242,9 @@ def test_a_description_is_an_authors_note_and_is_not_read_for_tokens() -> None:
         ("1 / 1 / 2 / span 0", "grid lines and spans start at 1"),
         ("2 / 1 / 1 / 3", "an end line must come after its start line"),
         ("1 / span 3 / 2 / 2", "a span before an end line cannot reach back past line 1"),
-        ("1 / 1 / 2 / 1" + "0" * 5000, "a grid line or a span has at most 9 digits"),  # V1-F5: never int() on it
+        pytest.param(  # V1-F5: never int() on it
+            "1 / 1 / 2 / 1" + "0" * 5000, "a grid line or a span has at most 9 digits", id="a-line-of-5001-digits"
+        ),
         ("1 / 1 / 2 / span 1234567890", "a grid line or a span has at most 9 digits"),
         ("1 / 1 / 2 / 999999999", Area((1, 2), (1, 999999999))),
     ],
