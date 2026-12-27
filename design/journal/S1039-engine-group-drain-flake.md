@@ -40,5 +40,10 @@
 - **Not done:** no Linux loop (no Docker here; `ci.yml` takes no test selection, and no workflow was added). The diagnosis rests on the two states CI printed and on the kernel's exit order, not on a reproduction.
 
 ## Verifier
+- Round 1, head 76888418: PASS, no findings. Both CI logs fetched again (`assert not [(11840, 'X')]`, `assert not [(12967, 'X')]`), the only "outlived the drain" failures in 149 failed or rerun runs; Linux v6.8 sources: `X` is `EXIT_DEAD`, set only after `exit_files`, so it holds no file or lock and cannot fork; a fork racing a group signal returns `-ERESTARTNOINTR`; the product drain still counts `X` as live (engine-jobs.md §5.2), at most one more pause; the new test fails on the base; a no-wait drain mutant still fails BL-0190's must-not-pass (survivors in state `S`).
+
+## Landing (orchestrator)
+- Tests only; rebased onto next for a fast-forward. BL-1005 done.
 
 ## Retro
+- The printed state in the assertion decided the cause; no Linux reproduction was needed. Lesson: a test that counts processes prints each one's state, so a flake names its own cause.
