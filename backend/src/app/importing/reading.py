@@ -17,8 +17,8 @@ of one kind as one entry `{row, through, ...}`, `SourceRows`; S1509 RT-2), quoti
 memo and reference as read (untrusted text, INV-09), **the anchor posting** (the statement's account, the line's amount
 in the ledger's sign, the currency: read-only), **one other posting** with no account and the opposite amount (the
 category, still to give: `status.needs` is `category`), no tags or links, the `*` flag (A-J25), its import key
-elements (`keys`, I5) and its match when the matcher found one (`status.match`, I5; a possible duplicate needs
-review). The edits (I6) add the rest of the contract's fields.
+elements (`keys`, I5) and its candidates when the matcher found any (`status.match`, I5: the line then needs review).
+The edits (I6) add the rest of the contract's fields.
 """
 
 from __future__ import annotations
@@ -233,13 +233,14 @@ def draft_of(
     match: Mapping[str, Any] | None = None,
     draft_id: str | None = None,
 ) -> dict[str, Any]:
-    """One line's draft (the module's docstring); a fresh id (`draft_id`, made by the caller when another line's match
+    """One line's draft (the module's docstring); a fresh id (`draft_id`, made by the caller when another line's list
     names this one before it is written), never reused in its session (the store's contract). `keys` are the line's
-    import key elements and `match` its `status.match` (the matcher's, I5; `app.importing.matching`): every matched
-    line needs review, whatever its kind; none is left out by default (owner, 2026-12-27: "1. A", S1510 fix round 3)."""
+    import key elements and `match` its `status.match` (its candidates, I5; `app.importing.matching`): a line with any
+    candidate needs review, whatever its evidence; none is left out or decided (owner, 2026-12-27: "1. A", "Show,
+    don't pair (Rec.)")."""
     memo = _text(line.memo)
     status: dict[str, Any] = {
-        "needs": ["category"] if match is None else ["category", "review"]  # every match is the user's to decide
+        "needs": ["category"] if match is None else ["category", "review"]  # every candidate is the user's to decide
     }
     status["match"] = None if match is None else dict(match)
     return {

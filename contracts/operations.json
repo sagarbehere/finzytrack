@@ -5638,37 +5638,41 @@
             "type": "object"
           },
           "DraftMatch": {
-            "description": "The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a\npossible duplicate) or `transfer_counterpart` (the other half of a transfer already in your ledger);\nevery kind needs review; none is left out by default (the user decides; owner, 2026-12-27: \"1. A\").",
+            "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
             "properties": {
-              "kind": {
+              "strongest": {
                 "enum": [
-                  "exact",
-                  "possible",
-                  "transfer_counterpart"
+                  "identical",
+                  "transfer",
+                  "same_id",
+                  "nearby"
                 ],
-                "title": "Kind",
+                "title": "Strongest",
                 "type": "string"
               },
-              "against": {
-                "enum": [
-                  "ledger",
-                  "session"
-                ],
-                "title": "Against",
-                "type": "string"
+              "total": {
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "title": "Total",
+                "type": "integer"
               },
-              "matches": {
+              "total_exact": {
+                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "title": "Total Exact",
+                "type": "boolean"
+              },
+              "candidates": {
                 "items": {
                   "$ref": "#/$defs/MatchEntry"
                 },
-                "title": "Matches",
+                "title": "Candidates",
                 "type": "array"
               }
             },
             "required": [
-              "kind",
-              "against",
-              "matches"
+              "strongest",
+              "total",
+              "total_exact",
+              "candidates"
             ],
             "title": "DraftMatch",
             "type": "object"
@@ -5705,8 +5709,16 @@
             "type": "object"
           },
           "MatchEntry": {
-            "description": "What a line matched (A-import B.2 \"The Draft\"): a ledger transaction (`target`) or an earlier line of this\nimport (`draft_id`), with its date, payee, amount and account, how many days apart and how alike the payees are\n(a whole percent).",
+            "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
             "properties": {
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
               "target": {
                 "anyOf": [
                   {
@@ -5748,6 +5760,43 @@
                 "type": "string",
                 "x-ft-type": "UntrustedText"
               },
+              "evidence": {
+                "description": "identical: the same id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_id: the same id otherwise; nearby: the same amount within the window.",
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Evidence",
+                "type": "string"
+              },
+              "shared_id": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "key",
+                      "legacy",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+                "title": "Shared Id"
+              },
+              "id_repeated": {
+                "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+                "title": "Id Repeated",
+                "type": "boolean"
+              },
+              "same_amount": {
+                "title": "Same Amount",
+                "type": "boolean"
+              },
               "days_apart": {
                 "title": "Days Apart",
                 "type": "integer"
@@ -5755,23 +5804,22 @@
               "payee_likeness": {
                 "title": "Payee Likeness",
                 "type": "integer"
-              },
-              "shared": {
-                "description": "True when this line got no pair of its own: its target is also another line's pair (S1510).",
-                "title": "Shared",
-                "type": "boolean"
               }
             },
             "required": [
+              "against",
               "target",
               "draft_id",
               "date",
               "payee",
               "amount",
               "account",
+              "evidence",
+              "shared_id",
+              "id_repeated",
+              "same_amount",
               "days_apart",
-              "payee_likeness",
-              "shared"
+              "payee_likeness"
             ],
             "title": "MatchEntry",
             "type": "object"
@@ -6258,37 +6306,41 @@
             "type": "object"
           },
           "DraftMatch": {
-            "description": "The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a\npossible duplicate) or `transfer_counterpart` (the other half of a transfer already in your ledger);\nevery kind needs review; none is left out by default (the user decides; owner, 2026-12-27: \"1. A\").",
+            "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
             "properties": {
-              "kind": {
+              "strongest": {
                 "enum": [
-                  "exact",
-                  "possible",
-                  "transfer_counterpart"
+                  "identical",
+                  "transfer",
+                  "same_id",
+                  "nearby"
                 ],
-                "title": "Kind",
+                "title": "Strongest",
                 "type": "string"
               },
-              "against": {
-                "enum": [
-                  "ledger",
-                  "session"
-                ],
-                "title": "Against",
-                "type": "string"
+              "total": {
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "title": "Total",
+                "type": "integer"
               },
-              "matches": {
+              "total_exact": {
+                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "title": "Total Exact",
+                "type": "boolean"
+              },
+              "candidates": {
                 "items": {
                   "$ref": "#/$defs/MatchEntry"
                 },
-                "title": "Matches",
+                "title": "Candidates",
                 "type": "array"
               }
             },
             "required": [
-              "kind",
-              "against",
-              "matches"
+              "strongest",
+              "total",
+              "total_exact",
+              "candidates"
             ],
             "title": "DraftMatch",
             "type": "object"
@@ -6325,8 +6377,16 @@
             "type": "object"
           },
           "MatchEntry": {
-            "description": "What a line matched (A-import B.2 \"The Draft\"): a ledger transaction (`target`) or an earlier line of this\nimport (`draft_id`), with its date, payee, amount and account, how many days apart and how alike the payees are\n(a whole percent).",
+            "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
             "properties": {
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
               "target": {
                 "anyOf": [
                   {
@@ -6368,6 +6428,43 @@
                 "type": "string",
                 "x-ft-type": "UntrustedText"
               },
+              "evidence": {
+                "description": "identical: the same id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_id: the same id otherwise; nearby: the same amount within the window.",
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Evidence",
+                "type": "string"
+              },
+              "shared_id": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "key",
+                      "legacy",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+                "title": "Shared Id"
+              },
+              "id_repeated": {
+                "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+                "title": "Id Repeated",
+                "type": "boolean"
+              },
+              "same_amount": {
+                "title": "Same Amount",
+                "type": "boolean"
+              },
               "days_apart": {
                 "title": "Days Apart",
                 "type": "integer"
@@ -6375,23 +6472,22 @@
               "payee_likeness": {
                 "title": "Payee Likeness",
                 "type": "integer"
-              },
-              "shared": {
-                "description": "True when this line got no pair of its own: its target is also another line's pair (S1510).",
-                "title": "Shared",
-                "type": "boolean"
               }
             },
             "required": [
+              "against",
               "target",
               "draft_id",
               "date",
               "payee",
               "amount",
               "account",
+              "evidence",
+              "shared_id",
+              "id_repeated",
+              "same_amount",
               "days_apart",
-              "payee_likeness",
-              "shared"
+              "payee_likeness"
             ],
             "title": "MatchEntry",
             "type": "object"

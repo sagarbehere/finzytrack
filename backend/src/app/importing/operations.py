@@ -23,20 +23,20 @@
   generation for the whole call. **The source** (`app.importing.reading`): its facts (the file's name, never its path,
   INV-23), where the account's lines end in the ledger (`ledger_ends`, D3), every row in a bucket (INV-14) and its
   statement check (`app.importing.core.statement.check_ofx`: the closing at the end of the day before DTASOF only when
-  proven); each line a draft, matched (`app.importing.matching`, I5) with the import's other lines of the account
-  against the ledger and each other, in one assignment whatever the order the files were added, the earlier lines
-  whose match changes given their new status in the same stage. An import holds at most 64 MiB (`IMPORT_TOO_LARGE`:
-  the file is not added; owner, 2026-12-27). It goes into **a new import of the caller's own** (a fresh session id,
-  never derived from the request id: S0307 RT-8), or into the caller's import named by `session_id` (J-D1: another
-  caller's is `SESSION_UNKNOWN`); the window holds one import, an AI client four (`IMPORT_SESSIONS_FULL`). The answer:
-  the session, its revision, the source and the first page of its drafts. **A repeat** of the request id answers the
-  first answer before the file is read again (`SessionStore.earlier`), so a retry after a lost answer works even when
-  the file is gone; the same id with another request is `REQUEST_ID_REUSED`. Then the session is checked before the file
-  is read (V-8): another caller's or none `SESSION_UNKNOWN`, a caller at its bound `IMPORT_SESSIONS_FULL` (the store
-  checks again when it writes). A stop (the workspace's open ended) while the drafts are written applies nothing and
-  answers as a call of an ended open (`MIRROR_UNAVAILABLE {busy}`). Stated limit: a file of several statements (a bank's
-  combined download; v0.3 read only the first) is refused with its reason (one statement per source, and one source per
-  call in the store; BL-1504).
+  proven); each line a draft with its candidates (`app.importing.matching`, I5): the ledger's postings and the import's
+  other files' lines of the account that may be the same bank line, with their evidence, whatever the order the files
+  were added, the earlier lines whose candidates change given their new status in the same stage. An import holds at
+  most 64 MiB (`IMPORT_TOO_LARGE`: the file is not added; owner, 2026-12-27). It goes into **a new import of the
+  caller's own** (a fresh session id, never derived from the request id: S0307 RT-8), or into the caller's import named
+  by `session_id` (J-D1: another caller's is `SESSION_UNKNOWN`); the window holds one import, an AI client four
+  (`IMPORT_SESSIONS_FULL`). The answer: the session, its revision, the source and the first page of its drafts. **A
+  repeat** of the request id answers the first answer before the file is read again (`SessionStore.earlier`), so a retry
+  after a lost answer works even when the file is gone; the same id with another request is `REQUEST_ID_REUSED`. Then
+  the session is checked before the file is read (V-8): another caller's or none `SESSION_UNKNOWN`, a caller at its
+  bound `IMPORT_SESSIONS_FULL` (the store checks again when it writes). A stop (the workspace's open ended) while the
+  drafts are written applies nothing and answers as a call of an ended open (`MIRROR_UNAVAILABLE {busy}`). Stated limit:
+  a file of several statements (a bank's combined download; v0.3 read only the first) is refused with its reason (one
+  statement per source, and one source per call in the store; BL-1504).
 - **`import.drafts.list`** (query): the drafts of the caller's own import, every source in order or one
   (`source_id`; one the import does not hold is `SOURCE_UNKNOWN`, V-7), each with its edits folded in, a page at a
   time, with the import's `session_revision`; its cursor is the import's own (`[session, filter, source, offset]`:
@@ -73,7 +73,7 @@ import base64
 import binascii
 import json
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -82,8 +82,8 @@ from typing import Any, BinaryIO, Final, Literal, cast
 from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
+from app.domain.match import Listing, Thresholds, find
 from app.domain.match import Stopped as MatchStopped
-from app.domain.match import Thresholds, match
 from app.domain.money import plain
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
@@ -486,31 +486,42 @@ class MatchTarget(BaseModel, frozen=True):
 
 
 class MatchEntry(BaseModel, frozen=True):
-    """What a line matched (A-import B.2 "The Draft"): a ledger transaction (`target`) or an earlier line of this
-    import (`draft_id`), with its date, payee, amount and account, how many days apart and how alike the payees are
-    (a whole percent)."""
+    """One candidate of a line (A-import B.2 "The Draft"; `app.domain.match.find`): a ledger transaction (`target`,
+    `against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,
+    payee, amount and account, and the evidence it is found by."""
 
+    against: Literal["ledger", "session"]
     target: MatchTarget | None
     draft_id: str | None
     date: CivilDate
     payee: Untrusted
     amount: Money
     account: Untrusted
+    evidence: Literal["identical", "transfer", "same_id", "nearby"] = Field(
+        description=(
+            "identical: the same id (one the bank does not repeat), amount and date; transfer: the other half of a "
+            "transfer already in your ledger; same_id: the same id otherwise; nearby: the same amount within the "
+            "window."
+        )
+    )
+    shared_id: Literal["key", "legacy", "reference"] | None = Field(
+        description="The kind of the id both share (an import key, a legacy id, a bank reference alone), or null."
+    )
+    id_repeated: bool = Field(description="True when the bank repeats the shared id (so it does not tell lines apart).")
+    same_amount: bool
     days_apart: int
     payee_likeness: int
-    shared: bool = Field(
-        description="True when this line got no pair of its own: its target is also another line's pair (S1510)."
-    )
 
 
 class DraftMatch(BaseModel, frozen=True):
-    """The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a
-    possible duplicate) or `transfer_counterpart` (the other half of a transfer already in your ledger);
-    every kind needs review; none is left out by default (the user decides; owner, 2026-12-27: "1. A")."""
+    """The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: "Show, don't pair (Rec.)"): every
+    ledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;
+    the line needs review and nothing is decided for the user (owner, 2026-12-27: "1. A")."""
 
-    kind: Literal["exact", "possible", "transfer_counterpart"]
-    against: Literal["ledger", "session"]
-    matches: list[MatchEntry]
+    strongest: Literal["identical", "transfer", "same_id", "nearby"]
+    total: int = Field(description="How many candidates the line has; `candidates` lists at most 5 of them.")
+    total_exact: bool = Field(description="False when `total` is a lower bound (one id on hundreds of entries).")
+    candidates: list[MatchEntry]
 
 
 class DraftStatus(BaseModel, frozen=True):
@@ -799,11 +810,12 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
         statement=read.statement,
     )
     ids = [str(uuid.uuid4()) for _ in lines]  # made first: another line's match may name a line of this file
-    keys, matches, edits = _matches(ctx, reader, store, owner, inp.session_id, read, ids)
+    keys, matches, status_of, edits = _matches(ctx, reader, store, owner, inp.session_id, read, ids)
     first_page: list[dict[str, Any]] = []
 
     def drafts() -> Iterator[dict[str, Any]]:  # made as the store writes them: never all held (S1509 RT-2)
-        for x, d, k, m in zip(lines, ids, keys, matches, strict=True):
+        for x, d, k, f in zip(lines, ids, keys, matches, strict=True):
+            m = status_of(f)  # each line's `status.match` made as it is written, never all held
             draft = draft_of(
                 x, source_id=source_id, anchor=read.anchor, currency=read.currency, keys=k, match=m, draft_id=d
             )
@@ -849,17 +861,23 @@ def _matches(
     session_id: str | None,
     read: _Read,
     ids: Sequence[str],
-) -> tuple[list[tuple[str, ...]], list[dict[str, Any] | None], tuple[tuple[str, Any], ...]]:
-    """Each line's keys and `status.match` (A-import B.2 "Matching"; I5 part 1, S1510), and the edits that give the
-    import's earlier lines of this account their new `status` when it changed: the import's lines of the anchor account
-    and currency, the earlier files' and this one's, are matched together against the ledger's postings on the anchor
-    account within 30 days of a line, read from the call's one generation, and against each other, in one assignment
-    whose answer does not depend on the order the files were added (S1510 fix round 2; owner, 2026-12-27: "Stricter
-    exact (Rec.)"). Read and decided before the store writes anything, so a fault or a stop stages nothing
-    (`MIRROR_UNAVAILABLE {busy}` for a stop, as the reader's)."""
+) -> tuple[
+    list[tuple[str, ...]],
+    list[Listing | None],
+    Callable[[Listing | None], dict[str, Any] | None],
+    tuple[tuple[str, Any], ...],
+]:
+    """Each line's keys, its candidates and how its `status.match` is made from them (A-import B.2 "Matching"; I5 part
+    1, S1510), and the edits that give the
+    import's earlier lines of this account their new `status` when it changed: every line of the anchor account and
+    currency, the earlier files' and this one's, lists its candidates among the ledger's postings on the anchor account
+    within 30 days of a line, read from the call's one generation, and among the other files' lines (owner,
+    2026-12-27: "Show, don't pair (Rec.)"); no line's list depends on the order the files were added. Read before the
+    store writes anything, so a fault or a stop stages nothing (`MIRROR_UNAVAILABLE {busy}` for a stop, as the
+    reader's)."""
     lines = read.rows.lines
     if not lines:
-        return [], [], ()
+        return [], [], lambda _f: None, ()
     if ctx.stopped():
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
     earlier, sources = _earlier(ctx, store, owner, session_id, read.anchor, read.currency)
@@ -872,12 +890,11 @@ def _matches(
     items = [*(x.item for x in earlier), *line_items(lines, keys, read.currency)]
     added = [*sources, *([max(sources, default=-1) + 1] * len(lines))]
     try:
-        found = match(
+        found = find(
             items,
             [c for _row, c in ledger],
             files=file_numbers(items, added),
             thresholds=read.thresholds,
-            mode="import",
             stopped=ctx.stopped,
         )
     except MatchStopped:
@@ -889,13 +906,16 @@ def _matches(
             for d, x, it in zip(ids, lines, items[len(earlier) :], strict=True)
         ),
     ]
-    statuses = [status_fields(f, anchor=read.anchor, ledger=ledger, lines=targets) for f in found]
+
+    def status_of(found_: Listing | None) -> dict[str, Any] | None:
+        return status_fields(found_, anchor=read.anchor, ledger=ledger, lines=targets)
+
     edits: list[tuple[str, Any]] = []
-    for line, status in zip(earlier, statuses, strict=False):
-        new = restatus(line, status)
+    for line, its in zip(earlier, found, strict=False):  # only the lines whose status changes are kept
+        new = restatus(line, status_of(its))
         if new is not None:
             edits.append((draft_target(line.draft_id), {"set": {"status": new}}))
-    return keys, statuses[len(earlier) :], tuple(edits)
+    return keys, found[len(earlier) :], status_of, tuple(edits)
 
 
 def _earlier(

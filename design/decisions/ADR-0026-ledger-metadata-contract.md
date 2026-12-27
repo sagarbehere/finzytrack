@@ -87,4 +87,6 @@ several lines is plain on its first line and `~dup<n>` on each later one, n the 
 "held in the ledger or in the import" holds: at parse, the anchor account's postings the matcher reads (30 days around
 each line) and the import's lines; revalidation checks it again against the whole ledger (BL-1529). An element with a
 `~dup<n>` never makes an exact match (owner, 2026-12-27: "Stricter exact (Rec.)", ADR-0027's amendment of that day),
-so a number changes which element a kept line is written with, never which line is left out.
+so a number changes which element a kept line is written with, never which line is left out. Since S1510 fix round 5
+("Show, don't pair (Rec.)") an element with `~dup<n>` is never a shared id at all, and a plain id the call sees with a
+`~dup<n>` is one the bank repeats, so it is never `identical` evidence.

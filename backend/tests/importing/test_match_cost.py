@@ -2,19 +2,23 @@
 two CSV files of 3,000 lines of -1.00 on one day took 29 s and 2.36 GB; a ledger of many postings of one amount scanned
 every one per line).
 
-Spec: A-import B.2's As built (S1510): each line is compared with at most `MAX_PAIRS` candidates in each list it reads
-(the nearest by date, found by bisection in indexes by amount and by key), the likeness reads at most `LIKENESS_CHARS`
-characters and is computed only where it orders pairs, and the earlier files' drafts are kept as their few matched
-fields, a page at a time. So a parse whose lines all share one amount and one day costs about what a parse of as many
-lines with no candidates costs. Fix round 2 (R2-7, SR-H1) adds three shapes: one FITID on every line of a file read
-twice (its key lists), ten files of one amount on one day, and a parse after a restatus of every earlier line (its
-edit log, read once per parse).
+Spec: A-import B.2's As built (S1510): each line's candidates are read by bisection in indexes by amount and by key
+(at most `MAX_LISTED` by amount and `ID_SCAN` per id, nearest dates first; a crowd is counted by bisection, never
+read), the likeness reads at most `LIKENESS_CHARS` characters and is computed only for the listed candidates, and the
+earlier files' drafts are kept as their few matched fields. So a parse whose lines all share one amount and one day
+costs about what a parse of as many lines with no candidates costs. Fix round 2 (R2-7, SR-H1) adds three shapes: one
+FITID on every line of a file read twice (its key lists), ten files of one amount on one day, and a parse after a
+restatus of every earlier line (its edit log, read once per parse).
 
 Each shape runs in a child process of its own (its peak memory is its own) and is held to its plain twin, the same
 numbers of lines and postings with amounts that match nothing, never to a fixed time:
-- **memory**: the child's peak at most 1.5 times the plain twin's;
-- **time**: the parse at most 5 times the plain twin's (a hang detector: the matched shapes compare, rank and assign
-  their pairs, about 1.6 to 2.3 times on an idle machine).
+- **memory**: the child's peak at most 2.5 times the plain twin's (1.5 until fix round 5: since "Show, don't pair"
+  every line of these shapes carries up to `MAX_LISTED` candidates, and a parse restatuses every earlier line that
+  gains one, so the stored statuses are about five times round 4's; measured 1.0-1.5 times, and 2.3 for the edit log's
+  shape, whose fold parses the whole edit log at once, BL-1543. A quadratic cost is still caught: round 1's V-4 was 19
+  times, round 5's re-copying tail read 7 times);
+- **time**: the parse at most 5 times the plain twin's (a hang detector: the matched shapes read, rank and list
+  their candidates).
 POSIX only (`resource`; `tests/windows_pending.py`).
 """
 
@@ -148,5 +152,5 @@ def test_many_lines_of_one_amount_cost_about_what_lines_with_no_candidates_cost(
     if not hostile.startswith("editlog"):  # the edit log's measured file matches nothing in either: its cost is reading
         assert bad["marked"] > 0  # the shape matched (the first page's lines)
     assert base["marked"] == 0
-    assert bad["rss"] <= 1.5 * base["rss"], (bad, base)
+    assert bad["rss"] <= 2.5 * base["rss"], (bad, base)
     assert bad["spent"] <= 5 * base["spent"], (bad, base)

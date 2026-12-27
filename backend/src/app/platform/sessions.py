@@ -1457,11 +1457,15 @@ def _tail_of(f: BinaryIO, revision: int) -> tuple[list[_Line], _Line | None, int
     total = files.size_of(f)
     if total == 0:
         return [], None, None
-    pos, buf = total, b""
-    while pos > 0 and b"\n" not in buf:
+    pos = total
+    blocks: list[bytes] = []  # read back to front, joined once (S1510 fix round 5: never re-copied per block)
+    while pos > 0:
         start = max(0, pos - TAIL_BLOCK)
-        buf = files.read_block(f, start, pos - start) + buf
+        blocks.append(files.read_block(f, start, pos - start))
         pos = start
+        if b"\n" in blocks[-1]:
+            break
+    buf = b"".join(reversed(blocks))
     nl = buf.rfind(b"\n")
     if nl < 0:
         return [], None, 0  # one torn line and nothing before it
@@ -1488,12 +1492,26 @@ def _tail_of(f: BinaryIO, revision: int) -> tuple[list[_Line], _Line | None, int
 
 
 def _backwards(f: BinaryIO, end: int) -> Iterator[bytes]:
-    """The file's lines before `end` (which follows a line break), last first."""
-    pos, carry = end, b""
+    """The file's lines before `end` (which follows a line break), last first. Linear in the bytes read: a line longer
+    than a block is kept as its pieces and joined once (S1510 fix round 5: re-copying a growing remainder at every
+    block took about 70 times a 10 MB line's size)."""
+    if end <= 0:
+        return
+    pos = end
+    pieces: list[bytes] = []  # the line being read, its pieces last first
+    trailing = True  # the break that ends the last line
     while pos > 0:
         start = max(0, pos - TAIL_BLOCK)
-        block = files.read_block(f, start, pos - start) + carry
+        block = files.read_block(f, start, pos - start)
         pos = start
-        parts = block.split(b"\n")
-        yield from reversed(parts[1:-1] if pos > 0 else parts[:-1])
-        carry = parts[0] + b"\n" if pos > 0 else b""
+        hi = len(block)
+        if trailing:
+            hi -= 1  # `end` follows a line break
+            trailing = False
+        while (nl := block.rfind(b"\n", 0, hi)) >= 0:
+            pieces.append(block[nl + 1 : hi])
+            yield b"".join(reversed(pieces))
+            pieces = []
+            hi = nl
+        pieces.append(block[:hi])
+    yield b"".join(reversed(pieces))  # the file's first line

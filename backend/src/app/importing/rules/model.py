@@ -53,10 +53,10 @@ For spreadsheets (A-import slice I2; S0296), as v0.3's XLS rules:
   read. A CSV file has no sheet: both keys are read and not used.
 
 How the matcher reads the rule's lines (A-import B.2 "Matching", I5; JA-16, JB-18; S1510): `match_window_days` [3],
-from 0 to 30, the days either side of a line within which a ledger posting or an earlier line of the same amount is
-a possible duplicate (the narrow window; an exact match by key looks 30 days either side whatever this says); and
+from 0 to 30, the days either side of a line within which a ledger posting or another file's line of the same amount
+is its candidate (the narrow window; a shared id is looked for 30 days either side whatever this says); and
 `payee_alike` [80], from 0 to 100, the percent at which two payees are "alike" (Reconcile's "Probably the same line";
-in an import it only ranks). Both are whole numbers (`app.domain.match.Thresholds`).
+in an import the likeness is only shown). Both are whole numbers (`app.domain.match.Thresholds`).
 
 Which files a rule fits (A-import IC1, Flow 1 step 2; S1509, BL-1500): `match: {file_name, header}`, at least one,
 each a text or a list of texts. `file_name` is a shell pattern (`*`, `?`, `[...]`) on the file's own name, in any case

@@ -1,21 +1,19 @@
-"""`import.parse_file` matches each line before it is staged (A-import B.2 "Matching", "The Draft", "The import key";
-Flow 1 step 3, Flow 2's overlapping files; slice I5 part 1, S1510; CAP-IMP-DEDUPE, CAP-IMP-TRANSFER-PAIR), over the
-HTTP edge and through MCP, with a real session store and a synthetic mirror (INV-23: every name, amount, id and date
-is invented).
+"""`import.parse_file` lists each line's candidates before it is staged (A-import B.2 "Matching", "The Draft", "The
+import key"; Flow 1 step 3, Flow 2's overlapping files; slice I5 part 1, S1510; CAP-IMP-DEDUPE, CAP-IMP-TRANSFER-PAIR),
+over the HTTP edge and through MCP, with a real session store and a synthetic mirror (INV-23: every name, amount, id
+and date is invented).
 
-Spec, from the design: each draft carries its import key elements (`keys`: `v1:ofx:<FITID>`, else `v1:h:` over the
-date, amount, currency, the payee or, when the rule maps none, the narration, and the ordinal) and, when the matcher
-finds one, `status.match {kind, against, matches: [{target | draft_id, date, payee, amount, account, days_apart,
-payee_likeness}]}`: `exact` (a shared key element, or a legacy `ofx_id`/`external_id`, with the same amount and the
-same date: already in your ledger, left out by default; owner, 2026-12-27: "Stricter exact (Rec.)"),
-`transfer_counterpart` (the unkeyed leg of a transfer whose other leg carries the other statement's key), `possible`
-(the same id otherwise within 30 days, the same amount within `match_window_days`, or other ids the same day with
-alike payees: `needs` gains `review`). Matching is against the ledger's postings on the anchor account at the call's
-generation and the import's other files of the same account (`against: session`), one assignment whatever the order
-the files were added; a line left without a pair that had a candidate is a possible duplicate all the same. A posting
-on another account, a legacy `content_hash` and a line with no candidate change nothing. A repeat answers its first
-answer; a fault or a stop in the matcher stages nothing; an import holds at most 64 MiB (owner, 2026-12-27: "Same 64
-MiB cap (Rec.)").
+Spec, from the design as the owner amended it (2026-12-27: "Show, don't pair (Rec.)"): each draft carries its import
+key elements (`keys`: `v1:ofx:<FITID>`, else `v1:h:` over the date, amount, currency, the payee or, when the rule maps
+none, the narration, and the ordinal) and, when it has candidates, `status.match {strongest, total, total_exact,
+candidates: [{against, target | draft_id, date, payee, amount, account, evidence, shared_id, id_repeated, same_amount,
+days_apart, payee_likeness}]}`: every ledger posting on the anchor account at the call's generation and every line of
+the import's other files of that account that shares an id with it within 30 days, or has its amount within
+`match_window_days`, with its evidence (`identical`: the same id the bank does not repeat, amount and date;
+`transfer`: the unkeyed leg of a transfer whose other leg is keyed; `same_id`; `nearby`). A line with a candidate needs
+review; none is decided or left out, and no line points at one twin. A posting on another account, a legacy
+`content_hash` and a line with no candidate change nothing. A repeat answers its first answer; a fault or a stop in
+the matcher stages nothing; an import holds at most 64 MiB (owner, 2026-12-27: "Same 64 MiB cap (Rec.)").
 """
 
 from __future__ import annotations
@@ -128,44 +126,62 @@ def by_ref(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {d["reference"]: d for d in data["drafts_page"]["items"]}
 
 
-def test_each_line_is_matched_against_the_ledger_before_it_is_staged(rig: SessionRig, tmp_path: Path) -> None:
+def top(draft: dict[str, Any]) -> tuple[str, Any, int]:
+    """A draft's first candidate: (its evidence, the ledger id or the draft id it names, the days apart)."""
+    e = draft["status"]["match"]["candidates"][0]
+    return (e["evidence"], e["target"]["id"] if e["target"] is not None else e["draft_id"], e["days_apart"])
+
+
+def test_each_line_lists_its_ledger_candidates_before_it_is_staged(rig: SessionRig, tmp_path: Path) -> None:
     drafts = by_ref(parse(rig, write(tmp_path, ofx(*LINES))))
     assert [d["keys"] for d in drafts.values()] == [[f"v1:ofx:F-{n}"] for n in range(1, 8)]
 
-    exact = drafts["F-1"]["status"]
-    assert exact["needs"] == ["category", "review"]  # flagged for the user to decide, never left out by default
-    assert exact["match"]["kind"] == "exact"
-    assert exact["match"]["against"] == "ledger"
-    assert exact["match"]["matches"] == [
-        {
-            "target": {"id": "k:v1:ofx:F-1", "content_hash": exact["match"]["matches"][0]["target"]["content_hash"]},
-            "draft_id": None,
-            "date": "2026-03-04",
-            "payee": "Corner Bakery",
-            "amount": "-12.50",
-            "account": CHK,
-            "days_apart": 0,
-            "payee_likeness": 100,
-            "shared": False,
-        }
-    ]
+    identical = drafts["F-1"]["status"]
+    assert identical["needs"] == ["category", "review"]  # flagged for the user to decide, never left out
+    assert identical["match"] == {
+        "strongest": "identical",
+        "total": 1,
+        "total_exact": True,
+        "candidates": [
+            {
+                "against": "ledger",
+                "target": {
+                    "id": "k:v1:ofx:F-1",
+                    "content_hash": identical["match"]["candidates"][0]["target"]["content_hash"],
+                },
+                "draft_id": None,
+                "date": "2026-03-04",
+                "payee": "Corner Bakery",
+                "amount": "-12.50",
+                "account": CHK,
+                "evidence": "identical",
+                "shared_id": "key",
+                "id_repeated": False,
+                "same_amount": True,
+                "days_apart": 0,
+                "payee_likeness": 100,
+            }
+        ],
+    }
 
-    possible = drafts["F-2"]["status"]
-    assert possible["needs"] == ["category", "review"]
-    assert (possible["match"]["kind"], possible["match"]["against"]) == ("possible", "ledger")
-    (entry,) = possible["match"]["matches"]
-    assert (entry["target"]["id"], entry["days_apart"], entry["payee_likeness"]) == ("hand-1", 0, 100)
+    nearby = drafts["F-2"]["status"]
+    assert nearby["needs"] == ["category", "review"]
+    assert nearby["match"]["strongest"] == "nearby"
+    (entry,) = nearby["match"]["candidates"]
+    assert (entry["target"]["id"], entry["shared_id"], entry["days_apart"], entry["payee_likeness"]) == (
+        "hand-1",
+        None,
+        0,
+        100,
+    )
 
     transfer = drafts["F-4"]["status"]
     assert transfer["needs"] == ["category", "review"]
-    assert transfer["match"]["kind"] == "transfer_counterpart"
-    assert (transfer["match"]["matches"][0]["target"]["id"], transfer["match"]["matches"][0]["days_apart"]) == (
-        "k:v1:ofx:S-9",
-        2,
-    )
+    assert top(drafts["F-4"]) == ("transfer", "k:v1:ofx:S-9", 2)
 
-    legacy = drafts["F-5"]["status"]["match"]
-    assert (legacy["kind"], legacy["matches"][0]["target"]["id"]) == ("exact", "legacy-5")
+    legacy = drafts["F-5"]
+    assert top(legacy) == ("identical", "legacy-5", 0)
+    assert legacy["status"]["match"]["candidates"][0]["shared_id"] == "legacy"
 
     for quiet in ("F-3", "F-6", "F-7"):  # no candidate, another account's posting, the legacy content hash
         assert drafts[quiet]["status"] == {"needs": ["category"], "match": None}
@@ -189,8 +205,7 @@ def test_a_legacy_key_of_another_account_marks_its_transfers_other_leg(rig: Sess
         con.close()
     rig.swap(GEN2)
     drafts = by_ref(parse(rig, write(tmp_path, ofx(LINES[4]))))
-    match = drafts["F-5"]["status"]["match"]
-    assert (match["kind"], match["matches"][0]["target"]["id"]) == ("transfer_counterpart", "legacy-5")
+    assert top(drafts["F-5"]) == ("transfer", "legacy-5", 0)
 
 
 def test_an_overlapping_second_file_is_matched_within_the_import(rig: SessionRig, tmp_path: Path) -> None:
@@ -208,19 +223,21 @@ def test_an_overlapping_second_file_is_matched_within_the_import(rig: SessionRig
     drafts = by_ref(second)
     earlier = by_ref(listed(rig, first))
     assert earlier["F-1"]["draft_id"] == by_ref(first)["F-1"]["draft_id"]
-    # F-1 is in the ledger and in both files: one copy is already in your ledger, the other already in this import
-    # (it points at the first), whichever file was added first; F-3 is in both files only
-    for ref in ("F-1", "F-3"):
-        pair = sorted(
-            [(earlier[ref]["status"]["match"], earlier[ref]), (drafts[ref]["status"]["match"], drafts[ref])],
-            key=lambda m: m[0] is not None and m[0]["against"] == "session",
-        )
-        (kept_match, kept), (match, _twin) = pair
-        assert (match["kind"], match["against"], match["matches"][0]["target"]) == ("exact", "session", None)
-        assert match["matches"][0]["draft_id"] == kept["draft_id"]
-        assert (kept_match and kept_match["against"]) == ("ledger" if ref == "F-1" else None)
-    # F-8 has another OFX id than every other line, and another date: a line of its own
-    assert drafts["F-8"]["status"] == {"needs": ["category"], "match": None}
+
+    def named(d: dict[str, Any]) -> list[tuple[str, Any]]:
+        return [
+            (e["evidence"], e["target"]["id"] if e["target"] is not None else e["draft_id"])
+            for e in d["status"]["match"]["candidates"]
+        ]
+
+    # F-1 is in the ledger and in both files: each copy lists the ledger's entry and the other copy, both identical;
+    # neither points at the other as its one twin. F-3 is in both files only: each lists the other
+    assert named(drafts["F-1"]) == [("identical", "k:v1:ofx:F-1"), ("identical", earlier["F-1"]["draft_id"])]
+    assert named(earlier["F-1"]) == [("identical", "k:v1:ofx:F-1"), ("identical", drafts["F-1"]["draft_id"])]
+    assert named(drafts["F-3"]) == [("identical", earlier["F-3"]["draft_id"])]
+    assert ("identical", drafts["F-3"]["draft_id"]) in named(earlier["F-3"])
+    # F-8 has another OFX id, and the first file's payroll of the same amount is a day away: nearby
+    assert named(drafts["F-8"]) == [("nearby", earlier["F-3"]["draft_id"])]
 
 
 def listed(rig: SessionRig, parsed: dict[str, Any]) -> dict[str, Any]:
@@ -249,7 +266,7 @@ def test_another_accounts_file_in_the_same_import_is_not_matched_against(rig: Se
 def test_a_repeat_keeps_its_first_matches(rig: SessionRig, tmp_path: Path) -> None:
     payload = {"request_id": uid(), "file": {"path": write(tmp_path, ofx(LINES[0]))}}
     first = rig.ok("import.parse_file", payload)
-    assert by_ref(first)["F-1"]["status"]["match"]["kind"] == "exact"
+    assert by_ref(first)["F-1"]["status"]["match"]["strongest"] == "identical"
     con = sqlite3.connect(rig.folder / GEN2)
     try:
         con.execute("DELETE FROM m_postings WHERE transaction_id = 'k:v1:ofx:F-1'")
@@ -268,9 +285,9 @@ def test_an_agent_reads_the_same_matches(rig: SessionRig, tmp_path: Path) -> Non
         "import_parse_file", {"workspace": K, "request_id": uid(), "file": {"path": write(tmp_path, ofx(*LINES))}}
     )
     drafts = data_of(out)["drafts_page"]["items"]  # rows 1 and 2: F-1 and F-2
-    assert drafts[0]["status"]["match"]["kind"] == "exact"
+    assert drafts[0]["status"]["match"]["strongest"] == "identical"
     assert drafts[1]["status"]["needs"] == ["category", "review"]
-    assert drafts[1]["status"]["match"]["matches"][0]["payee_likeness"] == 100
+    assert drafts[1]["status"]["match"]["candidates"][0]["payee_likeness"] == 100
 
 
 @pytest.mark.parametrize("fault", [RuntimeError("boom"), "stop"])
@@ -283,7 +300,7 @@ def test_a_matcher_fault_or_stop_stages_nothing(
     def broken(*_a: object, **_k: object) -> object:
         raise Stopped if fault == "stop" else fault  # type: ignore[misc]
 
-    monkeypatch.setattr(operations, "match", broken)
+    monkeypatch.setattr(operations, "find", broken)
     r = rig.post("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, ofx(*LINES))}})
     if fault == "stop":
         assert (body(r)["error"]["code"], body(r)["error"]["details"]) == ("MIRROR_UNAVAILABLE", {"reason": "busy"})
@@ -321,13 +338,13 @@ def test_a_rule_with_no_payee_column_takes_the_narration(rig: SessionRig, tmp_pa
     assert drafts[0]["payee"] == ""
 
 
-@pytest.mark.parametrize(("more", "kind"), [("", "possible"), ("match_window_days: 1", None)])
+@pytest.mark.parametrize(("more", "kind"), [("", "nearby"), ("match_window_days: 1", None)])
 def test_the_rules_window_is_used(rig: SessionRig, tmp_path: Path, more: str, kind: str | None) -> None:
     # the hand-typed Honda line is dated 03-05; the statement's 03-07: 2 days apart
     rig.rule("bank.yaml", RULE.format(text="payee", more=more))
     drafts = parse(rig, write(tmp_path, CSV, "bank_march.csv"))["drafts_page"]["items"]
     match = drafts[1]["status"]["match"]
-    assert (match and match["kind"]) == kind
+    assert (match and match["strongest"]) == kind
 
 
 def test_padding_and_a_sub_accounts_posting_are_never_candidates(tmp_path: Path) -> None:
@@ -347,7 +364,11 @@ def test_padding_and_a_sub_accounts_posting_are_never_candidates(tmp_path: Path)
     drafts = by_ref(parse(rig, write(tmp_path, ofx(*lines))))
     assert drafts["F-42"]["status"]["match"] is None
     assert drafts["F-43"]["status"]["match"] is None
-    assert drafts["F-44"]["status"]["match"]["matches"][0]["target"]["id"] == "own-1"  # the same shape on the account
+    assert top(drafts["F-44"]) == (
+        "nearby",
+        "own-1",
+        0,
+    )  # the same shape on the account  # the same shape on the account
 
 
 # --- fix round 1 (the verifier's V-1, V-2, V-3) ---------------------------------------------------------------------
@@ -361,10 +382,8 @@ def test_a_reused_id_with_another_amount_is_a_possible_duplicate(rig: SessionRig
     # V-1 (owner, 2026-12-26: "Same amount, else review (Rec.)"): the bank reused F-1 for the rent 16 days after the
     # bakery's -12.50 saved with it: never "already in your ledger" (left out), flagged for review instead
     drafts = by_ref(parse(rig, write(tmp_path, late(trn("-1450.00", "LANDLORD RENT", "20260320", "F-1")))))
-    status = drafts["F-1"]["status"]
-    assert status["needs"] == ["category", "review"]
-    assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "k:v1:ofx:F-1")
-    assert status["match"]["matches"][0]["days_apart"] == 16
+    assert drafts["F-1"]["status"]["needs"] == ["category", "review"]
+    assert top(drafts["F-1"]) == ("same_id", "k:v1:ofx:F-1", 16)
 
 
 def test_an_id_repeated_in_one_file_gives_each_line_its_own_key(rig: SessionRig, tmp_path: Path) -> None:
@@ -374,8 +393,8 @@ def test_an_id_repeated_in_one_file_gives_each_line_its_own_key(rig: SessionRig,
     assert [d["keys"] for d in items["drafts_page"]["items"]] == [["v1:ofx:F-9"], ["v1:ofx:F-9~dup2"]]
 
 
-def test_transfer_counterparts_are_matched_the_most_at_parse(tmp_path: Path) -> None:
-    # V-2: the closest pair first would leave the 03-20 line with nothing and the transfer written twice
+def test_every_transfer_leg_near_a_line_is_listed(tmp_path: Path) -> None:
+    # V-2's shape: no leg is given to one line only; each line lists every leg within the window
     sav = "Assets:Bank:Savings"
     ledger = [
         T(
@@ -396,32 +415,33 @@ def test_transfer_counterparts_are_matched_the_most_at_parse(tmp_path: Path) -> 
     rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
     lines = (trn("-250.00", "TRANSFER", "20260320", "C-1"), trn("-250.00", "TRANSFER", "20260322", "C-2"))
     drafts = by_ref(parse(rig, write(tmp_path, late(*lines))))
-    got = [(d["status"]["match"]["kind"], d["status"]["match"]["matches"][0]["target"]["id"]) for d in drafts.values()]
-    assert got == [("transfer_counterpart", "t1"), ("transfer_counterpart", "t2")]
+    got = [[(e["evidence"], e["target"]["id"]) for e in d["status"]["match"]["candidates"]] for d in drafts.values()]
+    assert got == [[("transfer", "t1")], [("transfer", "t1"), ("transfer", "t2")]]
 
 
-def test_a_later_files_closer_line_takes_the_hand_typed_posting(tmp_path: Path) -> None:
-    # V-3: one assignment over the import's lines and the hand-typed -50.00
+def test_a_later_file_joins_an_earlier_lines_candidates(tmp_path: Path) -> None:
+    # V-3's shape: two lines of two files and a hand-typed -50.00: no line takes the posting from another
     ledger = [T("2026-03-20", "Grocer", "", (P(CHK, "-50.00"), P("Expenses:Food", "50.00")), id="hand-1")]
     rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
     first = parse(rig, write(tmp_path, late(trn("-50.00", "GROCER", "20260318", "A-1")), "a.ofx"))
-    assert by_ref(first)["A-1"]["status"]["match"]["kind"] == "possible"
+    a = by_ref(first)["A-1"]
+    assert [top(a)] == [("nearby", "hand-1", 2)]
     second = parse(
         rig, write(tmp_path, late(trn("-50.00", "GROCER", "20260321", "B-1")), "b.ofx"), session_id=first["session_id"]
     )
-    # every candidate of the amount (owner, 2026-12-27: "Flag them all (Rec.)"): the lines are three days apart, so the
-    # most pairs are the first line with the posting and the second line with the first: both flagged
-    got = by_ref(second)["B-1"]["status"]
-    assert (got["match"]["kind"], got["match"]["against"], got["needs"]) == (
-        "possible",
-        "session",
-        ["category", "review"],
-    )
-    assert got["match"]["matches"][0]["draft_id"] == by_ref(first)["A-1"]["draft_id"]
-    now = listed(rig, first)["drafts_page"]
-    (status,) = [d["status"] for d in now["items"]]
-    assert status["needs"] == ["category", "review"]
-    assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "hand-1")
+    b = by_ref(second)["B-1"]
+    assert b["status"]["needs"] == ["category", "review"]
+    assert [(e["evidence"], e["against"], e["days_apart"]) for e in b["status"]["match"]["candidates"]] == [
+        ("nearby", "ledger", 1),
+        ("nearby", "session", 3),
+    ]
+    assert b["status"]["match"]["candidates"][1]["draft_id"] == a["draft_id"]
+    (now,) = listed(rig, first)["drafts_page"]["items"]  # the earlier line now lists the later one too
+    assert now["status"]["needs"] == ["category", "review"]
+    assert [(e["against"], e["draft_id"]) for e in now["status"]["match"]["candidates"]] == [
+        ("ledger", None),
+        ("session", b["draft_id"]),
+    ]
 
 
 def test_an_earlier_files_matches_stay_when_a_later_file_is_far_away(rig: SessionRig, tmp_path: Path) -> None:
@@ -442,18 +462,16 @@ def test_a_resent_line_with_a_new_date_is_only_a_possible_duplicate(rig: Session
     # owner, 2026-12-27 ("Stricter exact (Rec.)"): the bank sent F-1 again two days later: one review click, never
     # left out as "already in your ledger"
     drafts = by_ref(parse(rig, write(tmp_path, ofx(trn("-12.50", "CORNER BAKERY", "20260306", "F-1")))))
-    status = drafts["F-1"]["status"]
-    assert status["needs"] == ["category", "review"]
-    assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "k:v1:ofx:F-1")
-    assert status["match"]["matches"][0]["days_apart"] == 2
+    assert drafts["F-1"]["status"]["needs"] == ["category", "review"]
+    assert top(drafts["F-1"]) == ("same_id", "k:v1:ofx:F-1", 2)
 
 
 CSV_RULE = RULE.format(text="payee", more="")
 
 
 def _everything(rig: SessionRig, session_id: str, names: dict[str, str]) -> dict[tuple[str, int], Any]:
-    """Every line of the import by (its file's name, its row): its match, the target named by a ledger id or by the
-    (file name, row) of the line it points at."""
+    """Every line of the import by (its file's name, its row): its candidates, each named by a ledger id or by the
+    (file name, row) of the line, with its evidence."""
     drafts: dict[str, tuple[str, int]] = {}
     out: dict[tuple[str, int], Any] = {}
     rows: list[tuple[tuple[str, int], Any]] = []
@@ -466,16 +484,25 @@ def _everything(rig: SessionRig, session_id: str, names: dict[str, str]) -> dict
         if m is None:
             out[who] = (None, status["needs"])
             continue
-        e = m["matches"][0]
-        target = e["target"]["id"] if e["target"] is not None else drafts[e["draft_id"]]
-        out[who] = (m["kind"], m["against"], target, e["days_apart"], status["needs"])
+        out[who] = (
+            m["total"],
+            [
+                (
+                    e["evidence"],
+                    e["target"]["id"] if e["target"] is not None else drafts[e["draft_id"]],
+                    e["days_apart"],
+                )
+                for e in m["candidates"]
+            ],
+            status["needs"],
+        )
     return out
 
 
 def test_files_added_in_any_order_give_every_line_the_same_match(tmp_path: Path) -> None:
-    # the owner's pick (2026-12-27: "One matching over all the import's lines and the ledger together (no file
-    # order), so no line ever loses a flag"): a CSV with a pending text, an OFX of the same month, and the CSV
-    # downloaded again later with a new line, added in three orders, against a hand-typed posting
+    # no file order (owner, 2026-12-27: "Stricter exact", then "Show, don't pair"): a CSV with a pending text, an OFX
+    # of the same month, and the CSV downloaded again later with a new line, added in three orders, against a
+    # hand-typed posting: every line lists the same candidates
     ledger = [T("2026-03-20", "Grocer", "", (P(CHK, "-50.00"), P("Expenses:Food", "50.00")), id="hand-1")]
     files = {
         "bank_old.csv": "Date,Description,Amount\n19/03/2026,POS PENDING GROCER,-50.00\n18/03/2026,KIOSK,-4.00\n",
@@ -510,12 +537,12 @@ def test_files_added_in_any_order_give_every_line_the_same_match(tmp_path: Path)
     assert seen[1] == seen[0]
     assert seen[2] == seen[0]
     got = seen[0]
-    # nothing is silently new: of the grocer's three copies none is (the hand-typed posting holds it), of the kiosk's
-    # three one is kept and the two others point at it; the bakery line is new
-    kept = {who for who, v in got.items() if v[0] is None}
-    assert ("bank_new.csv", 4) in kept
-    assert len(kept) == 2
-    assert all(got[who][0] is not None for who in (("bank_old.csv", 2), ("march.ofx", 1), ("bank_new.csv", 2)))
+    # nothing is silently new: only the bakery line has no candidate; the two CSVs' kiosk lines are identical (the
+    # same text gives the same key), the OFX's is nearby
+    assert [who for who, v in got.items() if v[0] is None] == [("bank_new.csv", 4)]
+    assert ("identical", ("bank_new.csv", 3), 0) in got[("bank_old.csv", 3)][1]
+    assert ("nearby", ("march.ofx", 2), 0) in got[("bank_old.csv", 3)][1]
+    assert got[("march.ofx", 1)][1][0] == ("nearby", "hand-1", 0)
 
 
 def ofx_late(*lines: str) -> bytes:
@@ -550,14 +577,12 @@ def test_a_legacy_key_whose_source_account_names_no_leg_is_this_accounts(tmp_pat
             write(tmp_path, ofx(trn("-12.50", "BAKERY", "20260302", "L-1"), trn("-7.00", "GROCER", "20260311", "L-2"))),
         )
     )
-    one = drafts["L-1"]["status"]["match"]
-    assert (one["kind"], one["matches"][0]["target"]["id"]) == ("exact", "l1")
-    two = drafts["L-2"]["status"]["match"]
-    assert (two["kind"], two["matches"][0]["target"]["id"]) == ("possible", "l2")  # the same id a day later
+    assert top(drafts["L-1"]) == ("identical", "l1", 0)
+    assert top(drafts["L-2"]) == ("same_id", "l2", 1)  # the same id a day later
 
 
-def test_a_changed_id_scheme_with_an_alike_payee_on_the_same_day_is_a_possible_duplicate(tmp_path: Path) -> None:
-    # DR-5 (v0.3's same-day rule): the bank changed its FITIDs between two downloads
+def test_a_changed_id_scheme_on_the_same_day_is_nearby(tmp_path: Path) -> None:
+    # DR-5: the bank changed its FITIDs between two downloads
     ledger = [
         T(
             "2026-03-12",
@@ -569,9 +594,8 @@ def test_a_changed_id_scheme_with_an_alike_payee_on_the_same_day_is_a_possible_d
     ]
     rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
     drafts = by_ref(parse(rig, write(tmp_path, ofx(trn("-48.20", "ALBERT HEIJN 1043", "20260312", "NEW-12")))))
-    status = drafts["NEW-12"]["status"]
-    assert status["needs"] == ["category", "review"]
-    assert (status["match"]["kind"], status["match"]["matches"][0]["target"]["id"]) == ("possible", "ah")
+    assert drafts["NEW-12"]["status"]["needs"] == ["category", "review"]
+    assert top(drafts["NEW-12"]) == ("nearby", "ah", 0)
 
 
 def test_a_dup_number_at_parse_skips_what_the_ledger_holds(tmp_path: Path) -> None:
@@ -592,7 +616,7 @@ def test_a_dup_number_at_parse_skips_what_the_ledger_holds(tmp_path: Path) -> No
     )
     items = first["drafts_page"]["items"]
     assert [d["keys"] for d in items] == [["v1:ofx:F-9"], ["v1:ofx:F-9~dup3"]]
-    assert all(d["status"]["match"] is None or d["status"]["match"]["kind"] == "possible" for d in items)
+    assert all(d["status"]["match"] is None or d["status"]["match"]["strongest"] != "identical" for d in items)
     # and what the import holds: a second file reusing F-9 twice takes the next number no line holds
     again = parse(
         rig,
@@ -614,7 +638,10 @@ def test_a_redownload_of_a_crowded_reused_id_is_never_silently_new(tmp_path: Pat
     items = parse(rig, write(tmp_path, late(*(trn(a, p, "20260320", "X") for a, p in rows))))["drafts_page"]["items"]
     assert len(items) == 20
     assert [d["keys"] for d in items if d["status"]["match"] is None] == []
-    assert items[0]["status"]["match"]["kind"] == "exact"
+    # the bank repeats X: never identical (no bulk action leaves these out), each lists its own posting to review
+    assert top(items[0]) == ("same_id", "t0", 0)
+    assert items[0]["status"]["match"]["candidates"][0]["id_repeated"] is True
+    assert all(top(d)[:2] == ("nearby", f"t{n}") for n, d in enumerate(items) if n)
 
 
 @pytest.mark.error_code("IMPORT_TOO_LARGE")
@@ -799,10 +826,10 @@ def test_the_ledger_is_read_only_around_each_lines_date(rig: SessionRig) -> None
 # --- fix round 3: flag everything, decide nothing (owner, 2026-12-27: "1. A") ----------------------------------------
 
 
-def test_no_match_kind_leaves_a_line_out_by_default(rig: SessionRig, tmp_path: Path) -> None:
-    # every matched line, whatever its kind (already in your ledger, already in this import, the other half of a
-    # transfer, a possible duplicate), is flagged for review with its evidence; none is decided for the user. Must not
-    # pass: a match kind whose line carries no `review` (it would be left out, or saved, without the user's decision)
+def test_no_candidate_leaves_a_line_out_or_decides_it(rig: SessionRig, tmp_path: Path) -> None:
+    # every line with a candidate, whatever its evidence (identical in your ledger, identical in this import, a
+    # transfer, nearby), is flagged for review with its evidence; none is decided for the user. Must not pass: a line
+    # with a candidate that carries no `review` (it would be left out, or saved, without the user's decision)
     first = parse(rig, write(tmp_path, ofx(*LINES)))
     second = parse(rig, write(tmp_path, ofx(LINES[0], LINES[2]), "b.ofx"), session_id=first["session_id"])
     seen: set[tuple[str, str]] = set()
@@ -812,20 +839,20 @@ def test_no_match_kind_leaves_a_line_out_by_default(rig: SessionRig, tmp_path: P
             if m is None:
                 assert "review" not in d["status"]["needs"]
                 continue
-            seen.add((m["kind"], m["against"]))
+            seen.update((e["evidence"], e["against"]) for e in m["candidates"])
             assert d["status"]["needs"] == ["category", "review"], d
-            assert m["matches"]  # its evidence
+            assert m["candidates"]  # its evidence
     assert {
-        ("exact", "ledger"),
-        ("exact", "session"),
-        ("transfer_counterpart", "ledger"),
-        ("possible", "ledger"),
+        ("identical", "ledger"),
+        ("identical", "session"),
+        ("transfer", "ledger"),
+        ("nearby", "ledger"),
     } <= seen
 
 
-@pytest.mark.parametrize("kind", ["exact", "transfer_counterpart", "possible"])
-def test_an_earlier_line_given_any_match_needs_review(kind: str) -> None:
-    # the restatus of an earlier file's line follows the same rule as a new line's draft: every match needs review
+@pytest.mark.parametrize("evidence", ["identical", "transfer", "same_id", "nearby"])
+def test_an_earlier_line_given_any_candidate_needs_review(evidence: str) -> None:
+    # the restatus of an earlier file's line follows the same rule as a new line's draft: any candidate needs review
     from app.importing.matching import earlier_line, restatus
 
     held = {
@@ -837,10 +864,10 @@ def test_an_earlier_line_given_any_match_needs_review(kind: str) -> None:
         "anchor": {"account": CHK, "amount": "-1.00", "currency": "EUR"},
         "status": {"needs": ["category"], "match": None},
     }
-    new = restatus(earlier_line(held), {"kind": kind, "against": "ledger", "matches": []})
+    new = restatus(earlier_line(held), {"strongest": evidence, "total": 1, "total_exact": True, "candidates": []})
     assert new is not None
     assert new["needs"] == ["category", "review"]
-    # a flag is never cleared by a later file (RT2-3): a line whose match went is re-opened for the user's decision
+    # a flag is never cleared by a later file (RT2-3): a line whose candidates went is re-opened for the user's decision
     assert restatus(earlier_line({**held, "status": new}), None) == {"needs": ["category", "review"], "match": None}
 
 
@@ -854,11 +881,25 @@ def _all(rig: SessionRig, session_id: str, sources: list[str]) -> list[dict[str,
     return out
 
 
-@pytest.mark.parametrize("second", [["10", "12", "14"], ["10", "11"]])
-def test_leaving_out_the_copies_keeps_every_real_line(tmp_path: Path, second: list[str]) -> None:
-    # RT2-1 (the data-safety red team's probe 7b): two overlapping downloads of coffees a day or two apart. Leaving out
-    # every "already in this import" and keeping every possible duplicate keeps every real coffee; no flag points at a
-    # line that is itself a copy
+def _left_out(drafts: list[dict[str, Any]], order: dict[str, int]) -> set[str]:
+    """The drafts the bulk actions by evidence leave out (BL-1542 (2)): an identical candidate in the ledger ("Leave out
+    all already in your ledger"), or in a file added before the line's own ("Leave out all already in this import")."""
+    source = {d["draft_id"]: d["source_id"] for d in drafts}
+    out: set[str] = set()
+    for d in drafts:
+        m = d["status"]["match"]
+        for e in m["candidates"] if m else ():
+            if e["evidence"] == "identical" and (
+                e["against"] == "ledger" or order[source[e["draft_id"]]] < order[d["source_id"]]
+            ):
+                out.add(d["draft_id"])
+    return out
+
+
+@pytest.mark.parametrize("second", [["10", "12", "14"], ["10", "11"], ["08", "10"]])
+def test_leaving_out_by_evidence_keeps_every_real_line_once(tmp_path: Path, second: list[str]) -> None:
+    # RT2-1 (the data-safety red team's probes 7 and 7b): two overlapping downloads of coffees a day or two apart.
+    # The bulk actions by evidence keep every real coffee exactly once; every copy is flagged
     rig = SessionRig(tmp_path, [], ACCOUNTS, META)
     rig.rule("bank.yaml", CSV_RULE)
     first_days = ["08", "10", "12"] if len(second) == 3 else ["08", "10"]
@@ -866,18 +907,44 @@ def test_leaving_out_the_copies_keeps_every_real_line(tmp_path: Path, second: li
     two = "Date,Description,Amount\n" + "".join(f"{d}/03/2026,CAFE,-3.50\n" for d in second)
     a = parse(rig, write(tmp_path, one, "bank_1.csv"))
     b = parse(rig, write(tmp_path, two, "bank_2.csv"), session_id=a["session_id"])
-    drafts = _all(rig, a["session_id"], [a["source"]["source_id"], b["source"]["source_id"]])
-    copies = {
-        d["draft_id"]
-        for d in drafts
-        if d["status"]["match"]
-        and (d["status"]["match"]["kind"], d["status"]["match"]["against"]) == ("exact", "session")
-    }
-    for d in drafts:
-        m = d["status"]["match"]
-        assert m is None or m["matches"][0]["draft_id"] not in copies
-    kept = sorted(d["date"] for d in drafts if d["draft_id"] not in copies)
+    sources = [a["source"]["source_id"], b["source"]["source_id"]]
+    drafts = _all(rig, a["session_id"], sources)
+    assert all(d["status"]["match"] is not None for d in drafts)  # each has a coffee in the other file nearby
+    out = _left_out(drafts, {s: k for k, s in enumerate(sources)})
+    kept = sorted(d["date"] for d in drafts if d["draft_id"] not in out)
     assert kept == sorted(f"2026-03-{x}" for x in set(first_days) | set(second))
+
+
+def test_a_bank_that_reuses_ids_keeps_both_purchases(tmp_path: Path) -> None:
+    # H1 (the data-safety red team's p1_order): one FITID on every line; a morning download (the kiosk) and an
+    # evening one (a bakery, then the kiosk). The bank repeats the id, so nothing is identical: no bulk action leaves a
+    # line out, and every line is flagged for the user
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    a = parse(rig, write(tmp_path, ofx(trn("-5.00", "KIOSK", "20260310", "0")), "a.ofx"))
+    b = parse(
+        rig,
+        write(tmp_path, ofx(trn("-5.00", "BAKERY", "20260310", "0"), trn("-5.00", "KIOSK", "20260310", "0")), "b.ofx"),
+        session_id=a["session_id"],
+    )
+    sources = [a["source"]["source_id"], b["source"]["source_id"]]
+    drafts = _all(rig, a["session_id"], sources)
+    assert [d["keys"] for d in drafts] == [["v1:ofx:0"], ["v1:ofx:0"], ["v1:ofx:0~dup2"]]
+    assert all(d["status"]["needs"] == ["category", "review"] for d in drafts)
+    assert _left_out(drafts, {s: k for k, s in enumerate(sources)}) == set()
+    bakery = drafts[1]["status"]["match"]["candidates"][0]
+    assert (bakery["evidence"], bakery["id_repeated"], bakery["draft_id"]) == ("same_id", True, drafts[0]["draft_id"])
+
+
+def test_a_crowd_is_listed_to_its_bound_and_counted(tmp_path: Path) -> None:
+    from app.domain.match import MAX_LISTED
+
+    ledger = [
+        T("2026-03-04", f"Cafe {k}", "", (P(CHK, "-3.00"), P("Expenses:Food", "3.00")), id=f"c{k}") for k in range(12)
+    ]
+    rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
+    (d,) = parse(rig, write(tmp_path, ofx(trn("-3.00", "CAFE", "20260304", "C-1"))))["drafts_page"]["items"]
+    m = d["status"]["match"]
+    assert (len(m["candidates"]), m["total"], m["total_exact"]) == (MAX_LISTED, 12, True)
 
 
 def test_a_reworded_line_a_day_from_its_ledger_twin_is_flagged(tmp_path: Path) -> None:
@@ -902,8 +969,9 @@ def test_a_reworded_line_a_day_from_its_ledger_twin_is_flagged(tmp_path: Path) -
     assert [d["payee"] for d in items if d["status"]["match"] is None] == []
 
 
-def test_a_line_with_no_pair_of_its_own_says_so_in_its_evidence(tmp_path: Path) -> None:
-    # RT2-4: `shared` reaches the draft: two coffees against one hand-typed coffee, the second has no pair of its own
+def test_two_lines_and_one_posting_each_list_the_posting(tmp_path: Path) -> None:
+    # RT2-4's shape without pairing: two coffees against one hand-typed coffee; each lists it, nothing chooses which
+    # line "has" it, and the two lines of one file never list each other
     ledger = [T("2026-03-11", "Coffee", "", (P(CHK, "-3.00"), P("Expenses:Food", "3.00")), id="c1")]
     rig = SessionRig(tmp_path, ledger, ACCOUNTS, META)
     drafts = by_ref(
@@ -912,8 +980,8 @@ def test_a_line_with_no_pair_of_its_own_says_so_in_its_evidence(tmp_path: Path) 
             write(tmp_path, ofx(trn("-3.00", "COFFEE", "20260311", "C-1"), trn("-3.00", "COFFEE", "20260311", "C-2"))),
         )
     )
-    shared = sorted(d["status"]["match"]["matches"][0]["shared"] for d in drafts.values())
-    assert shared == [False, True]
+    assert [[top(d)] for d in drafts.values()] == [[("nearby", "c1", 0)]] * 2
+    assert all(d["status"]["match"]["total"] == 1 for d in drafts.values())
 
 
 def test_a_file_in_another_currency_never_clears_an_earlier_lines_flag(tmp_path: Path) -> None:

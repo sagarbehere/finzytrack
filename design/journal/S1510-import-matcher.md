@@ -604,3 +604,125 @@ Asked (2026-12-27, question dialog): "Import matcher (S1510), fourth round: ever
   read ignoring the file check, the amount window checked nowhere, a flag cleared by restatus, `shared` not carried:
   first run 8 tried, 6 killed, 2 survived (`take-ignores-keep`: a crowd test added; `amount-any-distance`: the window
   checked twice, now once, in the read); second run 2 tried, 2 killed. In all 10 tried, 10 killed.
+
+## Decisions, fix round 5 (a redesign: "Show, don't pair")
+Asked (2026-12-27, question dialog): "Import matcher: four fix rounds in, every round's review finds new ways that automatic pairing of lines goes wrong. The latest: (1) at a bank that reuses transaction IDs, two real same-day, same-amount purchases downloaded in a different order get grouped as one, so one is marked "already in this import" and a duplicate goes unflagged; (2) chains of possible duplicates across two downloads, where following every flag keeps 1 of 4 real purchases (the same shape as an email alert plus a statement line, so a common path). All of it comes from the importer deciding which line IS which. How should we go on?" The owner's answer: **"Show, don't pair (Rec.)"**, whose option text was: "The matcher stops pairing. For each line it lists every same-amount candidate within the window (ledger entries and other files' lines) with the evidence: same ID, same date, payee likeness, and "this bank repeats IDs". Every line with a candidate is flagged for you, and no line ever points at another as its one twin, so chains and wrong groups can't happen. Bulk buttons work by evidence ("leave out lines with an identical candidate: same ID, amount and date"). About 1.5-2 agent days, mostly removing code, then a fresh verifier and red team. More decisions on overlapping imports; never a wrong automatic link." (Rejected: "One file at a time", "Keep fixing pairing".) Earlier answers stay in force where compatible: "1. A" (flag everything, decide nothing), "Flag them all", "Same
+date for all", "Same 64 MiB cap".
+- **Two entry points** (agent): `find` (Import; Investments' duplicate advice) lists each line's candidates with their
+  evidence and decides nothing; `pair` (Reconcile, Investments' cash matching) keeps the one-to-one pairing against the
+  ledger only. ADR-0028 (owner, 2026-10-24) decided Reconcile's "one-to-one assignment" and rejected "first-match
+  pairing"; conventions.md says "probably the same line" (Reconcile) is about pairing; the owner's question was about
+  Import ("automatic pairing of lines" across an import's files and the ledger). Reconcile pairs statement lines with
+  postings, never lines with lines, so no chain or group across files can form there. No conflict with the answer:
+  stated in A-import B.2 "Matching" and ADR-0027's amendment. JA-16's "mode parameter" becomes the two functions; their
+  outcomes are JA-16's (Reconcile's `matched`, `probable`, `pair_to_check`).
+- **Removed** (Import): one-to-one assignment for Import, the copy groups (round 4), the rank-maximal assignment over
+  the import, `_never_silent`'s fallback and its union-find, `shared`, the `exact`/`possible`/`transfer_counterpart`
+  kinds and `against` at the line's level, the `files`-sided reads (`_read_lines`, `_take`'s `keep`, `SCAN_LIMIT`),
+  `DISTINCT_KINDS`, the `payee` basis, and `transfer_halves`' one-to-one and "which half stays" rule (now each line's
+  list of other halves). Their tests went with them; the reconcile ones were kept and rewritten for `pair`.
+- **The evidence** (agent, from the option text "same ID, same date, payee likeness, and \"this bank repeats IDs\""):
+  `identical` (a shared plain id the bank does not repeat, the same amount and date: the owner's "Stricter exact"),
+  `transfer` (T11), `same_id`, `nearby`; each candidate also carries the shared id's kind, `id_repeated`,
+  `same_amount`, `days_apart`, `payee_likeness`. **"The bank repeats an id"** is what the call sees: the id with a
+  `~dup<n>` anywhere (the import's lines or the postings read), on two postings, or on two lines of one file. A
+  repeated id is never `identical`: a bank that gives one id to two purchases (p1_order) cannot have them told apart by
+  it. Stated limit: a bank that reused an id only in a statement the call does not see is not known to.
+- **The order of a list** (agent; found by a test of DR-2's probe A): identical, then transfer, then the rest by days
+  apart (a shared id first on a tie), then ledger before import, date, file, place. Ordering `same_id` above `nearby`
+  by kind alone put a repeated id 17 days away before the same amount on the same day. `strongest` is the strongest
+  evidence among the listed candidates, not the first one's.
+- **The bound** (agent): at most `MAX_LISTED` = 5 listed, `total` all of them (those by amount counted by bisection, so
+  a crowd is counted, never read); ids read nearest first, at most `ID_SCAN` = 256 per id and list, past which `total`
+  is a lower bound (`total_exact` false; IMP-0146: a stated limit of a local input's resource bound). 8 was tried first:
+  a crowded import of 1,000-character payees reached the 64 MiB cap at 6,000 lines, and memory rose with it.
+- **The bulk actions by evidence** (agent, from the option text; BL-1542 (2)): "Leave out all already in your ledger"
+  = an `identical` candidate in the ledger; "Leave out all already in this import" = an `identical` candidate in a file
+  added before the line's own. Identical evidence is symmetric between two copies, so a plain "leave out lines with an
+  identical candidate" would drop both copies of one coffee; the file-added-first rule keeps the first file's copy. It
+  uses the order files were added only to choose which copy stays, never what is flagged. No bulk leave-out by
+  `transfer`, `same_id` or `nearby`: two real lines may share one candidate. Modelled in the tests (`_left_out`), built
+  by I6/I10.
+- **Restatus** (the dispatch): every parse lists all the import's lines of the account again; an earlier line whose
+  list or count changes gets its new status; `review` is never cleared (RT2-3), so a line that loses its candidates is
+  re-opened. Each status is now made as its draft is written (`status_of`), and an earlier line keeps its match as a
+  digest, not its text.
+- **The session store's tail read** (agent; found by the cost test): `sessions._backwards` re-copied the growing
+  remainder of a line at every 64 KiB block, and `_tail_of` re-copied its buffer; reading a 10 MB edit line back took
+  about 670 MB. Both now keep the blocks and join once. A read path of the store (shared with the Transactions draft),
+  changed with an equivalence property and a memory test.
+- **The cost test's memory bound: 1.5 to 2.5 times the plain twin** (agent; changing an expected bound, justified here
+  per PROCESS.md §8): with every line of the crowded shapes carrying up to five candidates and every earlier line
+  restatused when it gains one, the stored statuses are about five times round 4's. Measured after the changes above
+  (3,000 lines): `editlog_same` 2.33 times (351 MB against 151 MB; its fold parses the whole edit log at once, filed as
+  BL-1543), `files_same` 1.50, `session_long_same` 1.28, `session_same` 1.11, `keylist_same` 1.13, `ledger_same` 1.00.
+  2.5 still catches a quadratic cost (round 1's V-4 was 19 times, this round's tail read 7 times). Time stays 5 times.
+- **Each window in its read only** (agent, round 2's lesson): `_evidence` no longer re-checks the windows the reads
+  enforce (a second guard hides the first's mutants).
+- **A consequence to state** (for the owner, via the orchestrator): at a bank that gives one FITID to several lines,
+  a re-imported OFX statement's lines are never `identical`, so no leave-out button applies: each is decided one by one.
+  A CSV's `h:` keys are unaffected.
+
+## Hand-off, fix round 5
+- **Checks changed, each with its must-not-pass test** (`backend/tests/domain/test_match.py` unless named):
+  - each line's candidates, by the spec written out in the test (`_spec`) → the property
+    `test_every_line_lists_its_candidates_by_the_spec` (500 examples: ids with `~dup`, legacy keys, transfer legs,
+    other currencies, 0/1/3-day windows, files or none); never silently new: a line with a candidate is never None
+    there, and `test_an_identical_candidate_behind_a_crowd_is_listed_first`, `test_a_crowd_is_listed_to_the_bound_and_counted_whole`;
+  - identical needs a plain id the bank does not repeat, the amount and the date → `test_the_same_id_amount_and_date_is_identical`,
+    `test_the_same_id_and_amount_on_another_date_is_only_the_same_id`, `test_a_shared_key_with_another_amount_is_only_the_same_id`,
+    `test_a_dup_element_is_never_an_id`, `test_an_id_the_bank_repeats_is_never_identical` (a `~dup` in the ledger, two
+    postings, a legacy one), `test_an_id_its_own_file_repeats_is_never_identical`, `test_a_reused_id_with_new_coffees_is_never_identical`,
+    `test_a_reference_alone_otherwise_is_only_the_same_id`;
+  - the windows (each in its read only) → `test_a_shared_key_past_the_wide_window_is_no_candidate`,
+    `test_the_narrow_windows_edges_are_inside`, `test_one_day_past_the_narrow_window_is_no_candidate`,
+    `test_a_window_rule_key_is_used`, `test_a_transfer_leg_otherwise_is_no_candidate`;
+  - a line never lists its own file's lines; counts exclude them → `test_a_line_never_lists_a_line_of_its_own_file`,
+    `test_without_files_the_lines_are_never_each_others_candidates`;
+  - no line points at one twin → `test_no_line_points_at_one_twin_each_lists_the_other`, at parse
+    `test_an_overlapping_second_file_is_matched_within_the_import`, `test_two_lines_and_one_posting_each_list_the_posting`;
+  - the bound and the count → `test_a_crowd_is_listed_to_the_bound_and_counted_whole`, `test_a_candidate_found_by_id_and_by_amount_is_counted_once`,
+    `test_one_id_on_more_postings_than_the_scan_says_the_count_is_a_lower_bound`, at parse `test_a_crowd_is_listed_to_its_bound_and_counted`;
+  - the order → `test_every_candidate_is_listed_identical_and_transfer_first_then_the_nearest`,
+    `test_the_ledgers_candidates_come_before_the_imports_of_the_same_evidence_and_days`, the property
+    `test_the_order_files_are_added_never_changes_a_lines_list`, at parse `test_files_added_in_any_order_give_every_line_the_same_match`;
+  - the bulk actions by evidence never leave out a real purchase (modelled, BL-1542 (2)) →
+    `test_overlapping_csv_downloads_keep_every_real_coffee` (RT2-1's probes 7 and 7b), `test_the_red_teams_shapes_list_every_candidate_and_never_lose_a_purchase`
+    (H1's p1_order P1-P4 and H2's p2_chain C1-C3, both add orders, each against `_spec`), `test_leaving_out_by_evidence_keeps_every_real_line_once`
+    (the verifier's round-4 recovery oracle, 600 random imports), at parse `test_leaving_out_by_evidence_keeps_every_real_line_once`,
+    `test_a_bank_that_reuses_ids_keeps_both_purchases`;
+  - every line with a candidate needs review; restatus never clears it and follows the list → at parse
+    `test_no_candidate_leaves_a_line_out_or_decides_it`, `test_an_earlier_line_given_any_candidate_needs_review`,
+    `test_a_later_file_joins_an_earlier_lines_candidates`, `test_a_file_in_another_currency_never_clears_an_earlier_lines_flag`;
+  - Reconcile's `pair`, ledger only, one to one, rank-maximal → `test_reconcile_keeps_the_tiers_order_and_pairs_the_most`
+    (400 examples against a brute force), `test_more_pairs_never_cost_an_exact_one` (Irving's three cases),
+    `test_a_crowd_of_like_lines_meets_a_crowd_of_like_postings_one_to_one`, `test_in_reconcile_only_a_crowded_line_left_over_is_a_pair_to_check`,
+    `test_a_not_alike_pair_takes_no_posting_in_reconcile`, `test_the_alike_threshold_is_a_rule_key`;
+  - the direct transfer's other halves listed → `test_every_other_half_is_listed_the_nearest_first`, `test_otherwise_no_transfer_half`;
+  - the store's tail read → `backend/tests/platform/test_session_tail.py` (equivalence with a plain split at block sizes
+    1-9, 300 examples; a 10 MB line read in at most four times its size);
+  - the cost → `tests/importing/test_match_cost.py` (seven shapes; memory bound 2.5 times, the decision above).
+- **Fuzz** (scratch `s1510-fix5/fuzz5.py`, the verifiers' fuzz4 adapted to lists): 3 seeds by 3,000 random imports (up
+  to 4 files of up to 8 lines, copies across files, up to 12 postings, legacy and transfer legs), each against `_spec`
+  and against a permutation of its files: 0 differences.
+- **Self-mutation** (`scripts/mutants.py`, plan `s1510-fix5/mutants.toml`, under the heavy gate, each run on its copy's
+  own `backend/src`, asserted by the command): 24 mutants on the changed lines (identical's repeat, date and amount;
+  the repeat flag and its three sources; the own-file exclusion in the read and in the count; the id, amount and
+  transfer windows; a transfer from any keyed leg; nearby never read; the id-only count; restatus clearing a flag or
+  ignoring a changed list; a draft not flagged; Reconcile's crowd left unmarked and its turn taking one short; the
+  halves' window; the tail read's split and its trailing break): 24 tried, 24 killed, 0 survived.
+- **Base-commit run** (`PYTHONPATH=<git archive of d1b6583f>/backend/src`, `app.__file__` printed inside the tree):
+  `test_match.py` fails to import there (`EVIDENCE`, `find`, `pair`, `Listing`); 27 tests of `test_parse_match.py`,
+  `test_session_tail.py` and `test_encoder.py` fail (every changed shape, the bulk and red-team shapes, the long-line
+  memory test); the rest pass there (the byte bound, the one-pass read, the stop, the windows' read, the keys, the
+  store's tail equivalence: guards of behaviour this round keeps). The old matcher's failure on H1 and H2 is the red
+  team's own run at d1b6583f (`s1510-rt-data3/rerun.txt`).
+- **Removed:** in `app.domain.match`, the Import half of `match` (one-to-one assignment over the import, `_copies`,
+  `_unit`, `_copy_basis`, `_never_silent` with its union-find, `shared`, `_read_lines`, `_take`'s file filter,
+  `SCAN_LIMIT`, `DISTINCT_KINDS`, the `files`-sided reads, the `payee` basis) and `transfer_halves`' pairing; in
+  Import, `status.match`'s `kind`/`against`/`matches`/`shared` (`backend/src`: 577 lines removed, 588
+  added, the store's tail read and the contract's fields included). Of `test_match.py`'s 79 test functions, 61 were
+  removed or renamed and 47 new ones written (65 now); the tests of the removed machinery
+  (copies, groups, chains, the never-silent fallback, the assignment over files) are gone; the Reconcile ones were
+  rewritten for `pair`.
+

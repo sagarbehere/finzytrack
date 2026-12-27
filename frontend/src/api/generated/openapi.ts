@@ -3716,23 +3716,28 @@ export interface components {
         };
         /**
          * DraftMatch
-         * @description The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a
-         *     possible duplicate) or `transfer_counterpart` (the other half of a transfer already in your ledger);
-         *     every kind needs review; none is left out by default (the user decides; owner, 2026-12-27: "1. A").
+         * @description The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: "Show, don't pair (Rec.)"): every
+         *     ledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;
+         *     the line needs review and nothing is decided for the user (owner, 2026-12-27: "1. A").
          */
         DraftMatch: {
+            /** Candidates */
+            candidates: components["schemas"]["MatchEntry"][];
             /**
-             * Against
+             * Strongest
              * @enum {string}
              */
-            against: "ledger" | "session";
+            strongest: "identical" | "transfer" | "same_id" | "nearby";
             /**
-             * Kind
-             * @enum {string}
+             * Total
+             * @description How many candidates the line has; `candidates` lists at most 5 of them.
              */
-            kind: "exact" | "possible" | "transfer_counterpart";
-            /** Matches */
-            matches: components["schemas"]["MatchEntry"][];
+            total: number;
+            /**
+             * Total Exact
+             * @description False when `total` is a lower bound (one id on hundreds of entries).
+             */
+            total_exact: boolean;
         };
         /** DraftNewerError */
         DraftNewerError: {
@@ -5389,15 +5394,20 @@ export interface components {
         };
         /**
          * MatchEntry
-         * @description What a line matched (A-import B.2 "The Draft"): a ledger transaction (`target`) or an earlier line of this
-         *     import (`draft_id`), with its date, payee, amount and account, how many days apart and how alike the payees are
-         *     (a whole percent).
+         * @description One candidate of a line (A-import B.2 "The Draft"; `app.domain.match.find`): a ledger transaction (`target`,
+         *     `against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,
+         *     payee, amount and account, and the evidence it is found by.
          */
         MatchEntry: {
             /** Account */
             account: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            /**
+             * Against
+             * @enum {string}
+             */
+            against: "ledger" | "session";
             /** Amount */
             amount: string & {
                 readonly __ftBrand: 'Money';
@@ -5410,17 +5420,30 @@ export interface components {
             days_apart: number;
             /** Draft Id */
             draft_id: string | null;
+            /**
+             * Evidence
+             * @description identical: the same id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_id: the same id otherwise; nearby: the same amount within the window.
+             * @enum {string}
+             */
+            evidence: "identical" | "transfer" | "same_id" | "nearby";
+            /**
+             * Id Repeated
+             * @description True when the bank repeats the shared id (so it does not tell lines apart).
+             */
+            id_repeated: boolean;
             /** Payee */
             payee: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
             /** Payee Likeness */
             payee_likeness: number;
+            /** Same Amount */
+            same_amount: boolean;
             /**
-             * Shared
-             * @description True when this line got no pair of its own: its target is also another line's pair (S1510).
+             * Shared Id
+             * @description The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.
              */
-            shared: boolean;
+            shared_id: ("key" | "legacy" | "reference") | null;
             target: components["schemas"]["MatchTarget"] | null;
         };
         /**
