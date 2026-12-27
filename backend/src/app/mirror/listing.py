@@ -135,9 +135,12 @@ LOCATION_KEYS: Final = ("filename", "lineno")
 IDENTITY_KEYS: Final = frozenset({"import-key", "external_id", "ofx_id"})
 """The metadata keys an import matches a statement's line by (INV-21 (a); A-transactions B-J31): machine fingerprints,
 never searched by `text`; `meta_key` still names them. `app.transactions.fold.IMPORT_KEYS` is this set."""
-_NUMBER: Final = re.compile(r"[-+\u2212]?(?:[0-9]{1,3}(?:,[0-9]{2,3})+|[0-9]+)(?:\.[0-9]+)?")
-"""A number as the app writes it (ADR-0023 amendment: `.` the decimal mark, `,` the group separator, thousands or
-lakh groups), with an optional sign, the real minus sign among them."""
+_NUMBER: Final = re.compile(
+    r"[-+\u2212]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3}|[0-9]+)(?:\.[0-9]+)?"
+)
+"""A number as the app writes it (ADR-0023 amendment: `.` the decimal mark, `,` the group separator), with an optional
+sign, the real minus sign among them: ungrouped, grouped by thousands (`1,234,567`), or in lakh groups (`12,34,567`:
+pairs, then the last three). `12,34` fits neither, so it is only text."""
 
 
 @dataclass(frozen=True, slots=True)

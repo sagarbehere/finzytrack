@@ -98,6 +98,8 @@ def found(rig: Rig, **params: Any) -> list[str]:
         ("1,23,456.00", ["big transfer"]),  # lakh grouping (INR)
         ("123,456", ["big transfer"]),
         ("1.234,50", []),  # not the app's notation: only text, which nothing holds
+        ("12,34", []),  # no grouping the app writes: only text, never 1234
+        ("1,2345", []),
         ("612", ["two nights"]),
     ],
 )
