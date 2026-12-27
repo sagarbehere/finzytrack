@@ -281,7 +281,7 @@ def _functions() -> tuple[Entry, ...]:
             "Splits the budget of `totalAccount` into its budgeted children and what is left unbudgeted.",
             "rows: account, value",
             inputs=(Input("rows", {"budget": "money"}),),
-            example={"args": {"totalAccount": "Expenses"}},
+            example={"args": {"totalAccount": "{{params.total}}"}},
         ),
         Entry(
             "budget_for_range",

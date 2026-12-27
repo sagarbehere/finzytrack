@@ -23,6 +23,7 @@ from typing import Annotated, Final, Literal, cast
 
 from pydantic import BaseModel, Discriminator, Field, JsonValue, Tag
 
+from app.domain.accounts import AccountKind
 from app.recipes.core.limits import MAX_ENTRIES, MAX_KEYS
 
 __all__ = [
@@ -54,8 +55,9 @@ ChartType = Literal[
 ]
 Page = Literal["transactions", "accounts", "dashboard"]
 """The pages a link may open (B.1 "Links"); each page's query keys are the catalog's."""
-Kind = Literal["Assets", "Liabilities", "Equity", "Income", "Expenses"]
-"""The canonical account kinds (ADR-0024), the only names `{"$kind": …}` takes (B-boards B.8 item 19 (a))."""
+Kind = AccountKind
+"""The canonical account kinds (ADR-0024; their one home in the sidecar is `app.domain.accounts`), the only names
+`{"$kind": …}` takes (B-boards B.8 item 19 (a))."""
 
 Text = Annotated[str, Field(min_length=1)]
 Keys = Annotated[dict[str, str], Field(max_length=MAX_KEYS)]

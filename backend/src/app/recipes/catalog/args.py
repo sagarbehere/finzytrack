@@ -29,7 +29,9 @@ Tok = Annotated[str, Field(pattern=r"^\{\{[^{}]*\}\}$")]
 Text = Annotated[str, Field(min_length=1)]
 Fields = Annotated[list[Text], Field(max_length=MAX_ENTRIES)]
 Date = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] | Tok
-Scalar = str | int | float | bool
+Scalar = (
+    str | int | float | bool
+)  # not money: a value as the recipe writes it (S2500: a recipe's JSON numbers are floats)
 
 
 class _Args(BaseModel, extra="forbid", strict=True, frozen=True):
