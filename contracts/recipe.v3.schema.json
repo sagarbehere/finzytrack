@@ -530,7 +530,7 @@
     "JsonValue": {},
     "KindRef": {
       "additionalProperties": false,
-      "description": "A link's account given as a kind's root: the window writes the kind's root account, or the kind (BC6d).",
+      "description": "A link's account given as a kind's root: the window writes the kind's root account, or the kind (BC6d). Its\nshape is read here; that only a `transactions` link's `account` takes it is stage 4's, which knows the page's keys\n(`app.recipes.usecases.stage4`).",
       "properties": {
         "$kind": {
           "$ref": "#/$defs/AccountKind"
@@ -1466,6 +1466,18 @@
           ],
           "default": null,
           "title": "Columntotallink"
+        },
+        "emptyText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emptytext"
         }
       },
       "required": [

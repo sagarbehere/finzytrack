@@ -128,15 +128,16 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_manifest_schema.py", "--stdout"],
         ["backend/src/app/workspaces/format/", "backend/scripts/export_manifest_schema.py", "backend/uv.lock"],
     ),
-    # The dashboard recipe format 3's JSON Schema, exported from its models (B-core B.1, BC1; EP-16; S2500).
+    # The dashboard recipe format 3's JSON Schema, exported from its models (B-core B.1, BC1; EP-16; S2500), which read
+    # the account kinds from `app.domain.accounts` (S2502 V8; the catalog's too).
     "contracts/recipe.v3.schema.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_recipe_schema.py", "--stdout"],
-        ["backend/src/app/recipes/", "backend/scripts/export_recipe_schema.py", "backend/uv.lock"],
+        ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_recipe_schema.py", "backend/uv.lock"],
     ),
     # The dashboard catalog, exported from its registry (B-core B.8, BC2; EP-16; S2502): the docs page's source (BC22).
     "contracts/dashboard-catalog.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_dashboard_catalog.py", "--stdout"],
-        ["backend/src/app/recipes/", "backend/scripts/export_dashboard_catalog.py", "backend/uv.lock"],
+        ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_dashboard_catalog.py", "backend/uv.lock"],
     ),
     # The workspace registry's JSON Schema, exported from its model (EP-14, EP-16; S0182).
     "contracts/workspace-registry.schema.json": (

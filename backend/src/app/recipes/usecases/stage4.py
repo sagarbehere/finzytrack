@@ -6,8 +6,10 @@ function's `args` are read with its model (`app.recipes.catalog.args`: unknown, 
 each unknown one with its near-miss) and its `inputs` are as many as it reads. Every generator object (`{"$gen": …}`) of
 a parameter names a generator, of the kind its place takes (a value in `default`, a list in `options`), with its
 arguments read by its model. Every `optionsFrom` names a source. Every link to a page takes that page's query keys (the
-`transactions` page the Transactions URL's names, `dashboard` its `tab`). The visualizations' own keys, chart types and
-formats are the models' (stage 2), theme colours stage 3's (`app.recipes.core.references`), with the catalog's names.
+`transactions` page the Transactions URL's names, `dashboard` its `tab`), and only a `transactions` link's `account`
+takes `{"$kind": …}` (S2502 V1; a key the page lacks is already its own issue). The visualizations' own keys, chart
+types and formats are the models' (stage 2), theme colours stage 3's (`app.recipes.core.references`), with the
+catalog's names.
 
 Like stage 3, it reads the parsed document as plain JSON and passes over what has the wrong shape (stage 2 reports it),
 within the count limits (`app.recipes.core.limits`, which count what this stage reads entry by entry). Nothing is kept:
@@ -17,7 +19,9 @@ each issue goes to `add`.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import cast
+from typing import Final, cast
+
+from pydantic import BaseModel
 
 from app.recipes.catalog.args import page_query
 from app.recipes.catalog.registry import Catalog
@@ -134,3 +138,22 @@ class _Stage4:
             if model is not None and isinstance(query, dict) and "select" not in link:
                 query = cast("dict[str, object]", query)
                 self.reader.read(model, query, (*where, "query"))
+                for key, value in query.items():
+                    if _has_kind(value) and (page, key) != KIND_KEY and _takes(model, key):
+                        self.add(issue(Code.BAD_VALUE, (*where, "query", key), rule=KIND_RULE))
+
+
+KIND_KEY: Final = ("transactions", "account")
+"""The one query key that takes `{"$kind": …}` (B.1 "Templates"; B-boards B.8 item 19 (a): the link builder writes the
+kind's root as the Transactions URL's `account`, or `accountType` when it has several)."""
+KIND_RULE: Final = '{"$kind": …} stands only for a "transactions" link\'s "account"'
+
+
+def _takes(model: type[BaseModel], key: str) -> bool:
+    if model.model_config.get("extra") == "allow":
+        return True
+    return any((one.alias or name) == key for name, one in model.model_fields.items())
+
+
+def _has_kind(value: object) -> bool:
+    return isinstance(value, dict) and "$kind" in cast("dict[str, object]", value)

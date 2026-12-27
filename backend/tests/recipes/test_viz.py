@@ -3,9 +3,10 @@
 Spec: B.1: "`kpi`, `chart`, `table`, `tree-table`, `pivot`, `budget-progress`, each with v2's keys (inv 2.11-2.16), now
 strict, plus `emptyText` on `chart`"; the keys added for B-boards' seeds (B-boards B.8 items 6, 14, 18 (b), 22): kpi
 `links`, `noteField`, `noteTexts`; chart `readoutLinks`, `labelsWhereTheyFit`, `seriesClickLinks` values `link | null |
-{links: [{label, link}]}`; pivot `tree`, `pin`, `columnFormat`, `rowTotalLink`, `columnTotalLink`. Links: "`{page,
-query}` … or `{select: {param: value}}`"; "a link's `account` may be `{"$kind": <canonical kind>}`". Each refusal sits
-beside what must pass (EP-29); the near-miss rule is BC1's (M15), now reaching a visualization's keys.
+{links: [{label, link}]}`; pivot `tree`, `pin`, `columnFormat`, `rowTotalLink`, `columnTotalLink`, and `emptyText` (the
+Year Summary seed's, B-boards B.3; item 22 names it a token site; S2502 V3). Links: "`{page, query}` … or `{select:
+{param: value}}`"; "a link's `account` may be `{"$kind": <canonical kind>}`" (only a link's `account`, S2502 V1). Each
+refusal sits beside what must pass (EP-29); the near-miss rule is BC1's (M15), now reaching a visualization's keys.
 """
 
 from __future__ import annotations
@@ -115,6 +116,7 @@ EVERY_KEY: dict[str, dict[str, Any]] = {
         "columnFormat": "monthShort",
         "rowTotalLink": {"page": "transactions", "query": {"account": {"$kind": "Expenses"}}},
         "columnTotalLink": LINK,
+        "emptyText": "No expenses in {{params.year}}.",
     },
     "budget-progress": {
         "type": "budget-progress",

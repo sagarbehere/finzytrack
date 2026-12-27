@@ -61,6 +61,14 @@ def test_an_unknown_function_is_named_with_its_near_miss_and_its_arguments_are_n
     assert dict(checked.issues[0].args) == {"name": "gropBy", "what": "function"}
 
 
+def test_an_unknown_function_never_gets_a_dropped_one_as_its_near_miss() -> None:
+    """S2502 V5: the near-miss is chosen among the functions that run; `nne` is one edit from the dropped `none`."""
+    (one,) = [i for i in check_text(text_of(with_fn("nne"))).issues if i.code.value == "UNKNOWN_NAME"]
+    assert one.suggestion is None
+    (two,) = [i for i in check_text(text_of(with_fn("limt"))).issues if i.code.value == "UNKNOWN_NAME"]
+    assert two.suggestion == "limit"
+
+
 def test_a_dropped_function_is_an_error_naming_what_to_use() -> None:
     (one,) = check_text(text_of(with_fn("cash_instruments", {}, inputs=[]))).issues
     assert (one.code.value, one.path, one.severity) == ("DROPPED", f"{S}/fn", "error")
@@ -121,6 +129,28 @@ def test_a_token_with_text_around_it_is_text_not_a_typed_value() -> None:
     doc = with_fn("limit", {"count": "{{params.n}} rows"})
     doc["widgets"][0]["params"] = [{"name": "n", "type": "number", "default": 5}]
     assert [(c, p) for c, p, _ in issues(doc)] == [("BAD_VALUE", f"{S}/args/count")]
+
+
+def test_a_text_argument_built_from_tokens_is_read_and_its_form_waits_for_the_run() -> None:
+    """S2502 V2: B.1 substitutes `{{params.x}}` in `args`; text around a token makes text, so a date or a choice (both
+    text) may be built from tokens and is checked after substitution (the run's, BC6a); a number may not (v0.3
+    widget-gallery: `"from": "{{params.year}}-01-01"`)."""
+    year = {"from": "{{params.year}}-01-01", "to": "{{params.year}}-12-31"}
+    assert [(c, p) for c, p, s in issues(with_fn("budget_for_range", year, [])) if s == "error"] == []
+    order = with_fn("pivot", {"sortRowsBy": "{{params.order}}_desc"})
+    order["widgets"][0]["params"] = [{"name": "order", "type": "select", "default": "total"}]
+    assert issues(order) == []
+    assert issues(with_fn("pivot", {"sortRowsBy": "{{params.year}}"})) == []
+    # with no token, the form is checked here
+    bad = with_fn("budget_for_range", {"from": "2026-1-1", "to": "2026-12-31"}, [])
+    assert [(c, p) for c, p, s in issues(bad) if s == "error"] == [("BAD_VALUE", f"{S}/args/from")]
+    assert [(c, p) for c, p, _ in issues(with_fn("pivot", {"sortRowsBy": "total"}))] == [
+        ("BAD_VALUE", f"{S}/args/sortRowsBy")
+    ]
+    # a text that only looks like a token is not one
+    assert [(c, p) for c, p, _ in issues(with_fn("pivot", {"sortRowsBy": "{{x"}))] == [
+        ("BAD_VALUE", f"{S}/args/sortRowsBy")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -228,6 +258,46 @@ def test_an_accounts_link_and_kind_roots() -> None:
     assert issues(link_doc({"page": "transactions", "query": query})) == []
 
 
+@pytest.mark.parametrize(
+    ("link", "key"),
+    [
+        ({"page": "transactions", "query": {"dateFrom": {"$kind": "Income"}}}, "dateFrom"),
+        ({"page": "transactions", "query": {"accountContains": {"$kind": "Income"}}}, "accountContains"),
+        ({"page": "transactions", "query": {"currency": {"$kind": "Income"}}}, "currency"),
+        ({"page": "accounts", "query": {"focus": {"$kind": "Income"}}}, "focus"),
+        ({"page": "dashboard", "query": {"tab": {"$kind": "Income"}}}, "tab"),
+        ({"page": "dashboard", "query": {"tab": "t", "account": {"$kind": "Income"}}}, "account"),
+    ],
+    ids=["dateFrom", "accountContains", "currency", "accounts focus", "dashboard tab", "dashboard account"],
+)
+def test_kind_is_taken_only_as_a_transactions_links_account(link: dict[str, Any], key: str) -> None:
+    """S2502 V1: B.1 "a link's `account` may be `{"$kind": …}`"; B-boards B.8 item 19 (a): the link builder writes it as
+    the Transactions URL's `account` (or `accountType`). Anywhere else it is a wrong value, once, at its key."""
+    assert [(c, p) for c, p, _ in issues(link_doc(link))] == [("BAD_VALUE", f"{V}/clickLink/query/{key}")]
+    assert issues(link_doc({"page": "transactions", "query": {"account": {"$kind": "Income"}}})) == []
+    # a key the page lacks is its own issue, once
+    unknown = link_doc({"page": "transactions", "query": {"acount": {"$kind": "Income"}}})
+    assert [(c, p) for c, p, _ in issues(unknown)] == [("UNKNOWN_KEY", f"{V}/clickLink/query/acount")]
+
+
+def test_kind_elsewhere_is_refused_in_a_menu_a_column_and_a_series_too() -> None:
+    bad = {"page": "transactions", "query": {"dateTo": {"$kind": "Expenses"}}}
+    doc = month()
+    doc["widgets"][0]["visualization"] = {
+        "type": "chart",
+        "chartType": "bar",
+        "seriesClickLinks": {"A": bad, "B": {"links": [{"label": "x", "link": bad}]}},
+        "readoutLinks": [{"label": "y", "link": bad}],
+    }
+    assert sorted(p for c, p, _ in issues(doc) if c == "BAD_VALUE") == sorted(
+        [
+            f"{V}/seriesClickLinks/A/query/dateTo",
+            f"{V}/seriesClickLinks/B/links/0/link/query/dateTo",
+            f"{V}/readoutLinks/0/link/query/dateTo",
+        ]
+    )
+
+
 def test_BL2500_a_select_link_names_a_parameter_in_scope() -> None:
     """S2500 V1-F9's must-not-pass: a `{select: {param: …}}` naming no parameter of its scope is `UNKNOWN_REF`."""
     doc = link_doc({"select": {"year": "{{row.year}}", "acount": "{{row.account}}"}})
@@ -316,6 +386,18 @@ def test_a_select_link_in_a_menu_a_column_and_a_series_is_checked_too() -> None:
             False,
             id="row in a kpi menu label",
         ),
+        pytest.param(
+            "links",
+            [{"label": "Show {{params.year}}", "link": {"select": {"year": "1"}}}],
+            False,
+            id="params in a kpi menu label",
+        ),
+        pytest.param(
+            "links",
+            [{"label": "Show {{period.from}}", "link": {"select": {"year": "1"}}}],
+            False,
+            id="period in a kpi menu label",
+        ),
     ],
 )
 def test_tokens_in_a_visualizations_texts_stand_only_where_they_mean_something(
@@ -324,6 +406,23 @@ def test_tokens_in_a_visualizations_texts_stand_only_where_they_mean_something(
     doc = month()
     doc["widgets"][0]["visualization"][place] = value
     assert (issues(doc) == []) is ok, issues(doc)
+
+
+def test_a_series_menu_label_holds_no_token_and_a_readout_label_takes_params_period_and_row() -> None:
+    """S2502 V6: B.1 names `readoutLinks[].label` (with `noteTexts`) as taking `{{row.…}}` "also", beside `helpText`'s
+    and `emptyText`'s params and period; a kpi's or a series' menu label is not named, so it holds none."""
+    menu = [{"label": "Show {{params.year}}", "link": {"select": {"year": "1"}}}]
+    doc = month()
+    viz = {"type": "chart", "chartType": "bar", "seriesClickLinks": {"A": {"links": menu}}}
+    doc["widgets"][0]["visualization"] = viz
+    assert [(c, p) for c, p, _ in issues(doc)] == [("BAD_VALUE", f"{V}/seriesClickLinks/A/links/0/label")]
+    label = "{{params.year}} from {{period.from}}: {{row.m}}"
+    doc["widgets"][0]["visualization"] = {
+        "type": "chart",
+        "chartType": "bar",
+        "readoutLinks": [{"label": label, "link": {"select": {"year": "1"}}}],
+    }
+    assert issues(doc) == []
 
 
 def test_a_readout_link_label_takes_row_tokens() -> None:

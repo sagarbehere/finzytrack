@@ -3,8 +3,9 @@
 Each of the six visualizations is a closed, strict model with v0.3's keys (inv 2.11-2.16) and the keys B-boards' seeds
 add (B-boards B.8 items 6, 14, 18 (b), 22): kpi `links`, `noteField`, `noteTexts`; chart `emptyText`, `readoutLinks`,
 `labelsWhereTheyFit` and a series link that may be a menu; pivot `tree`, `pin`, `columnFormat`, `rowTotalLink`,
-`columnTotalLink`. They are part of the format 3 document (`app.recipes.format.v3.Widget`), so the generated schema
-states them; the catalog's `visualizations` entries carry the same models' schemas (`app.recipes.catalog.registry`).
+`columnTotalLink` and `emptyText` (B-boards B.3's Year Summary seed). They are part of the format 3 document
+(`app.recipes.format.v3.Widget`), so the generated schema states them; the catalog's `visualizations` entries carry
+the same models' schemas (`app.recipes.catalog.registry`).
 
 **Left to their owners:** a chart's `options` is an open object here; its allow-list, its texts and its first series'
 `type` against `chartType` are the scan's (B.6, BC5). A colour is text here; its grammar (B.1 "Colours") is BC5's, and
@@ -64,7 +65,9 @@ Keys = Annotated[dict[str, str], Field(max_length=MAX_KEYS)]
 
 
 class KindRef(BaseModel, extra="forbid", strict=True, frozen=True):
-    """A link's account given as a kind's root: the window writes the kind's root account, or the kind (BC6d)."""
+    """A link's account given as a kind's root: the window writes the kind's root account, or the kind (BC6d). Its
+    shape is read here; that only a `transactions` link's `account` takes it is stage 4's, which knows the page's keys
+    (`app.recipes.usecases.stage4`)."""
 
     kind: Kind = Field(alias="$kind")
 
@@ -291,6 +294,7 @@ class Pivot(BaseModel, extra="forbid", strict=True, frozen=True):
     columnFormat: Format | None = None
     rowTotalLink: Link | None = None
     columnTotalLink: Link | None = None
+    emptyText: str | None = None
 
 
 class BudgetProgress(BaseModel, extra="forbid", strict=True, frozen=True):

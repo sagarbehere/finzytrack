@@ -206,6 +206,55 @@ def test_a_functions_entry_says_its_inputs_and_output() -> None:
     assert len(join.inputs) == 2
 
 
+BUDGETS = {"account": "text", "currency": "text", "budget": "money"}
+ACTUALS = {"account": "text", "currency": "text", "actual": "money"}
+PERIOD_BUDGETS = {"period": "text", "budget": "money"}
+PERIOD_ACTUALS = {"period": "text", "actual": "money"}
+V03_BUDGET_FUNCTIONS: dict[str, tuple[list[dict[str, str]], str]] = {
+    # name: (the columns each input is read by, the output), written out from v0.3's
+    # frontend/src/composables/useRecipeTransforms.ts (S2502 V4): each `b.<column>` of the budgets and `a.<column>` of
+    # the actuals it reads, and each row it builds.
+    "joinBudgetActual": (
+        [BUDGETS, ACTUALS],
+        "rows: account, currency, budget, actual, remaining, pctUsed, pace, direction; with totalAccount: account, "
+        "currency, budget, actual, remaining, pctUsed, kind, overAllocated, noTotalBudget, note, noLink",
+    ),
+    "joinByPeriod": ([PERIOD_BUDGETS, PERIOD_ACTUALS], "rows: period, budget, actual, dateFrom, dateTo"),
+    "joinBudgetActualByPeriod": (
+        [{**BUDGETS, "period": "text"}, {**ACTUALS, "period": "text"}],
+        "rows: account, currency, period, budget, actual, remaining, pctUsed",
+    ),
+    "budgetSummary": (
+        [BUDGETS, ACTUALS],
+        "row: account, currency, budget, actual, remaining, pctUsed, pctUsedPct, value, name",
+    ),
+    "unbudgetedSpending": (
+        [{"account": "text", "currency": "text"}, ACTUALS],
+        "rows: the actual rows (account, currency, actual) no budget covers",
+    ),
+    "envelopeRollover": (
+        [PERIOD_BUDGETS, PERIOD_ACTUALS],
+        "rows: period, currency, budget, actual, available, carryover, overspent, dateFrom, dateTo",
+    ),
+    "envelopeBalances": (
+        [{**BUDGETS, "period": "text"}, {**ACTUALS, "period": "text"}],
+        "rows: account, currency, budget, actual, remaining, pctUsed, direction",
+    ),
+    "budgetTree": ([{"account": "text", "budget": "money"}], "rows: account, value"),
+}
+
+
+@pytest.mark.parametrize("name", list(V03_BUDGET_FUNCTIONS))
+def test_the_budget_functions_read_and_give_v03s_columns(name: str) -> None:
+    """S2502 V4: the actuals are read by their `actual` column (v0.3's `a.actual`, its seeds' `AS actual`), never
+    `amount`; each input's columns and the output are v0.3's."""
+    entry = catalog().entry("functions", name)
+    assert entry is not None
+    needs, output = V03_BUDGET_FUNCTIONS[name]
+    assert [dict(i.needs) for i in entry.inputs] == needs
+    assert entry.output == output
+
+
 def test_a_visualizations_entry_carries_its_option_schema_and_grain() -> None:
     kpi = catalog().entry("visualizations", "kpi")
     assert kpi is not None

@@ -18,9 +18,10 @@ shape error in one widget never hides a reference error in another ("each stage 
   metadata hint hold none.
 - **A visualization's texts** (S2502, BC2; B.1 "Templates", B-boards B.8 item 22), by where they stand: a link's query
   and `select` values may also hold `{{row.x}}`, `{{column.key}}`, `{{column.from}}`, `{{column.to}}` and `{{value}}`;
-  `noteTexts` and a read-out link's `label` also `{{row.x}}`; `emptyText` and a menu entry's `label` the params and
-  period tokens only; a colour setting (`iconColor`, `colors`) only `{{theme.…}}` tokens, each one the catalog knows
-  (`UNKNOWN_NAME` with its near-miss); every other text of a visualization none (a field's name, a column's label). A
+  `noteTexts` and a read-out link's `label` also `{{row.x}}`; `emptyText` the params and period tokens only; a colour
+  setting (`iconColor`, `colors`) only `{{theme.…}}` tokens, each one the catalog knows (`UNKNOWN_NAME` with its
+  near-miss); every other text of a visualization none (a field's name, a column's label, a kpi's or a series' menu
+  label: B.1 names none for them, S2502 V6). A
   chart's `options` is the allow-list's (BC5): nothing in it is judged here.
 - **`select` links** (S2502; S2500 V1-F9): each parameter a `{select: {param: value}}` link sets is one in scope.
 - **The grid**: `area` is `row-start / col-start / row-end / col-end`, each a positive integer or `span n`, inside
@@ -329,11 +330,11 @@ class _Checker:
                 for name, one in (_obj(item) or {}).items():
                     menu = _obj(one)
                     if menu is not None and "links" in menu:
-                        self.menu(menu.get("links"), (*where, name, "links"), scope, widget, frozenset())
+                        self.menu(menu.get("links"), (*where, name, "links"), scope, widget, None)
                     else:
                         self.link(one, (*where, name), scope, widget)
             elif key in MENU_KEYS:
-                self.menu(item, where, scope, widget, ROW_TOKENS if key == "readoutLinks" else frozenset())
+                self.menu(item, where, scope, widget, ROW_TOKENS if key == "readoutLinks" else None)
             elif key == "columns":
                 for i, column in _dicts(item):
                     for ckey, cvalue in column.items():
@@ -373,12 +374,14 @@ class _Checker:
             else:
                 self.plain(item, (*at, key), widget)
 
-    def menu(self, value: Json, at: Parts, scope: _Scope, widget: str | None, label: frozenset[str]) -> None:
+    def menu(self, value: Json, at: Parts, scope: _Scope, widget: str | None, label: frozenset[str] | None) -> None:
+        """A menu's links, and its labels' tokens: `label` the tokens a label may hold beside the params and period
+        ones, or None for a label shown as written (a kpi's or a series' menu, S2502 V6)."""
         for i, entry in _dicts(value):
             for key, item in entry.items():
                 if key == "link":
                     self.link(item, (*at, i, key), scope, widget)
-                elif key == "label" and (text := _str(item)) is not None:
+                elif key == "label" and label is not None and (text := _str(item)) is not None:
                     self.tokens(text, _place((*at, i, key), ()), scope, widget, None, allowed=label)
                 else:
                     self.plain(item, (*at, i, key), widget)

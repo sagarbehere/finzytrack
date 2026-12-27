@@ -156,8 +156,16 @@ def _fn(
 
 
 def _functions() -> tuple[Entry, ...]:
-    two = (Input("rows", {"budget": "money"}), Input("rows", {"amount": "money"}))  # budgets, then actuals
-    by_period = (Input("rows", {"period": "text", "budget": "money"}), Input("rows", {"period": "text"}))
+    # The columns v0.3 reads (frontend/src/composables/useRecipeTransforms.ts: `b.<column>` of the budgets, then
+    # `a.<column>` of the actuals; S2502 V4): the actuals' figure is `actual`, as v0.3's seeds write it (`AS actual`).
+    budgets = {"account": "text", "currency": "text", "budget": "money"}
+    actuals = {"account": "text", "currency": "text", "actual": "money"}
+    two = (Input("rows", budgets), Input("rows", actuals))
+    by_period = (
+        Input("rows", {"period": "text", "budget": "money"}),
+        Input("rows", {"period": "text", "actual": "money"}),
+    )
+    by_account_period = (Input("rows", {**budgets, "period": "text"}), Input("rows", {**actuals, "period": "text"}))
     return (
         _fn("firstRow", "The first row.", "Gives the first row of its input as a one-row frame.", "row"),
         _fn(
@@ -207,7 +215,8 @@ def _functions() -> tuple[Entry, ...]:
             "Budget and actual per account.",
             "Joins budget rows (first input) with actual rows (second) per account and currency: budget, actual, "
             "remaining and the share used.",
-            "rows: account, currency, budget, actual, remaining, pctUsed",
+            "rows: account, currency, budget, actual, remaining, pctUsed, pace, direction; with totalAccount: account, "
+            "currency, budget, actual, remaining, pctUsed, kind, overAllocated, noTotalBudget, note, noLink",
             inputs=two,
         ),
         _fn(
@@ -222,21 +231,21 @@ def _functions() -> tuple[Entry, ...]:
             "Budget and actual per account and period.",
             "One row per budgeted account, currency and period: budget, actual, remaining and the share used.",
             "rows: account, currency, period, budget, actual, remaining, pctUsed",
-            inputs=by_period,
+            inputs=by_account_period,
         ),
         _fn(
             "budgetSummary",
             "All budgets in one row.",
             "One row: the total budget, actual, remaining and share used, each budget counted once.",
-            "row: budget, actual, remaining, pctUsed",
+            "row: account, currency, budget, actual, remaining, pctUsed, pctUsedPct, value, name",
             inputs=two,
         ),
         _fn(
             "unbudgetedSpending",
             "Spending no budget covers.",
             "The actual rows of accounts no budget covers, largest first.",
-            "rows: account, currency, amount",
-            inputs=two,
+            "rows: the actual rows (account, currency, actual) no budget covers",
+            inputs=(Input("rows", {"account": "text", "currency": "text"}), Input("rows", actuals)),
         ),
         _fn(
             "appendTotal",
@@ -265,7 +274,7 @@ def _functions() -> tuple[Entry, ...]:
             "Envelope budget per period with what carries over.",
             "Per period: budget, actual, what is available and what carried over; `reset` with `resetFrom` starts "
             "fresh from that date.",
-            "rows: period, budget, actual, available, carryover, overspent, dateFrom, dateTo",
+            "rows: period, currency, budget, actual, available, carryover, overspent, dateFrom, dateTo",
             inputs=by_period,
         ),
         _fn(
@@ -273,14 +282,14 @@ def _functions() -> tuple[Entry, ...]:
             "Each envelope's balance.",
             "One row per envelope: budget, actual, remaining and share used since it began (or since `resetFrom`).",
             "rows: account, currency, budget, actual, remaining, pctUsed, direction",
-            inputs=by_period,
+            inputs=by_account_period,
         ),
         _fn(
             "budgetTree",
             "A total budget split into its budgeted parts.",
             "Splits the budget of `totalAccount` into its budgeted children and what is left unbudgeted.",
             "rows: account, value",
-            inputs=(Input("rows", {"budget": "money"}),),
+            inputs=(Input("rows", {"account": "text", "budget": "money"}),),
             example={"args": {"totalAccount": "{{params.total}}"}},
         ),
         Entry(

@@ -6,9 +6,13 @@ Schemas. The functions' arguments are v0.3's (its transforms' `config` and `budg
 legacy `composables/useRecipeTransforms.ts` and `compute/functions/budget_for_range.py`); the generators' are v0.3's
 (`recipes/functions/generators.ts`); `envelopeRollover`'s and `envelopeBalances`' `reset` is a boolean (B.2 M3).
 
-**A whole-value token** (B.1 "Templates": "a whole-value token keeps the parameter's type"): any typed argument may
-instead be one `{{…}}` token and nothing else (`Tok`), resolved at run time; stage 3 checks what the token names. Text
-around a token makes it text, so a number argument written `"{{params.n}} rows"` is refused here.
+**Tokens** (B.1 "Templates": `{{params.x}}` and `{{period.…}}` substitute in `args`; "a whole-value token keeps the
+parameter's type"): a number or a yes/no argument may instead be one `{{…}}` token and nothing else (`Tok`), resolved
+at run time; text around a token makes text, so a number written `"{{params.n}} rows"` is refused here. An argument
+whose value is text of a set form (a date, one of a few words) may be text holding tokens (`Built`, such as v0.3's
+`"{{params.year}}-01-01"`): what it becomes is known only after substitution, so its form is checked there, by the run
+reading the substituted arguments with the same model (BC6a, BL-2506); with no token its form is checked here. Stage
+3 checks what each token names.
 
 **Money** (S2500's journal, carried to BC2): no argument of a function or generator here is money; an argument that held
 money would be typed as Money text, never a JSON number.
@@ -28,7 +32,9 @@ Tok = Annotated[str, Field(pattern=r"^\{\{[^{}]*\}\}$")]
 """One `{{…}}` token, the whole value."""
 Text = Annotated[str, Field(min_length=1)]
 Fields = Annotated[list[Text], Field(max_length=MAX_ENTRIES)]
-Date = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] | Tok
+Built = Annotated[str, Field(pattern=r"\{\{[^{}]*\}\}")]
+"""Text holding at least one `{{…}}` token: a text argument built by substitution, its form checked after it."""
+Date = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] | Built
 Scalar = str | int | float | bool  # not money: a recipe's value as written (its JSON numbers are floats, S2500)
 
 
@@ -42,7 +48,7 @@ class NoArgs(_Args, frozen=True):
 
 class SortByArgs(_Args, frozen=True):
     field: Text
-    order: Literal["asc", "desc"] | Tok | None = None
+    order: Literal["asc", "desc"] | Built | None = None
 
 
 class LimitArgs(_Args, frozen=True):
@@ -64,8 +70,8 @@ class PivotArgs(_Args, frozen=True):
     rowField: Text | None = None
     columnField: Text | None = None
     valueField: Text | None = None
-    formatColumn: Literal["monthYear"] | None = None
-    sortRowsBy: Literal["total_desc", "total_asc", "label_asc", "label_desc"] | None = None
+    formatColumn: Literal["monthYear"] | Built | None = None
+    sortRowsBy: Literal["total_desc", "total_asc", "label_asc", "label_desc"] | Built | None = None
 
 
 class JoinBudgetActualArgs(_Args, frozen=True):
@@ -106,7 +112,7 @@ class BudgetForRangeArgs(_Args, frozen=True):
     to: Date
     currency: Text | None = None
     account: Text | None = None
-    groupBy: Literal["period"] | None = None
+    groupBy: Literal["period"] | Built | None = None
     includeRoots: bool | Tok | None = None
 
 
