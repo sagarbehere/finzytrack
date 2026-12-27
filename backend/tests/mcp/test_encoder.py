@@ -77,6 +77,8 @@ LIVE_TXNS: dict[str, dict[str, Any]] = {
     "transactions_totals": {"workspace": K, "account": "Expenses:Food"},
     "metadata_vocabulary": {"workspace": K},
     "reconcile_status": {"workspace": K},
+    "investments_holdings": {"workspace": K, "as_of": "2026-12-31"},  # S3001
+    "investments_get": {"workspace": K, "commodity": "VTI", "as_of": "2026-12-31"},  # S3001
     # S1013: the hostile transaction by its id and content hash (`tests.transactions.support.rows_of`' digest)
     "transactions_get": {
         "workspace": K,
@@ -688,7 +690,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S0324: accounts_balances; S0325: accounts_get; S0327: metadata_vocabulary; S0328: reconcile_status;
     # S0333: guide_get; S2000: reconcile_propose_check
     # S1012: transactions_drafts_stage, _get, _discard
-    assert len(listed.tools) == 30  # S0307: import_sessions_list, _get, _discard; S1013: four transactions tools
+    # S3001: investments_holdings, investments_get
+    assert len(listed.tools) == 32  # S0307: import_sessions_list, _get, _discard; S1013: four transactions tools
 
 
 def test_tool_results_are_mcp_models() -> None:

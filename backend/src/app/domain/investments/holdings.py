@@ -89,10 +89,15 @@ def _folded(value: str | None) -> str | None:
 
 
 def investment_accounts(
-    accounts: Iterable[AccountFacts], day: date, marks: Mapping[str, bool], operating: Collection[str]
+    accounts: Iterable[AccountFacts],
+    day: date,
+    marks: Mapping[str, bool],
+    operating: Collection[str],
+    parent: Mapping[str, str | None],
 ) -> dict[str, Investment]:
     """The investment accounts among `accounts` at the end of `day`, by name (the module's rule): `marks` is the
-    mirror's `is_currency` of the codes it has a row for, `operating` the ledger's operating currencies."""
+    mirror's `is_currency` of the codes it has a row for, `operating` the ledger's operating currencies, `parent` each
+    name's direct parent in the tree (`app.domain.institution`)."""
     every = list(accounts)
     facts = {a.name: v for a in every if (v := meta_value(a.meta, ("institution",))) is not None}
     out: dict[str, Investment] = {}
@@ -100,7 +105,7 @@ def investment_accounts(
     for a in every:
         if a.opened > day:
             continue
-        where = institution_of(a.name, facts)
+        where = institution_of(a.name, facts, parent)
         codes = (*(a.currencies or ()), *a.held)
         kind = _folded(meta_value(a.meta, ("account-type",)))
         if any(is_security(c, marks, operating) for c in codes):

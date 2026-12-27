@@ -108,9 +108,9 @@ class HoldingsInput(BaseModel, frozen=True, extra="forbid"):
 
 
 class InstitutionInfo(BaseModel, frozen=True):
-    """An institution: its name as written, the accounts whose `open` carries it for this section's accounts, and the
-    one account above all of them that carries it (null: the fact is written on several accounts, or the section's
-    accounts are not all under it)."""
+    """An institution: its name as written, the accounts whose `open` carries it for this section's accounts, and,
+    when that is one account, that account, which is or is above every account of the section (null: the fact is
+    written on several accounts)."""
 
     name: Untrusted
     written_on: list[Untrusted]
@@ -205,7 +205,7 @@ def _marks(facts: HoldingsFacts) -> dict[str, bool]:
 
 
 def _investments(facts: HoldingsFacts, day: dt.date, include_sold: bool) -> dict[str, Investment]:
-    found = investment_accounts((_facts(a) for a in facts.accounts), day, _marks(facts), facts.operating)
+    found = investment_accounts((_facts(a) for a in facts.accounts), day, _marks(facts), facts.operating, facts.parent)
     closed = {a.name for a in facts.accounts if a.close_date is not None and a.close_date <= day}
     return {n: i for n, i in found.items() if include_sold or n not in closed}
 
@@ -289,10 +289,11 @@ class _Rows:
 
 
 def _section_of_institution(name: str, members: list[str], institutions: dict[str, Institution]) -> InstitutionInfo:
+    """The section's institution; `common_parent` is the one account carrying the fact when there is one: every
+    member is that account or below it, since each takes the fact from itself or an account above it."""
     written = sorted({institutions[m].written_on for m in members})
     (only, *more) = written
-    under = all(m == only or m.startswith(f"{only}:") for m in members)
-    return InstitutionInfo(name=name, written_on=written, common_parent=only if not more and under else None)
+    return InstitutionInfo(name=name, written_on=written, common_parent=None if more else only)
 
 
 def _by_institution(rows: _Rows) -> list[Section]:
@@ -470,7 +471,9 @@ def get_holding(ctx: OpContext, inp: GetHolding) -> HoldingDetails:
         raise unavailable(prices)
     row: CommodityFacts | None = facts.commodities.get(code)
     meta = () if row is None else _meta(row.meta)
-    institutions = investment_accounts((_facts(a) for a in facts.accounts), day, _marks(facts), facts.operating)
+    institutions = investment_accounts(
+        (_facts(a) for a in facts.accounts), day, _marks(facts), facts.operating, facts.parent
+    )
     units = units_held(postings)
     return HoldingDetails(
         commodity=code,

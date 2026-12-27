@@ -54,8 +54,15 @@ ACCOUNTS = [
 ]
 
 
+def tree(accounts: list[AccountFacts]) -> dict[str, str | None]:
+    """Each name's direct parent, every name above an account included, as the mirror's `_parents` gives it."""
+    names = {a.name for a in accounts}
+    names |= {":".join(n.split(":")[:i]) for n in list(names) for i in range(1, n.count(":") + 1)}
+    return {n: (n.rsplit(":", 1)[0] if ":" in n else None) for n in names}
+
+
 def test_each_account_is_classed_by_its_postings_open_and_facts() -> None:
-    got = investment_accounts(ACCOUNTS, DAY, {"USD": True, "INR": True, "VOO": False}, ("USD",))
+    got = investment_accounts(ACCOUNTS, DAY, {"USD": True, "INR": True, "VOO": False}, ("USD",), tree(ACCOUNTS))
     assert got == {
         "Assets:Bond:Old": Investment("deposit", None),
         "Assets:Gold": Investment("security", None),
@@ -70,7 +77,7 @@ def test_each_account_is_classed_by_its_postings_open_and_facts() -> None:
 def test_a_row_mark_wins_over_the_codes_look() -> None:
     # a fund code the ledger declares a currency (`asset-class: cash`) is money; "USD" marked no currency is a security
     accounts = [acct("Assets:A", ("institution", "A"), held=("LIQUIDBEES",)), acct("Assets:B", held=("USD",))]
-    assert investment_accounts(accounts, DAY, {"LIQUIDBEES": True, "USD": False}, ("USD",)) == {
+    assert investment_accounts(accounts, DAY, {"LIQUIDBEES": True, "USD": False}, ("USD",), tree(accounts)) == {
         "Assets:B": Investment("security", None)
     }
 
@@ -78,12 +85,12 @@ def test_a_row_mark_wins_over_the_codes_look() -> None:
 def test_a_cash_account_needs_an_institution_that_holds_a_security() -> None:
     # must-not-pass: a bank's account (bank id, or checking/savings) in a broker's section; cash of an institution
     # with no security listed
-    got = investment_accounts(ACCOUNTS, DAY, {"USD": True, "INR": True}, ("USD",))
+    got = investment_accounts(ACCOUNTS, DAY, {"USD": True, "INR": True}, ("USD",), tree(ACCOUNTS))
     for name in ("Assets:US:Harbor:Sweep", "Assets:US:Harbor:Checking", "Assets:US:Chase", "Assets:IN:Kaveri:Savings"):
         assert name not in got
     # the same cash account is one once its institution holds a security, and not before it opened
     assert "Assets:US:Harbor:Cash" in got
-    later = investment_accounts(ACCOUNTS, date(2019, 12, 31), {"USD": True}, ("USD",))
+    later = investment_accounts(ACCOUNTS, date(2019, 12, 31), {"USD": True}, ("USD",), tree(ACCOUNTS))
     assert later == {}
 
 

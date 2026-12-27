@@ -10,8 +10,10 @@ and the dashboards' `institution` dimension call this one function, so the two n
 - The name is the fact's text with the spaces around it trimmed, its case kept ("Harbor" and "harbor" are two
   names); a fact whose text is empty once trimmed names nothing, so the search goes on above it (ADR-0026's rule for
   an empty declaration).
-- "Above" is the account tree's parent by its name's segments (`Assets:US:Harbor:VOO` → `Assets:US:Harbor` →
-  `Assets:US` → `Assets`); only an account with an `open` can carry a fact, so `facts` holds the declared accounts'.
+- "Above" is the account tree's parent as the mirror reads it (`Assets:US:Harbor:VOO` → `Assets:US:Harbor` →
+  `Assets:US` → `Assets`; `app.mirror.listing`'s `_parents`, the build's account grammar, EP-23): the caller passes
+  each name's direct parent, never a name taken apart here. Only an account with an `open` can carry a fact, so
+  `facts` holds the declared accounts'.
 """
 
 from __future__ import annotations
@@ -31,15 +33,14 @@ class Institution:
     written_on: str
 
 
-def institution_of(account: str, facts: Mapping[str, str]) -> Institution | None:
+def institution_of(account: str, facts: Mapping[str, str], parent: Mapping[str, str | None]) -> Institution | None:
     """The institution of `account` (the module's rule), or None: `facts` maps each account whose `open` carries an
-    `institution` to its value as written."""
-    name = account
-    while True:
+    `institution` to its value as written, `parent` each name of the tree to its direct parent (None, or absent: a
+    root)."""
+    name: str | None = account
+    while name is not None:
         value = facts.get(name)
         if value is not None and (text := value.strip()):
             return Institution(text, name)
-        head, sep, _ = name.rpartition(":")
-        if not sep:
-            return None
-        name = head
+        name = parent.get(name)
+    return None

@@ -2251,11 +2251,14 @@ class CommodityFacts:
 @dataclass(frozen=True, slots=True)
 class HoldingsFacts:
     """What decides which accounts are investments and how they group (one generation): every declared Assets
-    account by name, every commodity row by code, and the ledger's operating currencies."""
+    account by name, every commodity row by code, the ledger's operating currencies, and each Assets name (every
+    declared account and every parent `m_account_parents` holds) mapped to its direct parent (`_parents`; None: a
+    root), so a name's place in the tree is the build's, never taken apart here (EP-23)."""
 
     accounts: tuple[AssetsAccount, ...]
     commodities: dict[str, CommodityFacts]
     operating: tuple[str, ...]
+    parent: dict[str, str | None]
 
 
 _ASSETS_OPENS: Final = (
@@ -2266,13 +2269,14 @@ _ASSETS_HELD: Final = (
     "SELECT DISTINCT account, currency FROM m_postings WHERE account_kind = 'Assets' ORDER BY account, currency"
 )
 _COMMODITY_FACTS: Final = "SELECT code, is_currency, metadata_json FROM m_commodities ORDER BY code"
+_ASSETS_PARENTS: Final = "SELECT name FROM m_account_parents WHERE account_kind = 'Assets' ORDER BY name"
 
 
 def holdings_facts(con: sqlite3.Connection) -> HoldingsFacts:
-    """S3001: `HoldingsFacts`, in three scans (the Assets `open`s, the distinct account and commodity of their
-    postings, the commodity rows) and the operating-currency option. A row not of its column's kind is
-    `NotAMirrorError`."""
-    for table in ("m_accounts", "m_postings", "m_commodities", "m_ledger_options"):
+    """S3001: `HoldingsFacts`, in four scans (the Assets `open`s, the distinct account and commodity of their
+    postings, the commodity rows, the Assets parents), the operating-currency option and `_parents`. A row not of
+    its column's kind is `NotAMirrorError`."""
+    for table in ("m_accounts", "m_postings", "m_commodities", "m_ledger_options", "m_account_parents"):
         require_table(con, table)
     held: dict[str, list[str]] = {}
     for account, code in _run(con, _ASSETS_HELD, ()):
@@ -2294,7 +2298,8 @@ def holdings_facts(con: sqlite3.Connection) -> HoldingsFacts:
         if _int(mark) not in (0, 1):
             raise _bad(mark)
         commodities[_text(code)] = CommodityFacts(_text(code), mark == 1, _meta_entries(con, meta))
-    return HoldingsFacts(accounts, commodities, _operating_currencies(con))
+    names = sorted({*(a.name for a in accounts), *(_text(n) for (n,) in _run(con, _ASSETS_PARENTS, ()))})
+    return HoldingsFacts(accounts, commodities, _operating_currencies(con), _parents(con, names))
 
 
 _UNIT_POSTINGS: Final = (

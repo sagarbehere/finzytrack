@@ -9824,7 +9824,7 @@
         "type": "object"
       },
       "InstitutionInfo": {
-        "description": "An institution: its name as written, the accounts whose `open` carries it for this section's accounts, and the\none account above all of them that carries it (null: the fact is written on several accounts, or the section's\naccounts are not all under it).",
+        "description": "An institution: its name as written, the accounts whose `open` carries it for this section's accounts, and,\nwhen that is one account, that account, which is or is above every account of the section (null: the fact is\nwritten on several accounts).",
         "properties": {
           "common_parent": {
             "anyOf": [

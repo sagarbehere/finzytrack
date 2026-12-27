@@ -23,6 +23,31 @@ FACTS = {
 }
 
 
+NAMES = [
+    "Assets",
+    "Assets:US",
+    "Assets:US:Harbor",
+    "Assets:US:Harbor:VOO",
+    "Assets:US:Harbor:VOO:Lot1",
+    "Assets:US:Harbor:IRA",
+    "Assets:US:Harbor:IRA:VTI",
+    "Assets:US:Harbo",
+    "Assets:US:TreasuryDirect",
+    "Assets:Cash",
+    "Assets:Cash:Teak",
+    "Assets:Stocks",
+    "Assets:Stocks:VOO",
+    "Assets:Stocks:AAPL",
+    "Assets:IN",
+    "Assets:IN:Saffron",
+    "Assets:IN:Saffron:Cash",
+    "Assets:A",
+]
+# The tree as the mirror gives it (`app.mirror.listing._parents`, the build's grammar); here written out for the test.
+PARENT: dict[str, str | None] = {n: (n.rsplit(":", 1)[0] if ":" in n else None) for n in NAMES}
+PARENT["Assets:US:Harbo"] = "Assets:US"
+
+
 @pytest.mark.parametrize(
     ("account", "expected"),
     [
@@ -38,14 +63,20 @@ FACTS = {
     ],
 )
 def test_the_fact_on_the_account_or_the_nearest_above_it(account: str, expected: Institution | None) -> None:
-    assert institution_of(account, FACTS) == expected
+    assert institution_of(account, FACTS, PARENT) == expected
 
 
 def test_a_name_is_never_read_from_the_account_tree() -> None:
     # must-not-pass: a section named by a segment ("Harbor") when no fact says so
-    assert institution_of("Assets:US:Harbor:VOO", {}) is None
-    assert institution_of("Assets:US:Harbor:VOO", {"Assets:US:Harbo": "Harbor"}) is None  # a prefix is no parent
+    assert institution_of("Assets:US:Harbor:VOO", {}, PARENT) is None
+    assert (
+        institution_of("Assets:US:Harbor:VOO", {"Assets:US:Harbo": "Harbor"}, PARENT) is None
+    )  # a prefix is no parent
+
+
+def test_an_account_the_tree_does_not_place_is_its_own_root() -> None:
+    assert institution_of("Assets:Elsewhere:X", {"Assets:Elsewhere": "E"}, {}) is None
 
 
 def test_case_is_kept() -> None:
-    assert institution_of("Assets:A", {"Assets:A": "harbor"}) == Institution("harbor", "Assets:A")
+    assert institution_of("Assets:A", {"Assets:A": "harbor"}, PARENT) == Institution("harbor", "Assets:A")

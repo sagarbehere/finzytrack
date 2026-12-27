@@ -4525,9 +4525,9 @@ export interface components {
         };
         /**
          * InstitutionInfo
-         * @description An institution: its name as written, the accounts whose `open` carries it for this section's accounts, and the
-         *     one account above all of them that carries it (null: the fact is written on several accounts, or the section's
-         *     accounts are not all under it).
+         * @description An institution: its name as written, the accounts whose `open` carries it for this section's accounts, and,
+         *     when that is one account, that account, which is or is above every account of the section (null: the fact is
+         *     written on several accounts).
          */
         InstitutionInfo: {
             /** Common Parent */
