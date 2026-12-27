@@ -155,6 +155,8 @@ describe('[S0046] the generated API types', () => {
       | 'REQUEST_TOO_LARGE'
       | 'RECIPE_TOO_LARGE' // S2500: dashboards.validate's refusals of a recipe as a whole
       | 'FORMAT_NEWER'
+      | 'CATALOG_SECTION_UNKNOWN' // S2502: dashboards.catalog's unknown section or entry
+      | 'CATALOG_ENTRY_UNKNOWN'
       | 'INTERNAL'
     >()
   })
