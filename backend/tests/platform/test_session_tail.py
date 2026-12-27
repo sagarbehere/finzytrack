@@ -27,11 +27,11 @@ BACKEND = Path(__file__).resolve().parents[2]
 def test_the_lines_read_back_are_the_files_lines_last_first(lines: list[bytes], block: int) -> None:
     data = b"\n".join(lines) + b"\n"
     old = sessions.TAIL_BLOCK
-    sessions.TAIL_BLOCK = block  # pyright: ignore[reportConstantRedefinition]
+    sessions.TAIL_BLOCK = block
     try:
         got = list(sessions._backwards(io.BytesIO(data), len(data)))  # pyright: ignore[reportPrivateUsage]
     finally:
-        sessions.TAIL_BLOCK = old  # pyright: ignore[reportConstantRedefinition]
+        sessions.TAIL_BLOCK = old
     assert got == list(reversed(lines))
 
 

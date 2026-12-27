@@ -360,7 +360,7 @@ class Listing:
     @property
     def strongest(self) -> Evidence:
         """The strongest evidence among the listed candidates (`EVIDENCE`'s order)."""
-        return min((s.evidence for s in self.candidates), key=EVIDENCE.index)
+        return EVIDENCE[min(EVIDENCE.index(s.evidence) for s in self.candidates)]
 
 
 @dataclass(frozen=True, slots=True)

@@ -949,6 +949,7 @@ def _check_pairs(lines: list[Item], posts: list[Candidate], t: Thresholds | None
             continue
         assert not f.shared  # small inputs: no crowd
         tier = _pair_tier(lines[i], posts[f.target], t)
+        assert tier is not None
         assert tier == _tier_of(f)
         counts[tier] += 1
         taken.append(f.target)
@@ -1101,5 +1102,10 @@ def test_otherwise_no_transfer_half(amount: str, offset: int, cats: frozenset[st
 def test_every_other_half_is_listed_the_nearest_first() -> None:
     lines = [line("-500.00", 0, "A"), line("500.00", 2, "B"), line("500.00", 1, "C"), line("-500.00", 1, "D")]
     accounts = ["Assets:Checking", "Liabilities:Card", "Liabilities:Card", "Assets:Checking"]
-    cats = [frozenset({"Liabilities:Card"}), frozenset(), frozenset(), frozenset({"Liabilities:Card"})]
+    cats: list[frozenset[str]] = [
+        frozenset({"Liabilities:Card"}),
+        frozenset(),
+        frozenset(),
+        frozenset({"Liabilities:Card"}),
+    ]
     assert transfer_halves(lines, accounts, cats) == [(), (3, 0), (3, 0), ()]
