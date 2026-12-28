@@ -10,7 +10,9 @@
 // region: an error is read with its field when focus lands there, and a failed Save moves focus to the first one
 // (`useFieldErrors`, F8a); an error that appears when the user leaves a field is read when the user comes back to it or
 // presses Save. `leave` is emitted when focus leaves the field (the F2 check, `useFieldErrors.leave`). The id comes
-// from the form (`useFieldErrors.id(name)`).
+// from the form (`useFieldErrors.id(name)`). The control is also named by the label's text alone (`aria-labelledby`,
+// S1051): a control with a button inside (DateField's calendar button) would otherwise take that button's name into
+// its own ("Date Choose a date for Date"), since the label holds the whole control.
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -25,6 +27,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ leave: [] }>()
 
+const labelId = computed(() => `${props.id}-label`)
 const helpId = computed(() => `${props.id}-help`)
 const errorId = computed(() => `${props.id}-error`)
 const hasError = computed(() => typeof props.error === 'string' && props.error !== '')
@@ -34,6 +37,7 @@ const attrs = computed((): Record<string, unknown> => {
   const describedBy = [props.help ? helpId.value : null, hasError.value ? errorId.value : null].filter(Boolean)
   return {
     id: props.id,
+    'aria-labelledby': labelId.value,
     'aria-describedby': describedBy.length > 0 ? describedBy.join(' ') : undefined,
     'aria-invalid': hasError.value ? 'true' : undefined,
     'aria-required': props.optional ? undefined : 'true',
@@ -58,7 +62,7 @@ function onFocusout(event: FocusEvent): void {
 <template>
   <div data-slot="ft-field" class="flex flex-col gap-1.5" @focusout="onFocusout">
     <label :for="props.id" class="flex flex-col gap-1.5 text-sm font-medium">
-      <span
+      <span :id="labelId"
         >{{ props.label }}<span v-if="props.optional" class="text-muted-foreground font-normal"> (optional)</span></span
       >
       <slot :attrs="attrs" />

@@ -36,6 +36,18 @@ describe('[L3-08] groupingFor', () => {
   })
 })
 
+describe('[L3-08] formatAmount with no grouping (S1051: a money field before its currency is chosen)', () => {
+  it.each([
+    ['1234567.50', '1234567.50'],
+    ['-1234567.50', `${MINUS}1234567.50`],
+    ['-0.00', '0.00'],
+    ['007.10', '7.10'],
+    ['9'.repeat(30), '9'.repeat(30)],
+  ])('writes %s as %s: no separator, the minus sign U+2212, the scale kept', (wire, shown) => {
+    expect(formatAmount(money(wire), 'none')).toBe(shown)
+  })
+})
+
 describe('[L3-08] formatAmount: hand-checked fixtures', () => {
   // every boundary where a separator appears, in both groupings
   it.each([

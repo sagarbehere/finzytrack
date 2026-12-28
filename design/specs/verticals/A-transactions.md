@@ -284,7 +284,7 @@ Version 13 of the mock-up is not redrawn (ADR-0072 decision 4); where a board an
 | Part | Built in S4 | Waits for |
 |---|---|---|
 | Workspace routes; Query leaves the sidebar | all (B.1.3) | nothing |
-| Number family (D4) | `domain/money.ts`, `domain/format.ts`, the `Money` and `CivilDate` brands, MoneyText, MoneyCell, QuantityText, PriceText, PercentText, DateText (B.1.8) | MoneyInput and DateField (BL-0360, lane A's first form); the commodity → price-currency map for grouping a fund unit (a commodities read, not planned in S-Q); the compact form (lane B's KPI tiles) |
+| Number family (D4) | `domain/money.ts`, `domain/format.ts`, the `Money` and `CivilDate` brands, MoneyText, MoneyCell, QuantityText, PriceText, PercentText, DateText (B.1.8) | (MoneyInput and DateField: built, BL-0360, S0314 and S1051); the commodity → price-currency map for grouping a fund unit (a commodities read, not planned in S-Q); the compact form (lane B's KPI tiles) |
 | DataTable (D7) | row mode; cell mode's navigation and edit lifecycle; blocks of posting rows; virtualization; sticky header and columns; resize; column menu, density, per-table settings; ⋯ menu; selection; ⌘C; sort headers; states; the gallery specimen (B.1.4-B.1.5) | the editors inside cells (lane A: the posting editor; DateField and MoneyInput, BL-0360); the draft and saving (lane A and S-U2) |
 | FilterBar, `useFilters`, the period presets (D4) | all, against S-Q's input (B.1.6) | none since S0314 (the From and To date boxes, DateField) |
 | The Transactions URL contract | `domain/transactionFilters.ts` (B.1.6) | S-Q's input names (SQ2, SQ6) |

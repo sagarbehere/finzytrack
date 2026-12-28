@@ -4,17 +4,23 @@
 // word is invented (INV-23) and nothing is saved: Save waits a moment, then either says it would have added the price or,
 // with "Refuse on the server" ticked, answers like the server's VALIDATION_FAILED with an issue on Price, which goes
 // through the app's error path to the Price field (`present(error, { form })`). "Today" is a fixed invented date, so
-// no clock is read. Date and Price are plain fields drawn in the looks the owner picked for M4's DateField (F4c: ISO
-// text) and MoneyInput (F5c: right-aligned, as typed while editing): specimens of BL-0360, which builds them. Commodity
-// and Currency are plain fields here; the pickers (INV-15: existing commodities only) are L9-08 and L9-09 (M4).
+// no clock is read. Date is the real DateField (F4c: ISO text, its calendar from the button or Alt+↓) and Price the
+// real MoneyInput (F5c: right-aligned, as typed while editing, grouped by the Currency field's code after leaving;
+// S1051, BL-0360), each in its FormField: the form keeps each field's text (so its error follows it live, F2) and the
+// field shows the value that text reads as. Commodity and Currency are plain fields here; the pickers (INV-15:
+// existing commodities only) are L9-08 and L9-09 (M4).
 import { computed, reactive, ref, useId } from 'vue'
 
 import { decodeError } from '../../api/errors'
+import DateField from '../../components/app/DateField.vue'
 import FormField from '../../components/app/FormField.vue'
+import MoneyInput from '../../components/app/MoneyInput.vue'
 import { useFieldErrors } from '../../components/app/useFieldErrors'
 import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
+import { parseCivilDate, type CivilDate } from '../../domain/brands'
+import { parseTypedAmount, type Money } from '../../domain/money'
 import { useErrors } from '../errors'
 
 const props = defineProps<{
@@ -25,28 +31,37 @@ const emit = defineEmits<{ cancel: []; added: [text: string] }>()
 const dirty = defineModel<boolean>('dirty', { default: false })
 const busy = defineModel<boolean>('busy', { default: false })
 
-const TODAY = '2026-12-01'
+const TODAY = parseCivilDate('2026-12-01') as CivilDate
 const INITIAL = { commodity: 'ACME', date: '2026-12-05', price: '1234.50', currency: 'USD', note: '' }
 type Values = typeof INITIAL
 type Name = keyof Values
 const FIELDS: readonly Name[] = ['commodity', 'date', 'price', 'currency', 'note']
 const values = reactive<Values>({ ...INITIAL })
 const refuse = ref(false)
+/** Bumped when the form is filled again (reset, after a save): DateField and MoneyInput show its values again. */
+const revision = ref(0)
 const refuseId = `g-refuse-${useId()}`
 
 function validate(v: Values): Partial<Record<Name, string | null>> {
+  const day = parseCivilDate(v.date.trim())
   const date =
-    v.date === ''
+    v.date.trim() === ''
       ? 'Enter a date.'
-      : !/^\d{4}-\d{2}-\d{2}$/.test(v.date)
+      : day === null
         ? 'Write the date as YYYY-MM-DD, for example 2026-11-30.'
-        : v.date > TODAY
+        : day > TODAY
           ? 'A price cannot be dated after today.'
           : null
+  const price =
+    v.price.trim() === ''
+      ? 'Enter a price.'
+      : parseTypedAmount(v.price) === null
+        ? 'Write the amount with the digits 0-9 and a point for decimals, for example 1234.50.'
+        : null
   return {
     commodity: v.commodity === '' ? 'Enter a commodity.' : null,
     date,
-    price: v.price === '' ? 'Enter a price.' : null,
+    price,
     currency: v.currency === '' ? 'Enter a currency.' : null,
   }
 }
@@ -91,6 +106,7 @@ async function save(): Promise<void> {
   const v = attempt.values
   emit('added', `Added (not really): ${v.commodity} ${v.price} ${v.currency} on ${v.date}.`)
   Object.assign(values, INITIAL)
+  revision.value += 1
   form.reset()
   sync()
 }
@@ -101,6 +117,7 @@ function cancel(): void {
 
 function reset(): void {
   Object.assign(values, INITIAL)
+  revision.value += 1
   form.reset()
   sync()
 }
@@ -111,6 +128,10 @@ const set = (name: Name) => (value: string | number) => {
   values[name] = String(value)
   sync()
 }
+/** What the Date and Price texts read as, for their fields to show when not edited. */
+const day = computed((): CivilDate | null => parseCivilDate(values.date.trim()))
+const amount = computed((): Money | null => parseTypedAmount(values.price))
+const currency = computed((): string | null => (values.currency.trim() === '' ? null : values.currency.trim()))
 </script>
 
 <template>
@@ -134,12 +155,15 @@ const set = (name: Name) => (value: string | number) => {
       @leave="form.leave('date')"
     >
       <template #default="{ attrs }">
-        <Input
-          v-bind="{ ...attrs, inputmode: 'numeric', autocomplete: 'off' }"
-          class="tabular-nums"
-          placeholder="YYYY-MM-DD"
-          :model-value="values.date"
-          @update:model-value="set('date')($event)"
+        <DateField
+          v-bind="attrs"
+          :value="day"
+          label="Date"
+          :inline-label="false"
+          :today="TODAY"
+          :revision="revision"
+          @edit="set('date')($event)"
+          @commit="set('date')($event ?? '')"
         />
       </template>
     </FormField>
@@ -151,11 +175,13 @@ const set = (name: Name) => (value: string | number) => {
       @leave="form.leave('price')"
     >
       <template #default="{ attrs }">
-        <Input
-          v-bind="{ ...attrs, inputmode: 'decimal', autocomplete: 'off' }"
-          class="text-right tabular-nums"
-          :model-value="values.price"
-          @update:model-value="set('price')($event)"
+        <MoneyInput
+          v-bind="attrs"
+          :value="amount"
+          :currency="currency"
+          :revision="revision"
+          @edit="set('price')($event)"
+          @commit="set('price')($event ?? '')"
         />
       </template>
     </FormField>

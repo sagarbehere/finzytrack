@@ -696,7 +696,8 @@ frontend/src/
                     (S0198), IconButton, Field (file FormField.vue) + useFieldErrors, PageTabs and the
                     popup layer (PopupLayer + popupLayer.ts; S0175, S0200), useUnsavedGuard (S0202:
                     one registry; the router's page-change guard, ⌘R, the switcher list, PageTabs and
-                    DialogShell ask "Discard unsaved changes?"; the lost-edits flag app/shell/unsavedFlag.ts)
+                    DialogShell ask "Discard unsaved changes?"; the lost-edits flag app/shell/unsavedFlag.ts),
+                    DateField (S0314) and MoneyInput (S1051)
   features/<name>/  workspaces, boot, accounts, transactions, importing, dashboards, investments,
                     assistant, settings:
     index.ts        the feature's public surface (routes + anything another feature may use)

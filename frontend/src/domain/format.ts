@@ -8,6 +8,7 @@
 //   gives the commodity → price-currency map or the reporting currency yet, so a quantity with no price currency
 //   passed is grouped by thousands.
 // - The decimal mark is always `.` and the separator always `,` (both locales write them; ADR-0023's amendment).
+//   `none` writes no separator: a money field before its currency is chosen (ADR-0023 amendment, F5c; S1051).
 // - The value is never changed: the integer digits are grouped over `BigInt` (exact at any length, no float; INV-06)
 //   and the digits after the mark are appended as written (the written scale: never rounded, padded or cut; derived
 //   numbers arrive quantized from the server).
@@ -25,7 +26,8 @@
 
 import { signOf, splitMoney, type Money } from './money'
 
-export type Grouping = 'lakh' | 'thousands'
+/** How the integer digits are grouped; `none` for a money field whose currency is not chosen yet (S1051, F5c). */
+export type Grouping = 'lakh' | 'thousands' | 'none'
 
 const LAKH_CURRENCIES: ReadonlySet<string> = new Set(['INR', 'NPR', 'PKR', 'BDT', 'LKR'])
 export const MINUS = '−'
@@ -34,6 +36,7 @@ export const MINUS = '−'
 const GROUPERS: Readonly<Record<Grouping, Intl.NumberFormat>> = {
   lakh: new Intl.NumberFormat('en-IN', { useGrouping: true }),
   thousands: new Intl.NumberFormat('en-US', { useGrouping: true }),
+  none: new Intl.NumberFormat('en-US', { useGrouping: false }),
 }
 
 /** How a commodity's numbers are grouped: by lakh for the five currencies, or for a quantity priced in one of them. */
