@@ -529,6 +529,59 @@ def _a_cycle_of_200_shared_steps_of_50_inputs() -> str:
     return _compact(_base(steps=steps, widgets=widgets, params=params))
 
 
+def _sql_steps(sql: str, inputs: list[str] | None = None) -> str:
+    """The count limits filled with `sql` steps of one statement: 200 shared steps and 50 steps in each widget, as many
+    widgets as fit under the cap (S2504: stage 6 prepares each)."""
+    extra = {} if inputs is None else {"inputs": inputs}
+    shared = [{"id": f"s{i}", "kind": "sql", "sql": sql, **extra} for i in range(200)]
+    widget = {"id": "w", "title": "W", "area": "1/1/2/2", "visualization": {"type": "kpi"}}
+    widgets: list[dict[str, Any]] = []
+    while len(widgets) < 200:
+        steps = [{"id": f"t{j}", "kind": "sql", "sql": sql, **extra} for j in range(50)]
+        trial = [*widgets, {**widget, "id": f"w{len(widgets)}", "steps": steps}]
+        if len(_compact(_base(steps=shared, widgets=trial)).encode()) > CAP:
+            break
+        widgets = trial
+    return _compact(_base(steps=shared, widgets=widgets or [_base()["widgets"][0]]))
+
+
+def _sql_many_statements() -> str:
+    return _sql_steps("SELECT 1")
+
+
+def _sql_many_mistakes() -> str:
+    return _sql_steps("x")
+
+
+def _sql_many_step_reads() -> str:
+    return _sql_steps("SELECT * FROM steps.t0", ["t0"])
+
+
+def _sql_statements_of_many_parameters() -> str:
+    """Five statements at the runner's length limit, each binding as many parameters as fit (each bound as NULL)."""
+    sql = "SELECT " + ",".join(f":p{i}" for i in range(11_000))
+    steps = [{"id": f"s{i}", "kind": "sql", "sql": sql[:100_000].rsplit(",", 1)[0]} for i in range(5)]
+    return _compact(_base(steps=steps))
+
+
+def _sql_wide_joins_of_views() -> str:
+    """Statements joining the widest view 64 times (SQLite's most tables in a join), as many as fit."""
+    sql = "SELECT 1 FROM " + ",".join(f"r_postings a{i}" for i in range(64))  # noqa: S608 (a test's text)
+    return _sql_steps(sql)
+
+
+def _sql_long_mistakes() -> str:
+    """Statements whose mistake SQLite names with a long name: each echo is cut."""
+    sql = "SELECT * FROM " + "x" * 2_000
+    return _sql_steps(sql)
+
+
+def _bql_unterminated_comments() -> str:
+    """A BQL text of an unterminated comment over many lines, at the cap (its pattern is linear)."""
+    steps = [{"id": "s", "kind": "bql", "bql": "/*" + "\n" * ((CAP - 400) // 2)}]
+    return _compact(_base(steps=steps))
+
+
 SHAPES: dict[str, Callable[[], str]] = {
     "a long key over many values (RT-H1, V2-F2)": _long_key_over_values,
     "a long key over bad tokens (RT-H1)": _long_key_over_bad_tokens,
@@ -577,6 +630,13 @@ SHAPES: dict[str, Callable[[], str]] = {
     "a cycle of 200 shared steps under 200 widgets": _a_cycle_of_200_shared_steps_of_50_inputs,
     "widget parameters of empty options (V4-F2)": _widget_params_of_empty_options,
     "a wide args object of unknown tokens (V4-F1)": _wide_args_of_unknown_tokens,
+    "the limits filled with SQL statements (S2504)": _sql_many_statements,
+    "the limits filled with SQL mistakes (S2504)": _sql_many_mistakes,
+    "the limits filled with SQL over steps (S2504)": _sql_many_step_reads,
+    "SQL statements of many parameters (S2504)": _sql_statements_of_many_parameters,
+    "SQL joining the widest view 64 times (S2504)": _sql_wide_joins_of_views,
+    "SQL mistakes naming long names (S2504)": _sql_long_mistakes,
+    "a BQL text of an unterminated comment (S2504)": _bql_unterminated_comments,
 }
 
 

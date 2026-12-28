@@ -1,0 +1,266 @@
+"""The build's schema-only database, and user SQL prepared on it under the QueryRunner's confinement, never run (B-core
+B.2 "The build's schema", B.3 stage 6, B.5; [RR-F1]; S2504, BC5b).
+
+**The database** is built from the build's own DDL (`contracts/mirror-ddl.sql`, carried as `ddl_gen.DDL`: the mirror's
+tables, the `r_*` views and the 0.2.2 compatibility views), with no rows, in memory, once per check (`SchemaOnly` is a
+context manager: a check opens it, prepares each statement, and closes it). It is built anew for each check, about a
+millisecond, so nothing is kept for the process (INV-10, INV-11); the spec's "created once per process" would need a
+registered holder for a value that costs less to build than to look after. So the checker reads no workspace and opens
+no mirror (F1, F19): the same recipe is judged the same on every ledger.
+
+**On it, in B.5's order**: the helpers `dsum(x)` and `price_asof(base, quote, date)` (ADR-0016, B.5) registered by
+name and argument count as stubs that are never called (`HELPERS`; the real ones, BC7, register from the same list,
+BL-2509); one empty in-memory schema attached as `steps`; `query_only`; then the QueryRunner's own `confine` (the
+authorizer allowlist over the database's own objects, `SQLITE_LIMIT_ATTACHED` = 0, the value and column limits,
+`temp_store = MEMORY` under SQLite's hard heap limit). A progress handler stops every statement before its first
+instruction runs, so a statement is prepared (parsed, its names resolved, every action shown to the authorizer) and
+never run: a function it calls is never called, an endless recursive CTE ends at once.
+
+**A statement's outcome** (`prepare`): None when it prepares as one SELECT; `Refused` when the confinement refuses it
+(the guard's first refusal, a second statement, a text past the runner's length limit) or when it is not a SELECT: its
+first word, past SQLite's whitespace and comments, is not `SELECT`, `WITH` or `VALUES` (`starts_a_select`; SQLite's
+grammar, read only after SQLite prepared the statement, so it can only refuse); `Mistake` with SQLite's own words for
+anything else SQLite refuses (syntax, an unknown table, column or function, a wrong argument count); `Unchecked` when it
+cannot be judged here: it reads a step that its `inputs` list (BL-2507, option (a): a step's columns are known only when
+the run makes its frame, so such a statement is judged by `dashboards.run {check_only}` inside the run's own
+confinement), or SQLite's process-wide heap was used up while preparing it (other queries may hold it; that says nothing
+about the statement).
+
+**Whether a statement reads a step** is SQLite's own answer, never a reading of the SQL's text: with the `steps` schema
+empty, SQLite refuses a read of any step with "no such table", naming `steps.<x>` (as written) or a bare name (which
+SQLite also looks for in an attached schema, as the run's connection does). That message is matched, as
+`query.Resolver` matches it (SQLite gives no code of its own for it); its schema and name are folded to lower case in
+ASCII, as SQLite folds names. A mismatch only moves a judgement: a statement that reads a step is never called
+prepared, since no step table exists here. A `steps.<x>` read whose `x` the step's `inputs` do not list is refused
+(B.3 stage 6); the first missing table SQLite names decides, so one statement gets one answer.
+
+Parameters are bound as NULL whatever their names: a value never changes whether a statement prepares, and which names
+a run binds is the run's (BC6a).
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections.abc import Collection
+from dataclasses import dataclass
+from types import TracebackType
+from typing import Final, Literal, Self
+
+from app.mirror.ddl_gen import DDL
+from app.mirror.query import Guard, QueryLimits, Resolver, UserSql, confine
+
+__all__ = ["HELPERS", "Mistake", "Prepared", "Refused", "SchemaOnly", "Unchecked", "starts_a_select"]
+
+HELPERS: Final = (("dsum", 1), ("price_asof", 3))
+"""The SQL helpers user SQL may call (ADR-0016, B.5): `dsum(x)`, an aggregate, and `price_asof(base, quote, date)`."""
+ATTACH_STEPS: Final = "ATTACH DATABASE ':memory:' AS steps"
+QUERY_ONLY: Final = "PRAGMA query_only = ON"
+OBJECTS_SQL: Final = "SELECT name FROM main.sqlite_schema WHERE type IN ('table', 'view')"
+NO_SUCH_TABLE: Final = "no such table: "
+SECOND_STATEMENT: Final = "You can only execute one statement at a time."
+"""Python's sqlite3 refuses a second statement with this text before running anything (and with no SQLite code)."""
+STEPS: Final = "steps"
+NOT_A_SELECT: Final = "it is not a SELECT"
+SQL_SPACE: Final = " \t\n\f\r"
+SELECT_WORDS: Final = ("SELECT", "WITH", "VALUES")
+_WORD: Final = re.compile(r"[A-Za-z]+")
+
+
+@dataclass(frozen=True, slots=True)
+class Refused:
+    """The confinement refuses the statement: `what` names the first thing refused, in our words (with the recipe's
+    names in them, as the runner's message has them)."""
+
+    what: str
+
+
+@dataclass(frozen=True, slots=True)
+class Mistake:
+    """SQLite refused the statement: `reason` is its own message (with the recipe's names in it)."""
+
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Unchecked:
+    """The statement is not judged here (the module's docstring)."""
+
+    why: Literal["reads_step", "out_of_memory"]
+
+
+type Prepared = Refused | Mistake | Unchecked | None
+
+
+class _Aggregate:
+    """`dsum`'s stub: never called (the statement is stopped before it runs)."""
+
+    def step(self, *_: object) -> None:
+        return None
+
+    def finalize(self) -> None:
+        return None
+
+
+def _scalar(*_: object) -> None:
+    """`price_asof`'s stub: never called."""
+    return
+
+
+def _stop() -> int:
+    """The progress handler: stop at once."""
+    return 1
+
+
+class _AnyName(dict[str, None]):
+    """Binds NULL to every named parameter."""
+
+    def __missing__(self, _key: str) -> None:
+        return None
+
+
+def _open() -> sqlite3.Connection:
+    """The database before its confinement (B.5's order): the DDL, the helpers' stubs, `steps`, `query_only`."""
+    con = sqlite3.connect(":memory:")
+    built = False
+    try:
+        con.executescript(DDL)
+        for name, arity in HELPERS:
+            if arity == 1:
+                con.create_aggregate(name, arity, _Aggregate)
+            else:
+                con.create_function(name, arity, _scalar)
+        con.execute(ATTACH_STEPS)
+        con.execute(QUERY_ONLY)
+        built = True
+    finally:
+        if not built:
+            con.close()
+    return con
+
+
+def _fold(name: str) -> str:
+    """`name` in lower case for its ASCII letters only, as SQLite compares names."""
+    return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in name)
+
+
+class SchemaOnly:
+    """The schema-only database of one check (the module's docstring)."""
+
+    __slots__ = ("_con", "_limits", "_objects", "_resolver")
+
+    def __init__(self, limits: QueryLimits | None = None) -> None:
+        self._limits = limits if limits is not None else QueryLimits()
+        self._con: sqlite3.Connection | None = None
+        self._objects: frozenset[str] = frozenset()
+        self._resolver = Resolver()
+
+    def __enter__(self) -> Self:
+        try:
+            con = _open()
+        except MemoryError:  # SQLite's shared heap is used up: every statement stays unchecked
+            return self
+        try:
+            self._objects = frozenset(name.lower() for (name,) in con.execute(OBJECTS_SQL))
+            confine(con, self._limits, self._objects, self._resolver)
+            con.set_progress_handler(_stop, 1)
+            self._con = con
+        except MemoryError:
+            pass  # every statement stays unchecked
+        finally:
+            if self._con is None:
+                con.close()
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, tb: TracebackType | None) -> None:
+        if self._con is not None:
+            self._con.close()
+        self._resolver.close()
+
+    def prepare(self, sql: UserSql, inputs: Collection[str]) -> Prepared:
+        """`sql`, a step's text, prepared and never run; `inputs` the steps it may read (the module's docstring)."""
+        con = self._con
+        if con is None:
+            return Unchecked("out_of_memory")
+        guard = Guard(self._objects, self._resolver)
+        con.set_authorizer(guard)  # first: a closed database refuses it
+        if not sql.strip():
+            return Refused("there is no statement")
+        if len(sql.encode("utf-8", "surrogatepass")) > self._limits.max_sql_bytes:
+            return Refused(f"it is longer than {self._limits.max_sql_bytes} bytes")
+        self._resolver.out_of_memory = False
+        try:
+            cursor = con.execute(sql, _AnyName())
+        except MemoryError:
+            return Unchecked("out_of_memory")
+        except sqlite3.Error as e:
+            return self._error(e, guard, sql, inputs)
+        cursor.close()  # it ended before the stop: no instruction to run (only a comment)
+        return Refused(NOT_A_SELECT)
+
+    def _error(self, error: sqlite3.Error, guard: Guard, sql: str, inputs: Collection[str]) -> Prepared:
+        if self._resolver.out_of_memory:  # the guard refused a read because it could not ask SQLite
+            return Unchecked("out_of_memory")
+        if guard.refused is not None:
+            return Refused(guard.refused)
+        code = getattr(error, "sqlite_errorcode", None)
+        if code is None:  # raised by Python's sqlite3 before running: a second statement, a parameter it cannot bind
+            return Refused("a second statement") if _second_statement(error) else Mistake(str(error))
+        if code == sqlite3.SQLITE_INTERRUPT:  # our stop: it prepared
+            return None if starts_a_select(sql) else Refused(NOT_A_SELECT)
+        if (name := _missing_table(error)) is not None:
+            return _missing(name, inputs)
+        return Mistake(str(error))
+
+
+def starts_a_select(sql: str) -> bool:
+    """Whether `sql`'s first word, past SQLite's own whitespace (space, tab, newline, form feed, carriage return) and
+    comments (`--` to the line's end, `/* … */` or to the text's end), is `SELECT`, `WITH` or `VALUES`, the words a
+    select-stmt starts with in SQLite's grammar (B.1: "one SELECT or WITH"). The authorizer cannot say it: a `VACUUM`
+    reports no action of its own, and `VACUUM INTO (SELECT 'x')` reports a SELECT (found by S2504's own mutant run).
+    A word is SQLite's: ASCII letters, then no letter, digit, `_`, `$` or character past ASCII. Where this reading and
+    SQLite's could differ, the statement is still prepared by SQLite first, so a text SQLite reads as another statement
+    never passes: this rule only refuses."""
+    at, end = 0, len(sql)
+    while at < end:
+        if sql[at] in SQL_SPACE:
+            at += 1
+        elif sql.startswith("--", at):
+            newline = sql.find("\n", at)
+            at = end if newline < 0 else newline + 1
+        elif sql.startswith("/*", at):
+            close = sql.find("*/", at + 2)
+            at = end if close < 0 else close + 2
+        else:
+            break
+    word = _WORD.match(sql, at)
+    if word is None or word.group().upper() not in SELECT_WORDS:
+        return False
+    after = word.end()
+    return after == end or not (sql[after].isalnum() or sql[after] in "_$" or not sql[after].isascii())
+
+
+def _second_statement(error: sqlite3.Error) -> bool:
+    """Python's sqlite3 refuses a second statement with this text alone (no SQLite code); a change of it could only
+    make a second statement a `Mistake`, still an error."""
+    return str(error) == SECOND_STATEMENT
+
+
+def _missing_table(error: sqlite3.Error) -> str | None:
+    """The name in SQLite's "no such table: <name>", which it gives only as the generic SQLITE_ERROR (as
+    `query.Resolver` reads it); None for any other error."""
+    message = str(error)
+    return message.removeprefix(NO_SUCH_TABLE) if message.startswith(NO_SUCH_TABLE) else None
+
+
+def _missing(name: str, inputs: Collection[str]) -> Prepared:
+    """A table SQLite did not find (the module's docstring): a step the statement may read, one it may not, or none."""
+    listed = {_fold(i) for i in inputs}
+    schema, dot, table = name.partition(".")
+    if dot and _fold(schema) == STEPS:
+        if _fold(table) in listed:
+            return Unchecked("reads_step")
+        return Refused(f"reading steps.{table}, which is not in its inputs")
+    if not dot and _fold(name) in listed:
+        return Unchecked("reads_step")
+    return Mistake(NO_SUCH_TABLE + name)

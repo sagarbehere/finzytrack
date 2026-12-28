@@ -26,8 +26,8 @@ from app.mirror.query import (
     QueryRefused,
     QueryRows,
     QueryRunner,
+    Resolver,
     UserSql,
-    _Resolver,  # pyright: ignore[reportPrivateUsage]
     confine,
     row_bound,
 )
@@ -203,7 +203,7 @@ def test_a_read_without_columns_of_the_querys_own_cte_or_a_mirror_table_answers(
 
 
 def test_the_resolver_asks_sqlite_whether_a_bare_name_resolves() -> None:
-    resolves = _Resolver()
+    resolves = Resolver()
     try:
         for name in ("dbstat", "DBSTAT", "pragma_table_info", "json_each", "sqlite_temp_master", "sqlite_schema"):
             assert resolves(name), name
@@ -224,7 +224,7 @@ def test_the_resolver_escapes_quotes_in_a_cte_name(mirror: Path) -> None:
 def test_the_resolver_fails_closed_on_an_error_that_is_not_no_such_table() -> None:
     """Verifier S0052 R2-F2: only "no such table" makes a name the query's own; SQLite failing to answer for any
     other reason (here its statement length limit) counts as "resolves", so the read is refused."""
-    resolves = _Resolver()
+    resolves = Resolver()
     try:
         assert not resolves("my_cte")  # opens the connection; the near miss
         con = resolves._con  # pyright: ignore[reportPrivateUsage]

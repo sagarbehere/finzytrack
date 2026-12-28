@@ -150,6 +150,14 @@ TEXT_MATCH: dict[tuple[str, str], str] = {
         "SQLite's own message: it reports a missing table only as the generic SQLITE_ERROR, with no code of its own; "
         "the resolver fails closed on any other answer (a read of the name is refused)"
     ),
+    ("app.mirror.schema_only", "_missing_table"): (
+        "SQLite's own message, as the resolver reads it (no code of its own for a missing table): it only decides "
+        "whether a statement that reads a step is left to the run; a mismatch makes it a mistake, still an error"
+    ),
+    ("app.mirror.schema_only", "_second_statement"): (
+        "Python's sqlite3 refuses a second statement with this text alone, before running, with no SQLite code; a "
+        "mismatch makes it a mistake, still an error"
+    ),
 }
 
 CATCH_ALL_NAMES = frozenset({"Exception", "BaseException"})

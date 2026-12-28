@@ -71,6 +71,10 @@ class Code(StrEnum):
     DEPRECATED = "DEPRECATED"
     MARKUP = "MARKUP"
     URL_IN_OPTION = "URL_IN_OPTION"
+    SQL_REFUSED = "SQL_REFUSED"
+    SQL_ERROR = "SQL_ERROR"
+    SQL_UNCHECKED = "SQL_UNCHECKED"
+    BQL_REFUSED = "BQL_REFUSED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +190,33 @@ def spec_for(code: Code) -> CodeSpec:
                 "error",
                 'This text holds "{found}", which could make the app fetch something from outside.',
                 "Remove it. A dashboard draws only its own data.",
+            )
+        case Code.SQL_REFUSED:
+            # S2504 (BC5b, stage 6; B.5): `what` is the confinement's first refusal, with the recipe's names in it
+            return CodeSpec(
+                code,
+                "error",
+                "This SQL cannot run in a dashboard: {what}.",
+                'Write one SELECT (or WITH) that reads the ledger\'s tables and the steps in "inputs".',
+            )
+        case Code.SQL_ERROR:
+            # S2504 (BC5b, stage 6): `reason` is SQLite's own message, with the recipe's names in it
+            return CodeSpec(code, "error", "This SQL has a mistake: {reason}.", "Correct the SQL at that place.")
+        case Code.SQL_UNCHECKED:
+            # S2504 (BC5b; BL-2507, option (a)): `why` is ours; the run checks it (stage 5, B.3)
+            return CodeSpec(
+                code,
+                "note",
+                "This SQL is checked when the dashboard runs: {why}.",
+                "Run the dashboard, or its preview, to check it.",
+            )
+        case Code.BQL_REFUSED:
+            # S2504 (BC5b, stage 6; B.5, ADR-0016)
+            return CodeSpec(
+                code,
+                "error",
+                "A BQL query here starts with SELECT, BALANCES, JOURNAL or PRINT.",
+                "Rewrite it as one of these, or as an sql step.",
             )
 
 

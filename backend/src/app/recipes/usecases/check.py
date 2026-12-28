@@ -9,13 +9,17 @@
    widget never hides a reference error in another.
 4. **Catalog** (`app.recipes.usecases.stage4`, S2502): the functions, generators, sources and link pages a recipe names,
    and their arguments, from the catalog (`app.recipes.catalog.registry`), also whatever stage 2 found.
-6. **Safety**, its INV-09 part (`app.recipes.core.scan`, S2503, BC5): markup in any text (`MARKUP`), and `image://`
-   anywhere or `url(` in a chart's options (`URL_IN_OPTION`), also whatever stage 2 found. Its SQL part (SQL prepared
-   against the build's schema-only database, the BQL allowlist) is BC5b's (BL-2507); stage 5 runs only in the run.
+6. **Safety**: its INV-09 part (`app.recipes.core.scan`, S2503, BC5): markup in any text (`MARKUP`), and `image://`
+   anywhere or `url(` in a chart's options (`URL_IN_OPTION`); its SQL part (`app.recipes.usecases.stage6`, S2504,
+   BC5b): each `sql` step's SQL prepared, never run, on the build's schema-only database under the QueryRunner's
+   confinement (`SQL_REFUSED`, `SQL_ERROR`; SQL that reads another step is left to the run, `SQL_UNCHECKED`), and each
+   `bql` step held to the BQL allowlist (`BQL_REFUSED`); both also whatever stage 2 found. Stage 5 runs only in the
+   run.
 
 The issues come errors first, then warnings, then notes, each level in the document's order; an issue's `line` and
 `column` are given when the caller sent text. The answer's `document` is the version 3 document when stage 2 passed.
-Nothing here reads a workspace, a mirror or a clock (F19: `dashboards.validate` opens no mirror). Each call is bounded:
+Nothing here reads a workspace, a mirror or a clock (F19: `dashboards.validate` opens no mirror; F1: stage 6 prepares
+SQL on an in-memory database built from the build's own DDL). Each call is bounded:
 the text (or the value written as compact JSON) is at most `MAX_RECIPE_BYTES` (`RecipeTooLarge`), a value nested
 deeper than `MAX_DEPTH` stops at stage 1, before any stage walks it, and a document over one of the format's count
 limits (`app.recipes.core.limits`) stops there too, before the shape check, with one issue per place over its limit
@@ -54,6 +58,7 @@ from app.recipes.format import v3
 from app.recipes.format.options import COLOUR_PLACES
 from app.recipes.usecases.shape import Reader, lower
 from app.recipes.usecases.stage4 import stage4
+from app.recipes.usecases.stage6 import stage6
 
 __all__ = [
     "MAX_DEPTH",
@@ -238,6 +243,7 @@ def _check(value: object, text: str | None) -> Checked:
     references(doc, listing.add, theme_tokens=theme_tokens, colour_places=COLOUR_PLACES)
     stage4(doc, listing.add, cat)
     scan(doc, listing.add)
+    stage6(doc, listing.add)
     return _done(listing, doc, text, doc if shaped else None)
 
 

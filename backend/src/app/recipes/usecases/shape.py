@@ -150,7 +150,7 @@ def _issue(
         seen = (Code.BAD_VALUE, (*at, *parts, key))
         return seen, None if seen == last else issue(Code.BAD_VALUE, seen[1], rule=error["msg"])
     seen = (Code.BAD_VALUE, (*at, *parts))
-    return seen, None if seen == last else issue(Code.BAD_VALUE, seen[1], rule=_rule(error, parts))
+    return seen, None if seen == last else issue(Code.BAD_VALUE, seen[1], rule=_rule(error, parts, value))
 
 
 def _keys(model: type[BaseModel]) -> list[str]:
@@ -225,12 +225,20 @@ class _Walk:
         return parts, model
 
     def tag(self, ann: object, part: Part) -> object | None:
+        """The member of `ann` (a discriminated union) whose tag is `part`. The tags are kept per type, never per part,
+        so a part the type does not have adds nothing (S2503 verify round 3, F1: a recipe of distinct unknown keys
+        added one entry per key)."""
         if not isinstance(part, str):
             return None
-        return self._once(("tag", id(ann), part), ann, lambda: _tag(ann, part))
+        tags = cast("dict[str, object]", self._once(("tags", id(ann)), ann, lambda: _tags(ann)))
+        return tags.get(part)
 
     def child(self, ann: object, key: str) -> object:
-        return self._once(("child", id(ann), key), ann, lambda: _child(ann, key))
+        """The type of `key` under `ann` (a model's field, or a map's values), kept per type as `tag`'s are."""
+        fields, other = cast(
+            "tuple[dict[str, object], object]", self._once(("fields", id(ann)), ann, lambda: _fields(ann))
+        )
+        return fields.get(key, other)
 
     def item(self, ann: object) -> object:
         return self._once(("item", id(ann)), ann, lambda: _item(ann))
@@ -289,14 +297,12 @@ def _members(union: object) -> dict[str, object]:
     return out
 
 
-def _tag(ann: object, part: Part) -> object | None:
-    """The member of a discriminated union `ann` (perhaps optional) whose tag is `part`, or None."""
-    if not isinstance(part, str):
-        return None
+def _tags(ann: object) -> dict[str, object]:
+    """The members of a discriminated union `ann` (perhaps optional) by their tags; none for another type."""
     base, disc = _split(_optional(ann))
     if disc is None or not _is_union(base):
-        return None
-    return _members(base).get(part)
+        return {}
+    return _members(base)
 
 
 def _optional(ann: object) -> object:
@@ -321,17 +327,19 @@ def _by_node(args: Sequence[object], node: object) -> object:
     return None
 
 
-def _child(ann: object, key: str) -> object:
+def _fields(ann: object) -> tuple[dict[str, object], object]:
+    """The type of each key under `ann`, and the type of any other key: a model's fields and None, or no fields and a
+    map's value type, or neither."""
     if isinstance(ann, type) and issubclass(ann, BaseModel):
+        fields: dict[str, object] = {}
         for name, field in ann.model_fields.items():
-            if (field.alias or name) == key:
-                # pydantic moves a top-level Annotated's discriminator into the field's metadata
-                disc = [m for m in field.metadata if isinstance(m, Discriminator)]
-                return Annotated[field.annotation, disc[0]] if disc else field.annotation
-        return None
+            # pydantic moves a top-level Annotated's discriminator into the field's metadata
+            disc = [m for m in field.metadata if isinstance(m, Discriminator)]
+            fields[field.alias or name] = Annotated[field.annotation, disc[0]] if disc else field.annotation
+        return fields, None
     if get_origin(ann) is dict:
-        return get_args(ann)[1]
-    return None
+        return {}, get_args(ann)[1]
+    return {}, None
 
 
 def _item(ann: object) -> object:
@@ -364,7 +372,7 @@ def _plain_rule(kind: str) -> str | None:
             return "it should be a number"
         case "bool_type":
             return "it should be true or false"
-        case "list_type":
+        case "list_type" | "tuple_type":  # a tuple is a JSON list of fixed places (a gauge band; S2503 verify 3, F2)
             return "it should be a list"
         case "dict_type" | "model_type" | "model_attributes_type":
             return "it should be an object"
@@ -372,8 +380,13 @@ def _plain_rule(kind: str) -> str | None:
             return None
 
 
-def _rule(error: ErrorDetails, parts: Sequence[Part]) -> str:
+def _rule(error: ErrorDetails, parts: Sequence[Part], value: object) -> str:
+    """Our words for a wrong value at `parts` of `value` (pydantic's error carries no input, `include_input=False`, so
+    the one rule that needs it reads it there)."""
     kind = error["type"]
+    if kind == "float_type" and isinstance(node := _get(value, parts), int) and not isinstance(node, bool):
+        # a whole number a float cannot hold (over about 1.8e308; S2503 verify round 3, F3): a number, too large
+        return "the number is too large"
     ctx = error.get("ctx") or {}
     last = parts[-1] if parts else ""
     if kind == "string_pattern_mismatch":

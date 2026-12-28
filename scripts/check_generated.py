@@ -123,6 +123,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_query_surface.py", "--stdout"],
         ["design/specs/mirror/surface.toml", "backend/scripts/gen_query_surface.py", "backend/ruff.toml"],
     ),
+    # The mirror's DDL as the main sidecar's schema-only database reads it (S2504, B-core B.2, [RR-F1]): the contract
+    # above, carried as a Python string (the sidecar never imports the engine, ADR-0054).
+    "backend/src/app/mirror/ddl_gen.py": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_mirror_ddl_module.py", "--stdout"],
+        ["contracts/mirror-ddl.sql", "backend/scripts/gen_mirror_ddl_module.py"],
+    ),
     # The workspace manifest's JSON Schema, exported from its model (EP-14, EP-16; S0051).
     "contracts/workspace-manifest.schema.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_manifest_schema.py", "--stdout"],

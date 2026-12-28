@@ -9,14 +9,16 @@ near-miss in it is an error, never a warning"). Each refusal sits beside what mu
 from __future__ import annotations
 
 import copy
+import itertools
 from typing import Any
 
 import pytest
 from pydantic import BaseModel
 
 from app.recipes.core.issues import Issue
-from app.recipes.core.nearmiss import distance, near_miss
-from app.recipes.usecases.check import check_text
+from app.recipes.core.nearmiss import distance, near_miss, within
+from app.recipes.format.v3 import Widget
+from app.recipes.usecases.check import check_text, check_value
 from app.recipes.usecases.shape import Reader
 from tests.recipes.support import DROP, LEDGER_STEP, both, changed, errors, found, month, text_of
 
@@ -238,3 +240,65 @@ def test_R2_1_a_plain_unions_arm_is_picked_by_each_values_own_kind() -> None:
     reader.read(_Either, {"either": {"widht": 1}}, ("b",))
     unknown = [(one.at, one.suggestion) for one in found if one.code.value == "UNKNOWN_KEY"]
     assert unknown == [(("a", "either", 0, "widht"), "width"), (("b", "either", "widht"), "width")]
+
+
+# -- S2503's post-landing verifier round 3, carried by S2504 -----------------------------------------------------------
+
+
+def test_V3_F1_the_walk_keeps_nothing_per_unknown_key() -> None:
+    """The walk's steps are kept per type, so a part of distinct unknown keys adds no entry for each key: the same
+    steps are kept for 10 such keys as for 1,000 (it was one entry per key)."""
+
+    def kept(n: int) -> int:
+        reader = Reader(lambda _: None)
+        options = {"series": [{f"unknown{k}": 1 for k in range(n // 10)} for _ in range(10)]}
+        doc = month()
+        doc["widgets"][0]["visualization"] = {"type": "chart", "chartType": "bar", "options": options}
+        reader.read(_Either, {"either": {f"x{k}": 1 for k in range(n)}}, ())
+        reader.read(Widget, doc["widgets"][0], ("widgets", 0))
+        return len(reader.walk.steps)
+
+    assert kept(1000) == kept(10)
+
+
+def test_V3_F2_a_pair_written_as_an_object_is_said_in_plain_words() -> None:
+    doc = month()
+    band = {"0": 0.3, "1": "red"}
+    options = {"series": [{"type": "gauge", "axisLine": {"lineStyle": {"color": [band]}}}]}
+    doc["widgets"][0]["visualization"] = {"type": "chart", "chartType": "gauge", "options": options}
+    rules = {dict(one.args).get("rule") for one in check_text(text_of(doc)).issues}
+    assert "it should be a list" in rules
+    assert not any("tuple" in str(rule) for rule in rules)
+
+
+@pytest.mark.parametrize("digits", [310, 400, 4000])
+def test_V3_F3_a_whole_number_too_large_for_a_number_says_so(digits: int) -> None:
+    doc = month()
+    options = {"series": [{"type": "bar", "itemStyle": {"borderWidth": 7}}]}
+    doc["widgets"][0]["visualization"] = {"type": "chart", "chartType": "bar", "options": options}
+    text = text_of(doc).replace('"borderWidth": 7', '"borderWidth": ' + "9" * digits)
+    issues = [(one.code.value, dict(one.args)) for one in check_text(text).issues]
+    assert issues == [("BAD_VALUE", {"rule": "the number is too large"})]
+    doc["widgets"][0]["visualization"]["options"]["series"][0]["itemStyle"]["borderWidth"] = 10 ** (digits - 1)
+    by_value = [(one.code.value, dict(one.args)) for one in check_value(doc).issues]
+    assert by_value == [("BAD_VALUE", {"rule": "the number is too large"})]
+
+
+def test_V3_F3_a_number_that_fits_and_one_that_is_not_a_number_keep_their_words() -> None:
+    doc = month()
+    options = {"series": [{"type": "bar", "itemStyle": {"borderWidth": 10**300}}]}
+    doc["widgets"][0]["visualization"] = {"type": "chart", "chartType": "bar", "options": options}
+    assert check_value(doc).issues == ()
+    for wrong in (True, "7", None):
+        options["series"][0]["itemStyle"]["borderWidth"] = wrong
+        rules = [dict(one.args).get("rule") for one in check_value(doc).issues]
+        assert "the number is too large" not in rules, wrong
+
+
+def test_V3_F4_the_bounded_distance_is_levenshteins_within_its_limit() -> None:
+    """`within` against the full table on every pair of short texts over three letters (the oracle: `distance`)."""
+    texts = ["".join(p) for n in range(5) for p in itertools.product("abc", repeat=n)]
+    for a, b in itertools.product(texts, repeat=2):
+        d = distance(a, b)
+        for limit in (0, 1, 2):
+            assert within(a, b, limit) == (d if d <= limit else None), (a, b, limit)

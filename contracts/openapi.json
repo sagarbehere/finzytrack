@@ -5427,7 +5427,11 @@
           "DROPPED",
           "DEPRECATED",
           "MARKUP",
-          "URL_IN_OPTION"
+          "URL_IN_OPTION",
+          "SQL_REFUSED",
+          "SQL_ERROR",
+          "SQL_UNCHECKED",
+          "BQL_REFUSED"
         ],
         "title": "Code",
         "type": "string"

@@ -225,6 +225,9 @@ backend/src/app/
                  allowlist, working timeout, row cap, memory bounds held while it runs, no temp
                  file); later dsum, price_asof,
                  steps schema (ADR-0029, M7)
+    schema_only.py the build's schema-only database: user SQL prepared, never run, under query.py's
+                 own confine, for the recipe checker's stage 6 (S2504, B-core B.2, B.3; [RR-F1])
+    ddl_gen.py   GENERATED from contracts/mirror-ddl.sql: the DDL schema_only.py builds from
   workspaces/    KERNEL. The workspace format and the open/switch machinery (ADR-0017 to ADR-0021, ADR-0063).
     format/      manifest models, per-file markers, assess_workspace, assess_portability,
                  resolve_open_target, safe export/import plans (pure; extractable as one package; built:
