@@ -122,7 +122,10 @@ describe('the matcher (ADR-0075 decision 3; conventions §5)', () => {
     expect(matchesChord({ key: 'r', alt: true, shift: true }, press('‰', { code: 'KeyR', alt: true }), true)).toBe(
       false,
     )
-    expect(matchesChord({ key: '1', mod: true }, press('1', { meta: true, shift: true }), true)).toBe(false)
+    // (a ⌘ chord on a digit or another character that is not a letter reads the layout's Shift: S1046 Q1 below)
+    expect(matchesChord({ key: 'ArrowDown', mod: true }, press('ArrowDown', { meta: true, shift: true }), true)).toBe(
+      false,
+    )
   })
   it('⌥+letter by its place; ⌘+letter by its letter, by its place only when the key is not a Latin letter', () => {
     expect(pressIs(KEYS.activity.next_not_reviewed, press('∆', { code: 'KeyJ', alt: true }), true)).toBe(true)
@@ -263,5 +266,50 @@ describe('S1027: the retired `/` and `.`', () => {
     expect(KEYS.table.menu.chords).toEqual([{ key: 'F10', shift: true }])
     expect(actionFor(press('/'), [KEYS.table.filter, KEYS.table.menu], true)).toBeNull()
     expect(actionFor(press('.'), [KEYS.table.filter, KEYS.table.menu], true)).toBeNull()
+  })
+})
+
+// S1046 Q1 (the owner: Finzytrack is never English-only): a ⌘ chord on a character that is not a letter (`/`, `,`, a
+// digit) is matched by the character the layout makes, whatever Shift that took: ⌘/ is ⌘⇧7 on a German keyboard, and
+// the digits take Shift on a French one. Letters and named keys keep their exact Shift (conventions §5).
+describe('S1046 (Q1): ⌘ with a character the layout makes, on every layout', () => {
+  it('⌘/ on a US layout (no Shift) and on a German one (⇧7 makes "/"), on a Mac and with Ctrl elsewhere', () => {
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Slash', meta: true }), true)).toBe(true)
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', meta: true, shift: true }), true)).toBe(true)
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', ctrl: true, shift: true }), false)).toBe(true)
+    // a French layout's digits take Shift: ⌘⇧& makes "1"
+    expect(pressIs(KEYS.shell.go.dashboards, press('1', { code: 'Digit1', meta: true, shift: true }), true)).toBe(true)
+  })
+  it('must not pass: another character, an extra ⌥ or the other platform’s modifier is still not the chord', () => {
+    // US ⌘⇧/ makes "?": not ⌘/
+    expect(pressIs(KEYS.shell.help, press('?', { code: 'Slash', meta: true, shift: true }), true)).toBe(false)
+    // German ⇧7 with no ⌘ types "/": not the key list's ⌘/
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', shift: true }), true)).toBe(false)
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', meta: true, alt: true, shift: true }), true)).toBe(
+      false,
+    )
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', ctrl: true, shift: true }), true)).toBe(false)
+  })
+  it('⌥ chords keep their exact Shift: ⌥ makes another character, so the rule is ⌘’s only', () => {
+    expect(matchesChord({ key: '[', alt: true }, press('[', { code: 'BracketLeft', alt: true }), true)).toBe(true)
+    expect(
+      matchesChord({ key: '[', alt: true }, press('[', { code: 'BracketLeft', alt: true, shift: true }), true),
+    ).toBe(false)
+  })
+  it('letters and named keys keep their exact Shift (⌘⇧K is not ⌘K; ⇧F10 is not F10)', () => {
+    expect(pressIs(KEYS.shell.search, press('K', { code: 'KeyK', meta: true, shift: true }), true)).toBe(false)
+    expect(pressIs(KEYS.table.menu, press('F10'), true)).toBe(false)
+    expect(pressIs(KEYS.table.menu, press('F10', { shift: true }), true)).toBe(true)
+  })
+  it('the clash rules and the labels read it the same way: such a chord’s Shift is no Shift', () => {
+    const slash: KeyChord = { key: '/', mod: true }
+    const slashShift: KeyChord = { key: '/', mod: true, shift: true }
+    expect(chordId(slashShift)).toBe(chordId(slash))
+    expect(chordText(slashShift, true)).toBe('⌘/')
+    expect(matchesChord(slashShift, press('/', { meta: true }), true)).toBe(true)
+    // must not pass: a page key ⌘⇧/ beside the shell's ⌘/ is the same press, so a clash
+    expect(
+      registryProblems([...KEY_ACTIONS, act('activity.slash_shift', 'page', 'activity', slashShift)]),
+    ).toHaveLength(1)
   })
 })

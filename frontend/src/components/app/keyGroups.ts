@@ -32,8 +32,8 @@ export interface KeyChord {
   readonly mod?: boolean
   /** ⌥ on Apple systems, Alt elsewhere. */
   readonly alt?: boolean
-  /** Shift: with a named key, or with ⌘ or ⌥ (a plain printable key carries its own, `?`). A letter's case is not
-   * Shift (`K` and `k` are one chord). */
+  /** Shift: with a named key, or with ⌘ or ⌥ (a plain printable key carries its own, `?`; so does ⌘ with a character
+   * that is not a letter, `/`, S1046). A letter's case is not Shift (`K` and `k` are one chord). */
   readonly shift?: boolean
 }
 
@@ -52,8 +52,13 @@ const printable = (key: string) => /^.$/u.test(key)
 /** A key whose Shift is read exactly without ⌘ or ⌥: a named key, and Space (Shift+Space types no other character). */
 const named = (key: string) => !printable(key) || key === ' '
 const letter = (key: string) => /^[a-z]$/i.test(key)
-/** The chord's Shift counts: with a named key, or with ⌘ or ⌥. */
-const shifted = (c: KeyChord) => c.shift === true && (named(c.key) || c.mod === true || c.alt === true)
+/** A ⌘ chord on a printable character that is not a letter (`/`, `?`, `,`, `[`, a digit): it is matched by the
+ * character the layout makes, whatever Shift it took (S1046, Q1; conventions §5): a German Mac types `/` with ⇧7, so
+ * ⌘/ is ⌘⇧7 there, and on a French one the digits take Shift. Its Shift never counts, in the matcher, the clash rules
+ * and the labels alike. */
+const produced = (c: KeyChord) => c.mod === true && c.alt !== true && !named(c.key) && !letter(c.key)
+/** The chord's Shift counts: with a named key, or with ⌘ or ⌥ (never on a `produced` chord). */
+const shifted = (c: KeyChord) => c.shift === true && !produced(c) && (named(c.key) || c.mod === true || c.alt === true)
 
 /** One string per chord, equal for two chords that are the same key press. */
 export function chordId(c: KeyChord): string {
@@ -101,12 +106,15 @@ export function pressFacts(e: PressFacts): PressFacts {
   return { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey }
 }
 
-/** The press is this chord: the same key and exactly its modifiers (⌘ on Apple, Ctrl elsewhere; the rules above). */
+/** The press is this chord: the same key and exactly its modifiers (⌘ on Apple, Ctrl elsewhere; the rules above;
+ * Shift as the layout needs it for a ⌘ chord on a character that is not a letter). */
 export function matchesChord(c: KeyChord, e: PressFacts, apple: boolean): boolean {
   const mod = apple ? e.metaKey : e.ctrlKey
   const other = apple ? e.ctrlKey : e.metaKey
   if (other || mod !== (c.mod === true) || e.altKey !== (c.alt === true)) return false
   if (c.mod === true || c.alt === true) {
+    // ⌘ with a character the layout makes (⌘/ is ⌘⇧7 on a German Mac): the character, Shift as the layout needs it
+    if (produced(c)) return e.key === c.key
     if (e.shiftKey !== (c.shift === true)) return false
     if (!letter(c.key)) return e.key === c.key
     const place = `Key${c.key.toUpperCase()}`

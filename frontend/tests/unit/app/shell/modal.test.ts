@@ -91,7 +91,7 @@ describe('the shortcut list’s typing rule (S1027, UX-13)', () => {
     const text = (document.querySelector('[role="dialog"]')?.textContent ?? '').replace(/\s+/g, ' ')
     expect(text).not.toContain('except ⌘K and Esc')
     expect(text).toContain(
-      'While you type in a field, ⌘K, ⌘R and Esc still act, and ⌘↵ in a dialog; other shortcuts do nothing.',
+      'While you type in a field, ⌘K, ⌘/, ⌘R and Esc still act, and ⌘↵ in a dialog; other shortcuts do nothing.',
     )
   })
 })

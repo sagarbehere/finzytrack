@@ -142,7 +142,8 @@ export interface TablePaging {
   readonly busy: boolean
   readonly next: PagingEnd
   readonly previous: PagingEnd
-  loadNext(): void
+  /** Asks for the next page; true when its read started (false: busy, or the shown pages' re-read failed, S1046). */
+  loadNext(): boolean
   loadPrevious(): void
 }
 

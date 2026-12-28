@@ -12,11 +12,12 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, type App } from 'vue'
-import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
+import { createMemoryHistory, createRouter, createWebHistory, RouterView, type Router } from 'vue-router'
 
 import { createListServer, inventedKeyDigest, type ListServer } from '../../../../src/app/gallery/listServer'
 import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installFoundations } from '../../../../src/app/install'
+import { installReturnFocus } from '../../../../src/app/returnFocus'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import { provideClipboard } from '../../../../src/components/app/clipboard'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
@@ -58,6 +59,7 @@ afterAll(() => {
 const mounted: VueWrapper[] = []
 afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
+  for (const r of webRouters.splice(0)) r.options.history.destroy()
   dismissAllToasts()
   localStorage.clear()
 })
@@ -71,15 +73,19 @@ interface Mounted {
   news: () => void
 }
 
-async function page(server: ListServer, path = `/w/${WS}/transactions`): Promise<Mounted> {
+/** Routers made on the window's history (`web`), destroyed after each test so none hears a later test's popstate. */
+const webRouters: Router[] = []
+
+async function page(server: ListServer, path = `/w/${WS}/transactions`, web = false): Promise<Mounted> {
   const router = createRouter({
-    history: createMemoryHistory(),
+    history: web ? createWebHistory() : createMemoryHistory(),
     routes: [
       { path: '/w/:ws/transactions', name: 'transactions', component: TransactionsPage },
       // S1046: Show Activity's target (its own page is tested in features/activity)
       { path: '/w/:ws/activity', name: 'activity', component: { render: () => h('p', 'Activity') } },
     ],
   })
+  if (web) webRouters.push(router)
   const copied: string[] = []
   let versions: VersionTracker | null = null
   const Root = defineComponent({
@@ -106,6 +112,8 @@ async function page(server: ListServer, path = `/w/${WS}/transactions`): Promise
             f.errors.setOpenWorkspace(WS)
             versions = f.versions
             installPlatform(app, { apple: true })
+            // Back from Activity returns focus to the row (the app's own port, as `app/install.ts` installs it)
+            if (web) installReturnFocus(app, router)
           },
         },
         router,
@@ -417,6 +425,8 @@ describe('[CAP-TXN-STATUS] [INV-18] the Status column (problems first; A-J21, A-
       'documents',
     ])
     expect(text(w)).not.toMatch(/duplicate/i)
+    // board 1's hint at the line's end (verifier F6): the pinned columns and the key list's keys, for the platform
+    expect(text(w)).toContain('Checkbox, Status and # stay put when you scroll sideways · ? ⌘/ all keys')
   })
 
   it('R2-D26: the focused row shows its status words on screen, with ⌥U’s words on an unbalanced row (board 9)', async () => {
@@ -551,6 +561,25 @@ describe('[CAP-TXN-STATUS] [CAP-TXN-KEYBOARD] [INV-33] ⌥U, the next unbalanced
     expect(text(w)).not.toContain('Searching…')
     expect(toasts()).not.toContain('No more unbalanced transactions below.')
   })
+
+  it('must not pass (verifier F1): a ledger change while it reads on stops the search, never “no more”', async () => {
+    const server = createListServer({ count: 450, unbalanced: [], delay: 40 })
+    const { w, news } = await page(server)
+    await firstRead()
+    key(focusedCell(), alt('u'))
+    await new Promise((r) => setTimeout(r, 10))
+    await nextTick()
+    expect(text(w)).toContain('Searching… Esc stops')
+    server.changeLedger()
+    news()
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 60))
+      await settle()
+    }
+    expect(text(w)).not.toContain('Searching…')
+    expect(toasts()).not.toContain('No more unbalanced transactions below.')
+    expect(text(w)).toContain('The list changed, so the search stopped.')
+  })
 })
 
 describe('[CAP-TXN-KEYBOARD] [INV-33] Show Activity: ⌥H and the row’s ⋯ menu', () => {
@@ -578,19 +607,45 @@ describe('[CAP-TXN-KEYBOARD] [INV-33] Show Activity: ⌥H and the row’s ⋯ me
     expect(router.currentRoute.value.query['entry']).toBe(inventedKeyDigest(0))
   })
 
-  it('must not pass: a transaction Beancount made (a pad’s: no key digest) offers no Activity link and says why', async () => {
+  it('⌘[ (the shell’s Back) from Activity after ⌥H puts focus back on the same row (verifier F5)', async () => {
+    const { router } = await page(createListServer({ count: 30 }), `/w/${WS}/transactions`, true)
+    key(focusedCell(), { key: 'ArrowDown' })
+    await settle()
+    key(focusedCell(), { key: 'ArrowDown' })
+    await settle()
+    expect(focusedRow()).toBe(3)
+    key(focusedCell(), alt('h'))
+    await settle()
+    expect(router.currentRoute.value.name).toBe('activity')
+    const arrived = new Promise<void>((resolve) => {
+      const stop = router.afterEach(() => {
+        stop()
+        resolve()
+      })
+      setTimeout(resolve, 1000)
+    })
+    router.back() // what the shell's ⌘[ runs (`app/shell/keymap.ts` 'back')
+    await arrived
+    for (let i = 0; i < 4; i++) await settle()
+    expect(router.currentRoute.value.name).toBe('transactions')
+    // must not pass: focus on the heading or the first row instead of the row ⌥H left
+    expect(focusedRow()).toBe(3)
+  })
+
+  it('must not pass: a transaction with no key digest (a pad’s) offers no Activity link and says so, no cause guessed', async () => {
     const { router } = await page(createListServer({ count: 30, noKey: [0] }))
     key(focusedCell(), alt('h'))
     await settle()
     expect(router.currentRoute.value.name).toBe('transactions')
-    expect(toasts()).toContain('No change wrote this transaction: Beancount made it (from a pad or a plugin).')
+    expect(toasts()).toContain('Activity cannot show this transaction’s changes: it has no key to find them by.')
+    expect(toasts().join(' ')).not.toMatch(/pad|plugin|Beancount made/)
     key(focusedCell(), { key: 'F10', shiftKey: true })
     await settle()
     const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
       e.textContent.includes('Show Activity'),
     )
     expect(item?.getAttribute('aria-disabled')).toBe('true')
-    expect(item?.textContent).toContain('Beancount made it')
+    expect(item?.textContent).toContain('it has no key to find them by')
   })
 
   it('R2-D1: the ⋯ button names Shift+F10 as its key, never “.”', async () => {
@@ -638,6 +693,21 @@ describe('[CAP-TXN-DEEPLINK] history: only a settled filter or sort change is a 
     expect(focusedRow()).toBe(151)
     key(focusedCell(), { key: 'F10', shiftKey: true })
     await settle()
+    key(document.activeElement ?? document.body, { key: 'Escape' })
+    await settle()
+    // the column menu: opened, a column widened by its stepper (← →), closed (verifier F5)
+    const columns = w.findAll('button').find((b) => b.text().startsWith('Columns'))?.element as HTMLElement
+    columns.focus()
+    key(columns, { key: 'Enter' })
+    await settle()
+    const payee = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')].find((e) =>
+      e.textContent.trim().startsWith('Payee'),
+    )
+    expect(payee).toBeDefined()
+    payee?.focus()
+    key(payee as HTMLElement, { key: 'ArrowRight' })
+    await settle()
+    expect(text(w)).toMatch(/Payee, \d+ pixels/)
     key(document.activeElement ?? document.body, { key: 'Escape' })
     await settle()
     expect(push).not.toHaveBeenCalled()

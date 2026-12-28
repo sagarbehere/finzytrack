@@ -395,7 +395,7 @@ describe('[CAP-ACCT-TREE] refused combinations and P3', () => {
           busy: false,
           next: 'idle',
           previous: 'idle',
-          loadNext: () => undefined,
+          loadNext: () => false,
           loadPrevious: () => undefined,
         },
       },

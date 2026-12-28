@@ -108,7 +108,8 @@ interface ListPaging {
   readonly busy: boolean
   readonly next: EndState
   readonly previous: EndState
-  loadNext(): void
+  /** Asks for the next page; true when its read started (false: busy, or the shown pages' re-read failed). */
+  loadNext(): boolean
   loadPrevious(): void
 }
 
@@ -379,7 +380,9 @@ export function useCursorPages<P extends PagedPath>(
     // no end is asked for while the shown pages' re-read has failed (the stale strip): their cursors are of what was
     // read before, and an end's failure would put the end's line in place of the strip (S0255); Try again comes first
     loadNext() {
-      if (!result.isFetching.value && !readFailed.value) void result.fetchNextPage()
+      if (result.isFetching.value || readFailed.value) return false
+      void result.fetchNextPage()
+      return true
     },
     loadPrevious() {
       if (!result.isFetching.value && !readFailed.value) void result.fetchPreviousPage()

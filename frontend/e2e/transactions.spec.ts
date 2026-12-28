@@ -90,6 +90,11 @@ test('[INV-33] [CAP-TXN-STATUS] [CAP-TXN-KEYBOARD] the Status column, ⌥U, ⌥H
 
   // ⌥H opens Activity on the focused transaction; ⌘[ comes back with focus on its row
   await page.keyboard.press('ArrowDown')
+  // the focused transaction's text (its rows' text), to find it again after Back (verifier F5)
+  const focusedTransaction = () =>
+    page.evaluate(() => document.activeElement?.closest('tbody')?.textContent.replace(/\s+/g, ' ').trim() ?? '')
+  const left = await focusedTransaction()
+  expect(left).not.toBe('')
   await page.keyboard.press('Alt+KeyH')
   await expect(page).toHaveURL(/\/activity\?(.*&)?entry=[0-9a-f]{64}/)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -97,4 +102,6 @@ test('[INV-33] [CAP-TXN-STATUS] [CAP-TXN-KEYBOARD] the Status column, ⌥U, ⌥H
   await page.keyboard.press(`${mod}+[`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Transactions')
   await expect(grid.locator(':focus')).toHaveCount(1)
+  // must not pass: focus on another row (the first, or wherever the page put it)
+  await expect.poll(focusedTransaction).toBe(left)
 })

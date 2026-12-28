@@ -49,6 +49,13 @@
 - **The `?` list's Help row and the shell's ⌘ inventory change** (expected): "Show this list: ? ⌘/" and 22 ⌘ chords; their `@regression-guard` and inventory tests are updated with that reason.
 - Deviation from ENGINEERING.md: none.
 
+- **Fix round 1 (verifier round 1 at 616b523f):**
+  - **⌥U never waits with no end** (F2, agent): `TablePaging.loadNext` answers whether the read started (false when busy or when the shown pages' re-read failed, the stale strip's state); a search whose ask is refused says "Could not load more, so the search stopped."; an asked page whose read ends with the same last row while a page is still left says "The next page added no rows, so the search stopped." (`NO_ROWS`). Both are the facts seen, never "no more". The read counts as seen only by the paging's `next: 'loading'`, so a whole-list re-read is not taken for the asked page.
+  - **No key digest is said as a fact** (F3): "Activity cannot show this transaction’s changes: it has no key to find them by." A null `key_digest` is a pad's padding or two parsed transactions at one place (mirror README), so the cause is not guessed.
+  - **⌘ with a character the layout makes** (Q1, orchestrator's decision): a ⌘ chord on a printable character that is not a letter (`/`, `,`, `[`, a digit) matches the produced `key`, whatever Shift it took; letters and named keys keep their exact Shift. The chord's own Shift is no Shift in the matcher, `chordId` (so the clash rules read ⌘⇧/ as ⌘/) and `chordText` alike, as S0295 V1 asked for letters. Side effect, accepted: ⌘⇧1 on a layout whose Shift+1 still reports `1` opens Dashboards (an old test that said otherwise now pins US ⌘⇧1 = `!`, no chord); a French layout's ⌘ digits now work. Recorded in conventions §5.
+  - **Board 1's hint line** (F6): built as "Checkbox, Status and # stay put when you scroll sideways · ? ⌘/ all keys" at the legend line's end. The board's "Enter edit · o details" are left out until TS15 and TS24 build them (the board is out of date there: letters take ⌥ since S0237).
+  - **The `?` list's typing sentence names ⌘/** (F4): "While you type in a field, ⌘K, ⌘/, ⌘R and Esc still act, …", as built since this slice.
+
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:
   - `status.statusMarks` / `unbalancedWords` → passes Beancount's residual and tolerance in words, every commodity, digits as sent; must not pass: a balanced transaction marked (`a balanced transaction (null) is never unbalanced`), a sign read from the residual (`must not pass: a negative residual is said without its sign`), a guessed figure for an empty report (`must not pass: Beancount’s report with no commodity past its tolerance here guesses no figure`), a flag other than `!` as pending, zero documents, "present"/"missing" (`the `!` flag is pending…`, `says the count of documents…`), "possible duplicate" (`lists unbalanced, pending and documents in that order, and never “possible duplicate”`).
@@ -62,4 +69,28 @@
   - History → a sort is one push; must not pass: any push or replace from selecting, moving, ⌥U, the ⋯ menu (`a sort is one entry; selecting, moving, ⌥U, the column menu and the ⋯ menu add none`).
 - Self-mutation: not run. Light product code: no check here guards ledger data, money, real-data privacy or security (the page reads and words the server's facts; nothing is written or computed).
 - Population: none claimed.
+- **Fix round 1 (checks added or changed):**
+  - `useNextUnbalanced`'s stops → must not pass: a list that does not start the read left searching (`must not pass: a list that does not start the read (its re-read failed) leaves it searching`), a page with no rows left searching or said as "no more" (`must not pass: a page that adds no row …`), the last searched row gone and a jump from the top (`must not pass: the last searched row gone …`), the version let go and searched on (`must not pass: the list’s version gone while nothing is read …`), a ledger change mid-search said as "no more" (page test `must not pass (verifier F1): a ledger change while it reads on …`).
+  - `matchesChord`'s ⌘ rule → ⌘/ on US and German layouts, Mac and Ctrl; must not pass: US ⌘⇧/ (`?`), ⇧7 with no ⌘, an extra ⌥, the other platform's modifier, a ⌥ chord's Shift, a letter's or a named key's Shift, ⌘⇧/ beside ⌘/ as no clash (`S1046 (Q1): …` in `keyActions.test.ts` and `keymap.test.ts`).
+  - `NO_KEY` → the fact only; must not pass: "pad", "plugin" or "Beancount made" in the toast (page test `must not pass: a transaction with no key digest …`).
+  - Return focus after ⌥H → must not pass: focus anywhere but the row ⌥H left (page test `⌘[ (the shell’s Back) …`; e2e: the focused transaction's text before and after).
+- **Fix round 1 mutants** (by hand, in place, each restored and checked; plan and log in the session scratchpad `s1046-fix1/mut/`; this Light slice needs none, run to settle F1): 11 on the changed lines, first pass 8 killed, 3 survived (the version check's `null` while reading, the last-row-gone check, the ⌘ rule widened to ⌥); each got a test above; second pass: see Verifier.
+- Fix round 1's tests on the hand-off head (616b523f, its source with this round's tests applied): 9 failed (F2's three, Q1's three, F3's, F6's, the typing sentence); the F1 and F5 tests and the two mutant-killers pass there by design (they pin built behaviour that no test held).
 - Tests on the base commit (bc1f6f27, its source with only the invented server's new options and the new tests applied, in this checkout): 38 tests failed in 8 files (the new modules absent, the old words, the ⌥ width keys, the `?` rule, the colours); the history test failed with them (⌥U absent).
+
+## Verifier
+- Round 1, head 616b523f: PASS WITH FINDINGS (no High). Attacks: ⌥U over a ledger change and a list that reads nothing, mutants of ⌥U's stops, the `NO_KEY` words against the mirror's rule, the docs, the focus path by e2e, the boards in a browser, ⌘/ on a German layout. Light weight: one round; the fixes land without a second.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | No test pinned that a ledger change stops ⌥U; two mutants survived. Page test `must not pass (verifier F1): a ledger change while it reads on …` and unit tests for the version let go and the last row gone; all 11 hand mutants of the fix round killed (Hand-off). |
+| F2 | Low | a | ⌥U waited for ever when `loadNext` read nothing. Fixed: `loadNext` says whether the read started, a refused ask and a page with no rows stop with the fact (Decisions); `nextUnbalanced.test.ts`. |
+| F3 | Low | d | `NO_KEY` named a pad or plugin as the cause; two transactions at one place give no key digest too. Fixed: "Activity cannot show this transaction’s changes: it has no key to find them by."; page test. |
+| F4 | Low | d | Stale docs. Fixed: shared-layer §6 (and its D4 row), A-transactions lines 385, 463, 748, 853, ShortcutsDialog's typing sentence (now names ⌘/; `modal.test.ts`). |
+| F5 | Low | c | Return focus after ⌥H untested in unit, the history test's title claimed the column menu, a loose e2e assertion. Fixed: page test `⌘[ (the shell’s Back) …`, the history test opens the column menu and steps a width, the e2e compares the focused transaction before and after. |
+| F6 | Low | e | Board 1's hint line missing. Built with what exists ("… · ? ⌘/ all keys"); "Enter edit · o details" wait for TS15 and TS24 (Decisions); page test. |
+| Q1 | Low | e | ⌘/ unreachable where `/` takes Shift. Orchestrator's decision built: ⌘ chords on a character that is not a letter match the produced key; conventions §5 records it; `S1046 (Q1)` tests in `keyActions.test.ts` and `keymap.test.ts`. |
+
+## Retro
+- Build about one agent day; fix round about 2 h (most of it waiting on the load rule), 1 verifier round, findings 0H/1M/5L plus Q1. Cheaper gate: a must-not-pass test per stop reason at the brief (each "stop and say why" with its own test) would have caught F1 and F2 before review. Process checks: none fired.
+- For the owner's batch: none.

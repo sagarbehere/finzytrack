@@ -21,12 +21,12 @@
 //   A-J21; "Unbalanced" in words, A-J17), its words on the focused row (R2-D26), and a legend line under the footer
 //   (board 1) naming the kinds. **⌥U** (R2-T24) moves focus to the next unbalanced transaction in the list's order;
 //   past the loaded rows it reads the next pages ("Searching… Esc stops", with Stop) and says "No more unbalanced
-//   transactions below." only when the server answered that no page is left for the same read; a failed page, a new
-//   filter or a ledger change stop it and say so. **⌥H**, and the row's ⋯ menu (Shift+F10, a right-click), open
-//   Activity on the transaction (Activity's `entry` filter by its key digest, `useShowInActivity`); a transaction
-//   Beancount made (a pad's, no key digest) says why it has none. Back from Activity returns focus to the row. The
-//   footer reads in plain words and its "N unbalanced" adds the "Unbalanced only" chip (R2-D35); amounts are neutral
-//   (R2-D42, J-D8). Only a settled filter or sort change makes a Back step (R2-D31, `useFilters`): ⌥U, the ⋯ menu,
+//   transactions below." only when the server answered that no page is left for the same read; a failed page, a page
+//   that adds no rows, a new filter or a ledger change stop it and say so. **⌥H**, and the row's ⋯ menu (Shift+F10, a
+//   right-click), open Activity on the transaction (Activity's `entry` filter by its key digest, `useShowInActivity`);
+//   a transaction with no key digest (a pad's, or two at one place) says it has none. Back from Activity returns focus
+//   to the row. The footer reads in plain words and its "N unbalanced" adds the "Unbalanced only" chip (R2-D35);
+//   amounts are neutral (R2-D42, J-D8). Only a settled filter or sort change makes a Back step (R2-D31, `useFilters`): ⌥U, the ⋯ menu,
 //   selecting, moving and the column menu never touch the URL.
 // Not yet: editing and the draft (TS14-TS20); the bulk actions (TS21); the details panel (TS24); the statuses the page
 // has no facts for yet (changed elsewhere, reconciled, changed, a category's confidence: TS19, TS20, TS34, TS36).
@@ -57,6 +57,7 @@ import UpdatingNote from '../../components/app/UpdatingNote.vue'
 import { useQueryState } from '../../components/app/useQueryState'
 import { showToast } from '../../components/app/useToasts'
 import { Button } from '../../components/ui/button'
+import { Kbd } from '../../components/ui/kbd'
 import { TRANSACTION_FILTERS } from '../../domain/transactionFilters'
 import { SORT_HELP_ID, TRANSACTION_COLUMNS, type TxnRow } from './columns'
 import { STATUS_KINDS } from './status'
@@ -219,6 +220,9 @@ const HEADING = {
   class: 'text-page-title tracking-title font-bold focus-visible:outline-2',
 } as const
 const LEGEND = STATUS_KINDS
+/** Board 1's hint at the legend line's end (verifier F6): what is built of it. Its "Enter edit" and "o details" come
+ * with editing (TS15) and the details panel (TS24, ⌥O since S0237). */
+const HELP_KEYS = keysText(KEYS.shell.help, port.apple)
 </script>
 
 <template>
@@ -329,19 +333,21 @@ const LEGEND = STATUS_KINDS
       :on-unbalanced="() => filters.set({ unbalanced: true })"
       @retry="totals.refetch()"
     />
-    <!-- board 1's legend line: what each status icon means, so nothing is told only by an icon's hover (R2-D26) -->
-    <p
-      role="note"
-      aria-label="What the status icons mean"
-      class="text-muted-foreground flex flex-wrap items-center gap-x-3.5 text-xs"
-    >
-      <span>Status column, problems first:</span>
-      <span v-for="k in LEGEND" :key="k.kind" class="inline-flex items-center gap-1">
-        <TriangleAlert v-if="k.kind === 'unbalanced'" aria-hidden="true" class="text-destructive size-3.25" />
-        <b v-else-if="k.kind === 'pending'" aria-hidden="true">!</b>
-        <Paperclip v-else aria-hidden="true" class="size-3.25" />
-        {{ k.legend }}
-      </span>
-    </p>
+    <!-- board 1's legend line: what each status icon means, so nothing is told only by an icon's hover (R2-D26);
+         at its end the board's hint: what stays put, and the key list's keys -->
+    <div class="text-muted-foreground flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs">
+      <p role="note" aria-label="What the status icons mean" class="flex flex-wrap items-center gap-x-3.5">
+        <span>Status column, problems first:</span>
+        <span v-for="k in LEGEND" :key="k.kind" class="inline-flex items-center gap-1">
+          <TriangleAlert v-if="k.kind === 'unbalanced'" aria-hidden="true" class="text-destructive size-3.25" />
+          <b v-else-if="k.kind === 'pending'" aria-hidden="true">!</b>
+          <Paperclip v-else aria-hidden="true" class="size-3.25" />
+          {{ k.legend }}
+        </span>
+      </p>
+      <p class="ml-auto">
+        Checkbox, Status and # stay put when you scroll sideways · <Kbd>{{ HELP_KEYS }}</Kbd> all keys
+      </p>
+    </div>
   </div>
 </template>
