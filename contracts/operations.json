@@ -5604,6 +5604,15 @@
                 "title": "Flag",
                 "type": "string"
               },
+              "keys": {
+                "description": "The import key elements the line is saved with (I5, I7).",
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Keys",
+                "type": "array"
+              },
               "status": {
                 "$ref": "#/$defs/DraftStatus"
               }
@@ -5622,9 +5631,51 @@
               "tags",
               "links",
               "flag",
+              "keys",
               "status"
             ],
             "title": "Draft",
+            "type": "object"
+          },
+          "DraftMatch": {
+            "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
+            "properties": {
+              "strongest": {
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Strongest",
+                "type": "string"
+              },
+              "total": {
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "title": "Total",
+                "type": "integer"
+              },
+              "total_exact": {
+                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "title": "Total Exact",
+                "type": "boolean"
+              },
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/MatchEntry"
+                },
+                "title": "Candidates",
+                "type": "array"
+              }
+            },
+            "required": [
+              "strongest",
+              "total",
+              "total_exact",
+              "candidates"
+            ],
+            "title": "DraftMatch",
             "type": "object"
           },
           "DraftStatus": {
@@ -5639,12 +5690,178 @@
                 },
                 "title": "Needs",
                 "type": "array"
+              },
+              "match": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
-              "needs"
+              "needs",
+              "match"
             ],
             "title": "DraftStatus",
+            "type": "object"
+          },
+          "MatchEntry": {
+            "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
+            "properties": {
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MatchTarget"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Draft Id"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "evidence": {
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Evidence",
+                "type": "string"
+              },
+              "shared_id": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "key",
+                      "legacy",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+                "title": "Shared Id"
+              },
+              "id_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "bank",
+                      "content",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+                "title": "Id Source"
+              },
+              "id_repeated": {
+                "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+                "title": "Id Repeated",
+                "type": "boolean"
+              },
+              "same_amount": {
+                "title": "Same Amount",
+                "type": "boolean"
+              },
+              "days_apart": {
+                "title": "Days Apart",
+                "type": "integer"
+              },
+              "payee_likeness": {
+                "title": "Payee Likeness",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "against",
+              "target",
+              "draft_id",
+              "date",
+              "payee",
+              "amount",
+              "account",
+              "evidence",
+              "shared_id",
+              "id_source",
+              "id_repeated",
+              "same_amount",
+              "days_apart",
+              "payee_likeness"
+            ],
+            "title": "MatchEntry",
+            "type": "object"
+          },
+          "MatchTarget": {
+            "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "MatchTarget",
             "type": "object"
           },
           "OtherPosting": {
@@ -6075,6 +6292,15 @@
                 "title": "Flag",
                 "type": "string"
               },
+              "keys": {
+                "description": "The import key elements the line is saved with (I5, I7).",
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Keys",
+                "type": "array"
+              },
               "status": {
                 "$ref": "#/$defs/DraftStatus"
               }
@@ -6093,9 +6319,51 @@
               "tags",
               "links",
               "flag",
+              "keys",
               "status"
             ],
             "title": "Draft",
+            "type": "object"
+          },
+          "DraftMatch": {
+            "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
+            "properties": {
+              "strongest": {
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Strongest",
+                "type": "string"
+              },
+              "total": {
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "title": "Total",
+                "type": "integer"
+              },
+              "total_exact": {
+                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "title": "Total Exact",
+                "type": "boolean"
+              },
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/MatchEntry"
+                },
+                "title": "Candidates",
+                "type": "array"
+              }
+            },
+            "required": [
+              "strongest",
+              "total",
+              "total_exact",
+              "candidates"
+            ],
+            "title": "DraftMatch",
             "type": "object"
           },
           "DraftStatus": {
@@ -6110,12 +6378,178 @@
                 },
                 "title": "Needs",
                 "type": "array"
+              },
+              "match": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
-              "needs"
+              "needs",
+              "match"
             ],
             "title": "DraftStatus",
+            "type": "object"
+          },
+          "MatchEntry": {
+            "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
+            "properties": {
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MatchTarget"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Draft Id"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "evidence": {
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Evidence",
+                "type": "string"
+              },
+              "shared_id": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "key",
+                      "legacy",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+                "title": "Shared Id"
+              },
+              "id_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "bank",
+                      "content",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+                "title": "Id Source"
+              },
+              "id_repeated": {
+                "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+                "title": "Id Repeated",
+                "type": "boolean"
+              },
+              "same_amount": {
+                "title": "Same Amount",
+                "type": "boolean"
+              },
+              "days_apart": {
+                "title": "Days Apart",
+                "type": "integer"
+              },
+              "payee_likeness": {
+                "title": "Payee Likeness",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "against",
+              "target",
+              "draft_id",
+              "date",
+              "payee",
+              "amount",
+              "account",
+              "evidence",
+              "shared_id",
+              "id_source",
+              "id_repeated",
+              "same_amount",
+              "days_apart",
+              "payee_likeness"
+            ],
+            "title": "MatchEntry",
+            "type": "object"
+          },
+          "MatchTarget": {
+            "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "MatchTarget",
             "type": "object"
           },
           "NotCheckedRow": {
@@ -6766,6 +7200,7 @@
         "CURRENCY_NEEDED",
         "FILE_UNREADABLE",
         "IMPORT_SESSIONS_FULL",
+        "IMPORT_TOO_LARGE",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
         "REQUEST_ID_REUSED",

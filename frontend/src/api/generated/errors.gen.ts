@@ -72,6 +72,7 @@ export const serverErrorClasses = {
   HEADER_NAME_INVALID: 'invalid',
   IDENTITY_KEY: 'contract_refused',
   IMPORT_SESSIONS_FULL: 'conflict',
+  IMPORT_TOO_LARGE: 'conflict',
   INTERNAL: 'internal',
   JOB_CANCELLED: 'conflict',
   LEDGER_CHANGING: 'unavailable',

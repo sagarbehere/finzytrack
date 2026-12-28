@@ -123,6 +123,7 @@ class ErrorCode(StrEnum):
     REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
     FILE_UNREADABLE = "FILE_UNREADABLE"
     IMPORT_SESSIONS_FULL = "IMPORT_SESSIONS_FULL"
+    IMPORT_TOO_LARGE = "IMPORT_TOO_LARGE"
     ANCHOR_NEEDED = "ANCHOR_NEEDED"
     ANCHOR_WRONG_KIND = "ANCHOR_WRONG_KIND"
     ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
@@ -336,6 +337,13 @@ class DraftStaleDetails:
 class DraftsFullDetails:
     """How many drafts the caller may keep in this workspace (S1012; shared-layer §2.8: the window one, an AI app
     one)."""
+
+    bound: int
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTooLargeDetails:
+    """An import's byte bound (S1510 fix round 2; owner, 2026-12-27: "Same 64 MiB cap (Rec.)"), in bytes."""
 
     bound: int
 
@@ -1472,6 +1480,16 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was changed
             next_step="Finish or discard one of your open imports first.",
             details=None,
+        ),
+        # S1510 fix round 2 (owner, 2026-12-27: "Same 64 MiB cap (Rec.)"): a fixed byte bound per import
+        ErrorSpec(
+            ErrorCode.IMPORT_TOO_LARGE,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the import is saved or discarded
+            message="This import has reached its size limit of 64 MB, so this file was not added.",
+            data_safe=True,  # nothing was changed
+            next_step="Save or discard this import first, then read the file into a new import.",
+            details=ImportTooLargeDetails,
         ),
         # S1500 (A-import Flow 1 step 2; CAP-IMP-OFX-DETECT): no account was given and none holds the file's id
         ErrorSpec(

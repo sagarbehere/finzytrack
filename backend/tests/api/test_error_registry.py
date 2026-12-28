@@ -196,6 +196,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "SESSION_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0307 (INV-22): refused whole until discarded
         "FILE_UNREADABLE": ErrorClass.INVALID,  # S1500 (shared-layer §4.3): the path or the file the caller named
         "IMPORT_SESSIONS_FULL": ErrorClass.CONFLICT,  # S1500: until one of the caller's imports ends
+        "IMPORT_TOO_LARGE": ErrorClass.CONFLICT,  # S1510 fix round 2 (owner, 2026-12-27): an import's 64 MiB bound
         "ANCHOR_NEEDED": ErrorClass.INVALID,  # S1500: the caller names the account
         "ANCHOR_WRONG_KIND": ErrorClass.INVALID,
         "ANCHOR_NOT_OPEN": ErrorClass.INVALID,

@@ -3619,6 +3619,13 @@ export interface components {
             draft_id: string;
             /** Flag */
             flag: string;
+            /**
+             * Keys
+             * @description The import key elements the line is saved with (I5, I7).
+             */
+            keys: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
             /** Links */
             links: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3706,6 +3713,31 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * DraftMatch
+         * @description The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: "Show, don't pair (Rec.)"): every
+         *     ledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;
+         *     the line needs review and nothing is decided for the user (owner, 2026-12-27: "1. A").
+         */
+        DraftMatch: {
+            /** Candidates */
+            candidates: components["schemas"]["MatchEntry"][];
+            /**
+             * Strongest
+             * @enum {string}
+             */
+            strongest: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
+            /**
+             * Total
+             * @description How many candidates the line has; `candidates` lists at most 5 of them.
+             */
+            total: number;
+            /**
+             * Total Exact
+             * @description False when `total` is a lower bound (one id on hundreds of entries).
+             */
+            total_exact: boolean;
         };
         /** DraftNewerError */
         DraftNewerError: {
@@ -3830,6 +3862,7 @@ export interface components {
         };
         /** DraftStatus */
         DraftStatus: {
+            match: components["schemas"]["DraftMatch"] | null;
             /** Needs */
             needs: ("category" | "review")[];
         };
@@ -4537,7 +4570,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -4793,6 +4826,42 @@ export interface components {
             data_safe: boolean;
             /** Details */
             details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * ImportTooLargeDetails
+         * @description An import's byte bound (S1510 fix round 2; owner, 2026-12-27: "Same 64 MiB cap (Rec.)"), in bytes.
+         */
+        ImportTooLargeDetails: {
+            /** Bound */
+            bound: number;
+        };
+        /** ImportTooLargeError */
+        ImportTooLargeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "IMPORT_TOO_LARGE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ImportTooLargeDetails"];
             /** Issues */
             issues: components["schemas"]["Issue"][];
             /** Message */
@@ -5322,6 +5391,77 @@ export interface components {
             marked: number;
             /** Not Marked */
             not_marked: number;
+        };
+        /**
+         * MatchEntry
+         * @description One candidate of a line (A-import B.2 "The Draft"; `app.domain.match.find`): a ledger transaction (`target`,
+         *     `against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,
+         *     payee, amount and account, and the evidence it is found by.
+         */
+        MatchEntry: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /**
+             * Against
+             * @enum {string}
+             */
+            against: "ledger" | "session";
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Days Apart */
+            days_apart: number;
+            /** Draft Id */
+            draft_id: string | null;
+            /**
+             * Evidence
+             * @description identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.
+             * @enum {string}
+             */
+            evidence: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
+            /**
+             * Id Repeated
+             * @description True when the bank repeats the shared id (so it does not tell lines apart).
+             */
+            id_repeated: boolean;
+            /**
+             * Id Source
+             * @description Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.
+             */
+            id_source: ("bank" | "content" | "other") | null;
+            /** Payee */
+            payee: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Payee Likeness */
+            payee_likeness: number;
+            /** Same Amount */
+            same_amount: boolean;
+            /**
+             * Shared Id
+             * @description The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.
+             */
+            shared_id: ("key" | "legacy" | "reference") | null;
+            target: components["schemas"]["MatchTarget"] | null;
+        };
+        /**
+         * MatchTarget
+         * @description A ledger transaction as a draft names it (B-J25): its id and content hash.
+         */
+        MatchTarget: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /** @enum {string} */
         May: "read" | "change";

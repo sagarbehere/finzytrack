@@ -47,12 +47,17 @@ again; no take-over: "One rule, no take-over (Recommended)"). The window reads a
 them in one line with Discard) and never edits them. After the window's discard every call of the AI on that session
 is `Unknown`, its repeats of earlier calls too: only the ending call (the window's) keeps its answer.
 **The count bound** (`app.platform.staged`): a create past the caller's bound is `Full`; nothing is evicted. **The
-byte bound** (a family's `max_bytes`, S1012): a call whose line would take the log past it is `TooLarge`, nothing
-written; a call that only takes away (`Step.grows` false) may pass it by `SHRINK_HEADROOM` only (one request: an undo
+byte bound** (a family's `max_bytes`, S1012; an import's since S1510 fix round 2): a call whose line and drafts
+would take the session past it (its edit log and its sources' drafts) is `TooLarge`, nothing written (a source's
+drafts stop being written as soon as they pass the room left); a call that only takes away (`Step.grows` false)
+may pass it by `SHRINK_HEADROOM` only (one request: an undo
 at the bound works, a loop of such calls stops; verifier r2, F-R2-2); an end or a plain event is never refused by size.
 **The statechart** is the family's table: an event with no row from the session's state is `NotNow`; a state the
 table calls an end removes the session's folder (a create's sweep finishes a removal that failed, RT-10); a `held`
 state refuses a discard, the window's included (its save's outcome would lose its session).
+
+**A whole read** (`drafts`; S1510 fix round 2, SR-H1): every draft of the named sources with its edits folded, the
+edit log read once and each drafts file streamed (O(drafts + e)), the caller's stop asked at each draft.
 
 **The fold** (keyed by edit target): a page of drafts applies, to each draft in it, the ops of every line past
 `folded_through` that targets it, in revision order (O(page + e)). When the edits that target drafts grow past the
@@ -88,7 +93,7 @@ import contextlib
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -114,6 +119,7 @@ __all__ = [
     "Source",
     "Stale",
     "Step",
+    "StoppedRead",
     "StoppedWrite",
     "TooLarge",
     "Unknown",
@@ -304,6 +310,10 @@ class _OverBound(Exception):
     def __init__(self, bound: int) -> None:
         super().__init__(bound)
         self.bound = bound
+
+
+class StoppedRead(Exception):
+    """The caller's stop came while the drafts were read (`SessionStore.drafts`): nothing was decided."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -645,6 +655,63 @@ class SessionStore:
                     records[i] = self._family.fold(records[i], ops)
         return records
 
+    def drafts[T](
+        self,
+        viewer: PlanCaller,
+        session_id: str,
+        source_ids: Collection[str],
+        keep: Callable[[dict[str, Any]], T],
+        stop: Callable[[], bool],
+    ) -> list[T]:
+        """Every draft of the named sources, in the session's order and each source's, its edits folded in, given to
+        `keep` and kept as it answers (O(drafts + e): the edit log read once, each drafts file streamed; S1510 fix
+        round 2, SR-H1: a page read per hundred drafts read the whole log each time). `stop` is asked at each draft
+        (`StoppedRead`). `Unreadable` as a page; none for a session `viewer` may not read."""
+        if not valid_id(session_id):
+            return []
+        return self._settled(session_id, partial(self._drafts, viewer, session_id, source_ids, keep, stop))
+
+    def _drafts[T](
+        self,
+        viewer: PlanCaller,
+        session_id: str,
+        source_ids: Collection[str],
+        keep: Callable[[dict[str, Any]], T],
+        stop: Callable[[], bool],
+    ) -> list[T]:
+        loaded = self._load(session_id)
+        if loaded is None or loaded.ended or not _may_read(viewer, loaded.view.owner):
+            return []
+        v = loaded.view
+        folder = self._root / session_id
+        ops: dict[str, list[bytes]] = {}  # a draft's unfolded edits, as written (never the parsed values of them all)
+        for line in self._lines(folder, after=v.folded_through):
+            for target, op in _edits_of(line):
+                if is_draft_target(target):
+                    ops.setdefault(target, []).append(_dumps(op))
+        out: list[T] = []
+        try:
+            for s in v.sources:
+                if s.source_id not in source_ids:
+                    continue
+                count = 0
+                for text in files.lines(folder / _drafts_name(s.source_id, s.gen)):
+                    if stop():
+                        raise StoppedRead
+                    record = _loads(text)
+                    if not isinstance(record, dict):
+                        raise Unreadable
+                    draft: dict[str, Any] = record  # pyright: ignore[reportUnknownVariableType]
+                    for op in ops.get(draft_target(str(draft.get("draft_id"))), ()):
+                        draft = self._family.fold(draft, _loads(op))
+                    out.append(keep(draft))
+                    count += 1
+                if count != s.drafts:
+                    raise Unreadable
+        except files.NotRegular as e:
+            raise Unreadable from e
+        return out
+
     def _read(self, session_id: str) -> _Loaded | None:
         """A read's load: settled against the writes that land meanwhile (the module's docstring, "Concurrency")."""
         return self._settled(session_id, partial(self._load, session_id))
@@ -890,11 +957,16 @@ class SessionStore:
         outcome and whether the answer file and the snapshot are both in place."""
         revision = v.revision + 1
         sources = v.sources
+        limit = bytes_bound(self._family.name)
+        writes = bool(step.edits) or step.source is not None  # an end or a plain event is never refused by size
+        ceiling = None if limit is None or not writes else limit if step.grows else limit + SHRINK_HEADROOM
+        held = 0 if ceiling is None else files.size(folder / EDITS) + sum(s.size for s in sources)
         added: Source | None = None
         if step.source is not None:
             if not valid_id(step.source.source_id) or any(s.source_id == step.source.source_id for s in sources):
                 raise BadCall(BAD_CALL)  # a new source has a new lower-case UUID id
-            added = _write_source(folder, step.source, stop)
+            room = None if ceiling is None else _Room(ceiling - held, limit or 0)
+            added = _write_source(folder, step.source, stop, room=room)  # stops at the bound: nothing kept
             sources = (*sources, added)
         plan = v.plan_id if step.plan_id == _KEEP else step.plan_id
         draft_bytes = sum(len(_dumps(ops)) for target, ops in step.edits if is_draft_target(target))
@@ -924,10 +996,8 @@ class SessionStore:
         committed = False
         data = _dumps(line) + b"\n"
         try:
-            limit = bytes_bound(self._family.name)
-            writes = bool(step.edits) or step.source is not None  # an end or a plain event is never refused by size
-            ceiling = None if limit is None else limit if step.grows else limit + SHRINK_HEADROOM
-            if ceiling is not None and writes and files.size(folder / EDITS) + len(data) > ceiling:
+            grown = held + len(data) + (0 if added is None else added.size)
+            if ceiling is not None and grown > ceiling:  # the log and the drafts (S1510 fix round 2, SR-H2)
                 raise _OverBound(limit or 0)  # before the commit point: nothing of the call is written
             files.append(folder / EDITS, data)  # the commit point
             committed = True
@@ -1249,7 +1319,17 @@ def _may_read(viewer: PlanCaller, owner: PlanCaller) -> bool:
     return viewer.same(owner) or (viewer.kind == "window" and owner.kind != "window")
 
 
-def _write_source(folder: Path, source: NewSource, stop: Callable[[], bool], gen: int = 0) -> Source:
+@dataclass(frozen=True, slots=True)
+class _Room:
+    """How many bytes a source's drafts may take before the session passes its family's byte bound (`bound`)."""
+
+    left: int
+    bound: int
+
+
+def _write_source(
+    folder: Path, source: NewSource, stop: Callable[[], bool], gen: int = 0, *, room: _Room | None = None
+) -> Source:
     offsets = bytearray()
     sizes: list[int] = []  # each draft's line length, in order (its offset is the sum before it)
 
@@ -1257,6 +1337,8 @@ def _write_source(folder: Path, source: NewSource, stop: Callable[[], bool], gen
         at = 0
         for draft in source.drafts:
             data = _dumps(dict(draft)) + b"\n"
+            if room is not None and at + len(data) > room.left:
+                raise _OverBound(room.bound)  # the temporary goes (`files.write_new`): nothing is at the name
             offsets.extend(at.to_bytes(OFFSET_BYTES, "big"))
             sizes.append(len(data))
             at += len(data)
@@ -1375,11 +1457,15 @@ def _tail_of(f: BinaryIO, revision: int) -> tuple[list[_Line], _Line | None, int
     total = files.size_of(f)
     if total == 0:
         return [], None, None
-    pos, buf = total, b""
-    while pos > 0 and b"\n" not in buf:
+    pos = total
+    blocks: list[bytes] = []  # read back to front, joined once (S1510 fix round 5: never re-copied per block)
+    while pos > 0:
         start = max(0, pos - TAIL_BLOCK)
-        buf = files.read_block(f, start, pos - start) + buf
+        blocks.append(files.read_block(f, start, pos - start))
         pos = start
+        if b"\n" in blocks[-1]:
+            break
+    buf = b"".join(reversed(blocks))
     nl = buf.rfind(b"\n")
     if nl < 0:
         return [], None, 0  # one torn line and nothing before it
@@ -1406,12 +1492,26 @@ def _tail_of(f: BinaryIO, revision: int) -> tuple[list[_Line], _Line | None, int
 
 
 def _backwards(f: BinaryIO, end: int) -> Iterator[bytes]:
-    """The file's lines before `end` (which follows a line break), last first."""
-    pos, carry = end, b""
+    """The file's lines before `end` (which follows a line break), last first. Linear in the bytes read: a line longer
+    than a block is kept as its pieces and joined once (S1510 fix round 5: re-copying a growing remainder at every
+    block took about 70 times a 10 MB line's size)."""
+    if end <= 0:
+        return
+    pos = end
+    pieces: list[bytes] = []  # the line being read, its pieces last first
+    trailing = True  # the break that ends the last line
     while pos > 0:
         start = max(0, pos - TAIL_BLOCK)
-        block = files.read_block(f, start, pos - start) + carry
+        block = files.read_block(f, start, pos - start)
         pos = start
-        parts = block.split(b"\n")
-        yield from reversed(parts[1:-1] if pos > 0 else parts[:-1])
-        carry = parts[0] + b"\n" if pos > 0 else b""
+        hi = len(block)
+        if trailing:
+            hi -= 1  # `end` follows a line break
+            trailing = False
+        while (nl := block.rfind(b"\n", 0, hi)) >= 0:
+            pieces.append(block[nl + 1 : hi])
+            yield b"".join(reversed(pieces))
+            pieces = []
+            hi = nl
+        pieces.append(block[:hi])
+    yield b"".join(reversed(pieces))  # the file's first line

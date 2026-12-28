@@ -46,6 +46,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -65,6 +66,7 @@ __all__ = [
     "Docs",
     "HeldAt",
     "Holding",
+    "MatchRow",
     "Off",
     "PostingAmount",
     "PostingRow",
@@ -81,6 +83,7 @@ __all__ = [
     "balance_page",
     "balances_after",
     "in_subtree",
+    "match_candidates",
     "passed_assertions",
     "posting_amounts",
     "transaction_count",
@@ -1144,3 +1147,81 @@ def last_posting_date(con: sqlite3.Connection, account: str) -> str | None:
     require_table(con, "m_postings")
     rows = _run(con, "SELECT MAX(transaction_date) FROM m_postings WHERE account = ?", (account,))
     return _opt_text(rows[0][0]) if rows else None
+
+
+@dataclass(frozen=True, slots=True)
+class MatchRow:
+    """A posting the import matcher may match a statement line with (`match_candidates`): its transaction's id and
+    content hash (the Draft's `target`), date, payee and narration, its amount as written, its own metadata and its
+    transaction's (JSON text, or None), whether another leg, on another account, carries an `import-key`, and the
+    accounts of its transaction's other legs (S1510 fix round 2, DR-4: a legacy `source_account` names one of them, or
+    none)."""
+
+    transaction_id: str
+    content_hash: str
+    date: str
+    payee: UntrustedText | None
+    narration: UntrustedText
+    amount: str
+    posting_meta: str | None
+    transaction_meta: str | None
+    other_leg_keyed: bool
+    legs: frozenset[str] = frozenset()
+
+
+_MATCH_SQL: Final = (
+    "SELECT transaction_id, transaction_content_hash, transaction_date, transaction_payee, transaction_narration,"
+    " amount, posting_metadata_json, transaction_metadata_json, transaction_ordinal"
+    " FROM m_postings WHERE account = ? AND currency = ? AND transaction_date >= ? AND transaction_date <= ?"
+    " AND transaction_flag IS NOT 'P' ORDER BY transaction_date, posting_id"
+)
+_LEGS_SQL: Final = (
+    "SELECT transaction_ordinal, account, posting_metadata_json IS NOT NULL AND json_valid(posting_metadata_json)"
+    " AND json_type(posting_metadata_json, '$.\"import-key\"') = 'text'"
+    " FROM m_postings WHERE transaction_ordinal IN (SELECT value FROM json_each(?)) AND account <> ?"
+)
+
+
+def match_candidates(
+    con: sqlite3.Connection, account: str, currency: str, windows: Sequence[tuple[str, str]]
+) -> list[MatchRow]:
+    """The postings on exactly `account` in `currency` dated within one of `windows` (ISO date pairs, in order, apart),
+    by any writer (L4-05), in date order: the import matcher's ledger side (A-import B.2 "Matching"; S1510).
+    Beancount's padding (flag `P`, which no file holds) is left out. The account's postings from the first window's
+    start to the last's end are read once, streamed, and only those inside a window kept (S1510 fix round 2, SR-M: a
+    file of two lines years apart never holds the years between); then one read of the kept transactions' other legs."""
+    require_table(con, "m_postings")
+    if not windows:
+        return []
+    starts = [w[0] for w in windows]
+    kept: list[tuple[object, ...]] = []
+    for row in con.execute(_MATCH_SQL, (account, currency, windows[0][0], windows[-1][1])):
+        day = _text(row[2])
+        k = bisect_right(starts, day) - 1
+        if k >= 0 and day <= windows[k][1]:
+            kept.append(tuple(row))
+    legs: dict[object, set[str]] = {}
+    keyed: set[object] = set()
+    if kept:
+        ordinals = json.dumps(sorted({int(str(r[8])) for r in kept}))
+        for ordinal, other, has_key in con.execute(_LEGS_SQL, (ordinals, account)):
+            legs.setdefault(ordinal, set()).add(_text(other))
+            if has_key:
+                keyed.add(ordinal)
+    out: list[MatchRow] = []
+    for tid, digest, day, payee, narration, amount, pmeta, tmeta, ordinal in kept:
+        out.append(
+            MatchRow(
+                _text(tid),
+                _text(digest),
+                _text(day),
+                _opt_untrusted(payee),
+                UntrustedText(_opt_text(narration) or ""),
+                _text(amount),
+                _opt_text(pmeta),
+                _opt_text(tmeta),
+                ordinal in keyed,
+                frozenset(legs.get(ordinal, ())),
+            )
+        )
+    return out

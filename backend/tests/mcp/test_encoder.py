@@ -283,7 +283,34 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "tags": [],
         "links": [],
         "flag": "*",
-        "status": {"needs": ["category"]},
+        "keys": ["v1:ofx:F-1"],
+        # S1510: a match quotes a ledger transaction's payee: wrapped too
+        "status": {
+            "needs": ["category", "review"],
+            "match": {
+                "strongest": "nearby",
+                "total": 1,
+                "total_exact": True,
+                "candidates": [
+                    {
+                        "against": "ledger",
+                        "target": {"id": "t1", "content_hash": "h1"},
+                        "draft_id": None,
+                        "date": "2026-03-03",
+                        "payee": hostile,
+                        "amount": "-12.50",
+                        "account": "Assets:Bank",
+                        "evidence": "nearby",
+                        "shared_id": None,
+                        "id_source": None,
+                        "id_repeated": False,
+                        "same_amount": True,
+                        "days_apart": 1,
+                        "payee_likeness": 100,
+                    }
+                ],
+            },
+        },
     }
     facts: dict[str, Any] = {
         "source_id": "s1",
@@ -334,6 +361,8 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
     jsonschema.validate(parsed, listed["import_parse_file"]["outputSchema"])
     assert parsed["source"]["name"] == {"untrusted": hostile + ".ofx"}
     assert parsed["drafts_page"]["items"][0]["payee"] == {"untrusted": hostile}
+    assert parsed["drafts_page"]["items"][0]["status"]["match"]["candidates"][0]["payee"] == {"untrusted": hostile}
+    assert parsed["drafts_page"]["items"][0]["keys"] == [{"untrusted": "v1:ofx:F-1"}]
     listed_drafts = DraftsPage.model_validate({**drafts_raw, "session_revision": 1})
     drafts_page = Wrapping.of(DraftsPage).wrap(plain(listed_drafts))
     jsonschema.validate(drafts_page, listed["import_drafts_list"]["outputSchema"])

@@ -43,21 +43,24 @@ class FamilyBound:
     window: int | None
     per_ai_client: int
     max_bytes: int | None = None
-    """The most bytes one session's edit log may hold (None: no byte bound): a call whose line would pass it is refused
-    before anything is written, unless it only takes away (S1012; owner, 2026-12-18: "Fixed 64 MB cap is fine, go
-    ahead.")."""
+    """The most bytes one session may hold, its edit log and its sources' drafts (None: no byte bound): a call that
+    would pass it is refused before anything is written, unless it only takes away (S1012; owner, 2026-12-18: "Fixed
+    64 MB cap is fine, go ahead."; the drafts counted since S1510 fix round 2)."""
 
 
 MAX_DRAFT_BYTES: Final = 64 * 1024 * 1024
-"""A Transactions draft's byte bound: fixed, not a setting (the owner's words above). Far above a window's draft (a
-5,000-step draft is a few MB); larger changes are one "all matching" step, not each transaction listed."""
+"""The byte bound of a Transactions draft and of an import: fixed, not a setting. A Transactions draft (S1012; the
+owner's words above): far above a window's draft (a 5,000-step draft is a few MB); larger changes are one "all
+matching" step, not each transaction listed. An import (owner, 2026-12-27: "Same 64 MiB cap (Rec.)"; S1510 fix round
+2, SR-H2): well over 100,000 statement lines; every parse matches the import's lines again, so its cost is bounded
+by this cap."""
 
 SHRINK_HEADROOM: Final = 1024 * 1024
 """How far past its byte bound a call that only takes away may take a session's log: one request (the local API's
 1 MiB guard), so an undo at the bound works and a loop of such calls stops (S1012 verifier r2, F-R2-2)."""
 
 BOUNDS: Final = (
-    FamilyBound("import", window=1, per_ai_client=4),  # shared-layer §2.8: the window one, an AI client four
+    FamilyBound("import", window=1, per_ai_client=4, max_bytes=MAX_DRAFT_BYTES),  # §2.8; the cap: S1510 fix round 2
     FamilyBound("reconcile", window=None, per_ai_client=4),  # §2.8 "The reconcile family": counted apart
     FamilyBound("transactions-draft", window=1, per_ai_client=1, max_bytes=MAX_DRAFT_BYTES),  # §2.8 (S1012)
 )

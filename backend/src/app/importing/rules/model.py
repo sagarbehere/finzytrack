@@ -52,6 +52,12 @@ For spreadsheets (A-import slice I2; S0296), as v0.3's XLS rules:
   exactly as the workbook names it. A rule giving both reads the name, as v0.3 did, and warns that the index is not
   read. A CSV file has no sheet: both keys are read and not used.
 
+How the matcher reads the rule's lines (A-import B.2 "Matching", I5; JA-16, JB-18; S1510): `match_window_days` [3],
+from 0 to 30, the days either side of a line within which a ledger posting or another file's line of the same amount
+is its candidate (the narrow window; a shared id is looked for 30 days either side whatever this says); and
+`payee_alike` [80], from 0 to 100, the percent at which two payees are "alike" (Reconcile's "Probably the same line";
+in an import the likeness is only shown). Both are whole numbers (`app.domain.match.Thresholds`).
+
 Which files a rule fits (A-import IC1, Flow 1 step 2; S1509, BL-1500): `match: {file_name, header}`, at least one,
 each a text or a list of texts. `file_name` is a shell pattern (`*`, `?`, `[...]`) on the file's own name, in any case
 (`HDFC_*.csv` fits `hdfc_march.CSV`); `header` is a text found, in any case and with each run of spaces as one,
@@ -71,10 +77,11 @@ from __future__ import annotations
 
 import codecs
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Final, cast
 
+from app.domain.match import PAYEE_ALIKE, WIDE_WINDOW_DAYS, WINDOW_DAYS, Thresholds
 from app.domain.minor_units import minor_unit
 from app.domain.parse import DateFormat, DecimalMark, Unreadable, date_format
 
@@ -184,6 +191,8 @@ class TabularRule:
     """A spreadsheet's sheet: its place from 0, or its name (`sheet_index`, `sheet_name`)."""
     match: Match | None = None
     """Which files the rule fits (module docstring); None: it is chosen by its name only."""
+    thresholds: Thresholds = field(default_factory=Thresholds)
+    """`match_window_days` and `payee_alike` (module docstring)."""
 
     @property
     def currency_unit(self) -> int | None:
@@ -245,6 +254,8 @@ _KEYS: Final = frozenset(
         "sheet_index",
         "sheet_name",
         "match",
+        "match_window_days",
+        "payee_alike",
     }
 )
 _MATCH_KEYS: Final = ("file_name", "header")
@@ -341,6 +352,10 @@ def _read(data: Mapping[str, object]) -> RuleRead:
             dr_cr_values=_dr_cr_values(data, columns),
             sheet=_sheet(data, warnings),
             match=_match(data, skip_start, warnings),
+            thresholds=Thresholds(
+                _whole(data, "match_window_days", WINDOW_DAYS, WIDE_WINDOW_DAYS),
+                _whole(data, "payee_alike", PAYEE_ALIKE, 100),
+            ),
         ),
         tuple(warnings),
     )
@@ -521,6 +536,13 @@ def _count(data: Mapping[str, object], key: str) -> int:
     value = data.get(key, 0)
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise _Invalid(key, f"{key} must be a whole number from 0.")
+    return value
+
+
+def _whole(data: Mapping[str, object], key: str, default: int, top: int) -> int:
+    value = data.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top:
+        raise _Invalid(key, f"{key} must be a whole number from 0 to {top}.")
     return value
 
 

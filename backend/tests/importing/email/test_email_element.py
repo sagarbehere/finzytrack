@@ -21,6 +21,7 @@ import re
 
 import pytest
 
+from app.domain.match import BANK_KINDS, element_kind
 from app.importing.email.core.keys import email_element, email_element_of_message_id
 from tests.importing.email.messages import ALERT_DATE, ALERT_FROM, CRLF, alert_headers, message
 
@@ -54,6 +55,16 @@ def test_the_fallback_is_never_the_message_id_kind() -> None:
     as an id the sender gave (S1510's `BANK_KINDS` holds `email`, never `emailh`)."""
     assert email_element(b"From: a@example.test\r\n\r\nx").startswith("v1:emailh:")
     assert email_element(b"Message-ID: <>\r\n\r\nx").startswith("v1:emailh:")
+
+
+def test_the_matcher_reads_the_message_id_kind_as_the_banks_and_the_fallback_as_not() -> None:
+    """The merge with S1510 (2026-12-28): `match.BANK_KINDS` holds `email` and never `emailh`, so a fallback element
+    never makes a line identical ("Same bank ID"; the owner's S1512 Q8, "Approve 'emailh' (Rec.)", and S1510's "Bank
+    IDs only (Rec.)")."""
+    assert "emailh" not in BANK_KINDS
+    assert element_kind(email_element(b"From: a@example.test\r\n\r\nx")) == "emailh"
+    assert element_kind(email_element_of_message_id(b"<a@b>")) == "email"
+    assert "email" in BANK_KINDS
 
 
 @pytest.mark.parametrize(

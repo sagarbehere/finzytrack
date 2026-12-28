@@ -171,7 +171,7 @@ Board 1's sample rows are illustrative: its Metro Transit row (49.00) does not m
 - **The same keys** (the keyboard map below and `conventions.md`): ⌥N "New transaction" (there it adds a line by hand; **[A-J27]** the same label on both pages), ⌥J the next row needing you, ⌥K keep, ⌘⌫ leave out (a bare ⌫ clears the cell, R2-D27), ⌥C Suggest categories under J-D5's rule.
 - **The same steps and the same ⌘Z** (J-D4): each grid step is one Import stage call, by the step table in B.2.3; ⌘Z undoes the last step, as here.
 - **The same bottom bar** (SaveBar, TS18), labelled "Save N transactions ⌘S" (J-D6), with the same save rule: at once with "Saved 38 transactions. Undo" unless something needs a look, then the review.
-- **The same Status registry** (TS37): the import kinds (possible duplicate, already in your ledger, the other half of a transfer, needs a category, left out) are registered beside this page's; "possible duplicate" appears only in that mode (A-J21).
+- **The same Status registry** (TS37): the import kinds (possible duplicate, same bank ID, possible other half of a transfer, needs a category, left out; each states its evidence, never a conclusion: A-import, S1510 verifier round 6) are registered beside this page's; "possible duplicate" appears only in that mode (A-J21).
 - **Suggestions are existing accounts only** (J-D3; INV-15 unchanged). Amounts are neutral, and the colour scale is one (J-D8).
 
 **Show Activity** (D13): ⌥H or the row's ⋯ menu opens the change that wrote the transaction (shared-layer §6, `useShowInActivity`).
