@@ -129,12 +129,14 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_mirror_ddl_module.py", "--stdout"],
         ["contracts/mirror-ddl.sql", "backend/scripts/gen_mirror_ddl_module.py"],
     ),
-    # The shipped dashboards and themes and their manifest (S2505, B-core B.10, [TR-T20]): the 0.2/0.3 release tags'
-    # seed files and the pack's files, carried as Python literals (the sidecar ships no file of the repository).
+    # The shipped dashboards and themes and their manifest (S2505, B-core B.10, [TR-T20]): the 0.2/0.3 releases' seed
+    # files (committed, frozen from the release tags, S2507) and the pack's files, carried as Python literals (the
+    # sidecar ships no file of the repository).
     "backend/src/app/content/shipped_gen.py": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_shipped_pack.py", "--stdout"],
         [
             "backend/content/shipped/",
+            "backend/content/releases/",
             "backend/src/app/recipes/core/canonical.py",
             "backend/src/app/recipes/core/shipped.py",
             "backend/scripts/gen_shipped_pack.py",

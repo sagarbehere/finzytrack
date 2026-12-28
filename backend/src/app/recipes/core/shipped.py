@@ -11,8 +11,9 @@ is, for each dashboard and theme id ever shipped, every version of it: its numbe
 - **a version** (`Pack.version_of`): a file without `origin` gets the version its canonical text matches, else 0.
 
 **Where the versions come from** (`build`, run by `backend/scripts/gen_shipped_pack.py` into
-`app.content.shipped_gen`): the 0.2.0-0.3.0 releases' seed files (from the release tags), which state no version
-(their themes state `version: 1`): each id's distinct canonical texts in release order are numbered 1, 2, …; then the
+`app.content.shipped_gen`): the 0.2.0-0.3.0 releases' seed files (committed in `backend/content/releases/`, frozen
+from the release tags, S2507), which state no version (their themes state `version: 1`): each id's distinct canonical
+texts in release order are numbered 1, 2, …; then the
 pack's files, each stating its version (its `version` key and its file name `<id>.v<N>.json`): a pack text equal to a
 historical one must carry that one's number, a new text a number above every earlier one of its id. Every pack file of
 every v0.4 build stays in the pack's sources, so its hashes stay in the manifest.

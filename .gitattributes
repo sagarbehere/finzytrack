@@ -8,3 +8,5 @@ corpora/vectors/** -text
 corpora/workspaces/legacy/** -text
 # The activity trail's golden records, one per format, are read as exact bytes (S0256, EP-14).
 corpora/trail/** -text
+# The 0.2/0.3 releases' seed files are hashed byte for byte into the shipped manifest (S2507, B-core B.10).
+backend/content/releases/** -text

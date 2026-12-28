@@ -5,15 +5,20 @@ Spec: for each shipped dashboard and theme id, its current version and the sha25
 without `origin` its version (the version its canonical text matches, else 0) and "is held by a test (every seed file of
 every release is in it)". T20's must-not-pass: an edited 0.3 seed with no `origin` gets its version from the manifest.
 
-The oracle for "every seed file of every release" reads this repository's release tags with git, apart from the
-generator's own reading.
+The oracle for "every seed file of every release" reads the releases' seed files as this repository commits them
+(`backend/content/releases/<tag>/`, frozen once from the release tags, S2507), apart from the generator's own reading,
+and pins that inventory: its file count and the digest of its (path, sha256) list, taken from the tags themselves. A
+clone without the tags (CI's has none of `v0.3.0`) reads the same facts.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,27 +30,49 @@ from app.recipes.core.shipped import ManifestError, build, from_data, sha256_hex
 pytestmark = [pytest.mark.cap("CAP-DASH-SEED-FIX")]
 
 ROOT = Path(__file__).resolve().parents[3]
-SEED_DIRS = {
-    "backend/resources/seed_config/recipes/dashboards/": "dashboard",
-    "backend/resources/seed_config/dashboard-themes/": "theme",
-}
-
-
-def git(*args: str) -> bytes:
-    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True).stdout  # noqa: S603, S607
+RELEASES = ROOT / "backend/content/releases"
+SEED_DIRS = {"dashboards": "dashboard", "dashboard-themes": "theme"}
+# sha256 of the sorted lines "<tag>/<folder>/<id>.json <sha256 of its bytes>\n" of every seed file of v0.2.0-v0.3.0,
+# read with `git show` from the tags (S2507): an edited, lost or added frozen file changes it
+INVENTORY = {"files": 4 * 11 + 15, "sha256": "39afa8e4447ae851262e90015a7ce49b07fd09d6e79271b4bfa965d10a8c8c35"}
 
 
 def release_files() -> list[tuple[str, str, str, bytes]]:
-    """(tag, kind, file id, bytes) of every seed file of every 0.2 and 0.3 release tag."""
-    tags = [t for t in git("tag", "--list").decode().split() if re.fullmatch(r"v0\.[23]\.\d+", t)]
+    """(tag, kind, file id, bytes) of every committed seed file of every 0.2 and 0.3 release."""
     out: list[tuple[str, str, str, bytes]] = []
-    for tag in tags:
-        for path in git("ls-tree", "-r", "--name-only", tag).decode().splitlines():
-            for folder, kind in SEED_DIRS.items():
-                name = path.removeprefix(folder)
-                if name != path and "/" not in name and name.endswith(".json"):
-                    out.append((tag, kind, name.removesuffix(".json"), git("show", f"{tag}:{path}")))
+    for release in sorted(RELEASES.iterdir()):
+        for folder, kind in SEED_DIRS.items():
+            for path in sorted((release / folder).glob("*.json")):
+                out.append((release.name, kind, path.stem, path.read_bytes()))
     return out
+
+
+def test_the_committed_history_is_the_releases_seed_files_byte_for_byte() -> None:
+    files = release_files()
+    assert {p.name for p in RELEASES.iterdir()} == {"v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3", "v0.3.0"}
+    assert all(re.fullmatch(r"v0\.[23]\.\d+", p.name) for p in RELEASES.iterdir())
+    folders = {(p.parent.name, p.name) for p in RELEASES.glob("*/*")}
+    assert {name for _, name in folders} <= set(SEED_DIRS)  # nothing else lies beside the seed folders
+    lines = sorted(
+        f"{tag}/{'dashboards' if kind == 'dashboard' else 'dashboard-themes'}/{id_}.json {sha256_hex(data)}\n"
+        for tag, kind, id_, data in files
+    )
+    assert len(lines) == INVENTORY["files"]
+    assert hashlib.sha256("".join(lines).encode()).hexdigest() == INVENTORY["sha256"]
+
+
+def test_the_generator_reads_no_git() -> None:
+    # the generator renders the committed file with no repository to read (CI's clone may lack the release tags)
+    env = {**os.environ, "GIT_DIR": str(ROOT / "no-such-git-dir"), "GIT_CEILING_DIRECTORIES": str(ROOT.parent)}
+    out = subprocess.run(  # noqa: S603 (this interpreter, on the repository's own generator)
+        [sys.executable, "-I", str(ROOT / "backend/scripts/gen_shipped_pack.py"), "--stdout"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    assert out.returncode == 0, out.stderr.decode(errors="replace")[-2000:]
+    assert out.stdout.decode("utf-8") == (ROOT / "backend/src/app/content/shipped_gen.py").read_text(encoding="utf-8")
 
 
 PACKED = from_data(manifest(), pack())
@@ -53,8 +80,6 @@ PACKED = from_data(manifest(), pack())
 
 def test_every_seed_file_of_every_release_is_in_the_manifest() -> None:
     files = release_files()
-    tags = {tag for tag, _, _, _ in files}
-    assert {"v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3", "v0.3.0"} <= tags  # the inventory reads the real tags
     assert len(files) == 4 * 11 + 15
     for tag, kind, id_, data in files:
         entry = PACKED.manifest[kind][id_]  # type: ignore[index]

@@ -2400,7 +2400,7 @@ id = "CAP-DASH-SEED-FIX"
 area = "Runtime, authoring and format"
 capability = "Updated shipped dashboards: pristine copies refreshed; edited copies get a notice with one-click replace (backup)"
 v04 = "change"
-v04_note = "the shipped manifest, the newer-version notice with Compare…, Use the new version (your edit kept as a dashboard, never a backup file) and Keep mine; a file is pristine by ADR-0019 as amended 2026-12-14 (parsed as written, whitespace and key order ignored; the file never deleted) (review:14 §0a.3, Q4; review:15 §2) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.10; data BC4, writes BC10; the notice's screen is B-boards'; the widget library is cut). **S2505 (BC4, the data):** the shipped pack and its manifest (`app.content.shipped_gen`, generated from the 0.2/0.3 release tags and `backend/content/shipped/`), the pristine rule (`app.recipes.core.canonical`, `app.recipes.core.shipped`), an edited copy's version and `newer_shipped` in `dashboards.list`; `dashboards.shipped_changes` moves to BL-2514"
+v04_note = "the shipped manifest, the newer-version notice with Compare…, Use the new version (your edit kept as a dashboard, never a backup file) and Keep mine; a file is pristine by ADR-0019 as amended 2026-12-14 (parsed as written, whitespace and key order ignored; the file never deleted) (review:14 §0a.3, Q4; review:15 §2) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.10; data BC4, writes BC10; the notice's screen is B-boards'; the widget library is cut). **S2505 (BC4, the data):** the shipped pack and its manifest (`app.content.shipped_gen`, generated from the 0.2/0.3 releases' seed files, committed in `backend/content/releases/` (S2507), and `backend/content/shipped/`), the pristine rule (`app.recipes.core.canonical`, `app.recipes.core.shipped`), an edited copy's version and `newer_shipped` in `dashboards.list`; `dashboards.shipped_changes` moves to BL-2514"
 status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
@@ -2410,7 +2410,7 @@ legacy_entry = "`seed_refresh/refresh.py`; `startup_tasks/tasks/seed_content_tas
 demo = "no"
 backlog = ["L10-06", "L10-05", "BL-2514"]
 adrs = ["ADR-0019", "ADR-0029"]
-code = ["backend/src/app/recipes/core/canonical.py", "backend/src/app/recipes/core/shipped.py", "backend/scripts/gen_shipped_pack.py"]
+code = ["backend/src/app/recipes/core/canonical.py", "backend/src/app/recipes/core/shipped.py", "backend/scripts/gen_shipped_pack.py", "backend/scripts/freeze_release_history.py"]
 tests = []
 
 [[capability]]
