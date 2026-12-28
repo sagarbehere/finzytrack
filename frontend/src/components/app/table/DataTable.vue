@@ -98,6 +98,11 @@
 //   changed." (or "cleared"). A column's `firstSort` is the direction a first press on its header asks for (V6;
 //   ascending by default). A column's `sortHelpId` names the page's line that says how it sorts (R2-D20): while the
 //   table is sorted by it, the header is described by that line (`aria-describedby`).
+// - **S1046 (A-transactions TS12):** `escapeFirst` lets a page take Esc before the table's own (⌥U's search stops and
+//   the selection stays); a column with `focusAware` gets `focused` (its row holds focus), so a cell can
+//   show on focus what a pointer sees on hover (the Status cell's words, R2-D26); the ⋯ is named with Shift+F10, its
+//   key (R2-D1); the column menu's width stepper (← → on a column's item, − and + by pointer; R2-D33) says a step
+//   past an end ("Payee is at its narrowest, 80 pixels.").
 // - **S0312, tree rows** (`tree`, from `useTreeRows`; A-accounts.md B.7 "Shared", B.10 UI0a, MR9, MR2-9): the blocks
 //   are the shown rows of the page's tree and the table is a `treegrid`: each row carries `aria-level`,
 //   `aria-posinset`, `aria-setsize` and, on a parent, `aria-expanded`; the first page column is indented one step per
@@ -233,11 +238,11 @@ const props = withDefaults(
     onOpen?: ((block: B) => void) | null
     /** What Enter does, in the `?` list ("Show Transactions"; S0329 fix round 1, board 11); "Open the row" without it. */
     openWords?: string
-    /** `/` moves focus to the page's filter bar. */
+    /** ⌘F moves focus to the page's filter bar. */
     focusFilter?: (() => void) | null
     /** The read's state (`useQueryState`): skeleton rows, the empty message, the bar. Without it: the data. */
     state?: TableState | null
-    /** The row's ⋯ menu items; without it no ⋯ is drawn and `.`, Shift+F10 and a right-click are left alone. */
+    /** The row's ⋯ menu items; without it no ⋯ is drawn and Shift+F10 and a right-click are left alone. */
     rowMenu?: ((block: B) => readonly RowMenuItem[]) | null
     /** A row's name for its ⋯ and menu ("Market Hall, 2026-11-29"); "this row" without it. */
     rowLabel?: ((block: B) => string) | null
@@ -245,6 +250,9 @@ const props = withDefaults(
      * fact a cell draws as a control out of the Tab order (Accounts' "incl." words). Without it the row is named by its
      * cells. */
     rowName?: ((block: B) => string) | null
+    /** S1046: Esc asks the page first (⌥U's search on the Transactions page: "Esc stops"); true means the page took it
+     * (the table neither clears the selection nor passes it on). */
+    escapeFirst?: (() => boolean) | null
     /** The page's keys (B.1.5): run with the active block and the selection; listed under `keysTitle`. */
     keys?: readonly PageKey<B>[]
     /** The `?` group's heading for the table's and the page's keys: "This table" by default; a page's own name where
@@ -295,6 +303,7 @@ const props = withDefaults(
     rowLabel: null,
     rowName: null,
     keys: () => [],
+    escapeFirst: null,
     keysTitle: 'This table',
     loadingWords: null,
     menuRoom: false,
@@ -358,7 +367,10 @@ const columnEntries = computed((): ColumnEntry[] => {
   const byId = new Map(props.columns.map((c) => [c.id, c]))
   return s.order.flatMap((id) => {
     const c = byId.get(id)
-    return c === undefined ? [] : [{ id, header: c.header, hideable: c.hideable !== false, shown: !hidden.has(id) }]
+    if (c === undefined) return []
+    // S1046 (R2-D33): the stepper's width, none for a column that cannot be resized
+    const width = resizable(c) ? widthOf(s, c) : null
+    return [{ id, header: c.header, hideable: c.hideable !== false, shown: !hidden.has(id), width }]
   })
 })
 /** What a column act did, read out politely ("Payee, 150 pixels"; "Payee moved to place 3 of 7."). */
@@ -390,10 +402,17 @@ function onResizeColumn(id: string, delta: -1 | 1): void {
     say(`${column.header} cannot be resized.`)
     return
   }
-  live.apply(
-    resizeColumn(live.settings.value, props.columns, id, widthOf(live.settings.value, column) + delta * WIDTH_STEP),
+  const next = resizeColumn(
+    live.settings.value,
+    props.columns,
+    id,
+    widthOf(live.settings.value, column) + delta * WIDTH_STEP,
   )
-  say(`${column.header}, ${String(widthOf(live.settings.value, column))} pixels`)
+  live.apply(next)
+  const px = String(widthOf(live.settings.value, column))
+  // S1046 (R2-D33): a step past an end is said, never silent
+  if (next === null) say(`${column.header} is at its ${delta < 0 ? 'narrowest' : 'widest'}, ${px} pixels.`)
+  else say(`${column.header}, ${px} pixels`)
 }
 function onDensity(d: Density): void {
   live.apply(setDensity(live.settings.value, d))
@@ -432,6 +451,8 @@ onBeforeUnmount(() => {
 const copyColumns = computed(() => model.layout.value.map((c) => c.column).filter((c) => c.id !== SELECT_COLUMN))
 /** The ⋯ column (zero wide, after the others) is drawn when the page gives a row menu. */
 const hasMenu = computed(() => props.rowMenu !== null)
+/** S1046 (R2-D1): the ⋯'s key, written for this platform (Shift+F10; `.` is no key since S1027). */
+const menuKeys = keysText(KEYS.table.menu, port.apple)
 /** The ⋯'s own column: 40 px with `menuRoom` (the button, 28 px, and its 6 px inset each side), else none. */
 const menuWidth = computed(() => (hasMenu.value && props.menuRoom ? 40 : 0))
 /** The grid's columns: one in card mode (the card holds its checkbox and ⋯). */
@@ -1424,6 +1445,18 @@ function shellPlainKey(e: KeyboardEvent): boolean {
 }
 function onKeydown(e: KeyboardEvent): void {
   if (e.defaultPrevented) return
+  // S1046: a page that takes Esc first (⌥U's search), never while typing or composing
+  if (
+    props.escapeFirst !== null &&
+    !e.isComposing &&
+    !imeKey(e) &&
+    !isTypingTarget(e.target) &&
+    pressIs(KEYS.table.clear, e, port.apple) &&
+    props.escapeFirst()
+  ) {
+    e.preventDefault()
+    return
+  }
   const page = pageKeyFor(e)
   const effect = gridKey(
     {
@@ -1909,6 +1942,7 @@ defineExpose({
               :tree-size="treeFacts(item.entry.id)?.setSize ?? null"
               :tree-expanded="treeFacts(item.entry.id)?.expanded ?? null"
               :tree-step="treeStep"
+              :menu-keys="menuKeys"
             />
           </template>
           <tbody v-if="bottomGap > 0" role="presentation" aria-hidden="true">

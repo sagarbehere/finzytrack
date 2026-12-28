@@ -41,7 +41,9 @@ export const KEYS = {
     /** A plain Esc nothing else took: the shell gives it to its screen (Stay while a switch offers it; S0195). */
     escape: act('shell.escape', 'Stay in the current workspace while switching', 'shell', 'app', [plain('Escape')]),
     toasts: act('shell.toasts', 'Go to the newest message', 'shell', 'app', [alt('t')]),
-    help: act('shell.help', 'Show this list', 'shell', 'app', [plain('?')]),
+    /** S1046 (A-transactions R2-D1, conventions §5): `?` off an editable cell (on one it types), ⌘/ everywhere, also
+     * while typing in a field. */
+    help: act('shell.help', 'Show this list', 'shell', 'app', [plain('?'), mod('/')]),
   },
   /** Esc in an open dialog, menu or popover, and the `?` list itself: Reka's own. */
   layer: {
@@ -118,16 +120,23 @@ export const KEYS = {
   columns: {
     move_up: act('columns.move_up', 'Move the column up', 'dialog', 'columns', [{ key: 'ArrowUp', alt: true }]),
     move_down: act('columns.move_down', 'Move the column down', 'dialog', 'columns', [{ key: 'ArrowDown', alt: true }]),
-    narrower: act('columns.narrower', 'Make the column narrower', 'dialog', 'columns', [
-      { key: 'ArrowLeft', alt: true },
-    ]),
-    wider: act('columns.wider', 'Make the column wider', 'dialog', 'columns', [{ key: 'ArrowRight', alt: true }]),
+    // S1046 (R2-D33): the width stepper's ← and → on a column's item (− and + for a pointer), 16 px a step
+    narrower: act('columns.narrower', 'Make the column narrower', 'dialog', 'columns', [plain('ArrowLeft')]),
+    wider: act('columns.wider', 'Make the column wider', 'dialog', 'columns', [plain('ArrowRight')]),
   },
   /** The save or undo review (`features/changes/ProposalReview.vue`), caught before any page's listener. */
   review: {
     confirm: act('review.confirm', 'Save, or the review’s primary action', 'dialog', 'review', [mod('Enter')]),
     /** A page's ⌘S does nothing while the review is open: the review takes it first. */
     hold_save: act('review.hold_save', 'Save does nothing while the review is open', 'dialog', 'review', [mod('s')]),
+  },
+  /** The Transactions page's keys (`features/transactions/TransactionsPage.vue`; S1046, A-transactions TS12; the
+   * keyboard map, conventions §5), on its table. */
+  transactions: {
+    next_unbalanced: act('transactions.next_unbalanced', 'Next unbalanced transaction', 'page', 'transactions', [
+      alt('u'),
+    ]),
+    activity: act('transactions.activity', 'Show Activity', 'page', 'transactions', [alt('h')]),
   },
   /** The Activity list's page keys (`features/activity/ActivityPage.vue`; S-U2, S0294), on its table and menus. */
   activity: {

@@ -5,16 +5,21 @@
 // whole filter (D12, shared-layer §5 SQ5); a first press on Amount sorts largest first (board 2). Each column gives
 // its plain text for ⌘C (R2-D19: TSV, a header line, one line per posting, plain amounts). Ledger text is drawn as text
 // (INV-09).
+// - **Status** (S1046, TS12; `StatusCell.vue`, `status.ts`): first after the checkbox, pinned with # ("Checkbox, Status
+//   and # stay put when the table scrolls sideways"), always shown; its icons' words show on the focused row (R2-D26);
+//   ⌘C copies its words.
 // - **Memo** (B-J18): a posting's own `memo` (else its `ofx_memo`, as the server answers it), else the transaction's,
 //   so a memo an import wrote on the transaction is seen on its postings.
 // - **#** numbers the loaded transactions in the list's order, from 1. Stated limit: past the page bound (10 pages)
 //   the pages that leave at the top take their numbers with them, so # counts from the first held row.
-// Not here yet: the Status column (TS12), cost and price under the amount and as own columns (TS16), Balance (TS33).
+// Not here yet: cost and price under the amount and as own columns (TS16), Balance (TS33).
 import { h, type FunctionalComponent } from 'vue'
 
 import type { TransactionItem, TransactionPosting } from '../../api/schemas'
 import MoneyText from '../../components/app/MoneyText.vue'
 import type { CellProps, TableColumn } from '../../components/app/table/types'
+import StatusCell from './StatusCell.vue'
+import { statusText } from './status'
 
 /** A transaction as a table block: its place in the loaded list (#) and the item the server sent. */
 export interface TxnRow {
@@ -51,6 +56,18 @@ export function tagsAndLinks(item: TransactionItem): string {
 }
 
 export const TRANSACTION_COLUMNS: readonly TableColumn<TxnRow, TxnLine>[] = [
+  {
+    id: 'status',
+    header: 'Status',
+    kind: 'text',
+    scope: 'block',
+    pinned: true,
+    hideable: false,
+    focusAware: true,
+    width: { initial: 64, min: 48 },
+    cell: StatusCell,
+    copyText: (b) => statusText(b.item),
+  },
   {
     id: 'n',
     header: '#',

@@ -204,7 +204,7 @@ describe('labels are written from the registry', () => {
         ],
       ],
       ['Messages', ['Go to the newest message: ⌥T', 'Leave the messages: Esc']],
-      ['Help', ['Show this list: ?', 'Close a dialog, menu or this list: Esc']],
+      ['Help', ['Show this list: ? ⌘/', 'Close a dialog, menu or this list: Esc']],
     ])
     expect(rows(false)[1]).toEqual([
       'Find and move',

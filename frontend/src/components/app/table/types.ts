@@ -49,6 +49,11 @@ export interface CellProps<B, L> {
   line: L | undefined
 }
 
+/** The props a `focusAware` column's cell receives (S1046). */
+export interface FocusCellProps<B, L> extends CellProps<B, L> {
+  focused: boolean
+}
+
 export interface TableColumn<B, L> {
   readonly id: string
   /** The header's text, also the column's name for screen readers and the TSV header. */
@@ -82,6 +87,9 @@ export interface TableColumn<B, L> {
   readonly editor?: TextEditor<B, L>
   /** Draws the cell: gets `CellProps`. */
   readonly cell: Component
+  /** S1046 (R2-D26): the cell also gets `focused`, whether its row has focus (`FocusCellProps`), so it can show on
+   * focus what a pointer sees on hover (the Status cell's words). Default false. */
+  readonly focusAware?: boolean
   /** The cell's plain text for ⌘C (amounts as plain decimals, `-`, no grouping). */
   copyText(block: B, line: L | undefined): string
 }

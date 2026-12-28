@@ -690,9 +690,9 @@ test.describe('[INV-33] S0225: the column menu, resize and density', () => {
       .toEqual(['#', 'Date', 'Flag', 'Narration', 'Payee', 'Account', 'Amount', 'Currency'])
     await expect(page.getByRole('menuitemcheckbox', { name: 'Payee' })).toBeFocused()
     await expect(page.getByRole('status').filter({ hasText: 'Payee moved' })).toHaveText('Payee moved to place 5 of 9.')
-    // ⌥→ widens it by 16 px and reads the width out
+    // → widens it by 16 px and reads the width out (S1046, R2-D33: the stepper's keys are ← →)
     const before = (await headerWidth(page, 'Payee')) ?? 0
-    await page.keyboard.press('Alt+ArrowRight')
+    await page.keyboard.press('ArrowRight')
     await expect.poll(() => headerWidth(page, 'Payee')).toBe(before + 16)
     await expect(page.getByRole('status').filter({ hasText: 'pixels' })).toHaveText(
       `Payee, ${String(before + 16)} pixels`,
@@ -970,8 +970,12 @@ test.describe('[INV-33] S0237: cell mode', () => {
     await page.keyboard.press('e')
     await expect.poll(() => focusAt(page)).toEqual({ n: '3', line: 0, col: 6, editor: 'e' })
     await page.keyboard.press('Escape')
-    // `?` reaches the shell from a cell: the key list opens and no edit starts (verifier V1)
+    // S1046 (R2-D1, replacing verifier V1's rule): `?` types on an editable cell; ⌘/ lists the keys from it
     await page.keyboard.press('Shift+?')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '3', line: 0, col: 6, editor: '?' })
+    await page.keyboard.press('Escape')
+    await expect(page.locator('table[role="grid"] input')).toHaveCount(0)
+    await page.keyboard.press(`${(await shortcutKeys(page)).mod}+/`)
     await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.locator('table[role="grid"] input')).toHaveCount(0)

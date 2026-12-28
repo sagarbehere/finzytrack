@@ -8,6 +8,9 @@
 //   selected" is stated by the selection, never inferred from a count (S1045 verifier V1): only the "all matching"
 //   selection with no row taken out of it says so; a set of ids never does, however many it holds (after the ledger
 //   changed, a count of ids may equal the total while a matching row is not among them).
+// - **⌥U's next unbalanced** (S1046, R2-T24): the first loaded block after the focused one (or from the top, with none)
+//   whose transaction Beancount reports as not balancing; it never wraps to the top (the page reads on, then says
+//   there is no more).
 // - **The sort words** (R2-D20): sorting by Amount orders transactions by their largest posting amount, sign ignored,
 //   among the postings the posting filters select (all of them when none is set), whatever the currency.
 import type { TransactionItem } from '../../api/schemas'
@@ -95,4 +98,12 @@ export function sortWords(sort: TableSort, filters: TxnFilters): string | null {
   if (sort.key !== 'amount') return null
   const among = postingFiltered(filters) ? ' among the lines these filters select' : ''
   return `Sorted by each transaction’s largest amount${among}, sign ignored, whatever the currency (100.00 USD and 100.00 INR sort together).`
+}
+
+/** ⌥U (S1046, R2-T24): the index of the first block after `from` (null: from the first) whose transaction is
+ * unbalanced, or null when none is loaded below it. */
+export function nextUnbalancedIndex(blocks: readonly TxnBlock[], from: number | null): number | null {
+  for (let i = from === null ? 0 : from + 1; i < blocks.length; i++)
+    if (blocks[i]?.block.item.unbalanced != null) return i
+  return null
 }

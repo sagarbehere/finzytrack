@@ -15,8 +15,9 @@
 // (into a line column from a block column, the first line: v0.3's 8.2-8.6); Home End the row's first or last column;
 // ⌘↑ ⌘↓ the first or last row; PageUp PageDown a screen of blocks; Enter and F2 edit an editable cell, and so does
 // every typed character, replacing its text (owner, 2026-12-04: "Typing always edits; the shortcuts move to ⌥+letter
-// everywhere on the grid"): the page's letter shortcuts are ⌥+letter (`keyGroups.ts`), and only the shell's own plain
-// chord (`?`, the key list) is not typed into a cell (S0237 verifier V1). A key that belongs to an IME composition
+// everywhere on the grid"): the page's letter shortcuts are ⌥+letter (`keyGroups.ts`); the shell's own plain chord
+// (`?`, the key list) types into an editable cell and passes on to the shell from any other (S1046, R2-D1, which
+// replaces S0237 verifier V1's rule; ⌘/ lists the keys from anywhere). A key that belongs to an IME composition
 // (`isComposing`, or WebKit's keyCode 229) is never the table's.
 // In an editor, `editorKey`: Enter keeps and moves down, Tab right, Shift+Tab left, Esc cancels.
 // S0295 (ADR-0075): the keys are the key registry's table and editor actions (`KEYS.table`, `KEYS.editor`): `gridKey`
@@ -77,7 +78,7 @@ export interface RowState {
   canFilter: boolean
   /** The page opens a row on Enter. */
   canOpen: boolean
-  /** The page gives rows a ⋯ menu (`.`, Shift+F10). */
+  /** The page gives rows a ⋯ menu (Shift+F10). */
   canMenu: boolean
   /** The visible columns' indexes whose headers sort (S0237), in order; none: the header row is no stop. */
   sortable?: readonly number[]
@@ -155,8 +156,12 @@ const TABLE_ACTIONS: readonly KeyAction[] = Object.values(T)
 
 export function gridKey(e: GridKeyFacts, s: RowState, apple: boolean): RowEffect | null {
   if (e.isComposing || e.inField) return null
-  // a typed character edits the active cell, replacing its text (S0237); the shell's `?` passes on
-  const typed = e.shellKey === true ? null : typedCharacter(e)
+  // a typed character edits the active cell, replacing its text (S0237); the shell's `?` passes on, except on an
+  // editable cell, where it types (S1046, A-transactions R2-D1: `?` lists the keys only off an editable cell; ⌘/ does
+  // everywhere)
+  const cell = s.cell ?? null
+  const onEditable = cell !== null && s.active !== null && editable(cell)
+  const typed = e.shellKey === true && !onEditable ? null : typedCharacter(e)
   return gridEffect(actionFor(e, TABLE_ACTIONS, apple), typed, s)
 }
 
