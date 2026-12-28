@@ -37,6 +37,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO, Final, Literal, cast
 
@@ -210,7 +211,7 @@ def _line(line: bytes) -> _Wire:
     """One answer line as its texts; a line that is not a list of texts is `NO_ANSWER`, which `_decode` reads as
     `not_checked`."""
     try:
-        value: object = json.loads(line)
+        value: object = json.loads(line, parse_float=Decimal)  # texts only; a number is no answer
     except ValueError:
         return NO_ANSWER
     if isinstance(value, list) and all(isinstance(v, str) for v in cast("list[object]", value)):
@@ -227,7 +228,7 @@ def child_argv(heap_bytes: int, life_s: float) -> list[str]:
 
 def child() -> None:
     """The child's side (run by `BOOT`): `sys.argv` is the heap limit and the child's life in seconds."""
-    heap, life = int(sys.argv[1]), float(sys.argv[2])
+    heap, life = int(sys.argv[1]), float(sys.argv[2])  # not money: the child's life in seconds
     timer = threading.Timer(life, os._exit, (3,))  # ends this process even mid-prepare
     timer.daemon = True
     timer.start()
@@ -241,7 +242,7 @@ def child() -> None:
 def _requests() -> Iterator[tuple[str, list[str]]]:
     """The main process's statements: `[sql, [input, …]]` a line."""
     for line in sys.stdin.buffer:
-        sql, inputs = cast("tuple[str, list[str]]", json.loads(line))
+        sql, inputs = cast("tuple[str, list[str]]", json.loads(line, parse_float=Decimal))
         yield sql, inputs
 
 
