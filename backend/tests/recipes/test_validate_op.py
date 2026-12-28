@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, override
 
 import pytest
 
@@ -277,6 +277,7 @@ class CountedChildren(SqlChildren):
         super().__init__()
         self.taken = 0
 
+    @override
     def take(self, timeout: float) -> bool:
         self.taken += 1
         return super().take(timeout)

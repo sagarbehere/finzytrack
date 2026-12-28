@@ -399,7 +399,11 @@ def test_a_sql_check_child_that_does_not_answer_is_the_reports_error(monkeypatch
     """S2504 round 2 (V2-F3): the packaged self-check runs the SQL-check child; an answer other than the probe's is the
     report's `error`, which both judges fail on (`smoke.rs`, `build_sidecar.py`)."""
     assert selfcheck.sql_child_error() is None
-    monkeypatch.setattr(selfcheck, "prepare_apart", lambda _statements: [Unchecked("not_checked")] * 2)
+
+    def silent(_statements: object) -> list[Unchecked]:
+        return [Unchecked("not_checked")] * 2
+
+    monkeypatch.setattr(selfcheck, "prepare_apart", silent)
     error = selfcheck.sql_child_error()
     assert error is not None
     assert error.startswith("sql child: ")
