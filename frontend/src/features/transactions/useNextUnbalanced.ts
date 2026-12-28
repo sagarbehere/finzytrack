@@ -27,7 +27,7 @@ import { nextUnbalancedIndex, type TxnBlock } from './view'
 export const NO_MORE = 'No more unbalanced transactions below.'
 export const PAGE_FAILED = 'Could not load more, so the search stopped.'
 export const LIST_CHANGED = 'The list changed, so the search stopped.'
-export const STOPPED = 'Search stopped.'
+const STOPPED = 'Search stopped.'
 export const NO_ROWS = 'The next page added no rows, so the search stopped.'
 
 export interface NextUnbalancedInput {
