@@ -122,6 +122,7 @@ SHAPES: dict[str, Callable[[int], bytes]] = {
     "html-deep-then-ignored": lambda n: html(1, b"<span><div>") + b"<i>" * (n // 2) + b"</span>" * (n // 2),
     "html-lingering": lambda n: html(n, b"<div><b hidden></div>"),
     "html-foreign": lambda n: html(n, b"<svg><g></g></svg>a"),
+    "html-foreign-nested": lambda n: html(1, b"<svg>" * n + b"<![CDATA[x]]>" + b"</svg>" * n + b"a"),
     "html-style-display-colons": lambda n: html(1, b'<i style="') + b"display:" * n + b'">a</i>',
     "html-style-display-spaces": lambda n: html(1, b'<i style="') + b"display " * n + b'">a</i>',
     "html-style-many-declarations": lambda n: html(1, b'<i style="') + b"display:block;" * n + b'">a</i>',

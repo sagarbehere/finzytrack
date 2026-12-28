@@ -25,9 +25,18 @@ decoded its entities), it holds `display`, CSS spaces, `:`, then `none`, `var(`,
 anywhere. No cascade is read: an earlier or later declaration never undoes this, and `display:block;border:none` does
 not hide (the `none` is past the `;`). Over-dropped, in shapes genuine alerts do not write: a `none` or a function
 inside a `display` value that CSS rejects (`display:nonesuch`), a `;` inside a string or block, a comment beside
-`display`, a second `style` attribute (HTML ignores it). **`<svg>` and `<math>` end the text read**: nothing after
-their start tag is read (HTML reads inside them by the rules of foreign content, where `<![CDATA[`, `<style>` and
-`/>` mean other things, so where they end is not looked for; rare in alerts).
+`display`, a second `style` attribute (HTML ignores it).
+
+**`<svg>` and `<math>` are skipped to their matching end tag** (S1512 fix round 6, D54): from the start tag, nothing is
+read until the end tag of the same name that a plain count of that name's start and end tags (written inside it)
+matches; then reading goes on. A self-closed `<svg/>` or `<math/>` skips nothing. Inside, the walk follows three of
+HTML's foreign-content rules: `<![CDATA[` opens a section to `]]>`, no element's text is raw (`<style>`, `<title>`,
+`<script>` are plain elements), `/>` closes any element; every other tag but the count's is ignored. **Stated
+limits:** HTML's other foreign-content rules are not modelled, so the text read may differ from what a client shows,
+either way: an HTML element such as `<p>`, `<div>` or `<table>` inside an `<svg>` leaves it in HTML ("breakout") and
+shows, but is skipped here (text lost), and markup HTML reads differently there may let a decoy be read (Low by
+policy); an `<svg>` never closed skips the rest of the email; the text of an svg's own `<text>` and of a
+`<foreignObject>` is not read.
 
 **The tree** is read best effort, with a stack of open elements and no recursion (linear time): an end tag closes the
 nearest open element of its name and every element above it, and is ignored when none is open; `</body>` and
@@ -92,7 +101,7 @@ _ROWS = _CELLS | frozenset({"tr"})
 _SECTIONS = _ROWS | frozenset({"thead", "tbody", "tfoot"})
 _HTML_SPACE = " \t\n\r\f"
 _FOREIGN = frozenset({"svg", "math"})
-"""What ends the text read, with all after it: HTML reads inside them by other rules (foreign content)."""
+"""What is skipped to its matching end tag: HTML reads inside them by other rules (foreign content)."""
 _RAW_TEXT = frozenset({"script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext", "textarea", "title"})
 """The elements whose text HTML's tokenizer reads raw (the stdlib parser's two lists and `<plaintext>`)."""
 
@@ -205,7 +214,9 @@ class _Walk(HTMLParser):
         self.stack: list[_Open] = [_Open("#document", False)]
         self.open: list[dict[str, int]] = [{}]
         self.seen: set[str] = set()
-        self.ended = False
+        self.foreign: str | None = None
+        """The `svg` or `math` being skipped, if any (the module's docstring), and its open count."""
+        self.depth = 0
 
     def _pop(self) -> str:
         element = self.stack.pop()
@@ -224,12 +235,19 @@ class _Walk(HTMLParser):
     @override
     def parse_starttag(self, i: int) -> int:
         end = super().parse_starttag(i)
+        if end >= 0 and self.foreign is not None:
+            self.clear_cdata_mode()  # in foreign content no element's text is raw, and `/>` closes any element
+            return end
         if end >= 0 and self.cdata_elem == "script":
             return _script_end(self.rawdata, end)  # the parser then ends the script at the `</script` found
         return end
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.foreign is not None:
+            if tag == self.foreign:
+                self.depth += 1
+            return
         if tag not in _IN_HEAD:
             self._end_head()
         ends = _ends(tag)
@@ -240,7 +258,9 @@ class _Walk(HTMLParser):
                 return  # a second one adds its attributes to the first in HTML: not modelled
             self.seen.add(tag)
         if tag in _FOREIGN:
-            self.ended = True  # nothing after an `<svg>` or `<math>` is read (the module's docstring)
+            self.foreign, self.depth = tag, 1  # skipped to its matching end tag (the module's docstring)
+            self._set_support_cdata(True)  # in foreign content `<![CDATA[` opens a section to `]]>`
+            return
         parent = self.stack[-1]
         element = _Open(tag, parent.dropped or tag in DROPPED or _hides(attrs))
         line_end = tag in _BLOCK and not element.dropped
@@ -257,12 +277,22 @@ class _Walk(HTMLParser):
 
     @override
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _FOREIGN:
+            self._end_head()  # `<svg/>` skips nothing, inside a skipped one too; it cannot stand in `<head>`
+            return
         self.handle_starttag(tag, attrs)  # `/>` means nothing on an element that is not void (HTML)
         if tag in _RAW_TEXT:
             self.set_cdata_mode(tag, escapable=tag in {"textarea", "title"})  # its text is raw, as after `<tag>`
 
     @override
     def handle_endtag(self, tag: str) -> None:
+        if self.foreign is not None:
+            if tag == self.foreign:
+                self.depth -= 1
+                if self.depth == 0:
+                    self.foreign = None
+                    self._set_support_cdata(False)  # in HTML `<![CDATA[` is a bogus comment again
+            return
         if tag == "br":
             self.handle_starttag("br", [])  # HTML reads `</br>` as `<br>`
             return
@@ -277,11 +307,13 @@ class _Walk(HTMLParser):
 
     @override
     def handle_data(self, data: str) -> None:
+        if self.foreign is not None:
+            return  # inside a skipped `svg` or `math`
         top = self.stack[-1]
         if top.tag == "head" and data.strip(_HTML_SPACE):
             self._end_head()  # text cannot stand in `<head>`: it ends it
             top = self.stack[-1]
-        if not top.dropped and not self.ended:
+        if not top.dropped:
             self.out.append(" ")
             self.out.append(data)
             self.out.append(" ")

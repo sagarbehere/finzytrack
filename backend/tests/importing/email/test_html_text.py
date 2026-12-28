@@ -2,8 +2,8 @@
 round 3, Q4: "Simplify: best effort (Rec.)"; 2026-12-28, fix round 4: "the email reader should simply read the value
 from the email, however that happens, and proceed", then "Yes"): every email's HTML is read, never refused for its
 markup. What HTML never shows and what the two simple hiding rules name (a `display` that may be none and the `hidden`
-attribute, by the element's own attributes, over-dropping: fix round 5) is dropped, and nothing after an `<svg>` or a
-`<math>` is read; everything else is read, in the order it is written. Text
+attribute, by the element's own attributes, over-dropping: fix round 5) is dropped, and an `<svg>` or a `<math>` is
+skipped to its matching end tag (fix round 6); everything else is read, in the order it is written. Text
 hidden or reordered by other markup or styling is read, as in v0.3: a stated limit, held by
 `test_other_styling_is_read`.
 
@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from app.importing.email.core.html_text import DROPPED, INVISIBLE, SPACES, html_to_text, plain_text
+from app.importing.email.core.mime import read_email
 
 pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL"), pytest.mark.filterwarnings("error")]
 
@@ -153,7 +154,6 @@ def test_noscript_and_select_are_read() -> None:
     [
         pytest.param("<svg><text>INR 9.00</text></svg>", id="svg"),
         pytest.param("<math><mi>INR 9.00</mi></math>", id="math"),
-        pytest.param("<svg/><p>INR 9.00</p>", id="self-closed-svg"),
         pytest.param("<SVG><g hidden/><text>INR 9.00</text></SVG>", id="self-closed-foreign-element"),
         pytest.param("<div hidden><svg><![CDATA[ > </div> ]]></svg>INR 9.00</div>", id="svg-cdata"),
         pytest.param("<div hidden><math><![CDATA[ > </div> ]]></math>INR 9.00</div>", id="math-cdata"),
@@ -164,14 +164,86 @@ def test_noscript_and_select_are_read() -> None:
         pytest.param("<svg><iframe><div hidden></iframe>INR 9.00</div></svg>", id="svg-iframe"),
         pytest.param("<svg><style><!--</style></svg>INR 9.00--></style></svg>", id="svg-style-comment"),
         pytest.param("<svg><![CDATA[x</svg>INR 9.00]]></svg>", id="svg-cdata-end"),
-        pytest.param("<svg><g></g></svg>INR 9.00", id="text-after-a-closed-svg"),
-        pytest.param("<template><svg></template>INR 9.00", id="svg-inside-a-dropped-element"),
+        pytest.param("<svg><![CDATA[ > </svg> ]]>INR 9.00</svg>", id="svg-cdata-with-a-gt"),
+        pytest.param("<svg><script>INR 9.00</svg>", id="svg-script-not-raw"),
+        pytest.param("<svg><plaintext>INR 9.00</svg>", id="svg-plaintext-not-raw"),
+        pytest.param("<svg><svg><text>INR 9.00</text></svg>INR 9.00</svg>", id="nested-svg-counted"),
+        pytest.param("<math><svg>INR 9.00</math>", id="svg-inside-math-not-counted"),
+        pytest.param("<svg><svg/>INR 9.00</svg>", id="self-closed-svg-inside-not-counted"),
     ],
 )
-def test_nothing_after_an_svg_or_math_start_tag_is_read(html: str) -> None:
-    """Fix round 5 (RT F-SVG2, V5-1): HTML reads inside `<svg>` and `<math>` by the rules of foreign content, so the
-    reader does not look for where they end: their start tag ends the text read. Text before it is kept."""
-    assert html_to_text(f"<p>INR 1.00</p>{html}<p>INR 2.00</p>") == "INR 1.00"
+def test_an_svg_or_math_is_skipped_to_its_matching_end_tag(html: str) -> None:
+    """Fix round 6 (V6-1, D54): HTML reads inside `<svg>` and `<math>` by the rules of foreign content; the reader
+    skips from the start tag to the end tag a plain count of that name matches, then reads on. Inside, `<![CDATA[`
+    runs to `]]>`, no text is raw and `/>` closes an element, as in HTML."""
+    assert html_to_text(f"<p>INR 1.00</p>{html}<p>INR 2.00</p>") == "INR 1.00\n\nINR 2.00"
+
+
+def _mail(html: str) -> bytes:
+    return (
+        "From: alerts@bank.example\r\nSubject: Debit alert\r\nDate: Mon, 28 Dec 2026 10:00:00 +0530\r\n"
+        "Message-ID: <a@b>\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" + html
+    ).encode()
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        pytest.param(
+            '<table><tr><td><svg width="80" height="20"><path d="M0 0h10v10z"/></svg></td></tr>'
+            "<tr><td>INR 1,250.00 debited from A/c XX1234 at AMAZON</td></tr></table>",
+            id="logo-svg-at-the-top",
+        ),
+        pytest.param(
+            '<div style="display:none"><svg><symbol id="i"/></svg></div><p>INR 1,250.00 debited from A/c XX1234 at '
+            "AMAZON</p>",
+            id="svg-in-a-hidden-sprite",
+        ),
+        pytest.param(
+            "<template><svg></svg></template><p>INR 1,250.00 debited from A/c XX1234 at AMAZON</p>",
+            id="svg-in-a-template",
+        ),
+    ],
+)
+def test_an_svg_does_not_lose_the_alerts_visible_text(html: str) -> None:
+    """Verifier round 6 (V6-1): a logo, a hidden icon sprite or a template's svg keeps the alert's text, read whole."""
+    doc = read_email(_mail(html))
+    assert "AMAZON" in html_to_text(html), doc
+    assert "INR 1,250.00 debited from A/c XX1234 at AMAZON" in html_to_text(html)
+
+
+def test_an_icon_mid_sentence_does_not_cut_the_payee() -> None:
+    """Verifier round 6 (V6-1)."""
+    html = (
+        '<p>Card XX1234 used for INR 1,250.00</p><p><svg width="12" height="12"><path d="M1 1"/></svg> at AMAZON on '
+        "28-12-26</p>"
+    )
+    assert html_to_text(html) == "Card XX1234 used for INR 1,250.00\n\nat AMAZON on 28-12-26"
+
+
+@pytest.mark.parametrize(
+    ("html", "text"),
+    [
+        pytest.param("<svg/><p>INR 9.00</p>", "INR 9.00", id="self-closed-svg"),
+        pytest.param("<math/><p>INR 9.00</p>", "INR 9.00", id="self-closed-math"),
+        pytest.param("<svg><g></g></svg>INR 9.00", "INR 9.00", id="text-after-a-closed-svg"),
+        pytest.param("<p>a <svg><path/></svg> INR 9.00</p>", "a INR 9.00", id="an-inline-icon"),
+        pytest.param("<math><mi>x</mi></math><p>INR 9.00</p>", "INR 9.00", id="text-after-a-closed-math"),
+        pytest.param("<svg><style/></svg>INR 9.00", "INR 9.00", id="a-self-closed-style-in-an-svg-is-not-raw"),
+        pytest.param("<svg></svg><![CDATA[ > INR 9.00 ]]>", "INR 9.00 ]]>", id="cdata-after-an-svg-is-a-bogus-comment"),
+    ],
+)
+def test_text_around_an_svg_or_math_is_read(html: str, text: str) -> None:
+    """Must not pass on fix round 5, where any `<svg>` or `<math>` start tag ended the read (V6-1): a logo or an icon
+    lost the alert's text."""
+    assert html_to_text(html) == text
+
+
+def test_an_svg_never_closed_skips_the_rest() -> None:
+    """A stated limit (D54): an `<svg>` without its end tag skips the rest of the email (HTML would leave it at the
+    first HTML element, "breakout"; not modelled). The same inside a dropped element: `</template>` does not end it."""
+    assert html_to_text("<p>INR 1.00</p><svg><p>INR 2.00</p>") == "INR 1.00"
+    assert html_to_text("<p>INR 1.00</p><template><svg></template>INR 2.00") == "INR 1.00"
 
 
 # --- hidden: the two rules, over-dropping (fix round 5) -------------------------------------------------------------
@@ -244,6 +316,7 @@ def test_a_hidden_element_inside_keeps_its_text_hidden() -> None:
         pytest.param("<div style=\"font-family:'a;display:none'\">INR 9.00</div>", id="display-inside-a-string"),
         pytest.param('<div style="/* note */ display:block">INR 9.00</div>', id="a-comment-beside-display"),
         pytest.param('<div style="display\\3a none">INR 9.00</div>', id="an-escaped-colon"),
+        pytest.param('<div style="display:block,none">INR 9.00</div>', id="none-after-a-comma"),
     ],
 )
 def test_shapes_genuine_alerts_do_not_write_are_over_dropped(html: str) -> None:
@@ -277,6 +350,24 @@ def test_a_self_closed_textarea_reads_its_text_with_entities_decoded() -> None:
     """`<textarea/>` opens a textarea (HTML ignores the `/`), whose text is escapable raw text: entities are decoded,
     tags are text (the verifier's surviving mutant M4)."""
     assert html_to_text("<textarea/>INR&nbsp;1.00 &amp; <b>x</textarea>") == "INR 1.00 & <b>x"
+
+
+def test_a_comment_without_display_hides_nothing() -> None:
+    """Verifier round 6 (V6-2, mutant M2: any comment hides): the comment rule needs `display` too."""
+    assert html_to_text('<td style="/* mso */ color:#000">INR 1.00</td>') == "INR 1.00"
+
+
+def test_a_none_before_display_in_one_stretch_hides_nothing() -> None:
+    """Verifier round 6 (V6-2, mutant M1: `none` searched from the declaration's start): `none` counts only after
+    `display` and its `:`."""
+    assert html_to_text('<td style="border:none display:block">INR 1.00</td>') == "INR 1.00"
+
+
+def test_only_css_spaces_stand_between_display_and_its_colon() -> None:
+    """Verifier round 6 (V6-3, mutant M5: any Unicode space): a no-break space is part of a CSS name, so
+    `display&nbsp;:none` names no `display` and hides nothing."""
+    assert html_to_text('<td style="display&nbsp;:none">INR 1.00</td>') == "INR 1.00"
+    assert html_to_text('<td style="display \t\n\r\f:none">INR 1.00</td>') == ""
 
 
 # --- the tree, best effort ----------------------------------------------------------------------------------------
