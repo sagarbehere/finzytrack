@@ -62,3 +62,7 @@ export type Applied = Schemas['Applied']
 export type UndoProposal = Schemas['UndoProposal']
 /** Why Undo is not offered for a change (`undo_refused`, S0261's undone rule; S0280: the disabled Undo's reason). */
 export type UndoRefused = Schemas['Refused']
+/** One transaction of `transactions.list` with all its postings (S0231; S1045: the Transactions page), and one of its
+ * postings. */
+export type TransactionItem = Schemas['TransactionBlock']
+export type TransactionPosting = Schemas['PostingItem']

@@ -18319,6 +18319,18 @@
             "title": "Links",
             "type": "array"
           },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
           "narration": {
             "title": "Narration",
             "type": "string",
@@ -18378,6 +18390,7 @@
           "document_count",
           "key_digest",
           "unbalanced",
+          "memo",
           "postings"
         ],
         "title": "TransactionBlock",
@@ -18440,6 +18453,18 @@
             },
             "title": "Links",
             "type": "array"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
           },
           "metadata": {
             "items": {
@@ -18507,6 +18532,7 @@
           "document_count",
           "key_digest",
           "unbalanced",
+          "memo",
           "postings",
           "metadata",
           "documents"
@@ -18785,6 +18811,7 @@
                 "type": "null"
               }
             ],
+            "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
             "title": "Text"
           },
           "unbalanced": {
@@ -22807,6 +22834,7 @@
             }
           },
           {
+            "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
             "in": "query",
             "name": "text",
             "required": false,
@@ -22821,6 +22849,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
               "title": "Text"
             }
           },
@@ -23423,6 +23452,7 @@
             }
           },
           {
+            "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
             "in": "query",
             "name": "text",
             "required": false,
@@ -23437,6 +23467,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
               "title": "Text"
             }
           },

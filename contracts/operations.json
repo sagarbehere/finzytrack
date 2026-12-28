@@ -11062,6 +11062,7 @@
                   }
                 ],
                 "default": null,
+                "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
                 "title": "Text"
               },
               "payee_contains": {
@@ -11944,6 +11945,18 @@
             ],
             "title": "Unbalanced"
           },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
           "postings": {
             "items": {
               "$ref": "#/$defs/PostingItem"
@@ -11978,6 +11991,7 @@
           "document_count",
           "key_digest",
           "unbalanced",
+          "memo",
           "postings",
           "metadata",
           "documents"
@@ -12072,6 +12086,7 @@
               }
             ],
             "default": null,
+            "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
             "title": "Text"
           },
           "payee_contains": {
@@ -12787,6 +12802,18 @@
                 ],
                 "title": "Unbalanced"
               },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
               "postings": {
                 "items": {
                   "$ref": "#/$defs/PostingItem"
@@ -12807,6 +12834,7 @@
               "document_count",
               "key_digest",
               "unbalanced",
+              "memo",
               "postings"
             ],
             "title": "TransactionBlock",
@@ -13931,6 +13959,7 @@
                   }
                 ],
                 "default": null,
+                "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
                 "title": "Text"
               },
               "payee_contains": {
@@ -17285,6 +17314,7 @@
               }
             ],
             "default": null,
+            "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
             "title": "Text"
           },
           "payee_contains": {

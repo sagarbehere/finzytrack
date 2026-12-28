@@ -364,6 +364,17 @@ describe('S0237: the next sort (B.1.4: the header raises a sort request; the ser
     expect(nextSort({ key: 'date', direction: 'desc' }, 'date')).toEqual({ key: 'date', direction: 'asc' })
     expect(nextSort({ key: 'date', direction: 'asc' }, 'date')).toEqual({ key: 'date', direction: 'desc' })
   })
+  it('S1045 V6: a column may start descending; the same key again still reverses', () => {
+    expect(nextSort({ key: 'date', direction: 'desc' }, 'amount', 'desc')).toEqual({ key: 'amount', direction: 'desc' })
+    expect(nextSort({ key: 'amount', direction: 'desc' }, 'amount', 'desc')).toEqual({
+      key: 'amount',
+      direction: 'asc',
+    })
+    expect(nextSort({ key: 'amount', direction: 'asc' }, 'amount', 'desc')).toEqual({
+      key: 'amount',
+      direction: 'desc',
+    })
+  })
 })
 
 // S0313 (A-accounts.md "Keyboard maps", B.10 UI0b; conventions §5 JA-37): a tree's keys in row mode

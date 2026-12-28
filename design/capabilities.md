@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 32, deferred 26, partial 37, planned 264; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 13, cut 32, deferred 26, partial 41, planned 260; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -97,13 +97,13 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-TXN-QUERY | Filter panel: date range with presets (default last 90 days), amount > / < (absolute), search… | change | partial | L-A | yes | none |
-| CAP-TXN-DEEPLINK | URL parameters prefill the filters and run the query | change | planned | L-A | yes | none |
-| CAP-TXN-GRID | Ledger grid: one row per posting, transaction columns rowspanned, 19 columns with visibility and… | change | planned | L-A | yes | none |
+| CAP-TXN-DEEPLINK | URL parameters prefill the filters and run the query | change | partial | L-A | yes | none |
+| CAP-TXN-GRID | Ledger grid: one row per posting, transaction columns rowspanned, 19 columns with visibility and… | change | partial | L-A | yes | none |
 | CAP-TXN-INLINE-EDIT | Inline edit of date, flag, payee, memo, narration, tags/links (`#`, `^`, macOS `ˆ`), account… | change | planned | L-A | yes | ledger |
 | CAP-TXN-SAVE | Save only the modified transactions ("Save Changes (N)"), Reset, unsaved guard on route leave and… | change | planned | L-A | yes | ledger |
 | CAP-TXN-MODIFIED | Modified marker per row and an in-table diff ("Show changes": old struck through over new) | keep | planned | L-A | yes | none |
-| CAP-TXN-QUICKFIND | Quick-find over the loaded rows (date, payee, narration, tags, links, account, currency, amount) | change | planned | L-A | yes | none |
-| CAP-TXN-SELECT | Select transactions: per row, select all visible, Shift-click ranges | keep | planned | L-A | yes | none |
+| CAP-TXN-QUICKFIND | Quick-find over the loaded rows (date, payee, narration, tags, links, account, currency, amount) | change | partial | L-A | yes | none |
+| CAP-TXN-SELECT | Select transactions: per row, select all visible, Shift-click ranges | keep | partial | L-A | yes | none |
 | CAP-TXN-BULK | Bulk edits on the selection: replace account, add/remove tag or link, set flag, set/append payee or… | change | planned | L-A | yes | ledger |
 | CAP-TXN-OPLOG | Staged operation list with per-operation Undo | change | planned | L-A | yes | ledger |
 | CAP-TXN-BULK-CATEGORIZE | Autocategorize the selected transactions that have one unknown-account leg, as one undoable… | change | planned | L-A | yes | ledger |

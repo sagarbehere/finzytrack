@@ -328,8 +328,8 @@ class EveryGateRunnerClearsThem(unittest.TestCase):
     GLOBS = (".githooks/*", ".claude/hooks/*.py", "scripts/*.py", "scripts/oracle/*.py", "scripts/acceptance/*.py",
              "backend/scripts/*.py", "engine/scripts/*.py", "frontend/scripts/*.mjs")
     # How each clears them: the pre-push hook starts every check through its `run` function, the check timer, which
-    # starts each without them (the hook's pinned shape rules allow a check call only on a `run` line or in the
-    # precondition gate, test_hook_pins); the others in their own code.
+    # starts each without them (the hook's shape rules allow a check call only on a `run` line or in the
+    # precondition gate, test_hook_shapes); the others in their own code.
     RUNNERS = {".githooks/pre-push": "timer", ".claude/hooks/stop_checks.py": "scrub", "scripts/run_meta_tests.py":
                "scrub", "scripts/mutants.py": "scrubbed"}
     NOT_GATES = {

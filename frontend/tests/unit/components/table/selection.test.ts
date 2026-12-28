@@ -11,6 +11,7 @@ import {
   headerState,
   isEmpty,
   isSelected,
+  keepLoaded,
   rebind,
   selectAllMatching,
   selectLoaded,
@@ -118,5 +119,30 @@ describe('must not pass (S0233): the header checkbox', () => {
   })
   it('an empty table never shows all, even under "all matching"', () => {
     expect(headerState(selectAllMatching('r1'), [])).toBe('none')
+  })
+})
+
+describe('S1045 V1: after the ledger changed, only loaded blocks stay selected', () => {
+  it('a selected block the re-read no longer has is let go and counted', () => {
+    const s = toggle(toggle(emptySelection('r1'), 'a'), 'b')
+    const { selection, dropped } = keepLoaded(s, ['b', 'c'])
+    expect(dropped).toBe(1)
+    expect(chosen(selection)).toEqual(['b'])
+    expect(selectedCount(selection, 2)).toBe(1)
+    // a range from the kept anchor still works on what is left
+    expect(chosen(extend(selection, ['b', 'c'], 'b', 'c'))).toEqual(['b', 'c'])
+  })
+  it('nothing let go: the same selection', () => {
+    const s = toggle(emptySelection('r1'), 'b')
+    expect(keepLoaded(s, ['b', 'c'])).toEqual({ selection: s, dropped: 0 })
+    const all = toggle(selectAllMatching('r1'), 'b')
+    expect(keepLoaded(all, ['b', 'c'])).toEqual({ selection: all, dropped: 0 })
+  })
+  it('"all matching" with a row taken out that is no longer loaded is cleared, never widened', () => {
+    const all = toggle(selectAllMatching('r1'), 'gone')
+    const { selection, dropped } = keepLoaded(all, ['b', 'c'])
+    expect(dropped).toBe(1)
+    expect(isSelected(selection, 'gone')).toBe(false)
+    expect(isEmpty(selection, 2)).toBe(true)
   })
 })

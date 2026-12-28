@@ -587,6 +587,7 @@ Written 2026-12-10 after reading PROCESS.md §3, this file's Part A and B.1, `A-
 |---|---|---|
 | `transactions.list` (filters, sort, paging both ways, `key_digest`, ordinal, `unbalanced`) and `transactions.totals` (by root, the account headline, counts) | S0231, S0234 | SQ1-SQ7 above |
 | `accounts.list` with parents | S0243 | |
+| The page, reading (TS11): the route, the filter bar on Last 90 days, the grid's columns with the Memo fallback (`TransactionBlock.memo`, B-J18), the Amount sort's line, the selection line with "Select all N matching", Copy and Clear selection, the states; `transactions.list`'s `text` widened to amounts, account names, tags and links, identity keys skipped (`app.mirror.listing.IDENTITY_KEYS`) | S1045 | `features/transactions/`; # numbers the loaded rows (a stated limit past the page bound) |
 | `transactions.add` (`txn.add`, one transaction, no metadata, cost or price) | S0235, S0236; promoted S0281 | |
 | Protocol v6 `entries` with changed and removed rows | S0268 | null for metadata, cost or price only; TS5 lists them (Q2, answered) |
 | The plan store, `changes.apply`, `changes.get`, `changes.list`, the trail format 2, the reconciled-balance guard | S0238-S0240, S0253, S0256, S0239 | |

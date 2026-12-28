@@ -115,7 +115,7 @@ class PreCommitEngineBlock(unittest.TestCase):
 
 
 class EngineChecksAreWired(unittest.TestCase):
-    """The push and the manual CI run the engine's checks (the hook's bytes are pinned in test_hook_pins)."""
+    """The push and the manual CI run the engine's checks (the hook's shape is checked in test_hook_shapes)."""
 
     def test_pre_push_runs_the_engine_checks_when_the_engine_exists(self) -> None:
         text = (REPO / ".githooks/pre-push").read_text()

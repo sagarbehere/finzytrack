@@ -21,11 +21,21 @@ sort in one generation.
 (`transaction_unbalanced_json`, set from Beancount's own balance error), never a verdict of ours.
 
 **Text** matches anywhere, ignoring the case of ASCII letters (SQLite's `LIKE`; stated limit: `É` and `é` differ),
-with `%` and `_` taken literally (`LIKE … ESCAPE '\\'`, every value bound). `text` searches the payee, the narration
-and every metadata value of the transaction and of its postings (a posting's `memo` or `ofx_memo` among them), never
-Beancount's location keys (`filename`, `lineno`) or its internal `__…` keys: a search for the ledger's file name would
-otherwise match every transaction. A metadata value is matched as the ledger writes it (`_WRITTEN`): an Amount as
-`10.50 USD`, a boolean as `TRUE` or `FALSE`; `meta_key` matches the key whatever its value's type, and `meta_value`
+with `%` and `_` taken literally (`LIKE … ESCAPE '\\'`, every value bound). `text` searches the payee, the narration,
+the tags, the links, the account name of every posting, and every metadata value of the transaction and of its
+postings (a posting's `memo` or `ofx_memo` among them) (A-transactions R2-D9, S1045), never Beancount's location keys
+(`filename`, `lineno`), its internal `__…` keys or the identity keys (`IDENTITY_KEYS`, B-J31): a search for the
+ledger's file name would otherwise match every transaction, and an import's fingerprint is no word a person searches
+for. **A `text` that is a number** as the app writes numbers (ADR-0023 amendment: an optional sign, `-`, `+` or the
+real minus sign U+2212, digits grouped by `,` or not, then `.` and digits or not) also finds every transaction with a
+posting of that amount in either sign (`ABS(units) = |number|`, compared as SQLite REAL like the amount bounds below):
+`84.3` finds `84.30` and `-84.30`, never `184.30`; `1,234.50` finds `1234.50`; `1.234,50` is only text. Spaces
+around the number are ignored; a number with a leading zero (`007`, `012,345`) is not one the app writes, so it is only
+text (`0.50` is a number). **A `text` starting with `#` or `^`** names a tag or a link as the ledger and the grid write
+them (`#trip`, `^lease-2026`): the tags (or links) are searched for the rest, every other field for the text as typed
+(S1045 fix round 1, V3, V4). A metadata
+value is matched as the ledger writes it (`_WRITTEN`): an Amount as `10.50 USD`, a boolean as `TRUE` or `FALSE`;
+`meta_key` matches the key whatever its value's type, and `meta_value`
 equals the value so written.
 
 **Sort keys** (§5; SQ5): `date` (the ISO text), `payee` (its first `PAYEE_KEY_CHARS` characters, ASCII case ignored;
@@ -59,6 +69,7 @@ from app.mirror.files import NotAMirrorError, require_table
 __all__ = [
     "AMOUNT_KEY_CHARS",
     "BANK_ID_KEYS",
+    "IDENTITY_KEYS",
     "NAME_KEY_CHARS",
     "PAYEE_KEY_CHARS",
     "AccountDetail",
@@ -104,6 +115,7 @@ __all__ = [
     "mark_page",
     "passed_assertions",
     "posting_amounts",
+    "searched_amount",
     "tolerance_multiplier",
     "transaction_count",
     "transactions_page",
@@ -124,6 +136,16 @@ type Key = int | str | None
 
 ESCAPE: Final = "\\"
 LOCATION_KEYS: Final = ("filename", "lineno")
+IDENTITY_KEYS: Final = frozenset({"import-key", "external_id", "ofx_id"})
+"""The metadata keys an import matches a statement's line by (INV-21 (a); A-transactions B-J31): machine fingerprints,
+never searched by `text`; `meta_key` still names them. `app.transactions.fold.IMPORT_KEYS` is this set."""
+_NUMBER: Final = re.compile(
+    r"[-+\u2212]?(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3}|0|[1-9][0-9]*)(?:\.[0-9]+)?"
+)
+"""A number as the app writes it (ADR-0023 amendment: `.` the decimal mark, `,` the group separator), with an optional
+sign, the real minus sign among them: ungrouped, grouped by thousands (`1,234,567`), or in lakh groups (`12,34,567`:
+pairs, then the last three), never with a leading zero (`0.50` is one, `007` is not: S1045 V4). `12,34` fits neither,
+so it is only text."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,7 +266,8 @@ class TransactionRow:
     unbalanced: tuple[Off, ...] | None
     postings: tuple[PostingRow, ...]
     metadata_json: UntrustedText | None = None
-    """The transaction's own metadata as the mirror holds it (`json-meta`); read only by `referenced` (S1013)."""
+    """The transaction's own metadata as the mirror holds it (`json-meta`): `referenced`'s (S1013) and a list page's
+    (S1045: the transaction's memo, B-J18)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,6 +312,22 @@ def _run(con: sqlite3.Connection, sql: str, params: Sequence[object]) -> list[tu
 # -- the selection -----------------------------------------------------------------------------------------------------
 
 
+def searched_amount(text: str) -> str | None:
+    """The absolute amount `text` names when it is a number as the app writes it (`_NUMBER`), spaces around it ignored,
+    as plain decimal text; None otherwise. Example: `-1,234.50 ` (or with the real minus sign) is `1234.50`."""
+    number = text.strip()
+    if _NUMBER.fullmatch(number) is None:
+        return None
+    return number.lstrip("-+\u2212").replace(",", "")
+
+
+def _marked(text: str, mark: str) -> str:
+    """The `LIKE` pattern for the tags (`mark` `#`) or the links (`^`) of `text`: a leading mark names a tag or a link
+    as the ledger writes it, so the rest is searched (`#trip` finds the tag `trip`); otherwise the text as typed."""
+    rest = text.strip()
+    return _like(rest[len(mark) :]) if rest.startswith(mark) and len(rest) > len(mark) else _like(text)
+
+
 def _like(text: str) -> str:
     """`text` as a `LIKE` pattern that matches it anywhere, `%`, `_` and the escape taken literally."""
     escaped = text.replace(ESCAPE, ESCAPE * 2).replace("%", ESCAPE + "%").replace("_", ESCAPE + "_")
@@ -297,6 +336,12 @@ def _like(text: str) -> str:
 
 _NOT_LOCATION: Final = "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__'"
 """A metadata key the user wrote: not Beancount's location (`filename`, `lineno`) or one of its `__…` keys."""
+_SEARCHED: Final = (
+    "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__'"
+    " AND j.key NOT IN ('external_id', 'import-key', 'ofx_id')"
+)
+"""A metadata key `text` searches: one the user wrote (`_NOT_LOCATION`) that is not an identity key (`IDENTITY_KEYS`,
+B-J31; a literal, so the module holds no computed state, INV-11; the search tests pin each key)."""
 _WRITTEN: Final = (
     "(CASE j.type WHEN 'array' THEN (SELECT group_concat(e.value, ' ') FROM json_each(j.value) e)"
     " WHEN 'true' THEN 'TRUE' WHEN 'false' THEN 'FALSE' ELSE CAST(j.value AS TEXT) END)"
@@ -378,16 +423,29 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
                 bind("p.document_count <= ?", f.docs_count)
     if f.text is not None:
         pattern = _like(f.text)
+        amount = searched_amount(f.text)
+        tag_pattern = _marked(f.text, "#")
+        link_pattern = _marked(f.text, "^")
+        # the amount clause is fixed text whether or not it is used; an unused one compares with NULL (never true)
         bind(
             "(p.transaction_payee LIKE ? ESCAPE '\\' OR p.transaction_narration LIKE ? ESCAPE '\\'"  # noqa: S608 (fixed fragments, every value bound)
+            " OR EXISTS (SELECT 1 FROM json_each(p.transaction_tags) j WHERE j.value LIKE ? ESCAPE '\\')"
+            " OR EXISTS (SELECT 1 FROM json_each(p.transaction_links) j WHERE j.value LIKE ? ESCAPE '\\')"
             " OR EXISTS (SELECT 1 FROM json_each(p.transaction_metadata_json) j"
-            f" WHERE {_NOT_LOCATION} AND {_WRITTEN} LIKE ? ESCAPE '\\')"
+            f" WHERE {_SEARCHED} AND {_WRITTEN} LIKE ? ESCAPE '\\')"
             f" OR {_IN_POSTING_META}"
-            f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND {_WRITTEN} LIKE ? ESCAPE '\\'))",
+            f" json_each(q.posting_metadata_json) j WHERE {_SEARCHED} AND {_WRITTEN} LIKE ? ESCAPE '\\')"
+            " OR p.transaction_ordinal IN (SELECT q.transaction_ordinal FROM m_postings q"
+            " WHERE q.account LIKE ? ESCAPE '\\'"
+            " OR (q.amount IS NOT NULL AND ABS(CAST(q.amount AS REAL)) = CAST(? AS REAL))))",
+            pattern,
+            pattern,
+            tag_pattern,
+            link_pattern,
             pattern,
             pattern,
             pattern,
-            pattern,
+            amount,
         )
     if f.meta_key is not None:
         match_sql = "j.key = ?" + ("" if f.meta_value is None else f" AND {_WRITTEN} = ?")
@@ -555,10 +613,18 @@ def _blocks(con: sqlite3.Connection, keys: Sequence[tuple[int, Key]]) -> tuple[T
         named[_int(posting_id)] = _int(ordinal)
     ordinals = sorted(set(named.values()))
     found: dict[int, list[tuple[object, ...]]] = {}
-    sql = f"SELECT {POSTING_COLUMNS} FROM m_postings WHERE transaction_ordinal IN ({', '.join('?' for _ in ordinals)})"  # noqa: S608 (fixed fragments, every value bound)
+    sql = (
+        f"SELECT {POSTING_COLUMNS}, transaction_metadata_json FROM m_postings"  # noqa: S608 (fixed fragments, every value bound)
+        f" WHERE transaction_ordinal IN ({', '.join('?' for _ in ordinals)})"
+    )
     for row in _run(con, sql + " ORDER BY posting_id", ordinals):
         found.setdefault(_int(row[21]), []).append(row)
-    return tuple(_block(o, k, found[named[o]]) for o, k in keys if o in named and named[o] in found)
+    return tuple(_with_meta(o, k, found[named[o]]) for o, k in keys if o in named and named[o] in found)
+
+
+def _with_meta(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> TransactionRow:
+    """`_block` of rows that end with the transaction's metadata JSON, which the block then holds."""
+    return replace(_block(row_id, key, [r[:-1] for r in rows]), metadata_json=_opt_untrusted(rows[0][-1]))
 
 
 def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> TransactionRow:
@@ -622,8 +688,7 @@ def referenced(
         by_ordinal.setdefault(_int(row[21]), []).append(row)
     out: dict[tuple[str, str], list[TransactionRow]] = {}
     for ordinal, rows in by_ordinal.items():
-        block = _block(ordinal, None, [r[:-1] for r in rows])
-        block = replace(block, metadata_json=_opt_untrusted(rows[0][-1]))
+        block = _with_meta(ordinal, None, rows)
         out.setdefault((block.id.text, block.content_hash), []).append(block)
     return {k: tuple(v) for k, v in out.items()}
 

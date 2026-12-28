@@ -60,7 +60,7 @@ from typing import Any, Final, cast
 
 from app.domain.errors import Issue
 from app.domain.text import UntrustedText
-from app.mirror.listing import TransactionRow
+from app.mirror.listing import IDENTITY_KEYS, TransactionRow
 from app.platform.errors import ErrorCode, TargetRef, TargetsDetails, error
 from app.transactions.steps import (
     AddAction,
@@ -89,9 +89,10 @@ __all__ = ["IMPORT_KEYS", "Folded", "TargetKey", "carries_import_key", "fold", "
 type TargetKey = tuple[str, str]
 """A target's reference, `(id, content_hash)`."""
 
-IMPORT_KEYS: Final = frozenset({"import-key", "external_id", "ofx_id"})
+IMPORT_KEYS: Final = IDENTITY_KEYS
 """The metadata keys an import matches a statement's line by (INV-21 (a); the engine's `meta_values.IDENTITY_KEYS`
-less the legacy ids and the content hash's `source_account`, which no import reads)."""
+less the legacy ids and the content hash's `source_account`, which no import reads): `app.mirror.listing`'s
+`IDENTITY_KEYS`, the set the search never reads (S1045, B-J31)."""
 
 ALL_LATER: Final = "a step on all matching transactions is not supported yet; name the transactions"
 POSTING_META: Final = "a posting's metadata cannot be changed yet"

@@ -83,10 +83,28 @@ everything. Stated limits: the record is this clone's; an agent can write it (th
 PROCESS.md section 9); a log the timer failed to save (it ignores write errors) can lack a failed check, which only a
 later write failure of the same run could hide; a tool environment changed without a tracked change is not seen.
 
+The whole-tree pass (BL-1023; owner, 2026-12-18, "Yes to all", OQ-6 B (1)): the staged-file guard and the privacy scan
+over every tracked file run in every full push, and in a mid-slice or docs push only when the scanners or their lists
+changed since this clone's last passing pass. `--scan-key` prints the digest of what that pass reads besides the tree
+(SCANNER_FILES, the Python version and the owner's denylist; `scanner_key`), which the hook reads before any check.
+`--whole-tree MODE KEY` prints `skip` only when MODE is exactly `mid-slice` or `docs` and the record
+(`<git-path finzytrack>/scanned-tree`: a full commit name, a space, the key and a newline) names HEAD or a commit below
+it with exactly KEY; else `run`, also when anything cannot be read, and it always exits 0. `--still ... --scan-key KEY`
+writes that record, HEAD and KEY, when the tree check passed and this hook run's log holds both whole-tree checks, each
+passed. The range scans read every blob a push adds on every push, so a skipped pass leaves nothing pushed unread.
+Stated limits: the record is this clone's and an agent can write it, like the green record; a blob of
+`privacy_scan.HISTORY_BASELINE` (already public) added again passes the range scan, so only the next full push
+refuses it; content in HEAD's tree that reached the remote without this clone's gate (another clone's push, an edit
+or merge made on GitHub and pulled here) is not refused by this clone's mid-slice or docs pushes, only by a full push
+and by CI's whole-tree scan (it is already public: a lost alarm, not a new leak; S1044 verifier V4).
+
 Usage (from .githooks/pre-push):  python3 scripts/check_push.py <remote> [<push url>] < <pre-push stdin>
                                   python3 scripts/check_push.py --mode < <pre-push stdin>
                                   python3 scripts/check_push.py --config-digest
+                                  python3 scripts/check_push.py --scan-key
+                                  python3 scripts/check_push.py --whole-tree <mode> <key>
                                   python3 scripts/check_push.py --still <HEAD sha> [--record <mode>] [--config <digest>]
+                                                                [--scan-key <key>]
 Exit 0 = lines printed (maybe none), 1 = refused.
 """
 
@@ -283,10 +301,21 @@ def main(argv: list[str] | None = None, stdin: str | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--still"]:
         options = dict(zip(argv[2::2], argv[3::2], strict=False))
-        if len(argv) % 2 or set(options) - {"--record", "--config"}:  # S0229: a misspelt option is no silent pass
+        # S0229: a misspelt option is no silent pass
+        if len(argv) % 2 or set(options) - {"--record", "--config", "--scan-key"}:
             print(f"pre-push: refused: check_push.py --still: unknown arguments {argv[2:]}", file=sys.stderr)
             return 1
-        return still(argv[1] if len(argv) > 1 else "", options.get("--record"), options.get("--config"))
+        return still(argv[1] if len(argv) > 1 else "", options.get("--record"), options.get("--config"),
+                     options.get("--scan-key"))
+    if argv == ["--scan-key"]:
+        try:
+            print(scanner_key())
+        except Exception as exc:  # noqa: BLE001 - any failure: the hook runs the whole-tree pass
+            print(f"pre-push: the scanners' key cannot be read ({exc}); the whole-tree pass runs", file=sys.stderr)
+            return 1
+        return 0
+    if argv[:1] == ["--whole-tree"]:
+        return print_whole_tree(argv[1:])
     if argv == ["--config-digest"]:
         try:
             print(config_digest())
@@ -346,15 +375,25 @@ ROOT_DOCS = ("readme.md", "claude.md", "security.md")
 REGULAR = {"100644", "100755"}
 # What a green run's log must hold, per mode (the hook's run labels; test_push_gate checks them against the hook):
 # every check of the mode except the canary, the per-range checks, the time report and this last step.
-_DOC_CHECKS = ("staged-file guard (all tracked files)", "privacy scan (all tracked files)", "invariants",
-               "workflow files parse", "cargo 14-day rule (new entries verified)", "check-script meta-tests",
-               "capability map", "generated artifacts", "write corpus", "oracle tests")
+_DOC_CHECKS = ("invariants", "workflow files parse", "cargo 14-day rule (new entries verified)",
+               "check-script meta-tests", "capability map", "generated artifacts", "write corpus", "oracle tests")
 _PACKAGE_CHECKS = ("ruff format (backend)", "ruff lint (backend)", "pyright", "import contracts",
                    "declared dependencies", "backend tests", "ruff format (engine)", "ruff lint (engine)",
                    "pyright (engine)", "import contracts (engine)", "engine tests", "rustfmt", "clippy",
                    "shell unit tests", "prettier (frontend)", "eslint (frontend)", "vue-tsc", "frontend unit tests",
                    "unused code and dependencies (knip)", "enforcement tests ran")
-RECORD_NEEDS = {DOCS: _DOC_CHECKS, FULL: _DOC_CHECKS + _PACKAGE_CHECKS}
+# BL-1023: the whole-tree pass runs in every full push and in a lighter one only when the scanners changed, so only
+# the full mode's record needs it.
+WHOLE_TREE_CHECKS = ("staged-file guard (all tracked files)", "privacy scan (all tracked files)")
+RECORD_NEEDS = {DOCS: _DOC_CHECKS, FULL: WHOLE_TREE_CHECKS + _DOC_CHECKS + _PACKAGE_CHECKS}
+SCANNED = "scanned-tree"
+# BL-1023: what the whole-tree checks read besides the tree itself (test_push_gate checks the list against the
+# scanners' imports): the two scanners, the module they import, the detect-secrets environment's definition (its
+# rules are its version's) and the MANIFEST; the owner's denylist, outside the repository, is keyed too.
+SCANNER_FILES = ("scripts/privacy_scan.py", "scripts/check_staged.py", "scripts/git_range.py",
+                 "scripts/secrets-scan/pyproject.toml", "scripts/secrets-scan/uv.lock", "corpora/MANIFEST.tsv")
+SCANNER_KEY = re.compile(r"[0-9a-f]{64}")
+SKIP, RUN = "skip", "run"
 MARK = "Gate: mid-slice"
 TRAILER_LINE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*: ")
 
@@ -490,6 +529,76 @@ def print_mode(stdin: str | None = None) -> int:
     return 0
 
 
+def denylist_path() -> str:
+    """The owner's denylist, at the path `privacy_scan.denylist_path` reads (test_push_gate keeps the two equal). Not
+    imported from there: this step runs in the hook outside the check timer, with git's environment, so it loads no
+    check script (S1044; test_git_isolation's stand-ins)."""
+    return os.environ.get("FT_PRIVACY_DENYLIST") or os.path.join(os.path.expanduser("~"), ".config", "finzytrack",
+                                                                  "privacy-denylist.txt")
+
+
+def scanner_key() -> str:
+    """BL-1023: a digest of what the whole-tree checks read besides the tree: the Python version, each of
+    SCANNER_FILES (its bytes in the working tree, which the hook's first step proved clean, or missing) and the owner's
+    denylist at the path the privacy scan reads it from (its bytes, or missing)."""
+    import hashlib
+    import platform
+
+    root = git("rev-parse", "--show-toplevel").strip()
+    if not root:
+        raise RuntimeError("git named no work tree")
+    digest = hashlib.sha256(f"python {platform.python_version()}\0".encode())
+    for name, path in [*((rel, os.path.join(root, rel)) for rel in SCANNER_FILES),
+                       ("denylist", denylist_path())]:
+        digest.update(name.encode() + b"\0")
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+            digest.update(b"file %d\0" % len(data) + data)
+        except FileNotFoundError:
+            digest.update(b"missing\0")
+    return digest.hexdigest()
+
+
+def whole_tree(mode: str, key: str) -> tuple[str, str]:
+    """BL-1023 (owner, 2026-12-18, OQ-6 B (1)): `skip` the whole-tree privacy and staged-file pass only in the
+    mid-slice and docs modes, when this clone's record of the last passing pass names HEAD or a commit below it and
+    the scanner key KEY the hook computed at its start; `run` for everything else."""
+    if mode not in (MID_SLICE, DOCS):
+        return RUN, "a full push runs it"
+    if not SCANNER_KEY.fullmatch(key):
+        return RUN, "the scanners' key could not be read"
+    try:
+        with open(state_file(SCANNED) or "", encoding="ascii") as fh:
+            text = fh.read(200)
+    except (OSError, UnicodeDecodeError):
+        return RUN, "no passing whole-tree pass is recorded in this clone"
+    m = re.fullmatch(r"([0-9a-f]{40}) ([0-9a-f]{64})\n", text)
+    if m is None:
+        return RUN, "no passing whole-tree pass is recorded in this clone"
+    if m.group(2) != key:
+        return RUN, "the scanners or their lists changed since it last passed"
+    passed, head = commit_of(m.group(1)), commit_of("HEAD")
+    if passed is None or head is None or not _is_ancestor(passed, head):
+        return RUN, f"its last pass, at {m.group(1)[:12]}, is not below HEAD"
+    return SKIP, f"the scanners and their lists are unchanged since it passed at {passed[:12]}"
+
+
+def print_whole_tree(argv: list[str]) -> int:
+    """`--whole-tree MODE KEY`: print `skip` or `run` on stdout and the reason on stderr; exit 0 whatever happens."""
+    try:
+        decision, reason = whole_tree(*argv) if len(argv) == 2 else (RUN, "the step was called wrongly")
+    except Exception as e:  # noqa: BLE001 - any failure runs the pass
+        decision, reason = RUN, f"the decision could not be read ({type(e).__name__})"
+    if decision == SKIP:
+        print(f"pre-push: the whole-tree privacy and staged-file pass is skipped: {reason}; the range scan read "
+              "everything this push adds", file=sys.stderr)
+    else:
+        print(f"pre-push: the whole-tree privacy and staged-file pass runs ({reason})", file=sys.stderr)
+    print(decision)
+    return 0
+
+
 def config_digest() -> str:
     """S0229: a digest of the repository's git config files, the common folder's `config` and this worktree's
     `config.worktree` (each its bytes, or missing)."""
@@ -510,7 +619,8 @@ def config_digest() -> str:
     return digest.hexdigest()
 
 
-def still(head_at_start: str, record_mode: str | None = None, config_at_start: str | None = None) -> int:
+def still(head_at_start: str, record_mode: str | None = None, config_at_start: str | None = None,
+          scan_key: str | None = None) -> int:
     """The end of the pre-push hook: HEAD and the tree are what the checks started on (S0031 verifier F3), and the
     repository's git config is unchanged when its digest at the start is given (S0229). With a record mode, a clean,
     complete and green run also writes the green record (the module docstring)."""
@@ -535,29 +645,61 @@ def still(head_at_start: str, record_mode: str | None = None, config_at_start: s
         print(f"pre-push: refused: the tree changed while the checks ran: {p}", file=sys.stderr)
     if not problems and record_mode is not None:
         record_green(head_at_start, record_mode)
+    if not problems and scan_key is not None:
+        record_scanned(head_at_start, scan_key)
     return 1 if problems else 0
 
 
-def green_run(record_mode: str) -> bool:
-    """This hook run's log holds every check the mode needs, and every logged check passed."""
+def this_run_checks() -> list[dict] | None:
+    """The check timer's log of this hook run (`FT_GATE_RUN`), or None."""
     import json
 
-    needs = RECORD_NEEDS.get(record_mode)
     path = state_file("last-run-pre-push.json")
     run = os.environ.get("FT_GATE_RUN")
-    if needs is None or path is None or not run:
-        return False
+    if path is None or not run:
+        return None
     try:
         with open(path, encoding="utf-8") as fh:
             log = json.load(fh)
     except (OSError, ValueError):
-        return False
+        return None
     checks = log.get("checks") if isinstance(log, dict) and log.get("run") == run else None
     if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        return None
+    return checks
+
+
+def green_run(record_mode: str) -> bool:
+    """This hook run's log holds every check the mode needs, and every logged check passed."""
+    needs = RECORD_NEEDS.get(record_mode)
+    checks = this_run_checks()
+    if needs is None or checks is None:
         return False
     if any(c.get("status") != "passed" for c in checks):
         return False
     return set(needs) <= {c.get("label") for c in checks}
+
+
+def record_scanned(head: str, scan_key: str) -> None:
+    """BL-1023: after both whole-tree checks ran and passed in this hook run, record HEAD and the scanner key the
+    hook computed at its start (`whole_tree` reads it); else leave the record as it was."""
+    try:
+        checks = this_run_checks()
+        if checks is None or not SCANNER_KEY.fullmatch(scan_key):
+            return
+        mine = [c for c in checks if c.get("label") in WHOLE_TREE_CHECKS]
+        if {c.get("label") for c in mine} != set(WHOLE_TREE_CHECKS) or any(c.get("status") != "passed" for c in mine):
+            return
+        path = state_file(SCANNED)
+        if path is None:
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="ascii") as fh:
+            fh.write(f"{head} {scan_key}\n")
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 def record_green(head: str, record_mode: str) -> None:

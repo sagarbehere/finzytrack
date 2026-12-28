@@ -117,8 +117,9 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
       // S0252: Activity's first reads answer before the next page (leaving at once would abort them)
       // S0329: Accounts (⌘4) read the accounts Activity's field shares
       const read = path === '/activity' ? activityRead(page, { catalog: false }) : null
-      // lane/accounts' merge of next: Accounts' own reads answer before the next page, as Activity's
-      const accountsReads = path === '/accounts' ? readsOf(page) : null
+      // lane/accounts' merge of next: Accounts' own reads answer before the next page, as Activity's; S1045: and
+      // Transactions' (the list, the totals and the accounts its field reads)
+      const accountsReads = path === '/accounts' || path === '/transactions' ? readsOf(page) : null
       await page.keyboard.press(`${mod}+${key}`)
       await expect(page).toHaveURL(new RegExp(`${path}$`))
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)

@@ -91,6 +91,13 @@
 //   sideways with nothing in it to focus (axe's scrollable-region-focusable; the Activity page's empty state).
 // - **S0257:** `activateBlock(id)` (exposed) makes a loaded block the active one and focuses it, as ↓ would (the
 //   Activity page's ⌥J); an id no loaded block has moves nothing.
+// - **S1045:** `selectAll()` ("Select all N matching": the whole read, bound to its read key), `clearSelection()` and
+//   `copy()` (⌘C's) are exposed for a page's selection bar (the Transactions page). `keepLoaded(ids)` (fix round 1, V1):
+//   after the ledger changed and the held pages were read again, the page hands the loaded block ids, and selected
+//   blocks no longer among them are let go (`selection.ts` `keepLoaded`), with "Selection updated: the ledger
+//   changed." (or "cleared"). A column's `firstSort` is the direction a first press on its header asks for (V6;
+//   ascending by default). A column's `sortHelpId` names the page's line that says how it sorts (R2-D20): while the
+//   table is sorted by it, the header is described by that line (`aria-describedby`).
 // - **S0312, tree rows** (`tree`, from `useTreeRows`; A-accounts.md B.7 "Shared", B.10 UI0a, MR9, MR2-9): the blocks
 //   are the shown rows of the page's tree and the table is a `treegrid`: each row carries `aria-level`,
 //   `aria-posinset`, `aria-setsize` and, on a parent, `aria-expanded`; the first page column is indented one step per
@@ -172,7 +179,9 @@ import {
   headerState,
   isEmpty,
   isSelected,
+  keepLoaded,
   rebind,
+  selectAllMatching,
   selectLoaded,
   toggle,
   type Selection,
@@ -1361,7 +1370,7 @@ function run(effect: RowEffect): void {
 function sortBy(id: string | null): void {
   const column = model.layout.value.find((c) => c.column.id === id)?.column
   if (column?.sortKey === undefined || props.onSort === null) return
-  props.onSort(nextSort(props.sort, column.sortKey))
+  props.onSort(nextSort(props.sort, column.sortKey, column.firstSort))
 }
 /** The table's position for the key map. */
 function keyState(e: KeyboardEvent | null): RowState {
@@ -1624,7 +1633,31 @@ async function activateBlock(id: string): Promise<boolean> {
   await activate(index)
   return true
 }
-defineExpose({ selection, activeCell, activateBlock })
+/** S1045 (A-transactions TS11): the page's selection bar. "Select all N matching" selects the whole read (S.7), Clear
+ * clears it, Copy is ⌘C's copy (the visible button of its key, INV-33). */
+function selectAll(): void {
+  if (props.selectable) setSelection(selectAllMatching(props.readKey))
+}
+function clearSelection(): void {
+  setSelection(clear(selection.value))
+}
+/** Fix round 1 (V1): only the blocks `loaded` (the held pages, read again after a ledger change) stay selected. */
+function keepLoadedBlocks(loaded: readonly string[]): void {
+  const { selection: next, dropped } = keepLoaded(selection.value, loaded)
+  if (dropped === 0) return
+  const empty = !next.all && next.ids.size === 0
+  setSelection(next)
+  status.value = empty ? 'Selection cleared: the ledger changed.' : 'Selection updated: the ledger changed.'
+}
+defineExpose({
+  selection,
+  activeCell,
+  activateBlock,
+  selectAll,
+  clearSelection,
+  copy,
+  keepLoaded: keepLoadedBlocks,
+})
 </script>
 
 <template>
@@ -1751,6 +1784,7 @@ defineExpose({ selection, activeCell, activateBlock })
                 :aria-sort="
                   sortOf(c.column) === null ? undefined : sortOf(c.column) === 'asc' ? 'ascending' : 'descending'
                 "
+                :aria-describedby="sortOf(c.column) === null ? undefined : c.column.sortHelpId"
                 :tabindex="isSortable(ci) ? (activeHeader === c.column.id ? 0 : -1) : undefined"
                 class="bg-table-header text-table-head border-b-card-outline sticky top-0 overflow-hidden border-b px-2.5 py-2.25 text-left font-medium text-ellipsis whitespace-nowrap first:pl-3.5 last:pr-3.5"
                 :class="[
