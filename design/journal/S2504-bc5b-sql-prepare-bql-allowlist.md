@@ -47,6 +47,13 @@
 - **Fix round 1, the rest** (agent): F2, a resolver per statement (`SchemaOnly.prepare`), so a fail-closed answer after a lack of memory is never kept for the next statement (the verifier's test, in `test_schema_only.py`); mutant m3's line is gone (nothing to clear), m6's is killed (s6 below). F3, the length limit tested with two-byte letters (kills m14). F4 and RT-L1: B.3 states that a statement reading a listed step hides its other refusals until the run, and `SQL_UNCHECKED` now reads "This SQL was not checked: {why}. It is checked when the dashboard runs, and may be refused then." F5: B.3 states that `EXPLAIN …` and a text starting with a byte-order mark are refused here and run by the QueryRunner (checked: both run there); BL-2510 has the run apply `starts_a_select` too. F6: B.2 says as built (built per check, in a child process). F7: the reviewed entry site's reason no longer names a record of the SELECT. RT-L2: a parameter with no name (`?`, `?NNN`, `:1`, `$1`) is `SQL_REFUSED` "a parameter with no name (?, ?1 or :1)": a number as a name is seen as Python asks for it (`_AnyName`), a bare `?` by Python's own message (a reviewed text match, `_no_name`). RT-L3: text that is not valid Unicode is a `Mistake` ("it has a character that is not valid text"), never an exception; in the checker stage 2 already says it once (`BAD_VALUE`). I1 kept. I3: a refusal's `what` is cut in its middle (`issues.cut_middle`), so "…, which is not in its inputs" stays.
 - **Carried to `next`, for the orchestrator to file** (RT-M1's runner half; not fixed here: lane/dashboards must not diverge in the runner): the `QueryRunner`'s `timeout_s` does not cover a statement's prepare, nor does SQLite's heap limit bound it apart from the process's other SQLite users. Repro (the red team's `p13_runner.py`, run here at d35be44c): a mirror built from `ddl_gen.DDL` with its `m_meta` rows, `QueryRunner(path, QueryLimits(timeout_s=1.0)).run_user_sql(UserSql(sql))` with `sql` the 18-deep materialized cross-join chain (`WITH a0 AS (SELECT 1 x), a1 AS (SELECT p.x FROM a0 p, a0 q), …, a17 AS (…) SELECT * FROM a17`, 658 bytes) took 4.16 s and answered `invalid` ("too many FROM clause terms"); each level more doubles the time, and the scalar chain uses all of the 256 MiB heap the app's reads share. The same fix fits there (a prepare in a child before the run, or the run in one); a design point for `next`.
 
+- **Round 2 fixes** (agent; both round 2 reviews PASS WITH FINDINGS, 0 High, 0 Medium):
+  - **Answers in step** (V2-F1 = RT2-L1): each request carries the statement's place in the check and each answer begins with it; an answer of another place, a line that is not a list of texts, or a line cut at `MAX_LINE` (no newline) is out of step: that statement is `not_checked`, that child is ended and a new one prepares the rest. Chosen over "every later statement not checked": with the place echoed, a new child is in step, so the rest are still judged. `MAX_LINE`'s note now gives the worst real line, about 600 KB (a 100,000-byte name of control characters, six bytes each escaped).
+  - **At most four children at once, owned by the user container, not the process** (RT2-L2; a deviation from "a process-wide semaphore", recorded): INV-11 and `state_registry` allow no process-wide state (ADR-0064 retired the one process-wide semaphore), so the places live in `SqlChildren`, a `UserContainer` field registered in the state registry and reached by the operation as `ctx.app.sql_children` (a new member of `app.ops.ports.AppPorts`, a shared-layer change to carry at the lane's merge: every `OpsHost` already is one; the API tests' `FakeContainer` gets one). The desktop has one user container, so the bound is the process's in practice. A check waits for a place only within its own `check_s`; statements it never reaches are `not_checked`. A caller without the container's (a test, a tool, the self-check) gets a `SqlChildren` of its own.
+  - **Failures logged** (V2-F3): `mirror.sql_check_child_failed` (warning; `outcome` one of `start_failed`, `not_ready`, `ended`, `out_of_step`, held equal to `ChildFailure` by a test; never the SQL, INV-23), written through the container's log, which `SqlChildren` holds. A statement past its own time or heap is a finding about the statement, not a failure, and is not logged.
+  - **The packaged self-check runs a child** (V2-F3): `app.selfcheck.sql_child_error` prepares two statements in a child (one passes, `PRAGMA x` is refused); any other answer is the report's `error` ("sql child: …"), which both judges (`smoke.rs`, `build_sidecar.py`) already fail on, so neither judge changed.
+  - V2-F2: a test reads the life the main process gives the child (kills the verifier's M5). RT2-I1: BL-2511, the run prepares apart the SQL the checker left to it (B.3 names it). The verifier's `test_v2_frugal_cap.py` shape is in `test_bounds.py` ("SQL costly to prepare under the child's heap").
+
 - **The gates' one catch at the hand-off commit, fixed** (agent): the concept counter (EP-23) found its reviewed site `nearmiss.near_miss` (two key lengths compared with the near-miss limit, not a balance) stale, the comparison having moved into `nearmiss.within`; the reviewed site now names `within`, with the same reason.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
@@ -75,3 +82,54 @@
   - F2 → `test_schema_only.py::test_a_lack_of_memory_in_the_resolver_is_that_statements_alone`; F3 → `test_the_length_limit_counts_bytes_not_characters`; RT-L2 → `test_a_parameter_with_no_name_is_refused_in_plain_words` (6) beside `test_a_named_parameter_passes` (4); RT-L3 → `test_a_character_that_is_not_valid_text_is_a_mistake_never_an_exception`, `test_stage6_sql.py::test_a_lone_surrogate_in_sql_is_said_once_never_an_exception`; I3 → `test_a_long_refusal_keeps_its_end`; the note in the checker → `test_sql_too_costly_to_check_is_a_note_and_the_next_step_is_checked`.
 - Self-mutation on the changed lines (`scripts/mutants.py`, plan `s2504-fix1/mut/plan.toml` in the session scratchpad): 18 loosening mutants on `prepare_apart.py` (an unknown answer, no answer, a statement not reached and no child each passed; the ready line not checked; the child given the process-wide heap; no time per statement; no time per check; no timer of its own; no kill), `schema_only.py` (a numbered name and a `?` passed or a mistake, a lone surrogate passed, the length counted in characters (m14) or doubled, the resolver's lack of memory ignored (m6)) and `stage6.py` (the note dropped): 18 killed, 0 survived. The verifier's m3 (the resolver's flag not cleared) has no line left: the resolver is made per statement.
 - Tests first, on the base d35be44c (this checkout's head before the round): `test_prepare_apart.py` fails to import (`app.mirror.prepare_apart`); of `test_schema_only.py` and `test_stage6_sql.py`, 12 failed (the lone surrogate, six unnamed parameters, the three memory answers, the refusal's end, the costly statement's note) and 148 passed, among them F3's byte test (the code was right; it kills m14) and the checker's lone-surrogate neighbour (stage 2's issue alone). The bounds shapes at the base, by `PYTHONPATH` on an export (`app` from it): 43 s and 98 s against the plain 0.29 s, 311 MiB against 69.
+
+### Round 2 fixes (verifier round 2 and security red team run 2)
+- Checks with their must-not-pass tests (`tests/mirror/test_prepare_apart.py`): out of step → `test_an_answer_longer_than_a_line_may_be_is_out_of_step_never_shifted` (a 1 MiB answer: that statement unchecked, the next two judged in step; at the round's base the verifier's `p_framing.py` gave every later answer to the statement before it), `test_an_answer_for_another_statement_is_out_of_step`, `test_an_answer_that_is_not_one_of_ours_is_unchecked_never_a_pass`; the places → `test_a_check_waits_for_a_place_only_within_its_own_time`, `test_no_more_children_live_at_once_than_the_places` (6 checks, 2 places: never more than 2 alive, every answer right), `test_a_place_count_below_one_is_refused`, `tests/recipes/test_validate_op.py::test_the_sql_check_takes_its_places_from_the_containers_children`; the log → the three failure tests now assert their one event each, `test_the_logged_failures_are_the_events_values`; the life → `test_each_child_is_given_the_checks_time_and_its_margin_to_live`; the self-check → `tests/test_selfcheck.py::test_a_sql_check_child_that_does_not_answer_is_the_reports_error` and the existing real-engine report tests (`error` None, so the child answered); the bounds → `test_bounds.py`'s new shape.
+- Self-mutation on the changed lines: see the Verifier section's round 2 note (plan `s2504-fix2/mut/plan.toml` in the session scratchpad).
+
+## Verifier
+- Round 1, head d35be44c: **FAIL** (F1 High). Findings as the orchestrator passed them; the severities it did not pass are marked "n/s".
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | High | (c) | A CTE chain costly to prepare: over 10 minutes at the cap. Prepared in a child process bounded in time and memory (Decisions, fix round 1) |
+| F2 | Medium | (a) | The resolver kept its fail-closed answer after a lack of memory. A resolver per statement; the verifier's test |
+| F3 | n/s | (c) | The byte limit untested with non-ASCII text (m14). `test_the_length_limit_counts_bytes_not_characters` |
+| F4 | n/s | (d) | A listed step read hides other refusals. Stated in B.3 |
+| F5 | n/s | (d) | `EXPLAIN` and a leading BOM refused here, run by the runner. Stated in B.3; BL-2510 |
+| F6 | n/s | (d) | B.2's "created once per process". As built |
+| F7 | n/s | (d) | A stale reviewed-site reason. Corrected |
+| I1 | Info | (e) | Kept, as the orchestrator said |
+| I3 | Info | (d) | A refusal's end cut off. `cut_middle`; `test_a_long_refusal_keeps_its_end` |
+
+- Round 2, head 7fbfe297: **PASS WITH FINDINGS** (0 High, 0 Medium).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-F1 | Low | (a) | A line over `MAX_LINE` shifted every later answer. Answers carry their statement's place; out of step is `not_checked` (Decisions, round 2) |
+| V2-F2 | Low | (c) | M5 (the child's life) survived. `test_each_child_is_given_the_checks_time_and_its_margin_to_live` |
+| V2-F3 | Low | (e) | A child's failure was silent, and the packaged build never ran one. `mirror.sql_check_child_failed`; `app.selfcheck` runs a child |
+| test | — | (c) | `test_v2_frugal_cap.py` added to `test_bounds.py` |
+
+## Security red team
+- Run 1, head d35be44c: findings as passed by the orchestrator.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-M1 | Medium | (c) | A recipe at the cap about 64 minutes. = F1, fixed there; the runner's half carried to `next` (Decisions) |
+| RT-M2 | Medium | (a) | The prepare used up the process-wide heap; other connections failed. = F1's fix: the child's own heap; `test_a_costly_statement_never_starves_another_sqlite_user_of_the_process` |
+| RT-L1 | Low | (d) | `SQL_UNCHECKED` read as "nothing wrong". Reworded |
+| RT-L2 | Low | (d) | Positional parameters got Python's dictionary message. Refused in plain words |
+| RT-L3 | Low | (e) | A lone surrogate raised in `SchemaOnly.prepare`. A mistake |
+
+- Run 2, head 7fbfe297: **PASS WITH FINDINGS** (0 High, 0 Medium).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT2-L1 | Low | (a) | = V2-F1, fixed there |
+| RT2-L2 | Low | (c) | No bound on children at once (the window's pool is 40 threads). At most 4 per user container (Decisions, round 2) |
+| RT2-I1 | Info | (c) | SQL over steps defers its prepare cost to the run. BL-2511; B.3 |
+
+## Retro
+- Before relying on an engine's limit, check which phase it covers: SQLite's progress handler, interrupt and connection limits all skip prepare, and the brief's "one cap per input" assumed they did; a resource bound in a brief names the phase each limit covers, measured.
+- For the owner's daily batch: none.

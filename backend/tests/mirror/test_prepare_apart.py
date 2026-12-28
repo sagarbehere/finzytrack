@@ -15,15 +15,18 @@ import json
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 import pytest
 
 from app.mirror import prepare_apart as apart
-from app.mirror.prepare_apart import PrepareBudget, prepare_apart
+from app.mirror.prepare_apart import ChildFailure, PrepareBudget, SqlChildren, prepare_apart
 from app.mirror.query import UserSql
 from app.mirror.schema_only import Mistake, Refused, SchemaOnly, Unchecked
+from app.platform.observability.events import SQL_CHECK_CHILD_FAILED
+from tests.api.support import RecordingLog
 
 pytestmark = [pytest.mark.inv("INV-09"), pytest.mark.cap("CAP-DASH-VALIDATION")]
 
@@ -44,8 +47,19 @@ def views_chain(n: int) -> str:
     return "WITH " + ",".join(parts) + f" SELECT*FROM c{n - 1}"
 
 
-def apart_of(*sqls: str, inputs: tuple[str, ...] = (), budget: PrepareBudget | None = None) -> list[object]:
-    return list(prepare_apart([(UserSql(s), inputs) for s in sqls], budget))
+def apart_of(
+    *sqls: str,
+    inputs: tuple[str, ...] = (),
+    budget: PrepareBudget | None = None,
+    children: SqlChildren | None = None,
+) -> list[object]:
+    return list(prepare_apart([(UserSql(s), inputs) for s in sqls], children, budget))
+
+
+def failures(log: RecordingLog) -> list[object]:
+    """The child failures `log` recorded, in order (V2-F3)."""
+    assert all(event is SQL_CHECK_CHILD_FAILED for event, _ in log.lines)
+    return [fields["outcome"] for _, fields in log.lines]
 
 
 # ---------------------------------------------------------------- the same judgement, in a process of its own
@@ -201,12 +215,18 @@ def test_many_cheap_statements_are_all_checked() -> None:
 
 def test_a_child_that_cannot_start_leaves_every_statement_unchecked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(apart.sys, "executable", "/nonexistent/python")
-    assert apart_of("SELECT 1", "PRAGMA x") == [Unchecked("not_checked"), Unchecked("not_checked")]
+    log = RecordingLog()
+    got = apart_of("SELECT 1", "PRAGMA x", children=SqlChildren(log=log))
+    assert got == [Unchecked("not_checked"), Unchecked("not_checked")]
+    assert failures(log) == ["start_failed"]
 
 
 def test_a_child_that_ends_before_it_is_ready_leaves_every_statement_unchecked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(apart, "BOOT", "import sys; sys.exit(3)")
-    assert apart_of("SELECT 1", "PRAGMA x") == [Unchecked("not_checked"), Unchecked("not_checked")]
+    log = RecordingLog()
+    got = apart_of("SELECT 1", "PRAGMA x", children=SqlChildren(log=log))
+    assert got == [Unchecked("not_checked"), Unchecked("not_checked")]
+    assert failures(log) == ["not_ready"]
 
 
 def test_a_child_that_ends_while_preparing_leaves_that_statement_unchecked(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -218,8 +238,100 @@ def test_a_child_that_ends_while_preparing_leaves_that_statement_unchecked(monke
         "child()"
     )
     monkeypatch.setattr(apart, "BOOT", apart.BOOT.replace("child()", crash))
-    got = apart_of("SELECT 1", "SELECT '--crash'", "PRAGMA x")
+    log = RecordingLog()
+    got = apart_of("SELECT 1", "SELECT '--crash'", "PRAGMA x", children=SqlChildren(log=log))
     assert got == [None, Unchecked("not_checked"), Refused("PRAGMA")]
+    assert failures(log) == ["ended"]
+
+
+def test_an_answer_longer_than_a_line_may_be_is_out_of_step_never_shifted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """V2-F1, RT2-L1: a line cut at `MAX_LINE` would have been read as two answers, every later one a statement off.
+    The cut line ends that child: its statement is unchecked, and a new child prepares the rest in step."""
+    long = (
+        "from app.mirror import schema_only as s; real = s.SchemaOnly.prepare; "
+        "s.SchemaOnly.prepare = lambda db, sql, i: "
+        "s.Refused('x' * (1024 * 1024 + 10)) if '--long' in sql else real(db, sql, i); "
+        "child()"
+    )
+    monkeypatch.setattr(apart, "BOOT", apart.BOOT.replace("child()", long))
+    log = RecordingLog()
+    got = apart_of("SELECT 1", "SELECT '--long'", "SELECT 2", "PRAGMA x", children=SqlChildren(log=log))
+    assert got == [None, Unchecked("not_checked"), None, Refused("PRAGMA")]
+    assert failures(log) == ["out_of_step"]
+
+
+def test_an_answer_for_another_statement_is_out_of_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each answer names the statement it answers; one that names another is never taken for this one."""
+    skew = (
+        "from app.mirror import prepare_apart as a; real = a._send; "
+        "a._send = lambda out, w: real(out, ('7', *w[1:]) if w[:1] == ('1',) else w); "
+        "child()"
+    )
+    monkeypatch.setattr(apart, "BOOT", apart.BOOT.replace("child()", skew))
+    log = RecordingLog()
+    got = apart_of("SELECT 1", "PRAGMA x", "SELECT nope FROM r_postings", children=SqlChildren(log=log))
+    assert got == [None, Unchecked("not_checked"), Mistake("no such column: nope")]
+    assert failures(log) == ["out_of_step"]
+
+
+def test_the_logged_failures_are_the_events_values() -> None:
+    (field,) = SQL_CHECK_CHILD_FAILED.fields
+    assert field.values == frozenset(get_args(ChildFailure.__value__))
+
+
+# ---------------------------------------------------------------- children at once (RT2-L2)
+
+
+def test_a_check_waits_for_a_place_only_within_its_own_time() -> None:
+    children = SqlChildren(limit=1)
+    assert children.take(0)  # another check holds the only place
+    started = time.monotonic()
+    got = apart_of("SELECT 1", "PRAGMA x", budget=PrepareBudget(check_s=0.5), children=children)
+    assert got == [Unchecked("not_checked"), Unchecked("not_checked")]
+    assert time.monotonic() - started < 3
+    children.give()
+    assert apart_of("SELECT 1", "PRAGMA x", children=children) == [None, Refused("PRAGMA")]
+
+
+def test_no_more_children_live_at_once_than_the_places(monkeypatch: pytest.MonkeyPatch) -> None:
+    alive: set[int] = set()
+    peak = [0]
+    lock = threading.Lock()
+    real = subprocess.Popen
+
+    class Counted(real):  # type: ignore[misc,valid-type]  # pyright: ignore[reportUntypedBaseClass]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            with lock:
+                alive.add(self.pid)
+                peak[0] = max(peak[0], len(alive))
+
+        def wait(self, timeout: float | None = None) -> int:
+            code = super().wait(timeout)
+            with lock:
+                alive.discard(self.pid)
+            return code
+
+    monkeypatch.setattr(apart.subprocess, "Popen", Counted)
+    children = SqlChildren(limit=2)
+    answers: list[list[object]] = []
+
+    def one() -> None:
+        answers.append(apart_of("SELECT 1", chain(18, scalar=True), "PRAGMA x", children=children))
+
+    threads = [threading.Thread(target=one) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert peak[0] == 2
+    assert alive == set()
+    assert answers == [[None, Unchecked("too_costly"), Refused("PRAGMA")]] * 6
+
+
+def test_a_place_count_below_one_is_refused() -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        SqlChildren(limit=0)
 
 
 @pytest.mark.parametrize(
@@ -237,6 +349,21 @@ def test_each_answer_of_ours_is_read_back() -> None:
 
 
 # ---------------------------------------------------------------- nothing left behind
+
+
+def test_each_child_is_given_the_checks_time_and_its_margin_to_live(monkeypatch: pytest.MonkeyPatch) -> None:
+    """V2-F2: the life the main process gives a child, not only the child's timer (`test_a_child_ends_by_itself…`)."""
+    argvs: list[list[str]] = []
+    real = subprocess.Popen
+
+    def recorded(argv: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        argvs.append(argv)
+        return cast("subprocess.Popen[bytes]", real(argv, **kwargs))
+
+    monkeypatch.setattr(apart.subprocess, "Popen", recorded)
+    apart_of("SELECT 1", budget=PrepareBudget(check_s=7.0, heap_bytes=8 * 1024 * 1024))
+    ((*_, heap, life),) = argvs
+    assert (int(heap), float(life)) == (8 * 1024 * 1024, 7.0 + apart.LIFE_MARGIN_S)
 
 
 def test_every_child_has_ended_when_the_answers_are_given(monkeypatch: pytest.MonkeyPatch) -> None:

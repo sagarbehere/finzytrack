@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from app import selfcheck
+from app.mirror.schema_only import Unchecked
 
 REPO = Path(__file__).resolve().parents[1].parent
 ENGINE_VENV = REPO / "engine" / ".venv"
@@ -392,3 +393,13 @@ def test_a_windows_home_is_masked_in_any_case_and_with_either_slash() -> None:
     posix_home = posixpath.join("/", "Users", "Someone")
     posix = selfcheck.mask_home(posix_home.lower() + "/x", posix_home, windows=False, real=str)
     assert posix == posix_home.lower() + "/x"
+
+
+def test_a_sql_check_child_that_does_not_answer_is_the_reports_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S2504 round 2 (V2-F3): the packaged self-check runs the SQL-check child; an answer other than the probe's is the
+    report's `error`, which both judges fail on (`smoke.rs`, `build_sidecar.py`)."""
+    assert selfcheck.sql_child_error() is None
+    monkeypatch.setattr(selfcheck, "prepare_apart", lambda _statements: [Unchecked("not_checked")] * 2)
+    error = selfcheck.sql_child_error()
+    assert error is not None
+    assert error.startswith("sql child: ")

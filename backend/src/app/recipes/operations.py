@@ -111,9 +111,12 @@ def _issue(found: Issue) -> RecipeIssue:
 
 
 def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
-    """Stages 1-3 of the checker; `ctx` is not read: nothing of the workspace is (F19)."""
+    """The checker; of `ctx` only the app's SQL-check children are read: nothing of the workspace is (F19)."""
     try:
-        checked: Checked = check_text(inp.text) if inp.text is not None else check_value(inp.document)
+        children = ctx.app.sql_children  # at most DEFAULT_CHILDREN SQL checks' children at once (RT2-L2)
+        checked: Checked = (
+            check_text(inp.text, children) if inp.text is not None else check_value(inp.document, children)
+        )
     except RecipeTooLarge:
         raise error(ErrorCode.RECIPE_TOO_LARGE) from None
     except FormatNewer:

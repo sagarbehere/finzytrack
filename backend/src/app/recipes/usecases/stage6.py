@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Final, cast
 
-from app.mirror.prepare_apart import Statement, prepare_apart
+from app.mirror.prepare_apart import SqlChildren, Statement, prepare_apart
 from app.mirror.query import UserSql
 from app.mirror.schema_only import Mistake, Refused, Unchecked, Why
 from app.recipes.core.bql import allowed
@@ -33,7 +33,7 @@ TOO_COSTLY: Final = "checking it needs more time or memory than a check may use"
 NOT_CHECKED: Final = "the check stopped before it"
 
 
-def stage6(doc: dict[str, object], add: Callable[[Issue], None]) -> None:
+def stage6(doc: dict[str, object], add: Callable[[Issue], None], children: SqlChildren | None = None) -> None:
     """Stage 6's SQL and BQL checks over `doc`'s steps (the module's docstring); each issue goes to `add`, in the
     document's order."""
     steps = list(_steps(doc))
@@ -41,7 +41,7 @@ def stage6(doc: dict[str, object], add: Callable[[Issue], None]) -> None:
     for _, kind, step in steps:
         if kind == "sql" and (sql := _sql(step)) is not None:
             statements.append((UserSql(sql), [i for i in _list(step.get("inputs")) if isinstance(i, str)]))
-    answers = iter(prepare_apart(statements)) if statements else iter(())
+    answers = iter(prepare_apart(statements, children)) if statements else iter(())
     for at, kind, step in steps:
         if kind == "bql":
             _bql(at, step, add)

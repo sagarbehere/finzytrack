@@ -229,7 +229,8 @@ backend/src/app/
                  own confine, for the recipe checker's stage 6 (S2504, B-core B.2, B.3; [RR-F1])
     prepare_apart.py stage 6's statements prepared on schema_only.py in a short-lived child process
                  (this interpreter, `-I -B`) with its own SQLite heap and a time per statement and per
-                 check: SQLite bounds no prepare, and its heap limit is process-wide (S2504 fix round 1)
+                 check: SQLite bounds no prepare, and its heap limit is process-wide (S2504 fix round 1);
+                 SqlChildren, the user container's: at most 4 children at once, failures logged
     ddl_gen.py   GENERATED from contracts/mirror-ddl.sql: the DDL schema_only.py builds from
   workspaces/    KERNEL. The workspace format and the open/switch machinery (ADR-0017 to ADR-0021, ADR-0063).
     format/      manifest models, per-file markers, assess_workspace, assess_portability,

@@ -122,6 +122,7 @@ from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.metadata import operations as metadata
+from app.mirror.prepare_apart import SqlChildren
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -228,6 +229,7 @@ class UserContainer:
     agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
     change_limit: ChangesPerHour  # S1008 (K2): each AI app's changes in the last hour, held by every open's apply too
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
+    sql_children: SqlChildren  # a recipe check's SQL children: at most DEFAULT_CHILDREN at once (S2504 round 2)
 
     def agents_allowed(self) -> bool:
         """Whether the user allows outside agents now (S0232; the dispatcher's caller policy): in memory, no wait."""
@@ -548,6 +550,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         agent_keys=agent_keys,
         change_limit=change_limit,
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
+        sql_children=SqlChildren(log=log),
     )
 
 

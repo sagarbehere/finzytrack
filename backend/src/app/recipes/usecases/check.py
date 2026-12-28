@@ -47,6 +47,7 @@ from typing import Annotated, Any, Final, cast
 
 from pydantic import BaseModel, Field
 
+from app.mirror.prepare_apart import SqlChildren
 from app.recipes.catalog.registry import catalog
 from app.recipes.core.issues import SEVERITIES, Code, Issue, Parts, cut, issue
 from app.recipes.core.limits import over_limits
@@ -105,8 +106,9 @@ class Checked:
     """How many issues the recipe has; `issues` lists at most `MAX_ISSUES` of them."""
 
 
-def check_text(text: str) -> Checked:
-    """Checks a recipe's text (the editor's): issues carry their line and column in it."""
+def check_text(text: str, children: SqlChildren | None = None) -> Checked:
+    """Checks a recipe's text (the editor's): issues carry their line and column in it. `children` are the user
+    container's SQL-check children (stage 6; a place of its own when None)."""
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
     if (bad := _SURROGATE.search(text)) is not None:
@@ -127,10 +129,10 @@ def check_text(text: str) -> Checked:
     except (RecursionError, ValueError):
         found = issue(Code.JSON_SYNTAX, (), line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
         return Checked((_placed(found, line=1, column=1),), None, 1)
-    return _check(value, text)
+    return _check(value, text, children)
 
 
-def check_value(value: object) -> Checked:
+def check_value(value: object, children: SqlChildren | None = None) -> Checked:
     """Checks a parsed recipe (an AI's object): issues carry their JSON Pointer, no line. A number the caller's JSON
     reader gave as a `Decimal` (the MCP server reads fractions so, RT-M1) is read as the text form reads it."""
     if _depth(value) > MAX_DEPTH:
@@ -145,7 +147,7 @@ def check_value(value: object) -> Checked:
         return Checked((found,), None, 1)
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
-    return _check(value, None)
+    return _check(value, None, children)
 
 
 def _plain(value: object) -> object:
@@ -216,7 +218,7 @@ def _too_large_at(text: str) -> int:
     return 0
 
 
-def _check(value: object, text: str | None) -> Checked:
+def _check(value: object, text: str | None, children: SqlChildren | None) -> Checked:
     """Stages 1-3 over a parsed value; `text`, when the caller sent text, places the listed issues in it. The depth is
     judged before anything walks the value (RT-H1), the count limits before the shape (fix round 3)."""
     listing = _Listing(value)
@@ -243,7 +245,7 @@ def _check(value: object, text: str | None) -> Checked:
     references(doc, listing.add, theme_tokens=theme_tokens, colour_places=COLOUR_PLACES)
     stage4(doc, listing.add, cat)
     scan(doc, listing.add)
-    stage6(doc, listing.add)
+    stage6(doc, listing.add, children)
     return _done(listing, doc, text, doc if shaped else None)
 
 

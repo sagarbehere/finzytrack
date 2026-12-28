@@ -609,6 +609,13 @@ def _sql_costly_to_prepare_scalar() -> str:
     return _sql_steps(_cte_chain(24, "(SELECT (SELECT x FROM a{p})+(SELECT x FROM a{p}) x)"))
 
 
+def _sql_costly_to_prepare_under_the_heap() -> str:
+    """The verifier's round 2: a cross join chain 14 deep, which prepares under the child's 16 MiB heap to SQLite's own
+    mistake ("too many FROM clause terms") in about 0.12 s, in every SQL step the limits allow: the time bound, not the
+    heap, holds it."""
+    return _sql_steps(_cte_chain(14, "(SELECT q.x FROM a{p} q, a{p} r)"))
+
+
 def _bql_unterminated_comments() -> str:
     """A BQL text of an unterminated comment over many lines, at the cap (its pattern is linear)."""
     steps = [{"id": "s", "kind": "bql", "bql": "/*" + "\n" * ((CAP - 400) // 2)}]
@@ -673,6 +680,7 @@ SHAPES: dict[str, Callable[[], str]] = {
     "SQL costly to prepare over a view (S2504 V1-F1)": _sql_costly_to_prepare_over_a_view,
     "SQL costly to prepare, a cross join chain (S2504 RT-M1)": _sql_costly_to_prepare_cross,
     "SQL costly to prepare, a scalar chain (S2504 RT-M2)": _sql_costly_to_prepare_scalar,
+    "SQL costly to prepare under the child's heap (S2504 V2)": _sql_costly_to_prepare_under_the_heap,
 }
 
 

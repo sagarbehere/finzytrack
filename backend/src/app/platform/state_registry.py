@@ -31,6 +31,15 @@ class StateEntry:
 
 REGISTRY: tuple[StateEntry, ...] = (
     StateEntry(
+        "app.mirror.prepare_apart",
+        "SqlChildren",
+        "UserContainer",  # S2504 round 2 (RT2-L2): a recipe check's SQL children, every check of the user container's
+        "one semaphore of DEFAULT_CHILDREN (4) places, each held by one check while one child of its own lives (16 MiB "
+        "of SQLite heap and about 25 MiB of Python), and the log sink",
+        "a place is given back when the check's child has ended (killed and waited for, `prepare_apart`); nothing "
+        "else is kept",
+    ),
+    StateEntry(
         "app.platform.adapters.engine_client",
         "EngineClient",
         "UserContainer",  # ADR-0054 decision 4: one engine serves the user container

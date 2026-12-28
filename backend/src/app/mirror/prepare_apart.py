@@ -16,13 +16,20 @@ heap is its own:
 - **time**: each statement has `statement_s`, counted from the child's answer to the statement before it; past it the
   statement is `too_costly`, the child is ended and a new one prepares the rest. All of them together have `check_s`
   from the call; a statement not reached by then is `Unchecked("not_checked")`;
-- **a child that does not answer** (it cannot start, or ends without an answer) leaves the statement it was on, and
-  every later one if it never became ready, `not_checked`. Nothing that was not judged is ever a pass.
+- **a child that does not answer** (it cannot start, ends without an answer, or answers out of step) leaves the
+  statement it was on, and every later one if it never became ready, `not_checked`, and logs
+  `mirror.sql_check_child_failed` with how it failed (never the SQL). Nothing that was not judged is ever a pass;
+- **children at once**: the user container's `SqlChildren` lets at most `DEFAULT_CHILDREN` (4) live at once, for every
+  check of the process (RT2-L2); a check waits for a place within its own `check_s`, and the statements it never
+  reaches are `not_checked`. A caller without the container's (a test, a tool) gets a place of its own.
 
 Every child has ended (killed and waited for) when `prepare_apart` returns, and each ends by itself `LIFE_MARGIN_S`
 after the check's time even if the main process dies first (its own timer). The protocol is JSON Lines on the child's
-stdin and stdout: first `["ready"]`, then one answer per statement, in order. The text goes as JSON with every
-character past ASCII escaped, so a lone surrogate reaches `SchemaOnly.prepare`, which calls it a mistake.
+stdin and stdout: first `["ready"]`, then one answer per statement, in order, each beginning with the statement's
+place in the check as the main process numbered it (`["7", "refused", "PRAGMA"]`); an answer of another place, a line
+that is not a list of texts, or one longer than `MAX_LINE` (cut there, so without its newline) is out of step: that
+statement is `not_checked` and that child is ended (V2-F1). The text goes as JSON with every character past ASCII
+escaped, so a lone surrogate reaches `SchemaOnly.prepare`, which calls it a mistake.
 """
 
 from __future__ import annotations
@@ -43,8 +50,9 @@ from typing import BinaryIO, Final, Literal, cast
 
 from app.mirror.query import QueryLimits, UserSql
 from app.mirror.schema_only import Mistake, Prepared, Refused, SchemaOnly, Unchecked
+from app.platform.observability.events import SQL_CHECK_CHILD_FAILED, EventSink
 
-__all__ = ["PrepareBudget", "Statement", "prepare_apart"]
+__all__ = ["DEFAULT_CHILDREN", "PrepareBudget", "SqlChildren", "Statement", "prepare_apart"]
 
 type Statement = tuple[UserSql, Sequence[str]]
 """A step's SQL and the steps its `inputs` list."""
@@ -54,8 +62,16 @@ CREATE_NO_WINDOW: Final = 0x08000000  # Windows: a console program opens no wind
 LIFE_MARGIN_S: Final = 5.0
 READY: Final = ("ready",)
 NO_ANSWER: Final = ("no answer",)
+OUT_OF_STEP: Final = ("out of step",)
 MAX_LINE: Final = 1024 * 1024
-"""The longest answer line read: an answer echoes at most one statement's names (at most 100,000 bytes, escaped)."""
+"""The longest answer line read. An answer echoes at most one statement's names: at most 100,000 bytes of text, which
+JSON's ASCII escapes make at most about 600 KB (a name of control characters, six bytes each). A longer line is cut
+here and is out of step (the module's docstring)."""
+DEFAULT_CHILDREN: Final = 4
+"""The most SQL-check children alive at once in the user container (RT2-L2): each holds at most its 16 MiB SQLite heap
+and about 25 MiB of Python; AI apps send at most 4 calls at once."""
+
+type ChildFailure = Literal["start_failed", "not_ready", "ended", "out_of_step"]
 JOIN_S: Final = 5.0
 
 
@@ -75,6 +91,32 @@ class PrepareBudget:
                 raise ValueError(msg)
 
 
+class SqlChildren:
+    """The user container's SQL-check children (the module's docstring): their places, and the log their failures go
+    to (V2-F3). Held by `app.main.UserContainer` (`app.platform.state_registry`)."""
+
+    __slots__ = ("_log", "_places", "limit")
+
+    def __init__(self, limit: int = DEFAULT_CHILDREN, log: EventSink | None = None) -> None:
+        if limit < 1:
+            msg = f"limit must be at least 1, not {limit}"
+            raise ValueError(msg)
+        self.limit = limit
+        self._places = threading.BoundedSemaphore(limit)
+        self._log = log
+
+    def take(self, timeout: float) -> bool:
+        """A place for one child, waiting at most `timeout` seconds; False when none came."""
+        return self._places.acquire(timeout=max(timeout, 0.0))
+
+    def give(self) -> None:
+        self._places.release()
+
+    def failed(self, how: ChildFailure) -> None:
+        if self._log is not None:
+            self._log(SQL_CHECK_CHILD_FAILED, outcome=how)
+
+
 type _Wire = tuple[str, ...]
 _TIMEOUT: Final = "timeout"
 _ENDED: Final = "ended"
@@ -82,35 +124,64 @@ _ENDED: Final = "ended"
 
 def prepare_apart(
     statements: Sequence[Statement],
+    children: SqlChildren | None = None,
     budget: PrepareBudget | None = None,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> list[Prepared]:
     """Each of `statements` prepared on `SchemaOnly` in a child process, in order (the module's docstring)."""
+    children = children if children is not None else SqlChildren()
     budget = budget if budget is not None else PrepareBudget()
     out: list[Prepared] = []
     end = monotonic() + budget.check_s
     while len(out) < len(statements):
-        child = _Child.start(budget, statements[len(out) :])
-        if child is None:
-            break
+        if not children.take(end - monotonic()):
+            break  # no place within the check's time
         try:
-            if child.answer(end - monotonic()) != READY:
-                break  # it never became ready: no later child would do better
-            while len(out) < len(statements):
-                left = end - monotonic()
-                answer = child.answer(min(budget.statement_s, left))
-                if isinstance(answer, tuple):
-                    out.append(_decode(answer))
-                    continue
-                own_time = answer == _TIMEOUT and left > budget.statement_s
-                out.append(Unchecked("too_costly" if own_time else "not_checked"))
-                break  # a new child prepares the rest, while the check has time
+            if not _one_child(statements, out, children, budget, end, monotonic):
+                break
         finally:
-            child.stop()
+            children.give()
         if monotonic() >= end:
             break
     out.extend(Unchecked("not_checked") for _ in range(len(statements) - len(out)))
     return out
+
+
+def _one_child(
+    statements: Sequence[Statement],
+    out: list[Prepared],
+    children: SqlChildren,
+    budget: PrepareBudget,
+    end: float,
+    monotonic: Callable[[], float],
+) -> bool:
+    """One child prepares from `len(out)` on, appending to `out`; False when no later child would do better."""
+    child = _Child.start(budget, statements, len(out))
+    if child is None:
+        children.failed("start_failed")
+        return False
+    try:
+        if child.answer(end - monotonic()) != READY:
+            children.failed("not_ready")
+            return False
+        while len(out) < len(statements):
+            left = end - monotonic()
+            answer = child.answer(min(budget.statement_s, left))
+            if isinstance(answer, tuple):
+                if answer[:1] == (str(len(out)),):
+                    out.append(_decode(answer[1:]))
+                    continue
+                children.failed("out_of_step")
+                out.append(Unchecked("not_checked"))
+                return True  # a new child prepares the rest
+            if answer == _ENDED:
+                children.failed("ended")
+            own_time = answer == _TIMEOUT and left > budget.statement_s
+            out.append(Unchecked("too_costly" if own_time else "not_checked"))
+            return True  # a new child prepares the rest, while the check has time
+        return True
+    finally:
+        child.stop()
 
 
 def _encode(prepared: Prepared) -> _Wire:
@@ -145,18 +216,19 @@ class _Child:
 
     __slots__ = ("_answers", "_proc", "_threads")
 
-    def __init__(self, proc: subprocess.Popen[bytes], statements: Sequence[Statement]) -> None:
+    def __init__(self, proc: subprocess.Popen[bytes], statements: Sequence[Statement], first: int) -> None:
         self._proc = proc
         self._answers: queue.Queue[_Wire | None] = queue.Queue()
         self._threads = (
-            threading.Thread(target=self._write, args=(statements,), daemon=True),
+            threading.Thread(target=self._write, args=(statements, first), daemon=True),
             threading.Thread(target=self._read, daemon=True),
         )
         for thread in self._threads:
             thread.start()
 
     @classmethod
-    def start(cls, budget: PrepareBudget, statements: Sequence[Statement]) -> _Child | None:
+    def start(cls, budget: PrepareBudget, statements: Sequence[Statement], first: int) -> _Child | None:
+        """A child for `statements[first:]`, or None when none could start."""
         try:
             proc = subprocess.Popen(  # noqa: S603 (this interpreter and our own boot)
                 child_argv(budget.heap_bytes, budget.check_s + LIFE_MARGIN_S),
@@ -168,14 +240,15 @@ class _Child:
             )
         except (OSError, ValueError):  # no interpreter to start (an empty or missing `sys.executable`)
             return None
-        return cls(proc, statements)
+        return cls(proc, statements, first)
 
-    def _write(self, statements: Sequence[Statement]) -> None:
+    def _write(self, statements: Sequence[Statement], first: int) -> None:
         stdin = self._proc.stdin
         assert stdin is not None  # noqa: S101 (Popen with stdin=PIPE)
         with contextlib.suppress(OSError):  # the child ended: its answers say what it did
-            for sql, inputs in statements:
-                stdin.write(json.dumps([sql, list(inputs)]).encode("ascii") + b"\n")
+            for at in range(first, len(statements)):
+                sql, inputs = statements[at]
+                stdin.write(json.dumps([str(at), sql, list(inputs)]).encode("ascii") + b"\n")
             stdin.close()
 
     def _read(self) -> None:
@@ -183,6 +256,9 @@ class _Child:
         assert stdout is not None  # noqa: S101 (Popen with stdout=PIPE)
         with contextlib.suppress(OSError, ValueError):
             for line in iter(lambda: stdout.readline(MAX_LINE), b""):
+                if not line.endswith(b"\n"):  # cut at MAX_LINE: nothing after it can be trusted to be in step
+                    self._answers.put(OUT_OF_STEP)
+                    break
                 self._answers.put(_line(line))
         self._answers.put(None)
 
@@ -235,15 +311,15 @@ def child() -> None:
     out = sys.stdout.buffer
     with SchemaOnly(QueryLimits(max_sqlite_heap_bytes=heap)) as db:
         _send(out, READY)
-        for sql, inputs in _requests():
-            _send(out, _encode(db.prepare(UserSql(sql), inputs)))
+        for at, sql, inputs in _requests():
+            _send(out, (at, *_encode(db.prepare(UserSql(sql), inputs))))
 
 
-def _requests() -> Iterator[tuple[str, list[str]]]:
-    """The main process's statements: `[sql, [input, …]]` a line."""
+def _requests() -> Iterator[tuple[str, str, list[str]]]:
+    """The main process's statements: `[place, sql, [input, …]]` a line."""
     for line in sys.stdin.buffer:
-        sql, inputs = cast("tuple[str, list[str]]", json.loads(line, parse_float=Decimal))
-        yield sql, inputs
+        at, sql, inputs = cast("tuple[str, str, list[str]]", json.loads(line, parse_float=Decimal))
+        yield at, sql, inputs
 
 
 def _send(out: BinaryIO, wire: _Wire) -> None:

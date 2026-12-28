@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import pytest
 
+from app.mirror.prepare_apart import SqlChildren
 from app.recipes.usecases.check import MAX_RECIPE_BYTES
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
@@ -267,3 +268,24 @@ def test_RT_M1_a_column_count_written_as_a_fraction_is_one_issue_in_both_forms(r
     by_ai = data_of(rig.agent().call("dashboards_validate", {"workspace": K, "document": doc}))["issues"]
     assert [(i["code"], i["path"]) for i in by_text] == [("BAD_VALUE", "/layout/columns")]
     assert [(i["code"], i["path"]["untrusted"]) for i in by_ai] == [("BAD_VALUE", "/layout/columns")]
+
+
+class CountedChildren(SqlChildren):
+    """The container's SQL-check children, counting the places taken (S2504 round 2, RT2-L2)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.taken = 0
+
+    def take(self, timeout: float) -> bool:
+        self.taken += 1
+        return super().take(timeout)
+
+
+def test_the_sql_check_takes_its_places_from_the_containers_children(rig: Rig) -> None:
+    """Every check of the user container shares its places, by HTTP and by MCP, text and value alike."""
+    children = CountedChildren()
+    rig.container.sql_children = children
+    for payload in ({"text": text_of(month())}, {"document": month()}):
+        assert body(rig.post(payload))["data"]["issues"] == []
+    assert children.taken == 2
