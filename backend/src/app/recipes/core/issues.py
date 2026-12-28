@@ -35,6 +35,7 @@ __all__ = [
     "Parts",
     "Severity",
     "cut",
+    "cut_middle",
     "holes",
     "issue",
     "pointer",
@@ -203,11 +204,11 @@ def spec_for(code: Code) -> CodeSpec:
             # S2504 (BC5b, stage 6): `reason` is SQLite's own message, with the recipe's names in it
             return CodeSpec(code, "error", "This SQL has a mistake: {reason}.", "Correct the SQL at that place.")
         case Code.SQL_UNCHECKED:
-            # S2504 (BC5b; BL-2507, option (a)): `why` is ours; the run checks it (stage 5, B.3)
+            # S2504 (BC5b; BL-2507, option (a); fix round 1, F4 and RT-L1): `why` is ours; the run checks it
             return CodeSpec(
                 code,
                 "note",
-                "This SQL is checked when the dashboard runs: {why}.",
+                "This SQL was not checked: {why}. It is checked when the dashboard runs, and may be refused then.",
                 "Run the dashboard, or its preview, to check it.",
             )
         case Code.BQL_REFUSED:
@@ -279,6 +280,15 @@ no exact pointer; the window and the AI still see which object holds it."""
 def cut(text: str, limit: int = MAX_ECHO) -> str:
     """`text`, or its first `limit - 1` characters and an ellipsis."""
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def cut_middle(text: str, limit: int = MAX_ECHO) -> str:
+    """`text`, or its start and its end with an ellipsis between, `limit` characters in all: for words whose end says
+    why (a refusal's "…, which is not in its inputs"; S2504 I3)."""
+    if len(text) <= limit:
+        return text
+    head = (limit - 1) // 2
+    return text[:head] + "…" + text[len(text) - (limit - 1 - head) :]
 
 
 def pointer(*parts: str | int) -> str:

@@ -25,7 +25,9 @@ a fixed time:
   value; at the base d7e0ea30 the shapes of RT2-H1, RT2-H2 and V3-F1 held 3.6 to 11 times);
 - **the time** is at most 100 times the plain recipe's (a hang detector; the scans alone are held to 20 times by
   `test_parse.py`'s V1-F1 test).
-Four calls at once in one process (the server's worker threads) are held to four plain calls at once.
+Four calls at once in one process (the server's worker threads) are held to four plain calls at once. Stage 6
+prepares SQL in a child process of its own (S2504 fix round 1): the largest such child's peak memory is held to 4 times
+the plain recipe's process too, and its time is the call's.
 """
 
 from __future__ import annotations
@@ -86,7 +88,8 @@ http = len(out.model_dump_json().encode())
 structured = _json(plain(out), Wrapping.of(ValidateOutput).plan)
 mcp = len(structured) + len(json_pieces(structured.decode()))  # structuredContent and its text block
 rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-print(json.dumps({"spent": spent, "rss": rss, "traced": traced, "http": http, "mcp": mcp,
+children = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss  # stage 6's own process (S2504 fix round 1)
+print(json.dumps({"spent": spent, "rss": rss, "children": children, "traced": traced, "http": http, "mcp": mcp,
                   "listed": len(checked.issues), "total": checked.total}))
 """
 
@@ -576,6 +579,36 @@ def _sql_long_mistakes() -> str:
     return _sql_steps(sql)
 
 
+def _cte_chain(n: int, body: str) -> str:
+    """A chain of CTEs each reading the one before it twice (`body` with `{p}` for it), which SQLite inlines
+    exponentially while it prepares: under 1,500 bytes (S2504 fix round 1)."""
+    parts = ["a0 AS NOT MATERIALIZED (SELECT 1 x)"]
+    parts += [f"a{i} AS NOT MATERIALIZED " + body.format(p=i - 1) for i in range(1, n)]
+    return "WITH " + ",".join(parts) + f" SELECT * FROM a{n - 1}"  # noqa: S608 (a test's text, never run)
+
+
+def _sql_costly_to_prepare_over_a_view() -> str:
+    """The verifier's F1: a UNION ALL chain over the widest view, 13 deep, in every SQL step the limits allow (at the
+    base, over 10 minutes)."""
+
+    def src(i: int) -> str:
+        return "r_postings" if i == 0 else f"c{i - 1}"
+
+    body = ",".join(f"c{i} AS(SELECT*FROM {src(i)} UNION ALL SELECT*FROM {src(i)})" for i in range(13))
+    return _sql_steps(f"WITH {body} SELECT*FROM c12")
+
+
+def _sql_costly_to_prepare_cross() -> str:
+    """The red team's RT-M1: a cross join of the step before, 20 deep (at the base 98 s, 338 times a plain recipe)."""
+    return _sql_steps(_cte_chain(20, "(SELECT q.x FROM a{p} q, a{p} r)"))
+
+
+def _sql_costly_to_prepare_scalar() -> str:
+    """The red team's RT-M2: scalar reads of the step before, 24 deep (at the base 43 s and all of SQLite's 256 MiB
+    heap in the main process)."""
+    return _sql_steps(_cte_chain(24, "(SELECT (SELECT x FROM a{p})+(SELECT x FROM a{p}) x)"))
+
+
 def _bql_unterminated_comments() -> str:
     """A BQL text of an unterminated comment over many lines, at the cap (its pattern is linear)."""
     steps = [{"id": "s", "kind": "bql", "bql": "/*" + "\n" * ((CAP - 400) // 2)}]
@@ -637,6 +670,9 @@ SHAPES: dict[str, Callable[[], str]] = {
     "SQL joining the widest view 64 times (S2504)": _sql_wide_joins_of_views,
     "SQL mistakes naming long names (S2504)": _sql_long_mistakes,
     "a BQL text of an unterminated comment (S2504)": _bql_unterminated_comments,
+    "SQL costly to prepare over a view (S2504 V1-F1)": _sql_costly_to_prepare_over_a_view,
+    "SQL costly to prepare, a cross join chain (S2504 RT-M1)": _sql_costly_to_prepare_cross,
+    "SQL costly to prepare, a scalar chain (S2504 RT-M2)": _sql_costly_to_prepare_scalar,
 }
 
 
@@ -665,6 +701,7 @@ def _within(got: dict[str, float], plain: dict[str, float], size: int) -> None:
     assert got["http"] <= 4 * size + 4 * MAX_ISSUE_BYTES, got
     assert got["mcp"] <= 4 * (4 * size + 4 * MAX_ISSUE_BYTES), got
     assert got["rss"] <= 4 * plain["rss"], (got, plain)
+    assert got["children"] <= 4 * plain["rss"], (got, plain)  # the largest child: stage 6's prepare (S2504)
     assert got["traced"] <= 3 * plain["traced"], (got, plain)
     assert got["spent"] <= 100 * max(plain["spent"], 0.01), (got, plain)
 
@@ -683,8 +720,12 @@ def test_the_plain_recipe_is_read_with_no_issue() -> None:
 
 @pytest.mark.parametrize(
     "build",
-    [_limits_filled_with_bad_inputs, _deep_path_strings_of_50_distinct_tokens],
-    ids=["the limits filled with bad inputs", "a deep path and texts of 50 distinct parameters"],
+    [_limits_filled_with_bad_inputs, _deep_path_strings_of_50_distinct_tokens, _sql_costly_to_prepare_scalar],
+    ids=[
+        "the limits filled with bad inputs",
+        "a deep path and texts of 50 distinct parameters",
+        "SQL costly to prepare, a scalar chain (S2504 RT-M2)",
+    ],
 )
 def test_four_calls_at_once_cost_about_what_four_plain_calls_do(build: Callable[[], str]) -> None:
     text = build()

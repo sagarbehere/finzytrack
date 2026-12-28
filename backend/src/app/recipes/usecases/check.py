@@ -12,9 +12,9 @@
 6. **Safety**: its INV-09 part (`app.recipes.core.scan`, S2503, BC5): markup in any text (`MARKUP`), and `image://`
    anywhere or `url(` in a chart's options (`URL_IN_OPTION`); its SQL part (`app.recipes.usecases.stage6`, S2504,
    BC5b): each `sql` step's SQL prepared, never run, on the build's schema-only database under the QueryRunner's
-   confinement (`SQL_REFUSED`, `SQL_ERROR`; SQL that reads another step is left to the run, `SQL_UNCHECKED`), and each
-   `bql` step held to the BQL allowlist (`BQL_REFUSED`); both also whatever stage 2 found. Stage 5 runs only in the
-   run.
+   confinement, in a child process bounded in time and memory (`SQL_REFUSED`, `SQL_ERROR`; SQL that reads another
+   step, or costs more to check than a check may use, is left to the run, `SQL_UNCHECKED`), and each `bql` step held
+   to the BQL allowlist (`BQL_REFUSED`); both also whatever stage 2 found. Stage 5 runs only in the run.
 
 The issues come errors first, then warnings, then notes, each level in the document's order; an issue's `line` and
 `column` are given when the caller sent text. The answer's `document` is the version 3 document when stage 2 passed.

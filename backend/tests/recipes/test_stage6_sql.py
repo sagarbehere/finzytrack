@@ -10,6 +10,7 @@ beside what must pass (EP-29).
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from tests.recipes.support import both, found, month, text_of
 pytestmark = [pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.inv("INV-09")]
 
 SQL_AT = "/widgets/0/steps/0/sql"
+TOO_COSTLY = "checking it needs more time or memory than a check may use"
 
 
 def with_sql(sql: str, **step: Any) -> dict[str, Any]:
@@ -109,6 +111,47 @@ def test_text_and_value_give_the_same_issues() -> None:
     assert [(i.code, i.at, dict(i.args)) for i in as_text.issues] == [
         (i.code, i.at, dict(i.args)) for i in as_value.issues
     ]
+
+
+def test_a_long_refusal_keeps_its_end() -> None:
+    """I3: the end of a refusal says why ("which is not in its inputs"); a long name is cut in the middle."""
+    doc = month()
+    steps = doc["widgets"][0]["steps"]
+    sql = f'SELECT * FROM steps."{"q" * 5000}"'  # noqa: S608 (a test's text, never run)
+    steps.append({"id": "share", "kind": "sql", "inputs": ["main"], "sql": sql})
+    doc["widgets"][0]["output"] = "share"
+    ((_, _, args),) = sql_issues(doc)
+    what = str(args["what"])
+    assert len(what) <= 120
+    assert what.startswith("reading steps.qqq")
+    assert what.endswith("qqq, which is not in its inputs")
+    assert "…" in what
+
+
+def test_sql_too_costly_to_check_is_a_note_and_the_next_step_is_checked() -> None:
+    """F1, RT-M1: a statement SQLite needs more than a check's time or memory to prepare is not checked here, and says
+    so; a step after it is still checked."""
+    body = "(SELECT (SELECT x FROM a{p})+(SELECT x FROM a{p}) x)"
+    chain = ["a0 AS NOT MATERIALIZED (SELECT 1 x)"] + [
+        f"a{i} AS NOT MATERIALIZED " + body.format(p=i - 1) for i in range(1, 24)
+    ]
+    costly = "WITH " + ",".join(chain) + " SELECT * FROM a23"  # noqa: S608 (a test's text, never run)
+    doc = month()
+    doc["steps"] = [
+        {"id": "costly", "kind": "sql", "sql": costly},
+        {"id": "after", "kind": "sql", "sql": "PRAGMA x"},
+    ]
+    issues = [(i.severity, i.code.value, i.path, dict(i.args)) for i in check_text(text_of(doc)).issues]
+    assert ("note", "SQL_UNCHECKED", "/steps/0/sql", {"why": TOO_COSTLY}) in issues
+    assert ("error", "SQL_REFUSED", "/steps/1/sql", {"what": "PRAGMA"}) in issues
+
+
+def test_a_lone_surrogate_in_sql_is_said_once_never_an_exception() -> None:
+    """RT-L3, by value and by JSON text (an escaped `\\ud800`): stage 2's one issue at its place (the schema-only
+    database's own answer, a mistake, is pinned in test_schema_only.py)."""
+    doc = with_sql("SELECT '\ud800'")
+    for checked in (check_value(doc), check_text(json.dumps(doc))):
+        assert [(i.code.value, i.path) for i in checked.issues] == [("BAD_VALUE", SQL_AT)]
 
 
 def test_a_long_reason_is_cut_like_any_echo() -> None:

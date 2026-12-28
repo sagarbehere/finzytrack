@@ -80,7 +80,7 @@ ENTRY_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.schema_only", "_open"): "the helpers' stubs, never called (`HELPERS`), before the confinement",
     ("app.mirror.schema_only", "SchemaOnly.__enter__"): "the stop before a statement's first instruction",
     ("app.mirror.schema_only", "SchemaOnly.prepare"): (
-        "each statement's own guard, the runner's `Guard` with a record of its SELECT, replacing the last one"
+        "each statement's own guard, the runner's `Guard` with a resolver of its own, replacing the last one"
     ),
 }
 

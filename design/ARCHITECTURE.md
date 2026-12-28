@@ -92,7 +92,7 @@ The same backend can later run in hosted mode under a hosted user root (ADR-0041
 
 ### 2.0 Two processes (ADR-0054)
 
-The Python backend is two programs. Where this document names `ledger.*` or the build half of `mirror` (row builders, DDL, generation publish), that code runs in the **ledger engine**; the main sidecar reaches it only through the `EnginePort` (§2.3) and reads the published mirror itself.
+The Python backend is two programs (the main sidecar also starts one short-lived child of its own code for a recipe check's SQL, `mirror/prepare_apart.py`, which ends before the check returns). Where this document names `ledger.*` or the build half of `mirror` (row builders, DDL, generation publish), that code runs in the **ledger engine**; the main sidecar reaches it only through the `EnginePort` (§2.3) and reads the published mirror itself.
 
 | Process | Holds | Licence of the combined program |
 |---|---|---|
@@ -227,6 +227,9 @@ backend/src/app/
                  steps schema (ADR-0029, M7)
     schema_only.py the build's schema-only database: user SQL prepared, never run, under query.py's
                  own confine, for the recipe checker's stage 6 (S2504, B-core B.2, B.3; [RR-F1])
+    prepare_apart.py stage 6's statements prepared on schema_only.py in a short-lived child process
+                 (this interpreter, `-I -B`) with its own SQLite heap and a time per statement and per
+                 check: SQLite bounds no prepare, and its heap limit is process-wide (S2504 fix round 1)
     ddl_gen.py   GENERATED from contracts/mirror-ddl.sql: the DDL schema_only.py builds from
   workspaces/    KERNEL. The workspace format and the open/switch machinery (ADR-0017 to ADR-0021, ADR-0063).
     format/      manifest models, per-file markers, assess_workspace, assess_portability,

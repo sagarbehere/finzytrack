@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from app.mirror import schema_only
+from app.mirror import query, schema_only
 from app.mirror.query import QueryLimits, QueryRefused, QueryRunner, UserSql
 from app.mirror.schema_only import Mistake, Refused, SchemaOnly, Unchecked, starts_a_select
 from tests.mirror.support import make_mirror
@@ -200,6 +200,31 @@ def test_a_statement_past_the_runners_length_limit_is_refused() -> None:
     assert prepare("SELECT 1" + " " * (100_000 - 8)) is None  # at the limit
 
 
+def test_the_length_limit_counts_bytes_not_characters() -> None:
+    """V1-F3: the runner's limit is in UTF-8 bytes; a text of two-byte letters passes it at half as many characters."""
+    over = "SELECT '" + "\u00e9" * 50_000 + "'"  # 50,009 characters, 100,009 bytes
+    assert prepare(over) == Refused("it is longer than 100000 bytes")
+    assert prepare("SELECT '" + "\u00e9" * 49_995 + "'") is None  # 99,999 bytes
+
+
+def test_a_character_that_is_not_valid_text_is_a_mistake_never_an_exception() -> None:
+    """RT-L3: a lone surrogate (JSON's escaped `\\ud800` gives one) cannot be UTF-8; the runner calls it invalid."""
+    assert prepare("SELECT '\ud800'") == Mistake("it has a character that is not valid text")
+    assert prepare("SELECT '\U0001f600'") is None  # a character past U+FFFF is valid text
+
+
+@pytest.mark.parametrize("sql", ["SELECT ?", "SELECT ?5", "SELECT :1", "SELECT :a, ?", "SELECT :a, ?2", "SELECT $1"])
+def test_a_parameter_with_no_name_is_refused_in_plain_words(sql: str) -> None:
+    """RT-L2: a recipe binds its parameters by name (`:name`, B.1); a number or `?` is no name. Python's own message
+    spoke of dictionaries."""
+    assert prepare(sql) == Refused("a parameter with no name (?, ?1 or :1)")
+
+
+@pytest.mark.parametrize("sql", ["SELECT :a", "SELECT :a1, @b, $c", "SELECT :_x", "SELECT 1 WHERE '?' = ':1'"])
+def test_a_named_parameter_passes(sql: str) -> None:
+    assert prepare(sql) is None
+
+
 # ---------------------------------------------------------------- SQLite's mistakes
 
 
@@ -214,7 +239,6 @@ def test_a_statement_past_the_runners_length_limit_is_refused() -> None:
         ("SELECT price_asof('USD', 'EUR')", "wrong number of arguments to function price_asof()"),
         ("SELECT * FROM main.nope", "no such table: main.nope"),
         ("SELECT * FROM temp.nope", "no such table: temp.nope"),
-        ("SELECT ?", "Binding 1 has no name, but you supplied a dictionary (which has only names)."),
     ],
 )
 def test_a_mistake_is_sqlites_own_words(sql: str, reason: str) -> None:
@@ -301,12 +325,12 @@ def test_parameters_are_bound_as_null_whatever_their_names() -> None:
     assert prepare("SELECT @a, $b") is None
 
 
-# ---------------------------------------------------------------- the shared heap
+# ---------------------------------------------------------------- memory
 
 
 def test_a_lack_of_memory_while_preparing_is_unchecked_never_a_mistake(monkeypatch: pytest.MonkeyPatch) -> None:
-    """SQLite's heap limit is shared by the whole process (`QueryLimits`): the queries running at the same moment may
-    hold it, which says nothing about this statement."""
+    """In the check's own process (`prepare_apart`) SQLite's heap is the statement's alone: a statement that needs more
+    than it is too costly to check here, which says nothing about whether it is right."""
 
     class Starved:
         def __init__(self, real: sqlite3.Connection) -> None:
@@ -322,8 +346,32 @@ def test_a_lack_of_memory_while_preparing_is_unchecked_never_a_mistake(monkeypat
 
     real_open = schema_only._open  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(schema_only, "_open", lambda: Starved(real_open()))
-    assert prepare("SELECT 1") == Unchecked("out_of_memory")
+    assert prepare("SELECT 1") == Unchecked("too_costly")
     assert prepare("SELECT 2") is None
+
+
+CTE_COUNT = (
+    "WITH c AS (SELECT 1) SELECT count(*) FROM c"  # a no-column read of a bare name: the guard asks the resolver
+)
+
+
+def test_a_lack_of_memory_in_the_resolver_is_that_statements_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """V1-F2: the resolver's fail-closed answer after a lack of memory is never kept for the next statement of the same
+    check (one resolver per statement)."""
+    real = query.Resolver._ask  # pyright: ignore[reportPrivateUsage]
+    starved = {"on": True}
+
+    def ask(self: query.Resolver, name: str) -> bool:
+        if starved["on"]:
+            raise MemoryError
+        return real(self, name)
+
+    monkeypatch.setattr(query.Resolver, "_ask", ask)
+    with SchemaOnly() as db:
+        assert db.prepare(UserSql(CTE_COUNT), ()) == Unchecked("too_costly")
+        starved["on"] = False  # the next statement of the same check
+        assert db.prepare(UserSql(CTE_COUNT), ()) is None
+        assert db.prepare(UserSql("SELECT count(*) FROM dbstat"), ()) == Refused("reading dbstat")
 
 
 def test_a_lack_of_memory_while_building_the_database_leaves_every_statement_unchecked(
@@ -334,5 +382,5 @@ def test_a_lack_of_memory_while_building_the_database_leaves_every_statement_unc
 
     monkeypatch.setattr(schema_only, "_open", starved)
     with SchemaOnly() as db:
-        assert db.prepare(UserSql("SELECT 1"), ()) == Unchecked("out_of_memory")
-        assert db.prepare(UserSql("PRAGMA x"), ()) == Unchecked("out_of_memory")
+        assert db.prepare(UserSql("SELECT 1"), ()) == Unchecked("not_checked")
+        assert db.prepare(UserSql("PRAGMA x"), ()) == Unchecked("not_checked")
