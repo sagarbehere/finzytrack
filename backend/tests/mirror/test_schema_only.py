@@ -274,11 +274,16 @@ def test_the_statement_never_runs(monkeypatch: pytest.MonkeyPatch) -> None:
         def step(self, *_: Any) -> None:
             calls.append("dsum")
 
-        def finalize(self) -> None:
+        def finalize(self) -> int:
             calls.append("dsum")
+            return 0
 
     monkeypatch.setattr(schema_only, "_Aggregate", Recorded)
-    monkeypatch.setattr(schema_only, "_scalar", lambda *_: calls.append("price_asof"))
+
+    def scalar(*_: object) -> None:
+        calls.append("price_asof")
+
+    monkeypatch.setattr(schema_only, "_scalar", scalar)
     started = time.monotonic()
     for sql in (
         "SELECT price_asof('USD', 'EUR', '2026-01-01')",

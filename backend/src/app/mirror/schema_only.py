@@ -98,8 +98,8 @@ class _Aggregate:
     def step(self, *_: object) -> None:
         return None
 
-    def finalize(self) -> None:
-        return None
+    def finalize(self) -> int:
+        return 0
 
 
 def _scalar(*_: object) -> None:

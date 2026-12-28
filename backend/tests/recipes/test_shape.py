@@ -286,7 +286,7 @@ def test_V3_F3_a_whole_number_too_large_for_a_number_says_so(digits: int) -> Non
 
 def test_V3_F3_a_number_that_fits_and_one_that_is_not_a_number_keep_their_words() -> None:
     doc = month()
-    options = {"series": [{"type": "bar", "itemStyle": {"borderWidth": 10**300}}]}
+    options: dict[str, Any] = {"series": [{"type": "bar", "itemStyle": {"borderWidth": 10**300}}]}
     doc["widgets"][0]["visualization"] = {"type": "chart", "chartType": "bar", "options": options}
     assert check_value(doc).issues == ()
     for wrong in (True, "7", None):
