@@ -3012,7 +3012,7 @@ export interface components {
          * @description The issue codes this slice gives (B.3's list; later stages add theirs).
          * @enum {string}
          */
-        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED";
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION";
         /**
          * CommodityBalance
          * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,

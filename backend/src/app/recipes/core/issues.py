@@ -69,6 +69,8 @@ class Code(StrEnum):
     UNKNOWN_NAME = "UNKNOWN_NAME"
     DROPPED = "DROPPED"
     DEPRECATED = "DEPRECATED"
+    MARKUP = "MARKUP"
+    URL_IN_OPTION = "URL_IN_OPTION"
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +170,22 @@ def spec_for(code: Code) -> CodeSpec:
                 "warning",
                 '"{name}" still works in Finzytrack 0.4 and will be removed in a later version. {instead}',
                 "Change the step as the words say before a later version removes it.",
+            )
+        case Code.MARKUP:
+            # S2503 (BC5, stage 6; INV-09, B.6): `found` is the recipe's text from where the markup starts
+            return CodeSpec(
+                code,
+                "error",
+                'This text holds markup: "{found}". A dashboard holds plain text only.',
+                'Write it as plain text, without "<" before a letter, "&…;" or "javascript:".',
+            )
+        case Code.URL_IN_OPTION:
+            # S2503 (BC5, stage 6; B.6): `image://` anywhere, `url(` in a chart's options
+            return CodeSpec(
+                code,
+                "error",
+                'This text holds "{found}", which could make the app fetch something from outside.',
+                "Remove it. A dashboard draws only its own data.",
             )
 
 

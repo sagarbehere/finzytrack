@@ -246,7 +246,10 @@ def test_a_wrong_value_in_a_visualization_is_an_error_at_its_place(
     assert sorted(errors(with_viz(viz))) == sorted(expected)
 
 
-def test_the_chart_options_stay_an_open_object_until_their_allow_list() -> None:
-    """B.6: `options` keys are an allow-list schema, built with the scan (BC5); here they are any object."""
+def test_the_chart_options_are_the_allow_list() -> None:
+    """B.6: `options` keys are an allow-list schema (S2503, BC5; `test_options.py` holds the list)."""
     doc = with_viz({"type": "chart", "chartType": "pie", "options": {"anything": {"deep": [1, "{{theme.nope}}"]}}})
-    assert found(doc) == []
+    assert found(doc) == [
+        ("UNKNOWN_KEY", "/widgets/0/visualization/options/anything"),
+        ("UNKNOWN_NAME", "/widgets/0/visualization/options/anything/deep/1"),  # stage 3 judges every theme token
+    ]

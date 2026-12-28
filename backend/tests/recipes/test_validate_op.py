@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -125,7 +125,11 @@ def test_an_ai_caller_gets_recipe_text_wrapped(rig: Rig) -> None:
     doc["widgets"][0]["output"] = HOSTILE
     doc["widgets"][0]["steps"][0]["inputs"] = ["gone"]
     data = data_of(rig.agent().call("dashboards_validate", {"workspace": K, "document": doc}))
-    by_path = {i["path"]["untrusted"]: i for i in data["issues"]}
+    # S2503: the title's and the output's "</untrusted>" is markup (INV-09's scan), its words wrapped as every text
+    markups = {i["path"]["untrusted"]: i for i in data["issues"] if i["code"] == "MARKUP"}
+    assert set(markups) == {"/widgets/0/title", "/widgets/0/output"}
+    assert markups["/widgets/0/title"]["args"] == {"found": {"untrusted": HOSTILE[:24]}}
+    by_path = {i["path"]["untrusted"]: i for i in data["issues"] if i["code"] != "MARKUP"}
     assert set(by_path) == {"/widgets/0/output", "/widgets/0/steps/0/inputs/0"}
     one, two = by_path["/widgets/0/output"], by_path["/widgets/0/steps/0/inputs/0"]
     assert two["step"] == {"untrusted": "main"}
@@ -148,11 +152,28 @@ def test_V1_F4_a_hostile_key_in_the_document_reaches_an_ai_only_inside_the_wrapp
     doc["widgets"][0]["steps"][0]["columns"] = {HOSTILE: "money:currency"}
     doc["steps"] = [{"id": "l", "kind": "ledger", "ledger": {HOSTILE: 1}}]
     data = data_of(rig.agent().call("dashboards_validate", {"workspace": K, "document": doc}))
-    assert data["issues"] == []
+    # S2503: each key's "</untrusted>" is markup (INV-09's scan, keys included); the issue names it only wrapped
+    key = HOSTILE.replace("/", "~1")  # as a JSON Pointer writes it
+    assert sorted((i["code"], i["path"]["untrusted"]) for i in data["issues"]) == [
+        ("MARKUP", f"/steps/0/ledger/{key}"),
+        ("MARKUP", f"/widgets/0/steps/0/columns/{key}"),
+        ("MARKUP", f"/widgets/0/visualization/noteTexts/{key}"),
+    ]
     assert set(data["document"]) == {"untrusted"}
     assert json.loads(data["document"]["untrusted"]) == doc
-    outside = json.dumps({k: v for k, v in data.items() if k != "document"}, ensure_ascii=False)
-    assert HOSTILE not in outside
+    assert _bare_hostile({k: v for k, v in data.items() if k != "document"}) == []
+
+
+def _bare_hostile(value: object, wrapped: bool = False) -> list[str]:
+    """Every text holding the hostile words that is not the value of an `untrusted` wrapper."""
+    if isinstance(value, str):
+        return [] if wrapped or "</untrusted>" not in value else [value]
+    if isinstance(value, dict):
+        items = cast("dict[str, object]", value).items()
+        return [t for k, v in items for t in _bare_hostile(v, k == "untrusted") + _bare_hostile(k)]
+    if isinstance(value, list):
+        return [t for v in cast("list[object]", value) for t in _bare_hostile(v)]
+    return []
 
 
 @pytest.mark.parametrize(

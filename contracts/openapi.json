@@ -5425,7 +5425,9 @@
           "TOO_MANY",
           "UNKNOWN_NAME",
           "DROPPED",
-          "DEPRECATED"
+          "DEPRECATED",
+          "MARKUP",
+          "URL_IN_OPTION"
         ],
         "title": "Code",
         "type": "string"

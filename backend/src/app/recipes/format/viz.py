@@ -7,10 +7,11 @@ add (B-boards B.8 items 6, 14, 18 (b), 22): kpi `links`, `noteField`, `noteTexts
 (`app.recipes.format.v3.Widget`), so the generated schema states them; the catalog's `visualizations` entries carry
 the same models' schemas (`app.recipes.catalog.registry`).
 
-**Left to their owners:** a chart's `options` is an open object here; its allow-list, its texts and its first series'
-`type` against `chartType` are the scan's (B.6, BC5). A colour is text here; its grammar (B.1 "Colours") is BC5's, and
-a `{{theme.…}}` token in it is checked by name in stage 3 (`app.recipes.core.references`). A link's query keys per page
-are the catalog's (stage 4); its tokens stage 3's.
+**Colours and options** (S2503, BC5): a colour setting is a `Colour` (B.1 "Colours", `app.recipes.format.options`), a
+`{{theme.…}}` token in it checked by name in stage 3 (`app.recipes.core.references`); a chart's `options` is the
+allow-list (`app.recipes.format.options`, B.6), its first series' `type` against `chartType` stage 4's, its texts
+INV-09's scan's (stage 6, `app.recipes.core.scan`). A link's query keys per page are the catalog's (stage 4); its
+tokens stage 3's.
 
 **Unions** pick their branch by the value's own shape (`Discriminator`): a visualization by its `type`, a link by
 whether it goes to a page or selects, a query value by whether it is text or `{"$kind": …}`, a series link by being
@@ -22,10 +23,11 @@ from __future__ import annotations
 
 from typing import Annotated, Final, Literal, cast
 
-from pydantic import BaseModel, Discriminator, Field, JsonValue, Tag
+from pydantic import BaseModel, Discriminator, Field, Tag
 
 from app.domain.accounts import AccountKind
 from app.recipes.core.limits import MAX_ENTRIES, MAX_KEYS
+from app.recipes.format.options import ChartOptions, Colour
 
 __all__ = [
     "VISUALIZATIONS",
@@ -165,10 +167,10 @@ SeriesLink = Annotated[
 class StatusColors(BaseModel, extra="forbid", strict=True, frozen=True):
     """The status colours of a budget bar or a pivot cell (each a colour or a theme token)."""
 
-    under: str | None = None
-    approaching: str | None = None
-    exact: str | None = None
-    over: str | None = None
+    under: Colour | None = None
+    approaching: Colour | None = None
+    exact: Colour | None = None
+    over: Colour | None = None
 
 
 class Kpi(BaseModel, extra="forbid", strict=True, frozen=True):
@@ -176,7 +178,7 @@ class Kpi(BaseModel, extra="forbid", strict=True, frozen=True):
 
     type: Literal["kpi"]
     icon: str | None = None
-    iconColor: str | None = None
+    iconColor: Colour | None = None
     valueField: str | None = None
     format: Format | None = None
     showTrend: bool | None = None
@@ -199,7 +201,7 @@ class Chart(BaseModel, extra="forbid", strict=True, frozen=True):
 
     type: Literal["chart"]
     chartType: ChartType
-    options: dict[str, JsonValue] | None = None  # open until the allow-list (B.6, BC5)
+    options: ChartOptions | None = None
     clickLink: Link | None = None
     seriesClickLinks: Annotated[dict[str, SeriesLink], Field(max_length=MAX_KEYS)] | None = None
     seriesLabelFormat: Format | None = None

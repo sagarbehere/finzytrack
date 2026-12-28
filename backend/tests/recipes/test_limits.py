@@ -218,27 +218,34 @@ def test_what_stage_4_reads_entry_by_entry_is_counted(
     ]
 
 
-def test_a_ledger_spec_and_chart_options_are_not_counted_here() -> None:
-    """The `ledger` spec is the ledger step's (BC12a) and a chart's `options` the allow-list's (BC5): stages 1-4 read
-    their texts once and judge no entry of them."""
+def test_a_ledger_spec_is_not_counted_here() -> None:
+    """The `ledger` spec is the ledger step's (BC12a): stages 1-4 read its texts once and judge no entry of it."""
+    doc = full()
+    doc["widgets"][0]["steps"].append({"id": "l", "kind": "ledger", "ledger": {f"a{i}": [0] * 300 for i in range(300)}})
+    assert _too_many(doc) == []
+
+
+def test_a_charts_options_are_counted_as_the_rest_of_a_visualization() -> None:
+    """S2503 (BC5): the options are the allow-list, counted as every object and list of a visualization (B.1)."""
     doc = full()
     doc["widgets"][0]["visualization"] = {
         "type": "chart",
         "chartType": "bar",
         "options": {f"k{i}": [0] * 300 for i in range(300)},
     }
-    doc["widgets"][0]["steps"].append({"id": "l", "kind": "ledger", "ledger": {f"a{i}": [0] * 300 for i in range(300)}})
-    assert _too_many(doc) == []
+    assert [(c, p) for c, p, _ in _too_many(doc)] == [("TOO_MANY", "/widgets/0/visualization/options")]
+    doc["widgets"][0]["visualization"]["options"] = {"series": [{"type": "bar"}] * 201, "color": ["red"] * 200}
+    assert [(c, p) for c, p, _ in _too_many(doc)] == [("TOO_MANY", "/widgets/0/visualization/options/series")]
 
 
-UNCOUNTED = ("options", "ledger")
-"""A chart's `options` and a `ledger` spec (above)."""
+UNCOUNTED = ("ledger",)
+"""A `ledger` spec (above)."""
 
 
 def test_the_generated_schema_states_every_count_limit() -> None:
     """BL-2500 (S2500 V4-F6): `contracts/recipe.v3.schema.json` states B.1's count limits, so an editor or an AI app
-    reading it sees them: every list has `maxItems` and every open map `maxProperties`, but the two open parts named
-    above."""
+    reading it sees them: every list has `maxItems` and every open map `maxProperties`, but the open part named above
+    (a chart's options are closed since S2503)."""
     schema = json.loads((SPEC.parents[3] / "contracts/recipe.v3.schema.json").read_text(encoding="utf-8"))
     missing: list[str] = []
     seen: dict[str, int] = {}

@@ -19,10 +19,11 @@ shape error in one widget never hides a reference error in another ("each stage 
 - **A visualization's texts** (S2502, BC2; B.1 "Templates", B-boards B.8 item 22), by where they stand: a link's query
   and `select` values may also hold `{{row.x}}`, `{{column.key}}`, `{{column.from}}`, `{{column.to}}` and `{{value}}`;
   `noteTexts` and a read-out link's `label` also `{{row.x}}`; `emptyText` the params and period tokens only; a colour
-  setting (`iconColor`, `colors`) only `{{theme.…}}` tokens, each one the catalog knows (`UNKNOWN_NAME` with its
-  near-miss); every other text of a visualization none (a field's name, a column's label, a kpi's or a series' menu
-  label: B.1 names none for them, S2502 V6). A
-  chart's `options` is the allow-list's (BC5): nothing in it is judged here.
+  setting (`iconColor`, `colors`, and a colour field of a chart's options) is one whole `{{theme.…}}` token or none,
+  its grammar stage 2's (`app.recipes.core.colours`), and a theme colour it names is one the catalog knows
+  (`UNKNOWN_NAME` with its near-miss); every other text of a visualization none (a field's name, a column's label, a
+  kpi's or a series' menu label: B.1 names none for them, S2502 V6; an option's, stage 2's `OptionText`).
+
 - **`select` links** (S2502; S2500 V1-F9): each parameter a `{select: {param: value}}` link sets is one in scope.
 - **The grid**: `area` is `row-start / col-start / row-end / col-end`, each a positive integer or `span n`, inside
   `layout.columns`; two widgets whose places overlap get a warning each; a widget with no `area` is not shown (a note).
@@ -43,6 +44,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, cast
 
+from app.recipes.core.colours import theme_name
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.limits import MAX_TOKENS
 from app.recipes.core.links import LINK_KEYS, MENU_KEYS
@@ -163,7 +165,6 @@ LINK_TOKENS: Final = frozenset({"row.", "column.key", "column.from", "column.to"
 ROW_TOKENS: Final = frozenset({"row."})
 COLOUR_KEYS: Final = frozenset({"iconColor"})
 """A visualization's keys that hold one colour (and `colors`, a map of them)."""
-COLOUR_RULE: Final = "a colour setting takes a colour or one {{theme.…}} token"
 
 
 class _Checker:
@@ -322,9 +323,11 @@ class _Checker:
             return
         for key, item in viz.items():
             where: Parts = (*at, key)
-            if key in ("options", "type"):
-                continue  # the allow-list's (BC5); an enum
-            if key in LINK_KEYS:
+            if key == "type":
+                continue  # an enum
+            if key == "options":
+                self.options(item, where, widget)
+            elif key in LINK_KEYS:
                 self.link(item, where, scope, widget)
             elif key == "seriesClickLinks":
                 for name, one in (_obj(item) or {}).items():
@@ -394,28 +397,21 @@ class _Checker:
                 self.add(issue(Code.BAD_VALUE, (*at, *inner), rule=rule), widget=widget)
 
     def colour(self, value: Json, at: Parts, widget: str | None) -> None:
-        """A colour: a colour as written (its grammar is BC5's) or `{{theme.…}}` tokens the catalog knows."""
+        """A colour's theme token, by name: its grammar (one whole token, or a colour) is stage 2's (S2503)."""
         text = _str(value)
-        if text is None or "{{" not in text:
-            return
-        count = sum(1 for _ in TOKEN.finditer(text))
-        if count > MAX_TOKENS:
-            self.add(issue(Code.TOO_MANY, at, count=count, limit=MAX_TOKENS, what="{{…}} tokens"), widget=widget)
-            return
-        seen: set[str] = set()
-        for match in TOKEN.finditer(text):
-            inner = match.group(1).strip()
-            if inner in seen:
-                continue
-            seen.add(inner)
-            name = inner.removeprefix("theme.")
-            if name == inner:
-                self.add(issue(Code.BAD_VALUE, at, rule=COLOUR_RULE), widget=widget)
-            elif name not in self.theme_tokens:
-                found = issue(
-                    Code.UNKNOWN_NAME, at, suggestion=near_miss(name, self.theme_tokens), name=name, what="theme colour"
-                )
-                self.add(found, widget=widget)
+        name = None if text is None else theme_name(text)
+        if name is not None and name not in self.theme_tokens:
+            found = issue(
+                Code.UNKNOWN_NAME, at, suggestion=near_miss(name, self.theme_tokens), name=name, what="theme colour"
+            )
+            self.add(found, widget=widget)
+
+    def options(self, value: Json, at: Parts, widget: str | None) -> None:
+        """A chart's options: each theme token by name, wherever the allow-list lets a colour stand (stage 2 refuses a
+        token elsewhere; the first series' type is stage 4's)."""
+        for inner, text, _ in texts(_obj(value)):
+            if "{{" in text:
+                self.colour(text, (*at, *inner), widget)
 
     # -- the grid ------------------------------------------------------------------------------------------------------
 

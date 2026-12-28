@@ -15,9 +15,9 @@ step's inputs, actions), a step's `columns` map, and the keys of every closed ob
 `app.recipes.format.v3`, each place a model stands). **What stage 4 reads entry by entry** (S2502, BC2; BL-2500): in a
 visualization, a generator object (its name and arguments) and an `fn` step's `args`, every object holds at most
 `MAX_KEYS` keys and every list at most `MAX_ENTRIES` entries, whatever its key (a table's columns, a menu of links, a
-map of series links or note texts, a link's query, a function's list of fields). **Not counted:** a chart's `options`
-(the allow-list's, B.6, BC5) and a `ledger` spec (the ledger step's, BC12a): stages 1-4 read their texts once and judge
-no entry of them. The tokens of one text are limited where the text is read (`app.recipes.core.references`).
+map of series links or note texts, a link's query, a function's list of fields), a chart's `options` included (the
+allow-list, S2503, BC5). **Not counted:** a `ledger` spec (the ledger step's, BC12a): stages 1-4 read its texts once
+and judge no entry of it. The tokens of one text are limited where the text is read (`app.recipes.core.references`).
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ class _Counter:
                 self.closed(widget.get("period"), ("widgets", i, "period"))
                 self.params(widget.get("params"), ("widgets", i, "params"))
                 self.steps(widget.get("steps"), ("widgets", i, "steps"), MAX_STEPS, "steps")
-                self.open_part(widget.get("visualization"), ("widgets", i, "visualization"), skip="options")
+                self.open_part(widget.get("visualization"), ("widgets", i, "visualization"))
         return self.out
 
     def params(self, value: object, at: Parts) -> None:
@@ -134,19 +134,16 @@ class _Counter:
             if step.get("kind") == "fn":
                 self.open_part(step.get("args"), (*at, i, "args"))
 
-    def open_part(self, value: object, at: Parts, *, skip: str | None = None) -> None:
-        """Every object in `value` within `MAX_KEYS` and every list within `MAX_ENTRIES`, its top-level key `skip` (a
-        chart's `options`, the allow-list's) passed over; an object or a list over its limit is not read inside.
-        Iterative: the depth is bounded before (`app.recipes.usecases.check.MAX_DEPTH`)."""
+    def open_part(self, value: object, at: Parts) -> None:
+        """Every object in `value` within `MAX_KEYS` and every list within `MAX_ENTRIES`; an object or a list over its
+        limit is not read inside. Iterative: the depth is bounded before (`app.recipes.usecases.check.MAX_DEPTH`)."""
         stack: list[tuple[object, Parts]] = [(value, at)]
         while stack:
             node, where = stack.pop()
             if isinstance(node, dict):
                 obj = cast("dict[str, object]", node)
                 if self.within(obj, where, MAX_KEYS, "keys"):
-                    stack.extend(
-                        (v, (*where, k)) for k, v in obj.items() if _container(v) and (where != at or k != skip)
-                    )
+                    stack.extend((v, (*where, k)) for k, v in obj.items() if _container(v))
             elif isinstance(node, list) and self.within(cast("list[object]", node), where, MAX_ENTRIES, "entries"):
                 entries = enumerate(cast("list[object]", node))
                 stack.extend((v, (*where, j)) for j, v in entries if _container(v))

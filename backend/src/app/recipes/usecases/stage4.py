@@ -7,9 +7,11 @@ each unknown one with its near-miss) and its `inputs` are as many as it reads. E
 a parameter names a generator, of the kind its place takes (a value in `default`, a list in `options`), with its
 arguments read by its model. Every `optionsFrom` names a source. Every link to a page takes that page's query keys (the
 `transactions` page the Transactions URL's names, `dashboard` its `tab`), and only a `transactions` link's `account`
-takes `{"$kind": …}` (S2502 V1; a key the page lacks is already its own issue). The visualizations' own keys, chart
-types and formats are the models' (stage 2), theme colours stage 3's (`app.recipes.core.references`), with the
-catalog's names.
+takes `{"$kind": …}` (S2502 V1; a key the page lacks is already its own issue). A chart's first series, when it states
+a series type ECharts has, is the type its `chartType` draws (B.1: "the first series may not contradict `chartType`";
+`app.recipes.format.options.series_type`; S2503, BC5); later series and a first series with no `type` are not judged.
+The visualizations' own keys, chart types and formats are the models' (stage 2), theme colours stage 3's
+(`app.recipes.core.references`), with the catalog's names.
 
 Like stage 3, it reads the parsed document as plain JSON and passes over what has the wrong shape (stage 2 reports it),
 within the count limits (`app.recipes.core.limits`, which count what this stage reads entry by entry). Nothing is kept:
@@ -19,7 +21,7 @@ each issue goes to `add`.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Final, cast
+from typing import Final, cast, get_args
 
 from pydantic import BaseModel
 
@@ -28,6 +30,8 @@ from app.recipes.catalog.registry import Catalog
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.links import links
 from app.recipes.core.nearmiss import near_miss
+from app.recipes.format.options import SeriesType, series_type
+from app.recipes.format.viz import ChartType
 from app.recipes.usecases.shape import Reader
 
 __all__ = ["stage4"]
@@ -45,6 +49,7 @@ def stage4(doc: Mapping[str, object], add: Add, cat: Catalog) -> None:
         check.params(widget.get("params"), ("widgets", i, "params"))
         check.steps(widget.get("steps"), ("widgets", i, "steps"))
         check.links(widget.get("visualization"), ("widgets", i, "visualization"))
+        check.first_series(widget.get("visualization"), ("widgets", i, "visualization"))
 
 
 def _dicts(value: object) -> list[tuple[int, dict[str, object]]]:
@@ -141,6 +146,20 @@ class _Stage4:
                 for key, value in query.items():
                     if _has_kind(value) and (page, key) != KIND_KEY and _takes(model, key):
                         self.add(issue(Code.BAD_VALUE, (*where, "query", key), rule=KIND_RULE))
+
+    def first_series(self, viz: object, at: Parts) -> None:
+        """A chart's first series against its `chartType` (the module's docstring)."""
+        if not isinstance(viz, dict) or viz.get("type") != "chart":
+            return
+        chart_type, options = cast("dict[str, object]", viz).get("chartType"), viz.get("options")
+        series = cast("dict[str, object]", options).get("series") if isinstance(options, dict) else None
+        first = cast("list[object]", series)[0] if isinstance(series, list) and series else None
+        kind = cast("dict[str, object]", first).get("type") if isinstance(first, dict) else None
+        if chart_type not in get_args(ChartType) or kind not in get_args(SeriesType):
+            return
+        if kind != (want := series_type(cast("str", chart_type))):
+            rule = f'the first series of a "{chart_type}" chart has the type "{want}"'
+            self.add(issue(Code.BAD_VALUE, (*at, "options", "series", 0, "type"), rule=rule))
 
 
 KIND_KEY: Final = ("transactions", "account")

@@ -328,7 +328,9 @@ backend/src/app/
                  pages and theme tokens, with the arguments' models; its version a digest of its content;
                  `contracts/dashboard-catalog.json` generated), `usecases/stage4.py` (the checker's stage
                  4), `usecases/shape.py` (a part read with a model, each error located), and
-                 `dashboards.catalog` (scope `app`). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
+                 `dashboards.catalog` (scope `app`). Built (S2503, BC5): `format/options.py` (a chart's
+                 options as a closed allow-list), `core/colours.py` (the colour grammar), `core/scan.py`
+                 (stage 6's INV-09 scan). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
                  dashboards, Budgets and Investments; `PriceIndex`, the budget resolver and the balance fold

@@ -1,0 +1,389 @@
+"""A chart's `options`: the allow-list of the ECharts keys Finzytrack draws (B-core B.6, B.1 "Visualizations"; S2503,
+BC5).
+
+A chart's `options` is a closed, strict model, every object in it too: a key outside the list is `UNKNOWN_KEY` with
+its near-miss, wherever it stands, so nothing reaches ECharts that this file does not name (B.6: "`options` keys are
+an allow-list schema"; v0.3 passed the object on as written, `RecipeChart.vue`). **What the list holds** is stated,
+never inferred: the top-level keys B.6 names (`xAxis` and `yAxis` for its "axes": none of the twelve chart types
+draws a polar, single or parallel axis), and inside them the keys v0.3's twelve shipped dashboards use (their 26
+charts, 170 key paths, written out in `backend/tests/recipes/test_options.py`) with their siblings of the same kind
+(a position's four sides, a text style's size and weight). A key a user needs and the list lacks is added on request
+(refuse first, PROCESS.md §3.1).
+
+**What is left out on purpose**, each a way ECharts could fetch or style outside the chart (B.6): every `image` key
+(rich text, pattern fills, `graphic` images), rich text (`rich`), `extraCssText` and `className`, a tooltip's
+`formatter` (an HTML tooltip; the renderer formats values itself, B.6), `toolbox` (its save-as-image), `backgroundColor`
+objects. A `graphic` element is a text, a rectangle, a circle or a line, never an image.
+
+**Values:** a colour field is a `Colour` (B.1's grammar or one `{{theme.…}}` token, `app.recipes.core.colours`; the
+format's own colour settings are typed with it too, `app.recipes.format.viz`), and
+the schema says which fields are colours; every other text is `OptionText`, which holds no `{{…}}` token (B.1 names
+no token place in options but the colours; ECharts' own `{b}`, `{d}%` and `{value}` are text). Every text also meets
+INV-09's scan (stage 6, `app.recipes.core.scan`). The first series' `type` against `chartType` is stage 4's
+(`series_type`, `app.recipes.usecases.stage4`), a theme token's name stage 3's (`app.recipes.core.references`). Lists
+hold at most `MAX_ENTRIES` entries (B.1's count limits).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, Final, Literal
+
+from pydantic import AfterValidator, BaseModel, Field
+
+from app.recipes.core.colours import colour_rule
+from app.recipes.core.limits import MAX_ENTRIES
+
+__all__ = ["ChartOptions", "Colour", "OptionText", "SeriesType", "series_type"]
+
+_TOKEN: Final = re.compile(r"\{\{[^{}]*\}\}")
+OPTION_TEXT_RULE: Final = "a chart setting holds no {{…}} token (a colour may be one {{theme.…}} token)"
+
+
+def _colour(text: str) -> str:
+    if (rule := colour_rule(text)) is not None:
+        raise ValueError(rule)
+    return text
+
+
+Colour = Annotated[str, AfterValidator(_colour)]
+"""A colour setting: B.1's grammar or one `{{theme.…}}` token (`app.recipes.core.colours`)."""
+
+
+def _no_token(text: str) -> str:
+    if _TOKEN.search(text):
+        raise ValueError(OPTION_TEXT_RULE)
+    return text
+
+
+OptionText = Annotated[str, AfterValidator(_no_token)]
+"""A text ECharts reads (a position such as `3%` or `center`, a name, a formatter template): no `{{…}}` token."""
+type Number = int | float  # not money: a chart's settings (sizes, angles, opacity), as JSON writes them
+type Size = Number | OptionText
+"""A number, or a text ECharts reads as one (`50%`, `auto`, `center`)."""
+type Sizes = Size | Annotated[list[Size], Field(max_length=MAX_ENTRIES)]
+type Texts = Annotated[list[OptionText], Field(max_length=MAX_ENTRIES)]
+type Colours = Annotated[list[Colour], Field(max_length=MAX_ENTRIES)]
+ColourStop = Annotated[list[Number | Colour], Field(min_length=2, max_length=2)]
+"""A gauge's band: `[up to, colour]`."""
+
+
+class _Closed(BaseModel, extra="forbid", strict=True, frozen=True):
+    pass
+
+
+class _Place(_Closed):
+    left: Size | None = None
+    right: Size | None = None
+    top: Size | None = None
+    bottom: Size | None = None
+
+
+class TextStyle(_Closed):
+    color: Colour | None = None
+    fontSize: Number | None = None
+    fontWeight: int | OptionText | None = None
+
+
+class LineStyle(_Closed):
+    color: (
+        Colour
+        | Literal["source", "target", "gradient"]
+        | Annotated[list[ColourStop], Field(max_length=MAX_ENTRIES)]
+        | None
+    ) = None
+    """A colour; a gauge's bands; or, for a sankey's links, ECharts' `source`, `target` or `gradient`."""
+    width: Number | None = None
+    type: OptionText | None = None
+    opacity: Number | None = None
+    curveness: Number | None = None
+
+
+class ItemStyle(_Closed):
+    color: Colour | None = None
+    borderColor: Colour | None = None
+    borderWidth: Number | None = None
+    borderRadius: Number | Annotated[list[Number], Field(max_length=4)] | None = None
+    gapWidth: Number | None = None
+    opacity: Number | None = None
+
+
+class AreaStyle(_Closed):
+    color: Colour | None = None
+    opacity: Number | None = None
+
+
+class Label(TextStyle):
+    show: bool | None = None
+    position: OptionText | Annotated[list[Size], Field(max_length=2)] | None = None
+    formatter: OptionText | None = None
+    rotate: Number | OptionText | None = None
+    distance: Number | None = None
+    padding: Number | Annotated[list[Number], Field(max_length=4)] | None = None
+    silent: bool | None = None
+    minAngle: Number | None = None
+    minShowLabelAngle: Number | None = None
+    overflow: OptionText | None = None
+    width: Number | None = None
+    interval: int | OptionText | None = None
+
+
+class Line(_Closed):
+    show: bool | None = None
+    length: Size | None = None
+    lineStyle: LineStyle | None = None
+
+
+class Shown(_Closed):
+    show: bool | None = None
+
+
+class LabelLine(_Closed):
+    show: bool | None = None
+    length: Number | None = None
+    length2: Number | None = None
+
+
+class Emphasis(_Closed):
+    focus: OptionText | None = None
+    label: Label | None = None
+    itemStyle: ItemStyle | None = None
+
+
+class Encode(_Closed):
+    """Which frame columns a series reads."""
+
+    x: OptionText | Texts | None = None
+    y: OptionText | Texts | None = None
+    itemName: OptionText | None = None
+    value: OptionText | Texts | None = None
+
+
+class Level(_Closed):
+    """A ring of a sunburst or a depth of a treemap."""
+
+    r: Size | None = None
+    r0: Size | None = None
+    itemStyle: ItemStyle | None = None
+    label: Label | None = None
+    upperLabel: Shown | None = None
+
+
+class Pointer(_Closed):
+    show: bool | None = None
+    length: Size | None = None
+    width: Number | None = None
+
+
+class Detail(TextStyle):
+    formatter: OptionText | None = None
+    offsetCenter: Annotated[list[Size], Field(max_length=2)] | None = None
+    valueAnimation: bool | None = None
+    show: bool | None = None
+
+
+SeriesType = Literal[
+    "bar", "line", "pie", "scatter", "treemap", "funnel", "gauge", "heatmap", "sankey", "radar", "sunburst"
+]
+
+
+class Series(_Place):
+    """One series; the keys of every series type Finzytrack draws (ECharts reads those its type has)."""
+
+    type: SeriesType | None = None
+    name: OptionText | None = None
+    encode: Encode | None = None
+    stack: OptionText | None = None
+    smooth: bool | Number | None = None
+    showSymbol: bool | None = None
+    symbol: OptionText | None = None
+    symbolSize: Number | Annotated[list[Number], Field(max_length=2)] | None = None
+    barGap: Size | None = None
+    barWidth: Size | None = None
+    barMaxWidth: Size | None = None
+    itemStyle: ItemStyle | None = None
+    lineStyle: LineStyle | None = None
+    areaStyle: AreaStyle | None = None
+    label: Label | None = None
+    labelLine: LabelLine | None = None
+    upperLabel: Shown | None = None
+    emphasis: Emphasis | None = None
+    radius: Sizes | None = None
+    center: Annotated[list[Size], Field(max_length=2)] | None = None
+    roseType: bool | OptionText | None = None
+    levels: Annotated[list[Level], Field(max_length=MAX_ENTRIES)] | None = None
+    breadcrumb: Shown | None = None
+    roam: bool | OptionText | None = None
+    sort: OptionText | None = None
+    gap: Number | None = None
+    min: Number | None = None
+    max: Number | None = None
+    startAngle: Number | None = None
+    endAngle: Number | None = None
+    pointer: Pointer | None = None
+    detail: Detail | None = None
+    title: Shown | None = None
+    axisLabel: Label | None = None
+    axisLine: Line | None = None
+    axisTick: Shown | None = None
+    splitLine: Line | None = None
+    coordinateSystem: OptionText | None = None
+    nodeAlign: OptionText | None = None
+
+
+class Axis(_Closed):
+    type: Literal["category", "value", "time", "log"] | None = None
+    show: bool | None = None
+    name: OptionText | None = None
+    scale: bool | None = None
+    min: Number | OptionText | None = None
+    max: Number | OptionText | None = None
+    inverse: bool | None = None
+    boundaryGap: bool | Annotated[list[Size], Field(max_length=2)] | None = None
+    axisLabel: Label | None = None
+    axisLine: Line | None = None
+    axisTick: Shown | None = None
+    splitLine: Line | None = None
+
+
+class Grid(_Place):
+    containLabel: bool | None = None
+
+
+class Legend(_Place):
+    show: bool | None = None
+    data: Texts | None = None
+    itemGap: Number | None = None
+    orient: Literal["horizontal", "vertical"] | None = None
+    textStyle: TextStyle | None = None
+
+
+class Tooltip(_Closed):
+    show: bool | None = None
+    trigger: Literal["item", "axis", "none"] | None = None
+    triggerOn: Literal["mousemove", "click", "mousemove|click", "none"] | None = None
+
+
+class Title(_Place):
+    show: bool | None = None
+    text: OptionText | None = None
+    subtext: OptionText | None = None
+    textStyle: TextStyle | None = None
+    subtextStyle: TextStyle | None = None
+
+
+class DataZoom(_Place):
+    type: Literal["inside", "slider"] | None = None
+    height: Size | None = None
+    start: Number | None = None
+    end: Number | None = None
+    moveOnMouseMove: bool | OptionText | None = None
+    moveOnMouseWheel: bool | OptionText | None = None
+    zoomOnMouseWheel: bool | OptionText | None = None
+
+
+class CalendarLabel(TextStyle):
+    show: bool | None = None
+    firstDay: int | None = None
+
+
+class Calendar(_Place):
+    range: int | OptionText | Annotated[list[OptionText], Field(max_length=2)] | None = None
+    cellSize: Sizes | None = None
+    orient: Literal["horizontal", "vertical"] | None = None
+    dayLabel: CalendarLabel | None = None
+    monthLabel: CalendarLabel | None = None
+    yearLabel: CalendarLabel | None = None
+    itemStyle: ItemStyle | None = None
+
+
+class InRange(_Closed):
+    color: Colours | None = None
+
+
+class VisualMap(_Place):
+    type: Literal["continuous", "piecewise"] | None = None
+    show: bool | None = None
+    min: Number | None = None
+    max: Number | None = None
+    calculable: bool | None = None
+    orient: Literal["horizontal", "vertical"] | None = None
+    inRange: InRange | None = None
+
+
+class RadarName(TextStyle):
+    show: bool | None = None
+
+
+class Radar(_Closed):
+    shape: Literal["polygon", "circle"] | None = None
+    splitNumber: int | None = None
+    center: Annotated[list[Size], Field(max_length=2)] | None = None
+    radius: Sizes | None = None
+    axisName: RadarName | None = None
+    axisLine: Line | None = None
+    splitLine: Line | None = None
+    splitArea: Shown | None = None
+
+
+class GraphicStyle(_Closed):
+    text: OptionText | None = None
+    fill: Colour | None = None
+    stroke: Colour | None = None
+    lineWidth: Number | None = None
+    fontSize: Number | None = None
+    fontWeight: int | OptionText | None = None
+
+
+class GraphicShape(_Closed):
+    x: Number | None = None
+    y: Number | None = None
+    width: Number | None = None
+    height: Number | None = None
+    r: Number | None = None
+    cx: Number | None = None
+    cy: Number | None = None
+    x1: Number | None = None
+    y1: Number | None = None
+    x2: Number | None = None
+    y2: Number | None = None
+
+
+class Graphic(_Place):
+    """A drawn element: text, a rectangle, a circle or a line, never an image (B.6)."""
+
+    type: Literal["text", "rect", "circle", "line"]
+    z: int | None = None
+    silent: bool | None = None
+    style: GraphicStyle | None = None
+    shape: GraphicShape | None = None
+
+
+class ChartOptions(_Closed):
+    """The ECharts options a chart may set (the module's docstring)."""
+
+    xAxis: Axis | None = None
+    yAxis: Axis | None = None
+    grid: Grid | None = None
+    legend: Legend | None = None
+    series: Annotated[list[Series], Field(max_length=MAX_ENTRIES)] | None = None
+    tooltip: Tooltip | None = None
+    title: Title | None = None
+    color: Colours | None = None
+    dataZoom: Annotated[list[DataZoom], Field(max_length=MAX_ENTRIES)] | None = None
+    calendar: Calendar | None = None
+    visualMap: VisualMap | None = None
+    radar: Radar | None = None
+    graphic: Annotated[list[Graphic], Field(max_length=MAX_ENTRIES)] | None = None
+
+
+def series_type(chart_type: str) -> str:
+    """The `type` a chart's first series has (B.1: "the first series may not contradict `chartType`"): an area chart
+    draws `line` series and a calendar a `heatmap` (as v0.3's seeds write them), every other chart type its own name."""
+    match chart_type:
+        case "area":
+            return "line"
+        case "calendar":
+            return "heatmap"
+        case _:
+            return chart_type

@@ -1,4 +1,4 @@
-"""The checker's stages 1-4 over a recipe's text or parsed value (B-core B.3; S2500, S2502).
+"""The checker's stages 1-4 and 6's INV-09 part over a recipe's text or parsed value (B-core B.3; S2500, S2502, S2503).
 
 1. **Parse and version**: JSON syntax (`JSON_SYNTAX` with line and column); `schemaVersion` 1 refused
    (`FORMAT_TOO_OLD`), 2 not read yet (`FORMAT_NOT_YET_READ`, interim until the upgrader, BC3a; BL-2500), 3 read, a
@@ -9,6 +9,9 @@
    widget never hides a reference error in another.
 4. **Catalog** (`app.recipes.usecases.stage4`, S2502): the functions, generators, sources and link pages a recipe names,
    and their arguments, from the catalog (`app.recipes.catalog.registry`), also whatever stage 2 found.
+6. **Safety**, its INV-09 part (`app.recipes.core.scan`, S2503, BC5): markup in any text (`MARKUP`), and `image://`
+   anywhere or `url(` in a chart's options (`URL_IN_OPTION`), also whatever stage 2 found. Its SQL part (SQL prepared
+   against the build's schema-only database, the BQL allowlist) is BC5b's (BL-2507); stage 5 runs only in the run.
 
 The issues come errors first, then warnings, then notes, each level in the document's order; an issue's `line` and
 `column` are given when the caller sent text. The answer's `document` is the version 3 document when stage 2 passed.
@@ -43,6 +46,7 @@ from app.recipes.core.issues import SEVERITIES, Code, Issue, Parts, cut, issue
 from app.recipes.core.limits import over_limits
 from app.recipes.core.locate import Places, places
 from app.recipes.core.references import references
+from app.recipes.core.scan import scan
 from app.recipes.core.walk import texts
 from app.recipes.format import v3
 from app.recipes.usecases.shape import Reader, lower
@@ -229,6 +233,7 @@ def _check(value: object, text: str | None) -> Checked:
     cat = catalog()
     references(doc, listing.add, theme_tokens=frozenset(e.name for e in cat.section("theme_tokens")))
     stage4(doc, listing.add, cat)
+    scan(doc, listing.add)
     return _done(listing, doc, text, doc if shaped else None)
 
 
