@@ -3,6 +3,9 @@
 // still drives the whole table. The paging triggers (`endWanted`), the stale edit (`editStale`), the grip's one write
 // (`useColumnResize`), the column menu's spoken refusals (`useColumnMenu`), the key precedence (`useTableKeys`) and the
 // focus restore's order (`useTableFocus`).
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, nextTick, ref, shallowRef } from 'vue'
@@ -16,6 +19,9 @@ import { editStale } from '../../../../src/components/app/table/useCellEdit'
 import { useColumnMenu } from '../../../../src/components/app/table/useColumnMenu'
 import { useColumnModel } from '../../../../src/components/app/table/useColumnModel'
 import { useColumnResize } from '../../../../src/components/app/table/useColumnResize'
+import { useCardLayout } from '../../../../src/components/app/table/useCardLayout'
+import { useTableColumns } from '../../../../src/components/app/table/useTableColumns'
+import { useTablePlace } from '../../../../src/components/app/table/useTablePlace'
 import { useTableBlocks } from '../../../../src/components/app/table/useTableBlocks'
 import { useTableCursor, type Editing } from '../../../../src/components/app/table/useTableCursor'
 import { useTableFocus, type TableFocus } from '../../../../src/components/app/table/useTableFocus'
@@ -317,6 +323,13 @@ describe('useTableKeys: the precedence of a key press (S1046, O4)', () => {
     press({ key: 'Escape' }, document.createElement('input'))
     expect(escapeFirst).not.toHaveBeenCalled()
   })
+  it('must not pass: Esc while composing (IME) never asks the page (verifier F3)', () => {
+    const escapeFirst = vi.fn(() => true)
+    const { press } = setup({ escapeFirst })
+    press({ key: 'Escape', isComposing: true })
+    press({ key: 'Process', keyCode: 229 })
+    expect(escapeFirst).not.toHaveBeenCalled()
+  })
   it('a press the key map uses is the table’s; a page key runs only for a press the map leaves', () => {
     const run = vi.fn()
     const { press, seen } = setup({ keys: [{ key: { key: 'o', alt: true }, label: 'Open', run }] })
@@ -431,5 +444,84 @@ describe('useTableFocus: the restore’s order when the active block leaves (S02
     blocksRef.value = blocksRef.value.filter((b) => b.id !== 't1')
     await nextTick()
     expect(cursor.activeId.value).toBe('t4')
+  })
+})
+
+describe('useCardLayout: cards only below the limit (S0249)', () => {
+  it('the limit is exclusive: at the limit the table stays a table; one pixel under, cards', async () => {
+    const p = props({ cards: { below: 600, lines: [] } })
+    const scroller = ref<HTMLElement | null>(null)
+    const { cardMode: mode } = host(() =>
+      useCardLayout(p, scroller, useTableColumns(p, { apple: true }), () => [], false),
+    ).value
+    const at = (w: number) => {
+      const el = document.createElement('div')
+      Object.defineProperty(el, 'offsetWidth', { value: w })
+      return el
+    }
+    scroller.value = at(600)
+    await nextTick()
+    expect(mode.value).toBe(false)
+    scroller.value = at(599)
+    await nextTick()
+    expect(mode.value).toBe(true)
+  })
+})
+
+describe('useTablePlace: a new density estimates every block again', () => {
+  it('the virtualizer measures again after a density change', async () => {
+    const measure = vi.fn()
+    const density = ref<'comfortable' | 'compact'>('comfortable')
+    const virtual = { instance: { measure }, kept: { place: null }, headHeight: ref(0) } as unknown as TableVirtual<
+      Txn,
+      Posting
+    >
+    host(() =>
+      useTablePlace(
+        computed(() => []),
+        () => false,
+        ref(null),
+        ref(null),
+        'p-',
+        computed(() => density.value),
+        virtual,
+      ),
+    )
+    density.value = 'compact'
+    await nextTick()
+    await nextTick()
+    expect(measure).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('DataTable.vue calls its composables in the order their watchers must run (S1049, Brief item 1)', () => {
+  // Vue runs the `pre` watchers one change triggers in the order they were made, so the order of these calls is the
+  // order of the original's watchers; no behaviour in the suites tells two neighbours apart (verifier round 1: M1,
+  // M14), so the order itself is pinned here.
+  it('in the original’s order', () => {
+    const text = readFileSync(join(process.cwd(), 'src/components/app/table/DataTable.vue'), 'utf8')
+    const script = text.slice(0, text.indexOf('</script>'))
+    const calls = [...script.matchAll(/= use(\w+)\(/g)].map((m) => m[1])
+    expect(calls).toEqual([
+      'TablePort',
+      'TableColumns',
+      'ColumnMenu',
+      'ColumnResize',
+      'TableBlocks',
+      'TableCursor',
+      'CardLayout',
+      'SortHeaders',
+      'TableSelection',
+      'TableVirtual',
+      'TablePaging',
+      'TablePlace',
+      'TableFocus',
+      'RowMenu',
+      'KeyState',
+      'CellEdit',
+      'TableKeys',
+      'TablePointer',
+      'NewRows',
+    ])
   })
 })
