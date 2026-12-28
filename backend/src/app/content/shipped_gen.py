@@ -2,195 +2,199 @@
 # Do not edit: add a pack file and generate it again.
 """The shipped content pack and its manifest (`app.recipes.core.shipped`; B-core B.10)."""
 
-from typing import Final
-
 from app.recipes.core.shipped import ManifestData, PackData
 
-MANIFEST: Final[ManifestData] = {
-    "dashboard": {
-        "account-balances": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "006eae6637021e52a33ca2105531b1aba716a5c0b1acafe2d154b647f67534d9"},),
-                    "sha256": "58ce1ca56b509e36fc7ab9ac0dd447b625d7af7ffba8fd341796652f44965f0b",
-                    "version": 1,
-                },
-            ),
-        ),
-        "budget-envelopes": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "fdbc6e31ee726d658be50f31150fbb9a23c053e199122e199fd848ad64b20825"},),
-                    "sha256": "e6b7f945d89c987b83fb776fe1293d54c6f80525b0a7bae3bfdc4988453f3e6a",
-                    "version": 1,
-                },
-            ),
-        ),
-        "budget-history": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "6ad95303d9b54f3b20f7f95ed2079bdb15ca4266e4dd030dca964b896cb95f07"},),
-                    "sha256": "54be16943eebb746ffb776a10cde6250386db2c783a25c7783975f1a3e6cc425",
-                    "version": 1,
-                },
-            ),
-        ),
-        "budget-overview": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "fa644a434ef4a10fb48b9251d96148d811fdcc3ac8a198610ded11339c85d9f8"},),
-                    "sha256": "eed24ef3332bad0e91f9c402ec73b899c07ddc26ad6578a38cd1fcc81306d4a6",
-                    "version": 1,
-                },
-            ),
-        ),
-        "budget-zero-based": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "73dfe96c164f3558581a555f13086ec5035c1e5587ec65f5d59b3700ce1b5b97"},),
-                    "sha256": "cc368a1d6e8a0cf639e0d5f833ea52edfcf9900814f189926300a22260737c97",
-                    "version": 1,
-                },
-            ),
-        ),
-        "cash-deposits": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "99e93c2b4138b20c73b9217da18b848b84ae8365f3e979d133efbd57a70a79fc"},),
-                    "sha256": "291a08b156cf49e951891c02e8272ed1054839a0c62e2626dcf86978c5be9836",
-                    "version": 1,
-                },
-            ),
-        ),
-        "financial-overview": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "338b44b6e5afcbe26da324019f88dbffed9b357b35be4310c831700cdb56e356"},),
-                    "sha256": "129ce8259f316257f5c88cb8b9887469f600d2fd715fd6b7c545ed3a57bc508e",
-                    "version": 1,
-                },
-                {
-                    "files": ({"sha256": "31c360e9326de61412b4bac9706f51faf14d73de5be42755d2fdf4eca427d699"},),
-                    "sha256": "93465bb607b8225a08cf7272f45170c578194a3f16a2ce373198f45845a7eaf8",
-                    "version": 2,
-                },
-                {
-                    "files": ({"sha256": "765507f79b6e7309e77d39bf20c7cb2670d64fa9ba5adf7972498d20fbe3cbf5"},),
-                    "sha256": "49b14e8805f0e88052c0c122cd2d0fac45351c37c61211de8c6ca66a30136eba",
-                    "version": 3,
-                },
-            ),
-        ),
-        "investment-holdings": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "7eb7a5c61a47bb30d7ccd8c0721d6f7275c63fcd4aa97899a4d6a03e3f94e3c1"},),
-                    "sha256": "88b169ceb43aacf0f3f47a6056dfc7bf8d19d9329481782c860523a131e8c012",
-                    "version": 1,
-                },
-            ),
-        ),
-        "month-summary": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "5c5beb71d1659e0f9a1ddab83e169c8947ebe92ee8955935c479f2c63e6192ea"},),
-                    "sha256": "36f239139c7a4c08a9402cdaea7eba8e978c49e14b21145c7da9d2c0e9a977e1",
-                    "version": 1,
-                },
-                {
-                    "files": ({"sha256": "a7e54a1a075f9427530c52dfa5b7f96b5788da32004351a93c7c1b84697eaf6a"},),
-                    "sha256": "0aee1671e13079d1bbc92daff6d74a12b89824b477b4c3a9a2669cec000711a2",
-                    "version": 2,
-                },
-            ),
-        ),
-        "returns-income": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "8ff22c79481e358faed07cefbb2104bec6f0865aeef2c4c820db1f7e1c2f99cc"},),
-                    "sha256": "dd2153a39eb1fa4b96e6bead70ae39364a874b26d1f2f2376f7fb8a8e35dddbe",
-                    "version": 1,
-                },
-            ),
-        ),
-        "widget-gallery": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "adda6e7f93f0ec5bacc9ad63a905d526890290f0969943b2607290b98d1d35c5"},),
-                    "sha256": "9b84430367c853064fe587755e764416c78023638e79e85727df0a64df269bc5",
-                    "version": 1,
-                },
-                {
-                    "files": ({"sha256": "baab1c794a9f89a933d97ab09e3d2cb964d653c309341d47a8a844047f0a6b9f"},),
-                    "sha256": "ec599ed0b2b61e149f9758f11ddf4ba1e3e28e88676f669c80b0c535f7e0c155",
-                    "version": 2,
-                },
-                {
-                    "files": ({"sha256": "754ee2217f83cd2c135f08e721809ee14e2f65ed60584f8d1c29440ba125b0ac"},),
-                    "sha256": "31564fd4049050a02fb19a1302dbe812347d60bd7abf66df2597cf572badbba6",
-                    "version": 3,
-                },
-            ),
-        ),
-        "year-summary": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "73efd9f6b731aabe296ae31cedb6ebea3ad034126368c52a2900465cf7c66186"},),
-                    "sha256": "4b45511a0842c5bddec86f310b0acb573dfe9e9a3af1a8ac83d7d59601320510",
-                    "version": 1,
-                },
-                {
-                    "files": ({"sha256": "1c7194176c70653f685bbb9583343026c2c069dab162f09351291f8a94f55cfe"},),
-                    "sha256": "47ca11457774f7a30d286e3dfb8298cbb958472f7564f66810fe85b8495b19a2",
-                    "version": 2,
-                },
-            ),
-        ),
-    },
-    "theme": {
-        "dusty-spectrum": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "563901c81da9b82a6bb13f7f4ace707f32aa95042a309fb4c2031ecc00bed019"},),
-                    "sha256": "72cfa654c7b826a36a92ad94fced9e821180cb520c6a320036944dced51573c5",
-                    "version": 1,
-                },
-            ),
-        ),
-        "quiet-slate": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "ff92653d12ecb26db8f3e059d7bd8a26e78427ec1ee95ee773324722f8f1537e"},),
-                    "sha256": "82b0eb07c4a58dfd49effbe26bc40ac095083ba4feaff6285cd9cce7c38981e1",
-                    "version": 1,
-                },
-            ),
-        ),
-        "vivid-jewel": (
-            None,
-            (
-                {
-                    "files": ({"sha256": "716bbd53fd11110fbcf65155075d292dd8ab9942373ac4f663e91b33ee42487c"},),
-                    "sha256": "8c5d8cce076a500033b82b48e80aa90d0c2aab4141d1d4e689651c27fcd20a8c",
-                    "version": 1,
-                },
-            ),
-        ),
-    },
-}
 
-PACK: Final[PackData] = {"dashboard": {}, "theme": {}}
+def manifest() -> ManifestData:
+    """The manifest, made afresh for each call (no module-level state, INV-11)."""
+    return {
+        "dashboard": {
+            "account-balances": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "006eae6637021e52a33ca2105531b1aba716a5c0b1acafe2d154b647f67534d9"},),
+                        "sha256": "58ce1ca56b509e36fc7ab9ac0dd447b625d7af7ffba8fd341796652f44965f0b",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "budget-envelopes": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "fdbc6e31ee726d658be50f31150fbb9a23c053e199122e199fd848ad64b20825"},),
+                        "sha256": "e6b7f945d89c987b83fb776fe1293d54c6f80525b0a7bae3bfdc4988453f3e6a",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "budget-history": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "6ad95303d9b54f3b20f7f95ed2079bdb15ca4266e4dd030dca964b896cb95f07"},),
+                        "sha256": "54be16943eebb746ffb776a10cde6250386db2c783a25c7783975f1a3e6cc425",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "budget-overview": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "fa644a434ef4a10fb48b9251d96148d811fdcc3ac8a198610ded11339c85d9f8"},),
+                        "sha256": "eed24ef3332bad0e91f9c402ec73b899c07ddc26ad6578a38cd1fcc81306d4a6",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "budget-zero-based": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "73dfe96c164f3558581a555f13086ec5035c1e5587ec65f5d59b3700ce1b5b97"},),
+                        "sha256": "cc368a1d6e8a0cf639e0d5f833ea52edfcf9900814f189926300a22260737c97",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "cash-deposits": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "99e93c2b4138b20c73b9217da18b848b84ae8365f3e979d133efbd57a70a79fc"},),
+                        "sha256": "291a08b156cf49e951891c02e8272ed1054839a0c62e2626dcf86978c5be9836",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "financial-overview": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "338b44b6e5afcbe26da324019f88dbffed9b357b35be4310c831700cdb56e356"},),
+                        "sha256": "129ce8259f316257f5c88cb8b9887469f600d2fd715fd6b7c545ed3a57bc508e",
+                        "version": 1,
+                    },
+                    {
+                        "files": ({"sha256": "31c360e9326de61412b4bac9706f51faf14d73de5be42755d2fdf4eca427d699"},),
+                        "sha256": "93465bb607b8225a08cf7272f45170c578194a3f16a2ce373198f45845a7eaf8",
+                        "version": 2,
+                    },
+                    {
+                        "files": ({"sha256": "765507f79b6e7309e77d39bf20c7cb2670d64fa9ba5adf7972498d20fbe3cbf5"},),
+                        "sha256": "49b14e8805f0e88052c0c122cd2d0fac45351c37c61211de8c6ca66a30136eba",
+                        "version": 3,
+                    },
+                ),
+            ),
+            "investment-holdings": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "7eb7a5c61a47bb30d7ccd8c0721d6f7275c63fcd4aa97899a4d6a03e3f94e3c1"},),
+                        "sha256": "88b169ceb43aacf0f3f47a6056dfc7bf8d19d9329481782c860523a131e8c012",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "month-summary": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "5c5beb71d1659e0f9a1ddab83e169c8947ebe92ee8955935c479f2c63e6192ea"},),
+                        "sha256": "36f239139c7a4c08a9402cdaea7eba8e978c49e14b21145c7da9d2c0e9a977e1",
+                        "version": 1,
+                    },
+                    {
+                        "files": ({"sha256": "a7e54a1a075f9427530c52dfa5b7f96b5788da32004351a93c7c1b84697eaf6a"},),
+                        "sha256": "0aee1671e13079d1bbc92daff6d74a12b89824b477b4c3a9a2669cec000711a2",
+                        "version": 2,
+                    },
+                ),
+            ),
+            "returns-income": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "8ff22c79481e358faed07cefbb2104bec6f0865aeef2c4c820db1f7e1c2f99cc"},),
+                        "sha256": "dd2153a39eb1fa4b96e6bead70ae39364a874b26d1f2f2376f7fb8a8e35dddbe",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "widget-gallery": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "adda6e7f93f0ec5bacc9ad63a905d526890290f0969943b2607290b98d1d35c5"},),
+                        "sha256": "9b84430367c853064fe587755e764416c78023638e79e85727df0a64df269bc5",
+                        "version": 1,
+                    },
+                    {
+                        "files": ({"sha256": "baab1c794a9f89a933d97ab09e3d2cb964d653c309341d47a8a844047f0a6b9f"},),
+                        "sha256": "ec599ed0b2b61e149f9758f11ddf4ba1e3e28e88676f669c80b0c535f7e0c155",
+                        "version": 2,
+                    },
+                    {
+                        "files": ({"sha256": "754ee2217f83cd2c135f08e721809ee14e2f65ed60584f8d1c29440ba125b0ac"},),
+                        "sha256": "31564fd4049050a02fb19a1302dbe812347d60bd7abf66df2597cf572badbba6",
+                        "version": 3,
+                    },
+                ),
+            ),
+            "year-summary": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "73efd9f6b731aabe296ae31cedb6ebea3ad034126368c52a2900465cf7c66186"},),
+                        "sha256": "4b45511a0842c5bddec86f310b0acb573dfe9e9a3af1a8ac83d7d59601320510",
+                        "version": 1,
+                    },
+                    {
+                        "files": ({"sha256": "1c7194176c70653f685bbb9583343026c2c069dab162f09351291f8a94f55cfe"},),
+                        "sha256": "47ca11457774f7a30d286e3dfb8298cbb958472f7564f66810fe85b8495b19a2",
+                        "version": 2,
+                    },
+                ),
+            ),
+        },
+        "theme": {
+            "dusty-spectrum": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "563901c81da9b82a6bb13f7f4ace707f32aa95042a309fb4c2031ecc00bed019"},),
+                        "sha256": "72cfa654c7b826a36a92ad94fced9e821180cb520c6a320036944dced51573c5",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "quiet-slate": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "ff92653d12ecb26db8f3e059d7bd8a26e78427ec1ee95ee773324722f8f1537e"},),
+                        "sha256": "82b0eb07c4a58dfd49effbe26bc40ac095083ba4feaff6285cd9cce7c38981e1",
+                        "version": 1,
+                    },
+                ),
+            ),
+            "vivid-jewel": (
+                None,
+                (
+                    {
+                        "files": ({"sha256": "716bbd53fd11110fbcf65155075d292dd8ab9942373ac4f663e91b33ee42487c"},),
+                        "sha256": "8c5d8cce076a500033b82b48e80aa90d0c2aab4141d1d4e689651c27fcd20a8c",
+                        "version": 1,
+                    },
+                ),
+            ),
+        },
+    }
+
+
+def pack() -> PackData:
+    """The pack's current files, made afresh for each call."""
+    return {"dashboard": {}, "theme": {}}

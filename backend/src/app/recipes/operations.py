@@ -38,7 +38,7 @@ from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
 
-from app.content.shipped_gen import MANIFEST, PACK
+from app.content.shipped_gen import manifest, pack
 from app.ops.context import OpContext
 from app.ops.fields import Untrusted
 from app.ops.op import Op
@@ -146,8 +146,7 @@ def _store(ctx: OpContext) -> Store:
         files = () if folder is None else DashboardsFolder(folder, MAX_RECIPE_BYTES).files()
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_DASHBOARDS) from None
-    pack = from_data(MANIFEST, PACK)
-    return Store(pack, files, ctx.ws.recipe_cache, ctx.app.sql_children)
+    return Store(from_data(manifest(), pack()), files, ctx.ws.recipe_cache, ctx.app.sql_children)
 
 
 def _own(value: object) -> dict[str, Target]:

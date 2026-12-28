@@ -157,6 +157,9 @@ describe('[S0046] the generated API types', () => {
       | 'FORMAT_NEWER'
       | 'CATALOG_SECTION_UNKNOWN' // S2502: dashboards.catalog's unknown section or entry
       | 'CATALOG_ENTRY_UNKNOWN'
+      | 'DASHBOARD_UNKNOWN' // S2505: the dashboards store's reads
+      | 'NOT_SHIPPED'
+      | 'TOO_MANY_DASHBOARDS'
       | 'INTERNAL'
     >()
   })

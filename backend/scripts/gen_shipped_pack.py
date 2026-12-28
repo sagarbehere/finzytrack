@@ -85,10 +85,13 @@ def render() -> str:
     body = (
         f"{HEADER}\n"
         '"""The shipped content pack and its manifest (`app.recipes.core.shipped`; B-core B.10)."""\n\n'
-        "from typing import Final\n\n"
-        "from app.recipes.core.shipped import ManifestData, PackData\n\n"
-        f"MANIFEST: Final[ManifestData] = {pprint.pformat(manifest, width=110, sort_dicts=True)}\n\n"
-        f"PACK: Final[PackData] = {pprint.pformat(files, width=110, sort_dicts=True)}\n"
+        "from app.recipes.core.shipped import ManifestData, PackData\n\n\n"
+        "def manifest() -> ManifestData:\n"
+        '    """The manifest, made afresh for each call (no module-level state, INV-11)."""\n'
+        f"    return {pprint.pformat(manifest, width=110, sort_dicts=True)}\n\n\n"
+        "def pack() -> PackData:\n"
+        '    """The pack\'s current files, made afresh for each call."""\n'
+        f"    return {pprint.pformat(files, width=110, sort_dicts=True)}\n"
     )
     out = subprocess.run(  # noqa: S603 (the backend's own ruff, on text we made)
         [str(RUFF), "format", "--config", str(ROOT / "backend/ruff.toml"), "--stdin-filename", str(TARGET), "-"],

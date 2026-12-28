@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from app.content.shipped_gen import MANIFEST, PACK
+from app.content.shipped_gen import manifest, pack
 from app.recipes.core.canonical import canonical
 from app.recipes.core.shipped import ManifestError, build, from_data, sha256_hex
 
@@ -48,7 +48,7 @@ def release_files() -> list[tuple[str, str, str, bytes]]:
     return out
 
 
-PACKED = from_data(MANIFEST, PACK)
+PACKED = from_data(manifest(), pack())
 
 
 def test_every_seed_file_of_every_release_is_in_the_manifest() -> None:
@@ -107,7 +107,7 @@ def test_an_edited_copy_of_a_0_3_seed_without_origin_gets_its_version_from_the_m
 
 def test_no_id_is_shipped_now_until_its_pack_file_lands() -> None:
     # B-boards' seed slices add the v0.4 files (format 3); until then each id is in the history only
-    assert PACK == {"dashboard": {}, "theme": {}}
+    assert pack() == {"dashboard": {}, "theme": {}}
     assert all(e.current is None for kind in ("dashboard", "theme") for e in PACKED.manifest[kind].values())  # type: ignore[index]
 
 

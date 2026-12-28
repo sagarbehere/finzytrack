@@ -22,13 +22,13 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 from app.recipes.usecases.store import DASHBOARDS, MAX_FILES, FolderFile, TooManyFiles
 
 __all__ = ["DashboardsFolder"]
 
-_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
 _CHUNK = 1 << 16
 
 
@@ -56,7 +56,10 @@ class DashboardsFolder:
 
     def _read(self, name: str) -> FolderFile:
         try:
-            fd = os.open(self.folder / name, _FLAGS)
+            fd = os.open(
+                self.folder / name,
+                os.O_RDONLY | os.O_BINARY if sys.platform == "win32" else os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )
         except OSError:
             # a link put in its place (ELOOP under O_NOFOLLOW) or a file the system will not open
             return FolderFile(name, None, "not_a_file" if (self.folder / name).is_symlink() else "unreadable")
