@@ -25,9 +25,9 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   ...(gatedWorkers > 0 ? { workers: gatedWorkers } : {}),
-  // S1029: on CI (GitHub sets `CI`) a failed test keeps its trace, screenshot and video in `test-results/`, which the
-  // frontend job uploads, so a failure seen only on the Linux runner can be read without guessing; local runs record
-  // nothing extra
+  // S1029: on CI (GitHub sets `CI`) a failed test keeps its trace, screenshot and video in `test-results/`, which each
+  // shard of the frontend-e2e job uploads (S1050), so a failure seen only on the Linux runner can be read without
+  // guessing; local runs record nothing extra
   use: {
     baseURL: PREVIEW,
     ...(process.env['CI']

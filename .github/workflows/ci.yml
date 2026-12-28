@@ -352,10 +352,11 @@ jobs:
         run: pnpm -s knip
   frontend-e2e:
     # The Playwright flows through the acceptance harness (S0030), in shards on separate runners (S1050). On one
-    # runner, with 2 workers, they took 35 to 46 minutes of the frontend job's 38 to 60 (2026-12-28; one run was cut at
+    # runner, with 2 workers, they took 35 to 52 minutes of the frontend job's 38 to 60 (2026-12-28; one run was cut at
     # the hang backstop). Playwright splits the tests of every project (Chromium and WebKit west of UTC, Chromium in
-    # Kolkata, the gallery's) among the shards by their count, so shards 1 to N of one N run each test once
-    # (`scripts/tests/test_ci_workflows.py` holds the matrix and the command to the same N). Each shard builds the
+    # Kolkata, the gallery's) among the shards by their count, so shards 1 to N of N run each test once. N is the
+    # length of the shard list (the job total: the matrix has no other key, include or exclude), and no step is
+    # skipped or allowed to fail for a shard (`scripts/tests/test_ci_workflows.py` holds this). Each shard builds the
     # bundle, starts its own servers and keeps its own failure report. Add a shard when a shard nears 25 minutes.
     name: frontend-e2e (${{ matrix.shard }})
     strategy:
@@ -405,7 +406,7 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium webkit
       - name: acceptance flows through the harness, this shard's share of every project
-        run: pnpm -s e2e --shard=${{ matrix.shard }}/4
+        run: pnpm -s e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # S1029: the traces, screenshots and videos of failed flows (invented gallery and demo data only), kept a week
       - name: Keep the failed flows' traces for a week
         if: failure()
