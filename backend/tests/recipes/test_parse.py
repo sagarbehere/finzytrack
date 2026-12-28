@@ -11,12 +11,12 @@ warnings, then notes, and within a level by their place in the file".
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
 import tracemalloc
 from collections.abc import Callable, Iterator
-from pathlib import Path
 from typing import Any, override
 
 import pytest
@@ -37,7 +37,7 @@ from app.recipes.usecases.check import (
     check_text,
     check_value,
 )
-from tests.recipes.support import changed, month, text_of
+from tests.recipes.support import BACKEND, changed, month, run_child, text_of
 
 pytestmark = pytest.mark.cap("CAP-DASH-VALIDATION")
 
@@ -192,7 +192,7 @@ def test_V1_F5_a_lone_surrogate_in_the_text_is_an_issue_at_its_place() -> None:
 CHILD = """
 import sys, time
 from app.recipes.usecases.check import check_text
-text = sys.stdin.read()
+text = sys.stdin.buffer.read().decode("utf-8")  # as `run_child` sends it
 start = time.perf_counter()
 check_text(text)
 print(time.perf_counter() - start)
@@ -204,18 +204,44 @@ def _seconds(text: str, limit: float) -> tuple[float, float]:
     counted), and the child's whole time; a child stopped at `limit` seconds counts as forever."""
     start = time.perf_counter()
     try:
-        done = subprocess.run(  # noqa: S603 - this interpreter and a fixed script
-            [sys.executable, "-c", CHILD],
-            input=text,
-            capture_output=True,
-            text=True,
-            timeout=limit,
-            check=True,
-            cwd=Path(__file__).resolve().parents[2],
-        )
+        out = run_child(CHILD, text, timeout=limit)
     except subprocess.TimeoutExpired:
         return float("inf"), float("inf")
-    return float(done.stdout.strip()), time.perf_counter() - start
+    return float(out.strip()), time.perf_counter() - start
+
+
+LOCALE_PARENT = """
+import json, locale, sys
+from tests.recipes import test_parse
+from tests.recipes.support import month, text_of
+text = text_of(month())
+spent, peak, total = test_parse._measured(text, "time")
+alone, _ = test_parse._seconds(text, 600)
+print(json.dumps([locale.getencoding(), "\\u2191" in text, total, alone]))
+"""
+
+
+def test_S2506_a_timing_child_gets_every_character_under_a_code_page_locale() -> None:
+    """The timing children get the recipe's text whatever the locale's encoding (S2506): on Windows (cp1252) the text
+    layer could not encode Month Summary's icon, U+2191, its writer thread died, and the child waited on its stdin
+    until its limit, so five shapes read as "forever". The parent here runs under an ASCII locale (POSIX; Windows'
+    own code page there), so a harness that sends text through the locale fails on every system."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LC_", "PYTHONIOENCODING"))}
+    env |= {"LANG": "C", "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    done = subprocess.run(  # noqa: S603 - this interpreter and a fixed script
+        [sys.executable, "-c", LOCALE_PARENT],
+        capture_output=True,
+        timeout=1200,  # a hang's guard only: the outcome is what the child read
+        check=False,
+        cwd=BACKEND,
+        env=env,
+    )
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-4000:]
+    encoding, holds_the_arrow, total, alone = json.loads(done.stdout)
+    assert encoding.lower().replace("-", "") != "utf8"  # the parent's text layer could not carry the arrow
+    assert holds_the_arrow
+    assert total == check_text(text_of(month())).total
+    assert alone != float("inf")
 
 
 def _braces(n: int) -> str:
@@ -321,14 +347,18 @@ def test_V1_F1_a_hostile_text_at_the_cap_takes_about_as_long_as_a_plain_one(host
     assert len(text.encode()) <= MAX_RECIPE_BYTES
     # the child is stopped well past the bound: its start under load (the plain child's whole time, three times over)
     # never decides the outcome; the check's own time does (S2500 fix round 2: no flake under load)
-    spent, _ = _seconds(text, 3 * wall + 21 * base)
-    assert spent <= 20 * base
+    limit = 3 * wall + 21 * base
+    spent, _ = _seconds(text, limit)
+    # the report says which it was: a child stopped at its limit (a hang, or a harness that never sent the text, as in
+    # S2506), or a check that ran but slowly
+    said = f"stopped at its limit of {limit:.2f} s" if spent == float("inf") else f"took {spent:.3f} s"
+    assert spent <= 20 * base, f"the hostile child {said}; the plain one took {base:.3f} s (whole child {wall:.3f} s)"
 
 
 MEASURED = """
 import json, sys, time, tracemalloc
 from app.recipes.usecases.check import check_text
-text = sys.stdin.read()
+text = sys.stdin.buffer.read().decode("utf-8")  # as `run_child` sends it
 if sys.argv[1] == "memory":
     tracemalloc.start()
 start = time.perf_counter()
@@ -341,16 +371,7 @@ print(json.dumps([spent, tracemalloc.get_traced_memory()[1], checked.total]))
 def _measured(text: str, what: str) -> tuple[float, int, int]:
     """`check_text(text)` in a child: its seconds (`what` "time") or its peak of traced memory in bytes ("memory",
     tracemalloc on, so its time is not compared), and the issues' total."""
-    done = subprocess.run(  # noqa: S603 - this interpreter and a fixed script
-        [sys.executable, "-c", MEASURED, what],
-        input=text,
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=True,
-        cwd=Path(__file__).resolve().parents[2],
-    )
-    spent, peak, total = json.loads(done.stdout)
+    spent, peak, total = json.loads(run_child(MEASURED, text, what, timeout=600))
     return float(spent), int(peak), int(total)
 
 

@@ -33,15 +33,14 @@ the plain recipe's process too, and its time is the call's.
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from collections.abc import Callable
 from functools import cache
-from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.recipes.support import run_child
 from tests.windows_pending import NO_RUSAGE_RECIPE
 
 pytestmark = pytest.mark.cap("CAP-DASH-VALIDATION")
@@ -50,7 +49,6 @@ MAX_RECIPE_BYTES = 512 * 1024
 MAX_ISSUE_BYTES = 256 * 1024
 """B.3's numbers, written out (never read from the code; S2500 V3-F6)."""
 CAP = MAX_RECIPE_BYTES - 4000
-BACKEND = Path(__file__).resolve().parents[2]
 
 CHILD = """
 import json, resource, sys, threading, time, tracemalloc
@@ -59,7 +57,7 @@ from app.ops.encoding import plain
 from app.recipes.operations import ValidateOutput, _issue
 from app.recipes.usecases.check import check_text, check_value
 calls = int(sys.argv[1])
-text = sys.stdin.read()
+text = sys.stdin.buffer.read().decode("utf-8")  # as `run_child` sends it
 try:
     value = json.loads(text)
 except (ValueError, RecursionError):
@@ -687,16 +685,7 @@ SHAPES: dict[str, Callable[[], str]] = {
 def _run(text: str, limit: float, calls: int = 1) -> dict[str, float]:
     if sys.platform == "win32":
         pytest.skip(NO_RUSAGE_RECIPE)
-    done = subprocess.run(  # noqa: S603 - this interpreter and a fixed script
-        [sys.executable, "-c", CHILD, str(calls)],
-        input=text,
-        capture_output=True,
-        text=True,
-        timeout=limit,
-        check=True,
-        cwd=BACKEND,
-    )
-    answer: dict[str, float] = json.loads(done.stdout)
+    answer: dict[str, float] = json.loads(run_child(CHILD, text, str(calls), timeout=limit))
     return answer
 
 

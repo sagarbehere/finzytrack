@@ -5,7 +5,12 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any, cast
+
+import pytest
 
 from app.recipes.usecases.check import Checked, check_text, check_value
 
@@ -83,6 +88,31 @@ def month() -> dict[str, Any]:
 
 def text_of(doc: object) -> str:
     return json.dumps(doc, indent=2, ensure_ascii=False)
+
+
+BACKEND = Path(__file__).resolve().parents[2]
+
+
+def run_child(script: str, text: str, *args: str, timeout: float) -> str:
+    """Runs `script` (`python -c`) in a child of this interpreter, in the backend's folder, with `text` on its stdin,
+    and gives its stdout. The text goes as UTF-8 bytes and the child reads `sys.stdin.buffer.read().decode("utf-8")`:
+    Python's text layer on a pipe encodes with the locale's code page, cp1252 on Windows, which cannot hold every
+    character a recipe holds (S2506: Month Summary's icon, U+2191, killed the writer thread, so the child waited on
+    its stdin until its limit). A child stopped at `timeout` raises `subprocess.TimeoutExpired`; a child that fails
+    fails the test with its stderr, so the reason is in the report."""
+    try:
+        done = subprocess.run(  # noqa: S603 - this interpreter and a fixed script
+            [sys.executable, "-c", script, *args],
+            input=text.encode("utf-8"),
+            capture_output=True,
+            timeout=timeout,
+            check=True,
+            cwd=BACKEND,
+        )
+    except subprocess.CalledProcessError as failed:
+        stderr = bytes(failed.stderr or b"").decode("utf-8", "replace")
+        pytest.fail(f"the child ended with {failed.returncode}:\n{stderr[-4000:]}")
+    return done.stdout.decode("utf-8")
 
 
 def found(doc: object) -> list[tuple[str, str]]:
