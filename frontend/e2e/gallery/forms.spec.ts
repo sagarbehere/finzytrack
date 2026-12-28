@@ -200,6 +200,49 @@ test.describe('[CAP-UI-PICKERS] [INV-33] [INV-06] DateField and MoneyInput in th
   })
 })
 
+// S1051 fix round 1 (verifier V1, V4).
+test.describe('[CAP-UI-PICKERS] [INV-06] fix round 1: an undone edit and the open calendar', () => {
+  test('must not pass (V1): after an edit undone before leaving, the box shows what the form saves', async ({
+    page,
+  }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    const date = panel.getByRole('textbox', { name: 'Date', exact: true })
+    await date.fill('2026-11-30')
+    const price = panel.getByRole('textbox', { name: 'Price', exact: true })
+    await price.fill('5')
+    await page.keyboard.press('Tab')
+    await price.focus()
+    await page.keyboard.press('End')
+    await page.keyboard.type('6')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Tab')
+    await panel.getByRole('button', { name: 'Add price' }).click()
+    await expect(section.getByText('Added (not really): ACME 5 USD on 2026-11-30.')).toBeVisible()
+    // the form is filled again: the box shows its price, and a second save saves what the box shows
+    await expect(price).toHaveValue('1,234.50')
+    await date.fill('2026-11-29')
+    await date.press('Enter')
+    await expect(section.getByText('Added (not really): ACME 1234.50 USD on 2026-11-29.')).toBeVisible()
+    await expect(price).toHaveValue('1,234.50')
+  })
+
+  test('the Date error waits while the field’s own calendar is open (V4)', async ({ page }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    const date = panel.getByRole('textbox', { name: 'Date', exact: true })
+    await date.fill('2026-12-09')
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(panel.getByText('A price cannot be dated after today.')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(date).toBeFocused()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(panel.getByText('A price cannot be dated after today.')).toBeVisible()
+  })
+})
+
 test.describe('[L9-07] [INV-33] tabs by keyboard (F11a)', () => {
   test('the arrow keys, Home and End open tabs at once; Tab leaves the list for the panel', async ({ page }) => {
     const section = await openGallery(page)

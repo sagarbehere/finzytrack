@@ -28,6 +28,8 @@ const props = defineProps<{
 const emit = defineEmits<{ leave: [] }>()
 
 const labelId = computed(() => `${props.id}-label`)
+/** The id of the control's own popup, if it has one (DateField's calendar): focus there stays in the field. */
+const popupId = computed(() => `${props.id}-popup`)
 const helpId = computed(() => `${props.id}-help`)
 const errorId = computed(() => `${props.id}-error`)
 const hasError = computed(() => typeof props.error === 'string' && props.error !== '')
@@ -55,6 +57,9 @@ const attrs = computed((): Record<string, unknown> => {
 function onFocusout(event: FocusEvent): void {
   const next = event.relatedTarget
   if (next instanceof Node && (event.currentTarget as HTMLElement).contains(next)) return
+  // focus went to the control's own popup (id `<control id>-popup`), drawn elsewhere in the page (DateField's
+  // calendar; S1051 V4): the field is not left yet
+  if (next instanceof Element && next.closest(`[id="${popupId.value}"]`) !== null) return
   emit('leave')
 }
 </script>

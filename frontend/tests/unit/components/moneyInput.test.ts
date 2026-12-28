@@ -263,3 +263,55 @@ describe('[INV-18] [CAP-UI-PICKERS] in a FormField', () => {
     expect(alone.defaultPrevented).toBe(true)
   })
 })
+
+// S1051 fix round 1 (verifier V1, V2).
+describe('[INV-06] [CAP-UI-PICKERS] leaving the box and refused entries (fix round 1)', () => {
+  it('must not pass (V1): an edit undone before leaving ends with the box; later values from the page show', async () => {
+    const m = mountField(money('1234.50'))
+    await type(m.w, '1,234.506')
+    await type(m.w, '1,234.50')
+    // the browser sends no change: the text is what it was when the box was focused
+    await box(m.w).trigger('blur')
+    m.value.value = money('5')
+    await settle()
+    expect(shown(m.w)).toBe('5')
+    m.revision.value = (m.revision.value ?? 0) + 1
+    m.value.value = money('1234.50')
+    await settle()
+    expect(shown(m.w)).toBe('1,234.50')
+    expect(m.commits).toEqual([])
+    expect(m.invalids).toEqual([])
+  })
+
+  it('a blur after the change reports nothing more', async () => {
+    const m = mountField(null)
+    await type(m.w, '7')
+    await box(m.w).trigger('change')
+    await box(m.w).trigger('blur')
+    expect(m.commits).toEqual(['7'])
+  })
+
+  it('must not pass (V2): a refused entry stays through a new currency or value, until revision or an edit', async () => {
+    const m = mountField(money('10'))
+    await type(m.w, '1,5')
+    await box(m.w).trigger('change')
+    await box(m.w).trigger('blur')
+    m.currency.value = 'INR'
+    await settle()
+    expect(shown(m.w)).toBe('1,5')
+    m.value.value = money('20')
+    await settle()
+    expect(shown(m.w)).toBe('1,5')
+    m.revision.value = (m.revision.value ?? 0) + 1
+    await settle()
+    expect(shown(m.w)).toBe('20')
+    // an edit ends the refusal too: the next value from the page shows once the box is left
+    await type(m.w, '1,5')
+    await box(m.w).trigger('change')
+    await type(m.w, '3')
+    await box(m.w).trigger('change')
+    m.value.value = money('3000')
+    await settle()
+    expect(shown(m.w)).toBe('3,000')
+  })
+})

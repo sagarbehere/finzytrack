@@ -98,9 +98,22 @@ const input = useTemplateRef<HTMLInputElement>('input')
 const text = ref(props.value ?? '')
 /** The user changed the text since it last showed the value (a new value from the page waits until they leave). */
 const editing = ref(false)
-watch([() => props.value, () => props.revision], ([v]) => {
-  if (!editing.value) text.value = v ?? ''
-})
+/** The box holds an entry that is not a date: it stays, marked, until the user edits it or the page bumps `revision`
+ * (S1051 V2, as MoneyInput), so a new value from the page never wipes it silently. */
+const refused = ref(false)
+watch(
+  () => props.value,
+  (v) => {
+    if (!editing.value && !refused.value) text.value = v ?? ''
+  },
+)
+watch(
+  () => props.revision,
+  () => {
+    refused.value = false
+    if (!editing.value) text.value = props.value ?? ''
+  },
+)
 
 /** Reads the box: an empty box is null, an ISO date is that date; anything else is said to the page. Once per entry:
  * Enter and the `change` that a browser may send after it (Chromium does) report it once. */
@@ -114,6 +127,7 @@ function commit(): void {
   }
   const date = parseCivilDate(typed)
   if (date === null) {
+    refused.value = true
     emit('invalid', typed)
     return
   }
@@ -122,7 +136,15 @@ function commit(): void {
 }
 function onInput(): void {
   editing.value = true
+  refused.value = false
   emit('edit', text.value)
+}
+/** Leaving the box ends the edit whatever its text (S1051 V1): a `change` already read it; without one (an edit undone
+ * before leaving, so the text is what it was) nothing is reported and the box shows the page's value again. */
+function onBlur(): void {
+  if (!editing.value) return
+  editing.value = false
+  if (!refused.value) text.value = props.value ?? ''
 }
 function onKey(e: KeyboardEvent): void {
   // eslint-disable-next-line ft/keys-through-registry -- native: a combobox's popup opens on Alt+↓ (WAI-ARIA combobox)
@@ -173,6 +195,7 @@ const placeholder = computed((): DateValue => calendarValue.value ?? parseDate(p
 function pick(date: CivilDate): void {
   open.value = false
   editing.value = false
+  refused.value = false
   text.value = date
   emit('commit', date)
   // the popover gives focus back to its button as it closes; the box is where the user goes on
@@ -214,6 +237,7 @@ function onPick(value: DateValue | DateValue[] | undefined): void {
         :class="!props.inlineLabel && 'flex-1'"
         @input="onInput"
         @change="commit"
+        @blur="onBlur"
         @keydown="onKey"
       />
     </component>
@@ -233,59 +257,68 @@ function onPick(value: DateValue | DateValue[] | undefined): void {
           align="end"
           :side-offset="4"
           class="bg-popover text-popover-foreground z-50 rounded-xl border p-3 shadow-md"
+          :aria-describedby="`${id}-calendar-help`"
           @close-auto-focus="onCloseFocus"
         >
-          <CalendarRoot
-            v-slot="{ grid, weekDays }"
-            :model-value="calendarValue"
-            :placeholder="placeholder"
-            :week-starts-on="1"
-            locale="en"
-            weekday-format="short"
-            initial-focus
-            fixed-weeks
-            :calendar-label="`${props.label} date`"
-            @update:model-value="onPick"
-          >
-            <CalendarHeader class="flex items-center justify-between pb-2">
-              <CalendarPrev as-child>
-                <Button variant="ghost" size="icon-sm" aria-label="Previous month"
-                  ><ChevronLeft aria-hidden="true"
-                /></Button>
-              </CalendarPrev>
-              <CalendarHeading class="text-sm font-medium" />
-              <CalendarNext as-child>
-                <Button variant="ghost" size="icon-sm" aria-label="Next month"
-                  ><ChevronRight aria-hidden="true"
-                /></Button>
-              </CalendarNext>
-            </CalendarHeader>
-            <CalendarGrid v-for="month in grid" :key="month.value.toString()" class="border-collapse">
-              <CalendarGridHead>
-                <CalendarGridRow class="flex">
-                  <CalendarHeadCell
-                    v-for="day in weekDays"
-                    :key="day"
-                    class="text-muted-foreground w-8 text-center text-xs font-normal"
-                    >{{ day }}</CalendarHeadCell
-                  >
-                </CalendarGridRow>
-              </CalendarGridHead>
-              <CalendarGridBody>
-                <CalendarGridRow v-for="(week, i) in month.rows" :key="i" class="mt-1 flex">
-                  <CalendarCell v-for="day in week" :key="day.toString()" :date="day" class="p-0 text-center">
-                    <CalendarCellTrigger
-                      :day="day"
-                      :month="month.value"
-                      class="hover:bg-muted focus-visible:ring-ring/50 data-[outside-view]:text-muted-foreground data-[selected]:bg-primary data-[selected]:text-primary-foreground inline-flex size-8 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-3"
-                    />
-                  </CalendarCell>
-                </CalendarGridRow>
-              </CalendarGridBody>
-            </CalendarGrid>
-          </CalendarRoot>
-          <div class="mt-2 flex justify-end border-t pt-2">
-            <Button variant="ghost" size="sm" @click="pick(props.today)">Today</Button>
+          <!-- the field's own popup (`<id>-popup`): focus here does not leave its FormField (S1051 V4) -->
+          <div :id="`${id}-popup`">
+            <!-- board 3's help line and key hint (S1051 V5) -->
+            <p :id="`${id}-calendar-help`" class="text-muted-foreground mb-2 max-w-[15rem] text-xs">
+              Opens from the calendar icon or Alt+↓; closes when you pick. You can also just type the date.
+            </p>
+            <CalendarRoot
+              v-slot="{ grid, weekDays }"
+              :model-value="calendarValue"
+              :placeholder="placeholder"
+              :week-starts-on="1"
+              locale="en"
+              weekday-format="short"
+              initial-focus
+              fixed-weeks
+              :calendar-label="`${props.label} date`"
+              @update:model-value="onPick"
+            >
+              <CalendarHeader class="flex items-center justify-between pb-2">
+                <CalendarPrev as-child>
+                  <Button variant="ghost" size="icon-sm" aria-label="Previous month"
+                    ><ChevronLeft aria-hidden="true"
+                  /></Button>
+                </CalendarPrev>
+                <CalendarHeading class="text-sm font-medium" />
+                <CalendarNext as-child>
+                  <Button variant="ghost" size="icon-sm" aria-label="Next month"
+                    ><ChevronRight aria-hidden="true"
+                  /></Button>
+                </CalendarNext>
+              </CalendarHeader>
+              <CalendarGrid v-for="month in grid" :key="month.value.toString()" class="border-collapse">
+                <CalendarGridHead>
+                  <CalendarGridRow class="flex">
+                    <CalendarHeadCell
+                      v-for="day in weekDays"
+                      :key="day"
+                      class="text-muted-foreground w-8 text-center text-xs font-normal"
+                      >{{ day }}</CalendarHeadCell
+                    >
+                  </CalendarGridRow>
+                </CalendarGridHead>
+                <CalendarGridBody>
+                  <CalendarGridRow v-for="(week, i) in month.rows" :key="i" class="mt-1 flex">
+                    <CalendarCell v-for="day in week" :key="day.toString()" :date="day" class="p-0 text-center">
+                      <CalendarCellTrigger
+                        :day="day"
+                        :month="month.value"
+                        class="hover:bg-muted focus-visible:ring-ring/50 data-[outside-view]:text-muted-foreground data-[selected]:bg-primary data-[selected]:text-primary-foreground inline-flex size-8 items-center justify-center rounded-md text-sm tabular-nums outline-none focus-visible:ring-3"
+                      />
+                    </CalendarCell>
+                  </CalendarGridRow>
+                </CalendarGridBody>
+              </CalendarGrid>
+            </CalendarRoot>
+            <div class="mt-2 flex items-center justify-between gap-2 border-t pt-2">
+              <Button variant="ghost" size="sm" @click="pick(props.today)">Today</Button>
+              <span class="text-muted-foreground text-xs">arrows · Enter</span>
+            </div>
           </div>
         </PopoverContent>
       </PopoverPortal>

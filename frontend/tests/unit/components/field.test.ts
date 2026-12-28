@@ -49,6 +49,33 @@ const describedText = (el: HTMLElement): string[] =>
     .filter(Boolean)
     .map((id) => document.getElementById(id)?.textContent.trim() ?? `missing #${id}`)
 
+describe('[L9-06] leaving a field (S1051 V4)', () => {
+  it('focus moving into the control’s own popup (`<id>-popup`, drawn elsewhere) does not leave the field', () => {
+    const leaves: string[] = []
+    attach(() =>
+      h('div', [
+        h(
+          Field,
+          { label: 'Date', id: 'f-date', onLeave: () => leaves.push('date') },
+          {
+            default: ({ attrs }: { attrs: Record<string, unknown> }) => h(Input, { ...attrs }),
+          },
+        ),
+        h('div', { id: 'f-date-popup' }, [h('button', { id: 'in-popup', type: 'button' }, 'Today')]),
+        h('button', { id: 'elsewhere', type: 'button' }, 'Other'),
+      ]),
+    )
+    const out = (to: string) =>
+      control('f-date').dispatchEvent(
+        new FocusEvent('focusout', { bubbles: true, relatedTarget: document.getElementById(to) }),
+      )
+    out('in-popup')
+    expect(leaves).toEqual([])
+    out('elsewhere')
+    expect(leaves).toEqual(['date'])
+  })
+})
+
 describe('[L9-06] a field is labelled and described', () => {
   it('links the label to its control', () => {
     attach(() => field({ label: 'Price', id: 'f-price' }))

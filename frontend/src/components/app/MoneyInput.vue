@@ -11,7 +11,9 @@
 // new value, currency or `revision` from the page shows unless the box is being edited (as DateField, S0314 V1).
 // The page keeps the value and the message. In a `FormField` bind the slot's `attrs`: the id, description, invalid and
 // required marks, `readonly` and `disabled` go to the box, its look class merged over the box's own. No `maxlength`: a browser cuts
-// a pasted text silently, and a cut number is another number; the parser's cap refuses a long text instead.
+// a pasted text silently, and a cut number is another number; the parser's cap refuses a long text instead. Stated
+// limit (S1051 V6): the cap counts the shown separators too, so a value of more than about 48 integer digits is shown
+// but cannot be edited (its grouped text is over 64 characters, refused when read back).
 import { cn } from 'cn'
 import { computed, ref, useAttrs, useTemplateRef, watch } from 'vue'
 
@@ -53,9 +55,19 @@ function shown(value: Money | null): string {
 const text = ref(shown(props.value))
 /** The user changed the text since it last showed the value (a new value from the page waits until they leave). */
 const editing = ref(false)
-watch([() => props.value, () => props.currency, () => props.priceCurrency, () => props.revision], () => {
-  if (!editing.value) text.value = shown(props.value)
+/** The box holds an entry the parser refused: it stays, marked, until the user edits it or the page bumps `revision`
+ * (S1051 V2), so a new value or currency from the page never wipes it silently. */
+const refused = ref(false)
+watch([() => props.value, () => props.currency, () => props.priceCurrency], () => {
+  if (!editing.value && !refused.value) text.value = shown(props.value)
 })
+watch(
+  () => props.revision,
+  () => {
+    refused.value = false
+    if (!editing.value) text.value = shown(props.value)
+  },
+)
 
 /** A FormField's look (read-only, disabled), merged over the box's own. */
 const lookClass = computed(() => (typeof attrs['class'] === 'string' ? attrs['class'] : undefined))
@@ -73,7 +85,16 @@ const boxAttrs = computed((): Record<string, unknown> => {
 
 function onInput(): void {
   editing.value = true
+  refused.value = false
   emit('edit', text.value)
+}
+
+/** Leaving the box ends the edit whatever its text (S1051 V1): a `change` already read it; without one (an edit undone
+ * before leaving, so the text is what it was) nothing is reported and the box shows the page's value again. */
+function onBlur(): void {
+  if (!editing.value) return
+  editing.value = false
+  if (!refused.value) text.value = shown(props.value)
 }
 
 /** Reads the box once per entry: Enter and the `change` a browser may send after it (Chromium does) report it once. */
@@ -86,6 +107,7 @@ function commit(): void {
   }
   const amount = parseTypedAmount(text.value)
   if (amount === null) {
+    refused.value = true
     emit('invalid', text.value)
     return
   }
@@ -122,6 +144,7 @@ function onKey(e: KeyboardEvent): void {
     "
     @input="onInput"
     @change="commit"
+    @blur="onBlur"
     @keydown="onKey"
   />
 </template>

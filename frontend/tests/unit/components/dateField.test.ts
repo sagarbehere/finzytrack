@@ -258,3 +258,58 @@ describe('[CAP-UI-PICKERS] [INV-33] the box (S1051)', () => {
     expect(alone.defaultPrevented).toBe(true)
   })
 })
+
+// S1051 fix round 1 (verifier V1, V2, V5).
+describe('[CAP-UI-PICKERS] [INV-33] leaving the box, refused entries and the calendar’s words (fix round 1)', () => {
+  it('must not pass (V1): an edit undone before leaving ends with the box; later values from the page show', async () => {
+    const m = mountField(civil('2026-01-01'))
+    ;(input(m.w).element as HTMLInputElement).value = '2026-01-011'
+    await input(m.w).trigger('input')
+    ;(input(m.w).element as HTMLInputElement).value = '2026-01-01'
+    await input(m.w).trigger('input')
+    await input(m.w).trigger('blur')
+    m.value.value = civil('2026-05-05')
+    await settle()
+    expect((input(m.w).element as HTMLInputElement).value).toBe('2026-05-05')
+    expect(m.commits).toEqual([])
+    expect(m.invalids).toEqual([])
+  })
+
+  it('must not pass (V2): a refused entry stays through a new value from the page until revision', async () => {
+    const value = ref<CivilDate | null>(civil('2026-01-01'))
+    const revision = ref(0)
+    const w = mount(
+      {
+        setup: () => () =>
+          h(TooltipProvider, null, () =>
+            h(DateField, { value: value.value, label: 'From', today: TODAY, revision: revision.value }),
+          ),
+      },
+      { attachTo: document.body },
+    )
+    await input(w).setValue('2026-02-30')
+    await input(w).trigger('change')
+    await input(w).trigger('blur')
+    value.value = civil('2026-03-03')
+    await settle()
+    expect((input(w).element as HTMLInputElement).value).toBe('2026-02-30')
+    revision.value += 1
+    await settle()
+    expect((input(w).element as HTMLInputElement).value).toBe('2026-03-03')
+  })
+
+  it('the calendar says how it opens and closes, Today first and the keys after it (board 3, V5)', async () => {
+    const { w } = mountField(civil('2026-03-14'))
+    await w.get('button[aria-label="Choose a date for From"]').trigger('click')
+    await settle()
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(dialog?.textContent).toContain(
+      'Opens from the calendar icon or Alt+↓; closes when you pick. You can also just type the date.',
+    )
+    const footer = [...(dialog?.querySelectorAll('button, span') ?? [])].map((e) => e.textContent.trim())
+    expect(footer.indexOf('Today')).toBeGreaterThanOrEqual(0)
+    expect(footer.indexOf('arrows · Enter')).toBeGreaterThan(footer.indexOf('Today'))
+    const help = dialog?.getAttribute('aria-describedby') ?? ''
+    expect(document.getElementById(help)?.textContent).toContain('Alt+↓')
+  })
+})
