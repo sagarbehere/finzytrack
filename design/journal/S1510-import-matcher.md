@@ -909,3 +909,48 @@ Asked (2026-12-28, question dialog): "Import matcher (S1510): 'Bank IDs only' st
   labelled identical (a label only); among more than five same-amount candidates on one day, a `same_details` one
   may be counted and not listed; which of more than five equal candidates are listed depends on the order the files
   were added.
+
+## Verifier round 6 (at a577427d)
+PASS WITH FINDINGS (V6-1 Medium; V6-2 to V6-4 Low). Its probes (`s1510-verify6/probes/test_v6_probes.py`, in the
+session scratchpad) pass on a577427d: they show the case behind V6-1 (a renumbered FITID gives a new ride `identical`
+evidence against a saved one) and that Reconcile's one-to-one pairing still accounts for both rides; no code changed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V6-1 | Medium | b | Fixed (docs): the spec no longer shows `identical` as the fact "Already in your ledger" or "Already in this import" (decision below). A-import Part A item 4 (the chip "Same bank ID · N", the line's Status, the Status kinds, the ⋯ menu's wording), item 3 (the file's state), item 5 (the counts), item 1 (the "Needs review" set), Flow 1 steps 3 and 6, the AI path's reply, "The ledger changed" state, Part A "Finance meaning", B.2's toast, the boards' superseded words; A-transactions' Status registry line; ADR-0027 (a new amendment bullet); BL-1542 (2). |
+| V6-2 | Low | b | Fixed: A-import "Finance meaning" says identical rests on an ID the bank gave (B.2's bank kinds), never Finzytrack's own `h:` content key, as B.2 does. |
+| V6-3 | Low | b | Fixed: A-accounts B.3 "Matching" 1 states Reconcile's exact tier as ADR-0028's amendment of 2026-12-28 (a shared bank-given id the bank does not repeat, with the same amount and date; another shared id at most `probable`). `lane/accounts` carries this edit at its next merge of `lane/import` or `next`. |
+| V6-4 | Low | c | Fixed: job 4 says importing the same file twice "adds nothing you do not keep"; Flow 2 names the evidence of overlapping copies (`identical` by a bank ID, `same_details` for the same date, amount and payee, `nearby` otherwise). |
+
+## Decisions, landing
+- **Labels state evidence, never a conclusion** (V6-1; the orchestrator's decision, 2026-12-28, under the owner's
+  rules "Show, don't pair" (evidence, never a verdict) and "make no guess about the data"). "Already in your ledger"
+  is a verdict: at a bank that reuses ids a new purchase carries a saved one's id, its evidence is `identical`, and a
+  person deciding one by one on that label would leave a real purchase out. So the chip counts the evidence ("Same bank
+  ID · N"), a line's Status names it and where it was found ("Same bank ID, amount and date as a ledger entry" or "...
+  as a line in march.ofx"), and one chip covers both the ledger and the import's other files. Recorded in ADR-0027's
+  amendment ("Labels state evidence, never a conclusion").
+- **The same rule applied to the neighbouring words** (agent, applying the decision above; docs only): the transfer
+  chip and Status say "Possible other half of a transfer" (the transfer evidence is the same amount on a leg with
+  another account's key inside the window, which two transfers of one amount share); the footer counts "to decide ·
+  left out by you · to save" (since "1. A" nothing is left out but by you, so "already in your ledger" was a count of
+  a default that no longer exists); the toast and the AI path's reply say "You left out 1"; "The ledger changed" names
+  the evidence. Kept as written: Part A's finance example of a transfer counterpart (it narrates what the example's
+  ledger holds, not a label) and every quoted owner answer and earlier review record.
+- **Not changed here** (stated): A-email-import still says "Already in your ledger, set aside by default" in many
+  places, which "1. A" (2026-12-27) and this rule supersede; its own slices (EM matcher work on `lane/import-email`)
+  align it; the boards keep their words, and the text wins (A-import's "Superseded on the boards" note names them).
+  The operation's field description (`operations.py`, `contracts/operations.json`) describes `transfer` as "the other
+  half of a transfer already in your ledger": a description of the evidence kind for a caller, with "A label only"
+  beside it; left for I10's wire review.
+- **Backlog at landing:** no row is `in-progress` for this slice (its work is A-import B.7 I5 part 1). Carried open,
+  each filed by this slice: BL-1529 (I5 part 2, revalidation), BL-1530 (v0.2.x email ids), BL-1542 (the rest of "flag
+  everything": the Save gate, one-by-one decisions, counts, re-open, `~dup` at save), BL-1543 (the fold's memory),
+  BL-1546 (a CSV rule's `reference` column). CAP-IMP-DEDUPE and CAP-IMP-TRANSFER-PAIR stay `planned` until I8/I10.
+- **Roadmap:** `lane/import`'s row lists its landed slices, S1510 with them.
+
+## Retro
+Seven rounds on one mechanism: every guess the matcher made about the data (pairing, a content key as identity, a
+bank's id as identity, a verdict as a label) was a finding until the owner simplified it by policy. EP-30 and IMP-0051
+already ask for simplify-first and an options note before a second fix round; they were not applied here until the
+sixth. Owner batch: the simplify option goes in the second failed round's options note (owner, 2026-12-27).
