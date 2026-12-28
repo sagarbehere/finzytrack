@@ -259,7 +259,7 @@ class _Walk(HTMLParser):
             self.seen.add(tag)
         if tag in _FOREIGN:
             self.foreign, self.depth = tag, 1  # skipped to its matching end tag (the module's docstring)
-            self._set_support_cdata(True)  # in foreign content `<![CDATA[` opens a section to `]]>`
+            self._support_cdata = True  # in foreign content `<![CDATA[` opens a section to `]]>`
             return
         parent = self.stack[-1]
         element = _Open(tag, parent.dropped or tag in DROPPED or _hides(attrs))
@@ -291,7 +291,7 @@ class _Walk(HTMLParser):
                 self.depth -= 1
                 if self.depth == 0:
                     self.foreign = None
-                    self._set_support_cdata(False)  # in HTML `<![CDATA[` is a bogus comment again
+                    self._support_cdata = False  # in HTML `<![CDATA[` is a bogus comment again
             return
         if tag == "br":
             self.handle_starttag("br", [])  # HTML reads `</br>` as `<br>`
