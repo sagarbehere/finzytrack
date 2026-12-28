@@ -949,6 +949,9 @@ APPLY: Final[Op[Any, Any]] = Op(
     errors=(
         ErrorCode.PLAN_EXPIRED,
         ErrorCode.PLAN_UNKNOWN,
+        # S1052 round 1 (M-1): a claimed plan re-sent with another hash, or one this session saw confirmed
+        # (`writes.plan_gone`), never `PREVIEW_STALE` ("nothing saved")
+        ErrorCode.PLAN_ALREADY_CONFIRMED,
         ErrorCode.PLAN_NOT_PROPOSED_BY_CALLER,
         ErrorCode.PREVIEW_STALE,
         ErrorCode.ACK_REQUIRED,

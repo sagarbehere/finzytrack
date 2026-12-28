@@ -10,7 +10,7 @@
 //                  the query keys are built from it (`api/keys.ts`), never by hand (ADR-0037);
 //   errors.gen.ts  every error code of the registry with its class, read from the error envelope's union
 //                  (`ErrorEnvelope.error`, one schema per code with `code` and `class` constants; S0046), and the
-//                  outcomes its error may carry (`outcome`: a constant, an enum or null; S1052, BL-1041); it stops on a
+//                  outcomes its error may carry (`outcome`: null, or a constant or an enum beside null; S1052); it stops on a
 //                  code `changes.apply` declares (contracts/operations.json, or PATH) with no outcome;
 //   decode.gen.ts  every `x-ft-type` field of the envelope's `meta` and of each operation's 2xx `data`, as a path
 //                  (property names, `*` for each item of a list) with the brand and the steps that may be null:
@@ -76,16 +76,24 @@ function keysModule(doc) {
 
 const OUTCOMES = new Set(['not_saved', 'stale', 'unknown'])
 
-/** An error schema's `outcome` (S1052, BL-1041): its one constant, its enum, or null (none); anything else stops. */
+/** An error schema's `outcome` (S1052, BL-1041): null alone (the code has none), or its one constant or its enum
+ * beside null (null: an answer to any operation but `changes.apply`, round 1); anything else stops the generator. */
 function outcomesOf(name, prop) {
   if (prop === undefined) fail(`${name}: no outcome`)
-  let values
-  if (typeof prop.const === 'string') values = [prop.const]
-  else if (Array.isArray(prop.enum) && prop.enum.length > 0) values = [...prop.enum]
-  else if (prop.type === 'null' && prop.const === undefined && prop.enum === undefined) values = []
-  else fail(`${name}: an outcome that is not a constant, an enum or null`)
-  for (const v of values) if (!OUTCOMES.has(v)) fail(`${name}: outcome ${JSON.stringify(v)} is not one of ours`)
-  return [...new Set(values)].sort()
+  const isNullOnly = (p) => p?.type === 'null' && p.const === undefined && p.enum === undefined
+  if (isNullOnly(prop)) return []
+  const branches = Array.isArray(prop.anyOf) ? prop.anyOf : []
+  const nulls = branches.filter(isNullOnly)
+  const values = branches.filter((b) => !isNullOnly(b))
+  if (branches.length !== 2 || nulls.length !== 1 || values.length !== 1)
+    fail(`${name}: an outcome that is not null, or a constant or an enum beside null`)
+  const [only] = values
+  let found
+  if (typeof only.const === 'string') found = [only.const]
+  else if (Array.isArray(only.enum) && only.enum.length > 0) found = [...only.enum]
+  else fail(`${name}: an outcome that is not null, or a constant or an enum beside null`)
+  for (const v of found) if (!OUTCOMES.has(v)) fail(`${name}: outcome ${JSON.stringify(v)} is not one of ours`)
+  return [...new Set(found)].sort()
 }
 
 function errorsModule(doc, operations) {
@@ -120,8 +128,8 @@ function errorsModule(doc, operations) {
     entries.map(([code, klass]) => `  ${code}: '${klass}',`).join('\n') +
     '\n} as const\n\n' +
     "// Every server error code with the outcomes its error may carry (S1052, BL-1041: the registry's `outcome`, what\n" +
-    '// a refusal proves about the save asked for; none: the code never answers a save). The decoder accepts an\n' +
-    "// error's `outcome` only when it is one of its code's, else null for a code with none.\n" +
+    '// a refusal of changes.apply proves about the save asked for; none: the code never answers a save). The\n' +
+    "// decoder accepts an error's `outcome` only when it is one of its code's, or null (any other operation's).\n" +
     'export const serverErrorOutcomes = {\n' +
     entries.map(([code, , outcomes]) => `  ${code}: [${outcomes.map((o) => `'${o}'`).join(', ')}],`).join('\n') +
     '\n} as const\n'

@@ -29,6 +29,7 @@ from app.api.container import ContainerFactory, RequestContext
 from app.api.envelope import STATE_KEY, Meta, context_of, meta_of
 from app.domain.errors import DomainError, ErrorClass
 from app.domain.errors import Issue as DomainIssue
+from app.ops.op import Op
 from app.platform.engine_jobs.text import Words, envelope_words
 from app.platform.errors import ErrorCode, ErrorSpec, details_fit, outcome_of, outcomes_of, spec_for, specs
 from app.platform.observability import bound_context
@@ -94,7 +95,8 @@ def _error_shape(spec: ErrorSpec) -> type[BaseModel]:
     error_class: Any = Literal[spec.error_class.value]
     details: Any = spec.details if spec.details is not None else None
     possible = outcomes_of(spec)
-    outcome: Any = Literal[*possible] if possible else None  # S1052: the code's outcomes, or null (none)
+    # S1052: the code's outcomes, or null (none, or an answer to any operation but `changes.apply`: round 1, V2)
+    outcome: Any = (Literal[*possible] | None) if possible else None
     return create_model(
         name,
         __config__=ConfigDict(frozen=True, populate_by_name=True),
@@ -112,7 +114,12 @@ def _error_shape(spec: ErrorSpec) -> type[BaseModel]:
     )
 
 
-def error_body(spec: ErrorSpec, request_id: str, ctx: RequestContext | None, err: DomainError | None) -> dict[str, Any]:
+def error_body(
+    spec: ErrorSpec, request_id: str, ctx: RequestContext | None, err: DomainError | None, *, saves: bool = False
+) -> dict[str, Any]:
+    """The envelope of a refusal; `saves`: it answers `changes.apply` (`saves_ledger`), so it carries the code's save
+    outcome (S1052, BL-1041); every other answer's `outcome` is null (round 1, V2: a poll's refusal is never read as
+    one about a save)."""
     details = err.details if err is not None else None
     # An engine code is worded by its reason (S0203, G1 lens L2-F3's read side): the window shows these words as they
     # come and never words a reason itself; every other error keeps its registry words.
@@ -130,7 +137,7 @@ def error_body(spec: ErrorSpec, request_id: str, ctx: RequestContext | None, err
             "details": dataclasses.asdict(details) if details is not None else None,  # pyright: ignore[reportArgumentType] (a registry dataclass, checked by details_fit)
             "correlation_id": request_id,
             # S1052 (BL-1041): what the refusal proves about the save the request asked for, the server's word
-            "outcome": outcome_of(err) if err is not None else spec.outcome,
+            "outcome": (outcome_of(err) if err is not None else spec.outcome) if saves else None,
         },
         "meta": meta_of(ctx, request_id).model_dump(mode="json"),
     }
@@ -143,19 +150,31 @@ def _registry(code: ErrorCode) -> ErrorSpec:
     return spec
 
 
-def _response(spec: ErrorSpec, request_id: str, ctx: RequestContext | None, err: DomainError | None) -> JSONResponse:
+def _response(
+    spec: ErrorSpec, request_id: str, ctx: RequestContext | None, err: DomainError | None, *, saves: bool = False
+) -> JSONResponse:
     return JSONResponse(
-        error_body(spec, request_id, ctx, err), status_code=status_for(spec.error_class, str(spec.code))
+        error_body(spec, request_id, ctx, err, saves=saves), status_code=status_for(spec.error_class, str(spec.code))
     )
 
 
-def _internal(ctx: RequestContext, exc: BaseException) -> JSONResponse:
+def saves_ledger(scope: Scope) -> bool:
+    """S1052 (round 1, V2): whether the request was routed to the one save, `changes.apply` (the matched route's own
+    operation, `app.api.ops_routes`), so its refusal tells the save's outcome. A refusal before routing (the caller
+    gate, an unknown path) is about no save: null (stated: the window reads it Cannot tell)."""
+    op = getattr(scope["route"], "op", None) if "route" in scope else None
+    return isinstance(op, Op) and op.kind == "apply"
+
+
+def _internal(ctx: RequestContext, exc: BaseException, scope: Scope | None = None) -> JSONResponse:
     ctx.container.log(
         API_INTERNAL_ERROR,
         exception_type=type(exc).__name__,
         exception="".join(traceback.format_exception(exc)),
     )
-    return _response(_registry(ErrorCode.INTERNAL), ctx.request_id, ctx, None)
+    return _response(
+        _registry(ErrorCode.INTERNAL), ctx.request_id, ctx, None, saves=scope is not None and saves_ledger(scope)
+    )
 
 
 def well_formed(err: DomainError) -> ErrorSpec | None:
@@ -169,20 +188,22 @@ def well_formed(err: DomainError) -> ErrorSpec | None:
 async def on_domain_error(request: Request, exc: Exception) -> JSONResponse:
     ctx = context_of(request)
     if not isinstance(exc, DomainError):  # registered for DomainError only
-        return _internal(ctx, exc)
+        return _internal(ctx, exc, request.scope)
     spec = well_formed(exc)
     if spec is None:
-        return _internal(ctx, exc)
-    return _response(spec, ctx.request_id, ctx, exc)
+        return _internal(ctx, exc, request.scope)
+    return _response(spec, ctx.request_id, ctx, exc, saves=saves_ledger(request.scope))
 
 
 async def on_validation_error(request: Request, exc: Exception) -> JSONResponse:
     ctx = context_of(request)
     if not isinstance(exc, RequestValidationError):  # registered for RequestValidationError only
-        return _internal(ctx, exc)
+        return _internal(ctx, exc, request.scope)
     issues = tuple(_issue(e) for e in exc.errors())
     err = DomainError(ErrorCode.VALIDATION_FAILED, issues=issues)
-    return _response(_registry(ErrorCode.VALIDATION_FAILED), ctx.request_id, ctx, err)
+    return _response(
+        _registry(ErrorCode.VALIDATION_FAILED), ctx.request_id, ctx, err, saves=saves_ledger(request.scope)
+    )
 
 
 def _issue(e: Any) -> DomainIssue:
@@ -199,7 +220,7 @@ async def on_http_error(request: Request, exc: Exception) -> JSONResponse:
     ctx = context_of(request)
     if isinstance(exc, HTTPException) and exc.status_code in (404, 405):
         return _response(_registry(ErrorCode.ROUTE_NOT_FOUND), ctx.request_id, ctx, None)
-    return _internal(ctx, exc)
+    return _internal(ctx, exc, request.scope)
 
 
 @dataclasses.dataclass(slots=True)
@@ -240,7 +261,7 @@ class Edge:
                 binding.enter_context(bound_context(correlation_id=ctx.request_id))
                 await self.app(scope, receive, tracked)
             except Exception as exc:  # §6.3's catch-all: logged with the request id, answered as INTERNAL
-                response = _internal(ctx, exc)
+                response = _internal(ctx, exc, scope)
                 if progress.started:  # too late for an envelope: the answer is under way
                     raise
                 await response(scope, receive, send)

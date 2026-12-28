@@ -106,8 +106,8 @@ export const serverErrorClasses = {
 } as const
 
 // Every server error code with the outcomes its error may carry (S1052, BL-1041: the registry's `outcome`, what
-// a refusal proves about the save asked for; none: the code never answers a save). The decoder accepts an
-// error's `outcome` only when it is one of its code's, else null for a code with none.
+// a refusal of changes.apply proves about the save asked for; none: the code never answers a save). The
+// decoder accepts an error's `outcome` only when it is one of its code's, or null (any other operation's).
 export const serverErrorOutcomes = {
   ACCOUNT_UNKNOWN: [],
   ACK_REQUIRED: ['not_saved'],
@@ -177,10 +177,10 @@ export const serverErrorOutcomes = {
   OPEN_UNDER_WAY: [],
   OPERATION_UNKNOWN: [],
   PAD_NOT_OFFERED: [],
-  PLAN_ALREADY_CONFIRMED: [],
+  PLAN_ALREADY_CONFIRMED: ['unknown'],
   PLAN_EXPIRED: ['stale'],
   PLAN_NOT_PROPOSED_BY_CALLER: ['not_saved'],
-  PLAN_UNKNOWN: ['stale'],
+  PLAN_UNKNOWN: ['unknown'],
   PREVIEW_STALE: ['stale'],
   QUERY_REFUSED: [],
   RECOVERY_BLOCKED: [],

@@ -1014,7 +1014,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing
             next_step="Check your ledger first: an earlier confirm may have saved this change.",
             details=None,
-            outcome="stale",
+            # S1052 round 1 (V1, RT H-1; owner, 2026-12-28: "Record plan in the trail (Rec.)", until then "can't tell"):
+            # a re-send after a restart, or after the store forgot the plan, may follow an apply that saved it
+            outcome="unknown",
         ),
         # S0286 (BL-0476; S0269 verifier F3; INV-13): an AI caller applies only a plan it proposed itself; the window
         # applies any (ADR-0033). Answered before the repeat, the confirm's checks and the claim
@@ -1038,6 +1040,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing; the first confirm's own answer says what it did
             next_step="Check your ledger before you preview it again.",
             details=None,
+            # S1052 round 1 (M-1): an earlier apply claimed the plan; its own answer says what it did
+            outcome="unknown",
         ),
         ErrorSpec(
             ErrorCode.PREVIEW_STALE,

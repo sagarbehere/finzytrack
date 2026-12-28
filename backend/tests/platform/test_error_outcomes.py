@@ -4,7 +4,9 @@ Spec: the registry gives each code `changes.apply` declares what its refusal pro
 for: `not_saved` (nothing of the change was written), `stale` (nothing written, and the plan no longer holds: preview
 again) or `unknown` (it may have been written); a code no save answers has none. `WRITES_PAUSED` is the one code whose
 details state it: `earlier_unfinished` is `not_saved`, `unfinished_save` `unknown`. Every error the server answers
-carries it as `outcome`, the window's envelope and an AI app's tool error alike, null for a code with none.
+answering `changes.apply` carries it as `outcome` (null for a code with none), the window's envelope and an AI app's
+tool error alike; an answer to any other operation carries null (round 1, V2: an AI app's `changes_get` poll is never
+told "not_saved" about its change).
 
 The oracle is S0264's table (the brief's Decisions; `design/journal/S0264-proposal-review.md`, kept as the frontend's
 `EXPECTED` until this slice), written out here by hand, never read from the registry. Must not pass: a code
@@ -61,8 +63,12 @@ ORACLE: dict[str, str] = {
     "LEDGER_EXTERNALLY_CHANGED": "stale",
     "MIRROR_UNAVAILABLE": "not_saved",  # the run's read, before the apply
     "PLAN_EXPIRED": "stale",
+    "PLAN_ALREADY_CONFIRMED": "unknown",  # S1052 round 1 (M-1): an earlier apply claimed the plan and may have saved it
     "PLAN_NOT_PROPOSED_BY_CALLER": "not_saved",  # S0286: step 0
-    "PLAN_UNKNOWN": "stale",
+    # S1052 round 1 (V1, RT H-1; owner, 2026-12-28: "Record plan in the trail (Rec.)", "can't tell" until it lands,
+    # BL-1153): a plan the server no longer knows (a restart, or the store forgot it) may have been saved by an earlier
+    # apply; was "stale" in S0264's table, which told an AI app to propose it again
+    "PLAN_UNKNOWN": "unknown",
     "PREVIEW_STALE": "stale",
     "TRAIL_RECORD_UNREADABLE": "not_saved",  # refused before the pending record
     "TRAIL_UNAVAILABLE": "not_saved",
@@ -139,20 +145,24 @@ def _instance(kind: type[Any]) -> Any:
 
 
 def test_the_window_and_an_ai_app_are_told_the_same_outcome_for_every_code() -> None:
-    """R-49's direction: the envelope (`error_body`) and the tool error (`error_fields`) agree."""
+    """R-49's direction: the envelope (`error_body`) and the tool error (`error_fields`) agree, for an answer to
+    `changes.apply` (its outcome) and to any other operation (null)."""
     for spec in specs():
         err = _sample(spec)
-        window = error_body(spec, "r1", None, err)["error"]["outcome"]
-        agent = error_fields(err)["outcome"]
+        window = error_body(spec, "r1", None, err, saves=True)["error"]["outcome"]
+        agent = error_fields(err, outcome_of(err))["outcome"]
         assert (spec.code, window, agent) == (spec.code, outcome_of(err), outcome_of(err))
+        other = (error_body(spec, "r1", None, err)["error"]["outcome"], error_fields(err)["outcome"])
+        assert (spec.code, other) == (spec.code, (None, None))
 
 
-def test_an_answer_without_a_refusal_carries_its_codes_outcome() -> None:
+def test_an_answer_without_a_refusal_carries_its_codes_outcome_on_the_save_only() -> None:
     """`ROUTE_NOT_FOUND` and the edge's `INTERNAL` are answered with no `DomainError` (`app.api.errors`)."""
     for code in (ErrorCode.ROUTE_NOT_FOUND, ErrorCode.INTERNAL):
         spec = spec_for(code)
         assert spec is not None
-        assert error_body(spec, "r1", None, None)["error"]["outcome"] == spec.outcome
+        assert error_body(spec, "r1", None, None, saves=True)["error"]["outcome"] == spec.outcome
+        assert error_body(spec, "r1", None, None)["error"]["outcome"] is None
 
 
 def test_the_contract_carries_each_codes_possible_outcomes() -> None:
@@ -165,13 +175,12 @@ def test_the_contract_carries_each_codes_possible_outcomes() -> None:
         prop = shape["properties"]["outcome"]
         assert "outcome" in shape["required"]
         code = shape["properties"]["code"]["const"]
-        if "const" in prop:
-            seen[code] = (prop["const"],)
-        elif "enum" in prop:
-            seen[code] = tuple(sorted(prop["enum"]))
-        else:
-            assert prop.get("type") == "null", (code, prop)
+        if prop.get("type") == "null":
             seen[code] = ()
+            continue
+        values, null = prop["anyOf"]  # its outcomes beside null (any other operation's answer, round 1)
+        assert null == {"type": "null"}, (code, prop)
+        seen[code] = (values["const"],) if "const" in values else tuple(sorted(values["enum"]))
     assert seen == {str(s.code): outcomes_of(s) for s in specs()}
 
 

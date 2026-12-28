@@ -12,15 +12,19 @@ use case records every call), at the point the claim is about:
 - `may_have_written`: an `unknown` code, raised where the save may have written (or, for `CHANGE_NOT_FOUND`, which no
   path of the use case answers to an apply, stated `unknown` with no raise site: "cannot tell" needs no proof).
 
-For `not_saved` and `stale` the case also shows the change of the plan is never `applied` (memory or trail) and the
-ledger file is byte for byte as before. Must not pass: a case whose code's outcome is not the oracle's, a `not_saved`
-or `stale` code raised after a save ran with no "not saved" of the engine, and a declared code with no case (the
-inventory test).
+For `not_saved` and `stale` the case also shows the change of the plan is never `applied` (memory or trail). The
+ledger's bytes are not compared: the fake engine never writes a file, so that check could not fail (round 1, V4); that
+the engine writes nothing when it says "not saved" is its own tests' (`engine/tests/ledger/test_save_gate_faults.py`,
+`test_writer.py`). For the `unknown` codes `PLAN_UNKNOWN` and `PLAN_ALREADY_CONFIRMED` the case shows why: the change
+was saved by an earlier apply (round 1, V1 and M-1). Must not pass: a case whose code's outcome is not the oracle's,
+a `not_saved` or `stale` code raised after a save ran with no "not saved" of the engine, and a declared code with no
+case (the inventory test).
 """
 
 from __future__ import annotations
 
 import dataclasses
+import json
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -35,14 +39,16 @@ from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone
 from app.platform.engine_jobs.scheduler import JobTicket
 from app.platform.errors import ErrorCode, error, outcome_of
-from app.platform.plans import PlanId, PreviewHash
+from app.platform.plans import PlanPolicy, PlanStore
 from app.workspaces.access import NotOpen, Unknown, WorkspaceKey
-from app.workspaces.applies import Applied, no_mark
+from app.workspaces.applies import Applied, ChangeMemory, WorkspaceApplies, no_mark
 from app.workspaces.writes import Previewed
+from tests.api.support import create_app
 from tests.changes.test_apply_operation import HASH, ChangesRig, agent_apply
-from tests.mcp.support import error_of
+from tests.mcp.support import Agent, error_of
 from tests.platform.fake_job_engine import CRASH, CRASH_TO_BOUND, GATE_DIE
 from tests.platform.test_error_outcomes import ORACLE
+from tests.transactions.support import K
 from tests.workspaces.test_applies import (
     AGENT,
     APP_KEY,
@@ -105,7 +111,39 @@ def preview_stale(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
 
 
 def plan_unknown(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
-    return refusal(rig.apply(Previewed(PlanId("plan-x"), PreviewHash("0" * 64), (), (), 0)))
+    """Round 1 (V1, the red team's H-1): a plan applied and saved, then the app restarted (a new plan store and memory
+    over the same trail): the re-send is `PLAN_UNKNOWN`, and its change was saved, so "stale: propose it again" would
+    save it twice."""
+    p = rig.propose()
+    rig.script_saved()
+    first = rig.apply(p)
+    assert isinstance(first, Applied)
+    restarted = PlanStore(rig.clock, PlanPolicy(ttl_seconds=15 * 60, max_plans=4))
+    rig.services = dataclasses.replace(rig.services, plans=restarted)
+    rig.applies = WorkspaceApplies(
+        rig.services,
+        rig.trail,
+        ChangeMemory(),
+        rig.applies.app_local_data,
+        rig.applies.app_cache,
+        mark=rig.mark_of,
+        limit=rig.limit,
+    )
+    refused = refusal(rig.apply(p))
+    status = rig.applies.status(W1, first.change_id)
+    assert not isinstance(status, DomainError)
+    assert status.status == "applied"  # what the refusal cannot tell
+    return refused
+
+
+def plan_already_confirmed(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
+    """Round 1 (M-1): a claimed and saved plan named again with another hash (was `PREVIEW_STALE`, "nothing saved")."""
+    p = rig.propose()
+    rig.script_saved()
+    first = rig.apply(p)
+    assert isinstance(first, Applied)
+    assert first.status == "applied"
+    return refusal(rig.apply(p, preview_hash="0" * 64))
 
 
 def plan_expired(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
@@ -264,7 +302,8 @@ UseCase = Callable[[ApplyRig, pytest.MonkeyPatch], DomainError]
 CASES: Final[dict[str, tuple[Where, UseCase]]] = {
     "PLAN_NOT_PROPOSED_BY_CALLER": ("before", plan_not_proposed_by_caller),
     "PREVIEW_STALE": ("before", preview_stale),
-    "PLAN_UNKNOWN": ("before", plan_unknown),
+    "PLAN_UNKNOWN": ("may_have_written", plan_unknown),
+    "PLAN_ALREADY_CONFIRMED": ("may_have_written", plan_already_confirmed),
     "PLAN_EXPIRED": ("before", plan_expired),
     "ACK_REQUIRED": ("before", ack_required),
     "ACK_UNEXPECTED": ("before", ack_unexpected),
@@ -312,10 +351,9 @@ def test_every_declared_code_has_a_case() -> None:
 
 def nothing_of_it_saved(rig: ApplyRig, where: Where) -> None:
     """The claim of `not_saved` and `stale`: no save reached the engine (`before`) or the one that did said it saved
-    nothing (`engine`); the ledger file as it was; no change of the case `applied`, in memory or in the trail."""
+    nothing (`engine`); no change of the case `applied`, in memory or in the trail."""
     earlier = EARLIER.pop(id(rig), set[str]())
     assert rig.saves() == (1 if where == "engine" else 0)
-    assert rig.main.read_text(encoding="utf-8") == rig.before
     outcomes = {c: o for c, o in rig.trail.outcomes.items() if c not in earlier}
     assert all(o.status == "not_applied" for o in outcomes.values()), outcomes
     for change_id in set(rig.trail.pending) - earlier:
@@ -434,3 +472,68 @@ def test_a_not_done_whose_code_has_no_outcome_is_recorded_unknown() -> None:
     from app.workspaces.applies import settled_of
 
     assert settled_of(NotDone(error(ErrorCode.BUSY))) == ("unknown", None)
+
+
+# -- round 1 (V2, L-2, L-1): only a refusal answered to changes.apply carries an outcome -----------------------------
+
+CID: Final = "0193a8f0-1234-7abc-8def-0123456789ab"
+
+
+def _agent(op_rig: ChangesRig) -> Agent:
+    return Agent(create_app(lambda: op_rig.container, routers=()), client="Claude Desktop")
+
+
+def test_a_poll_of_changes_get_refused_by_the_gate_tells_no_outcome(op_rig: ChangesRig) -> None:
+    """Must not pass (V2): an AI app polling its queued change reads "not_saved" from the poll's own refusal."""
+    op_rig.container.workspaces.outcome = NotOpen(WorkspaceKey("000000000000000b"), switching=True)
+    window = op_rig.request("changes.get", change_id=CID).json()["error"]
+    assert (window["code"], window["outcome"]) == ("WORKSPACE_NOT_OPEN", None)
+    op_rig.container.agents = True
+    agent = error_of(_agent(op_rig).call("changes_get", {"workspace": K, "change_id": CID}))
+    assert (agent["code"], agent["outcome"]) == ("WORKSPACE_NOT_OPEN", None)
+    applied = error_of(agent_apply(op_rig, plan_id="plan-1", preview_hash=HASH))
+    assert (applied["code"], applied["outcome"]) == ("WORKSPACE_NOT_OPEN", "not_saved")  # the same code, on the save
+
+
+@pytest.mark.parametrize("tool", ["changes_apply", "changes_get"])
+def test_a_refusal_before_the_dispatch_tells_not_saved_only_for_the_save(op_rig: ChangesRig, tool: str) -> None:
+    """L-1: "Allow AI agents" off refuses every call before anything runs (`AGENT_ACCESS_OFF`, a code no save
+    declares): a `changes_apply` call is told `not_saved` (nothing ran), any other tool null."""
+    op_rig.container.agents = False
+    args = {"plan_id": "plan-1", "preview_hash": HASH} if tool == "changes_apply" else {"change_id": CID}
+    refused = error_of(_agent(op_rig).call(tool, {"workspace": K, **args}))
+    assert refused["code"] == "AGENT_ACCESS_OFF"
+    assert refused["outcome"] == ("not_saved" if tool == "changes_apply" else None)
+    assert op_rig.applies.applied == []
+
+
+@pytest.mark.parametrize(("tool", "outcome"), [("changes_apply", "not_saved"), ("changes_get", None)])
+def test_busy_before_a_call_runs_tells_not_saved_only_for_the_save(
+    op_rig: ChangesRig, tool: str, outcome: str | None
+) -> None:
+    """L-1: the server's bound refuses a call before it runs (`BUSY`, a code no save declares)."""
+    from starlette.concurrency import run_in_threadpool
+
+    from app.main import REGISTRY
+    from app.mcp.server import McpServer
+    from app.ops.dispatcher import Dispatcher
+    from app.platform.callers import Caller
+    from tests.api.support import AGENT_KEY_ID
+    from tests.served_loop import run_as_served
+
+    op_rig.container.agents = True
+    server = McpServer(REGISTRY, strict=True, limit=0)  # every call is past the bound
+    key = op_rig.container.keys.in_force(AGENT_KEY_ID)
+    caller = Caller("agent", client="Tests", key=AGENT_KEY_ID)
+    dispatcher = Dispatcher(REGISTRY, op_rig.container, run_in_threadpool, strict=True)
+    args = {"plan_id": "plan-1", "preview_hash": HASH} if tool == "changes_apply" else {"change_id": CID}
+    message = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": {"workspace": K, **args}},
+    }
+    answer = run_as_served(server.handle(json.dumps(message).encode(), caller, dispatcher, "0", key=key))
+    refused = error_of(json.loads(answer)["result"])
+    assert (refused["code"], refused["outcome"]) == ("BUSY", outcome)
+    assert op_rig.applies.applied == []

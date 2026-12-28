@@ -51,10 +51,11 @@ const clientErrors = {
 } as const
 
 export type ClientErrorCode = keyof typeof clientErrors
-/** What a refusal proves about the ledger save its request asked for (S1052, BL-1041; the registry's `outcome`):
- * nothing of it was written (`not_saved`), nothing written and the plan no longer holds (`stale`), or it may have been
- * written (`unknown`); null: the code never answers a save, or the client's own (it cannot know whether a sent request
- * ran). The server's word for this error, never read from its code's name. */
+/** What a refusal of `changes.apply` proves about the ledger save it asked for (S1052, BL-1041; the registry's
+ * `outcome`): nothing of it was written (`not_saved`), nothing written and the plan no longer holds (`stale`), or it
+ * may have been written (`unknown`); null: an answer to any other operation (round 1, V2), a code that never answers a
+ * save, or the client's own (it cannot know whether a sent request ran). The server's word for this error, never read
+ * from its code's name. */
 export type SaveOutcome = 'not_saved' | 'stale' | 'unknown'
 export type ErrorCode = ServerErrorCode | ClientErrorCode
 export type ErrorClass = ServerErrorClass | (typeof clientErrors)[ClientErrorCode]['errorClass']
@@ -133,12 +134,12 @@ export function serverOutcomes(code: string): readonly SaveOutcome[] {
   return isServerCode(code) ? serverErrorOutcomes[code] : []
 }
 
-/** The error's `outcome` when it is one its code may carry, null for a code that carries none; `undefined` for
- * anything else (missing, another word, one of the three its code never carries). */
+/** The error's `outcome` when it is one its code may carry, or null (a code that carries none, or an answer to any
+ * operation but `changes.apply`: S1052 round 1, V2); `undefined` for anything else (missing, another word, one of the
+ * three its code never carries). */
 function outcomeFor(code: ServerErrorCode, v: unknown): SaveOutcome | null | undefined {
-  const allowed = serverOutcomes(code)
-  if (allowed.length === 0) return v === null ? null : undefined
-  return allowed.find((o) => o === v)
+  if (v === null) return null
+  return serverOutcomes(code).find((o) => o === v)
 }
 
 /** A code the server's registry declares (every other code is the client's own). */

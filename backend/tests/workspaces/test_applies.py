@@ -533,11 +533,14 @@ def test_a_repeat_apply_answers_the_same_change_and_never_saves_again(rig: Apply
     assert rig.saves() == 1
 
 
-def test_a_repeat_with_another_hash_is_preview_stale(rig: ApplyRig) -> None:
+def test_a_repeat_with_another_hash_is_already_confirmed_never_stale(rig: ApplyRig) -> None:
+    """S1052 round 1 (M-1; was `PREVIEW_STALE` since S0238): the plan was claimed and saved by the first apply, so a
+    request naming it with another hash is told it was already sent to be saved (`unknown`), never "nothing saved:
+    preview again", which would invite a second save of the same change."""
     p = rig.propose()
     rig.script_saved()
     assert isinstance(rig.apply(p), Applied)
-    assert code(rig.apply(p, preview_hash="0" * 64)) == ErrorCode.PREVIEW_STALE
+    assert code(rig.apply(p, preview_hash="0" * 64)) == ErrorCode.PLAN_ALREADY_CONFIRMED
 
 
 def test_a_second_apply_while_the_first_is_queued_names_the_first(rig: ApplyRig) -> None:

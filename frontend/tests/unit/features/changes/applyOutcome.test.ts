@@ -87,7 +87,10 @@ const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
   MIRROR_UNAVAILABLE: 'not-saved', // the run's read, before the apply
   PLAN_EXPIRED: 'stale',
   PLAN_NOT_PROPOSED_BY_CALLER: 'not-saved', // S0286: an AI caller's apply of another's plan, before anything
-  PLAN_UNKNOWN: 'stale',
+  // S1052 round 1 (V1; owner, 2026-12-28: "Record plan in the trail (Rec.)", Cannot tell until BL-1153 lands): the
+  // server no longer knows the plan (a restart), so an earlier apply may have saved it; was 'stale' in S0264's table
+  PLAN_UNKNOWN: 'unknown',
+  PLAN_ALREADY_CONFIRMED: 'unknown', // S1052 round 1 (M-1): an earlier apply claimed it and may have saved it
   PREVIEW_STALE: 'stale',
   TRAIL_RECORD_UNREADABLE: 'not-saved', // refused before the pending record
   TRAIL_UNAVAILABLE: 'not-saved',
@@ -296,6 +299,15 @@ describe('[INV-22] a held plan re-sent (owner, 2026-12-08: "Check again, same pl
     expect(recheckOfError(serverError('PREVIEW_STALE', null, false, 'unknown')).kind).toBe('unknown')
     expect(recheckOfError(serverError('PLAN_UNKNOWN', null, false, 'stale')).kind).toBe('unknown')
     expect(recheckOfError(serverError('LEDGER_EXTERNALLY_CHANGED', null, false, 'stale')).kind).toBe('unknown')
+  })
+
+  // S1052 round 1 (V1): a plan the server no longer knows (a restart) is Cannot tell on the first apply and on every
+  // re-send, never "still running" or "no answer" (the hold's check would wait and ask for ever), never Stale
+  it('PLAN_UNKNOWN is Cannot tell on a first apply and on its re-send, so the hold ends in the review that warns', () => {
+    const e = serverError('PLAN_UNKNOWN')
+    expect(e.outcome).toBe('unknown')
+    expect(outcomeOfError(e)).toEqual({ kind: 'unknown', changeId: null })
+    expect(recheckOfError(e)).toEqual({ kind: 'unknown', changeId: null })
   })
 
   it('a stale answer keeps its error', () => {

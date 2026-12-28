@@ -20,7 +20,9 @@
 //   plan made, `app.workspaces.applies._repeat`; or the plan, never claimed, is applied now, once), or a refusal the
 //   server gives only after it found the plan never claimed (`PREVIEW_STALE`, `PLAN_EXPIRED`: let go unconfirmed). Any
 //   other refusal may come before the server looks at the plan (a workspace not open, a busy engine, the dispatcher's
-//   read), and `PLAN_UNKNOWN` is a plan the server no longer knows (a restart): Cannot tell, and the plan stays held.
+//   read), and `PLAN_UNKNOWN` is a plan the server no longer knows (a restart): Cannot tell, and the plan stays held;
+//   since S1052 round 1 the server says `unknown` for it on a first apply too (owner, 2026-12-28; BL-1153 will
+//   answer it from the trail), so its check ends in the review that warns, never waits.
 //   Its `Applied` answer `queued` or `pending` (`recheckOfAnswer`; fix round 2, owner 2026-12-08: "Wait and check
 //   again") says the first save still runs: the window waits and re-sends the same plan, never starts a new save beside
 //   it. A first apply never answers so for its own save (the window's apply waits for its job), so there it stays Cannot
@@ -31,8 +33,9 @@
 //   or a refusal the server says may pass on its own. The machine waits and asks again; the refusal or the client's
 //   failure is kept (`error`; null for a thrown value or an unreadable 200), so the dialog says why it waits. The
 //   refusals that may pass are those the server marks `retryable` for this answer (its own word, as its reason words
-//   it: `ENGINE_UNAVAILABLE {incompatible}` will not pass) among the codes a save answers (an `outcome` that is not
-//   null: every code `changes.apply` declares, and only those, has one, S1052): `ENGINE_QUEUE_FULL`, `ENGINE_STOPPED`,
+//   it: `ENGINE_UNAVAILABLE` passes for `stopped_often` and `cannot_start`, never for `incompatible`, `closing` or
+//   `app_folder_missing`, `app.platform.engine_jobs.text.UNAVAILABLE`) among the refusals of a save (an `outcome`
+//   that is not null: only `changes.apply`'s answers carry one, S1052): `ENGINE_QUEUE_FULL`, `ENGINE_STOPPED`,
 //   `ENGINE_UNAVAILABLE`, `MIRROR_UNAVAILABLE` and `WORKSPACE_NOT_READY` today. Asking again after any of them never
 //   saves twice: the plan is claimed at most once, and a re-send of a claimed plan is answered from its claim
 //   (`applies._repeat`). Where each comes from: before this request's own save starts (`ENGINE_QUEUE_FULL` at submit;
@@ -44,7 +47,8 @@
 //   `not_applied` from `_repeat` (Not saved, proven). A re-send's Stale is `RECHECK_STALE`'s two codes, each also
 //   `stale` by the server (a fact about the plan, not this request: BL-1152). Every other refusal is the server's own
 //   word that it cannot tell, or one that will not pass without the person (`PLAN_UNKNOWN`: a restart;
-//   `WORKSPACE_NOT_OPEN`: another workspace is open; `INTERNAL`; a code with no outcome).
+//   `WORKSPACE_NOT_OPEN`: another workspace is open; `PLAN_ALREADY_CONFIRMED`: another hash for a claimed plan;
+//   `INTERNAL`; a code with no outcome).
 import { AppError, isServerCode, type ErrorCode } from '../../api/errors'
 
 export type ApplyOutcome =

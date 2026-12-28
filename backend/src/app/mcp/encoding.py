@@ -53,7 +53,7 @@ from app.domain.errors import DomainError
 from app.ops.encoding import CHUNK, json_slices, plain
 from app.ops.envelope import Envelope
 from app.platform.engine_jobs.text import Words, envelope_words
-from app.platform.errors import ErrorCode, ErrorSpec, details_fit, error, outcome_of, spec_for
+from app.platform.errors import ErrorCode, ErrorSpec, SaveOutcome, details_fit, error, outcome_of, spec_for
 
 __all__ = [
     "CELLS_MARK",
@@ -318,7 +318,7 @@ TRUSTED_DETAILS: Final = frozenset(
 """The free-text details an agent gets as they are: values of ours, most of which it passes back."""
 
 
-def error_fields(err: DomainError) -> dict[str, Any]:
+def error_fields(err: DomainError, outcome: SaveOutcome | None = None) -> dict[str, Any]:
     """The refusal's words for an agent (S0232 round 1, RT-F1): the window's error envelope's fields
     (`app.api.errors.error_body`) and `see` (S0333: the registry's tool for it, or null), with every text of the
     details that is not ours wrapped `{"untrusted": …}`: a detail is plain only when its type is a closed set of our
@@ -330,6 +330,7 @@ def error_fields(err: DomainError) -> dict[str, Any]:
     if spec is None or err.error_class is not spec.error_class or not details_fit(spec, err.details):
         spec = _internal()  # a malformed refusal is ours: answered as the edge answers one (`app.api.errors`)
         err = error(ErrorCode.INTERNAL)
+        outcome = None if outcome is None else outcome_of(err)
     details, wrapped = _agent_details(str(spec.code), err.details)
     words = Words(spec.message, spec.next_step, spec.retryable)
     if not wrapped:
@@ -343,7 +344,9 @@ def error_fields(err: DomainError) -> dict[str, Any]:
         "details": details,
         "issues": [dataclasses.asdict(i) for i in err.issues],
         "see": spec.see,  # S0333: the tool that helps, or null (shared-layer §4.6 item 2)
-        "outcome": outcome_of(err),  # S1052 (BL-1041): what it proves about the save asked for, as the window's
+        # S1052 (BL-1041; round 1, V2): what it proves about the save asked for, given by the caller: present only on a
+        # `changes_apply` call's error (`app.mcp.server`), null on every other tool's, as the window's envelope
+        "outcome": outcome,
     }
 
 
@@ -391,7 +394,7 @@ def _internal() -> ErrorSpec:
     return spec
 
 
-def tool_error(err: DomainError) -> bytes:
-    """A refused tool call's `CallToolResult` JSON (the module's docstring)."""
-    text = to_json(error_fields(err)).decode("utf-8")
+def tool_error(err: DomainError, outcome: SaveOutcome | None = None) -> bytes:
+    """A refused tool call's `CallToolResult` JSON (the module's docstring); `outcome`: `error_fields`'."""
+    text = to_json(error_fields(err, outcome)).decode("utf-8")
     return b'{"content":[{"type":"text","text":' + to_json(text) + b'}],"isError":true}'

@@ -666,9 +666,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -742,9 +749,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -1234,9 +1248,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -2173,9 +2194,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -2268,9 +2296,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -4252,9 +4287,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "unknown",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -4393,9 +4435,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -4557,9 +4606,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "unknown",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -7302,9 +7358,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -7378,9 +7441,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -7535,9 +7605,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -7673,9 +7750,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -9725,9 +9809,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "unknown",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -9884,9 +9975,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -10283,9 +10381,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "stale",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "stale",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -11508,9 +11613,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -13120,8 +13232,16 @@
             "type": "string"
           },
           "outcome": {
-            "title": "Outcome",
-            "type": "null"
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -13195,9 +13315,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "stale",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "stale",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -13271,9 +13398,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -13347,9 +13481,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "stale",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -14085,9 +14226,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "stale",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "stale",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -17712,9 +17860,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -17938,9 +18093,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -18967,9 +19129,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -19043,9 +19212,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -19227,9 +19403,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -19501,9 +19684,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -19651,9 +19841,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -19754,9 +19951,16 @@
             "type": "string"
           },
           "outcome": {
-            "const": "not_saved",
-            "title": "Outcome",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [
@@ -19928,12 +20132,19 @@
             "type": "string"
           },
           "outcome": {
-            "enum": [
-              "not_saved",
-              "unknown"
+            "anyOf": [
+              {
+                "enum": [
+                  "not_saved",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Outcome",
-            "type": "string"
+            "title": "Outcome"
           },
           "retry_after_ms": {
             "anyOf": [

@@ -15,7 +15,8 @@
    claimed another's name could apply its plan; the key (S0331's gate, the dispatcher's re-check) closes it: a name
    is no longer an identity.
 1. **A repeat** of an apply this session claimed or took (`PlanStore.change_of`) answers that change's id and status
-   (T1: never a blind "succeeded"), when it names the same preview hash (else `PREVIEW_STALE`).
+   (T1: never a blind "succeeded"), when it names the same preview hash (else `PLAN_ALREADY_CONFIRMED`, `unknown`:
+   that apply may have saved it; S1052 round 1, M-1).
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the
    promotion guard with the workspace's test-copy mark, the acknowledgements); a refusal writes nothing and records
    nothing.
@@ -834,7 +835,9 @@ class WorkspaceApplies:
             return None
         change_id, bound = known
         if bound != preview_hash:
-            return error(ErrorCode.PREVIEW_STALE)
+            # S1052 round 1 (M-1): the plan was claimed by an apply with its own hash, which may have saved it; this
+            # request saved nothing, but "stale" would invite a second save of the same change
+            return error(ErrorCode.PLAN_ALREADY_CONFIRMED)
         return self._answer(key, change_id)
 
     def _answer(self, key: str, change_id: str) -> Applied | DomainError:

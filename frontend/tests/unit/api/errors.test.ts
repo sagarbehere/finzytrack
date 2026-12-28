@@ -62,8 +62,12 @@ describe('[L2-05] the error envelope decodes once into one AppError', () => {
       'unknown',
     ],
     ['a code no save answers', { code: 'BUSY', class: 'unavailable', details: null, outcome: null }, null],
+    // round 1 (V2): an answer to any operation but changes.apply carries null, whatever its code
+    ['any other operation’s refusal', { outcome: null }, null],
   ])('keeps the outcome of %s', (_label, overrides, outcome) => {
-    expect(decodeError(409, envelope(overrides)).outcome).toBe(outcome)
+    const e = decodeError(409, envelope(overrides))
+    expect(e.code).toBe((overrides as { code?: string }).code ?? 'WORKSPACE_NOT_OPEN') // never CLIENT_DECODE
+    expect(e.outcome).toBe(outcome)
   })
 
   it('keeps located issues and a retry delay', () => {

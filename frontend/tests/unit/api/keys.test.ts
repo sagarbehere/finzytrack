@@ -89,6 +89,9 @@ function generate(doc: unknown, which: 'keys' | 'errors', operations: unknown = 
   })
 }
 
+/** An outcome as the contract writes it: the code's values beside null (any other operation's answer; S1052). */
+const beside = (values: unknown) => ({ anyOf: [values, { type: 'null' }] })
+
 const errorUnion = {
   ErrorEnvelope: {
     properties: {
@@ -102,13 +105,13 @@ const errorUnion = {
     },
   },
   InternalError: {
-    properties: { code: { const: 'INTERNAL' }, class: { const: 'internal' }, outcome: { const: 'unknown' } },
+    properties: { code: { const: 'INTERNAL' }, class: { const: 'internal' }, outcome: beside({ const: 'unknown' }) },
   },
   WritesPausedError: {
     properties: {
       code: { const: 'WRITES_PAUSED' },
       class: { const: 'conflict' },
-      outcome: { enum: ['unknown', 'not_saved'], type: 'string' },
+      outcome: beside({ enum: ['unknown', 'not_saved'], type: 'string' }),
     },
   },
   BusyError: { properties: { code: { const: 'BUSY' }, class: { const: 'unavailable' }, outcome: { type: 'null' } } },
@@ -164,11 +167,23 @@ describe('[L2-03] the generated tables', () => {
     ['a code changes.apply declares with none', errorUnion, catalogue(['INTERNAL', 'BUSY'])],
     ['a code changes.apply declares that the contract lacks', errorUnion, catalogue(['NO_SUCH_CODE'])],
     ['a catalogue without changes.apply', errorUnion, { operations: [] }],
-    ['an outcome of another word', withOutcome({ const: 'saved' }), catalogue(['INTERNAL'])],
-    ['an enum holding another word', withOutcome({ enum: ['unknown', 'done'] }), catalogue(['INTERNAL'])],
-    ['an empty enum', withOutcome({ enum: [] }), catalogue(['INTERNAL'])],
+    ['an outcome of another word', withOutcome(beside({ const: 'saved' })), catalogue(['INTERNAL'])],
+    ['an enum holding another word', withOutcome(beside({ enum: ['unknown', 'done'] })), catalogue(['INTERNAL'])],
+    ['an empty enum', withOutcome(beside({ enum: [] })), catalogue(['INTERNAL'])],
     ['no outcome', withOutcome(undefined), catalogue(['INTERNAL'])],
-    ['an outcome of another shape', withOutcome({ type: 'string' }), catalogue(['INTERNAL'])],
+    ['an outcome of another shape', withOutcome(beside({ type: 'string' })), catalogue(['INTERNAL'])],
+    ['an outcome without null beside it', withOutcome({ const: 'unknown' }), catalogue(['INTERNAL'])],
+    ['a union of the outcome alone', withOutcome({ anyOf: [{ const: 'unknown' }] }), catalogue(['INTERNAL'])],
+    [
+      'a union with null twice',
+      withOutcome({ anyOf: [{ const: 'unknown' }, { type: 'null' }, { type: 'null' }] }),
+      catalogue(['INTERNAL']),
+    ],
+    [
+      'two outcomes beside null',
+      withOutcome({ anyOf: [{ const: 'unknown' }, { const: 'stale' }, { type: 'null' }] }),
+      catalogue(['INTERNAL']),
+    ],
   ])('refuse %s', (_label, schemas, operations) => {
     const out = generate({ paths: {}, components: { schemas } }, 'errors', operations)
     expect(out.status).not.toBe(0)
