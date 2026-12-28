@@ -17,12 +17,17 @@ first `>`, as HTML reads one). **A script's text ends where HTML's tokenizer end
 is one script), and a raw-text element written `<script/>` opens it, as HTML ignores the `/`. **Inside an open
 `<template>`** an end tag of an element opened outside it is ignored (HTML builds a template's contents apart).
 
-**Hidden**, by the element's own `hidden` attribute and inline `style` only: `display:none`, or the `hidden` attribute
-(unless the element's own `display` shows it; `hidden="until-found"` always hides), hides the element and all inside
-it. Within one `style` the last valid `display` wins, an `!important` one first; a value that is not a display value
-(`display:bogus`, `display:`) is ignored, as CSS ignores it (`DISPLAY_VALUES`); CSS comments and escapes are undone
-first; the CSS spaces are the five ASCII ones (a no-break space does not end `none`). An attribute given twice keeps
-its first value, as HTML does.
+**Hidden**, by the element's own attributes only, over-dropping rather than parsing CSS (S1512 fix round 5): an
+element with the `hidden` attribute (any value, whatever its `display`), or with a `style` attribute that may set
+`display` to none, is dropped with all inside it. A style may set it when, its CSS escapes undone (the parser has
+decoded its entities), it holds `display`, CSS spaces, `:`, then `none`, `var(`, `env(` or `attr(` before the next `;`
+(a valid `display:none` has only spaces or comments between them), or when it holds a CSS comment (`/*`) and `display`
+anywhere. No cascade is read: an earlier or later declaration never undoes this, and `display:block;border:none` does
+not hide (the `none` is past the `;`). Over-dropped, in shapes genuine alerts do not write: a `none` or a function
+inside a `display` value that CSS rejects (`display:nonesuch`), a `;` inside a string or block, a comment beside
+`display`, a second `style` attribute (HTML ignores it). **`<svg>` and `<math>` end the text read**: nothing after
+their start tag is read (HTML reads inside them by the rules of foreign content, where `<![CDATA[`, `<style>` and
+`/>` mean other things, so where they end is not looked for; rare in alerts).
 
 **The tree** is read best effort, with a stack of open elements and no recursion (linear time): an end tag closes the
 nearest open element of its name and every element above it, and is ignored when none is open; `</body>` and
@@ -34,8 +39,11 @@ section ends the open one of its kind and the cells and rows inside it; a headin
 element that cannot stand in `<head>` ends it. **Stated limits:** an implied end reaches only elements on top of the
 stack (`<li hidden><span>x<li>y` keeps `y` inside the hidden item: text lost); where HTML's tree builder repairs markup
 in other ways (an end tag it ignores under a block, a formatting element it reopens), the text read may differ from
-what a client shows, a hidden decoy included; `<svg>` text, `<select>` options, `<noscript>`, `<textarea>` and the
-fallback text of `<object>`, `<video>`, `<audio>` and `<canvas>` are read.
+what a client shows, a hidden decoy included; `<select>` options, `<noscript>` in the body, `<textarea>`, the fallback
+text of `<object>`, `<video>`, `<audio>` and `<canvas>`, what a closed `<details>` hides behind its summary, a
+`<dialog>` without `open`, a `popover` element and the text of a page that has a `<frameset>` are read (a client hides
+them); a `<noscript>` in `<head>` is dropped with the head, though a
+client with scripts off shows its text.
 
 **Layout** (v0.3's `html_extractor.py`, so v0.3 rules see the same text): each text node is set apart by a space, a
 block element and `<br>` put a line end before and after themselves, a line end in the source text stays one, spaces in
@@ -56,7 +64,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import override
 
-__all__ = ["DISPLAY_VALUES", "DROPPED", "INVISIBLE", "SPACES", "html_to_text", "plain_text"]
+__all__ = ["DROPPED", "INVISIBLE", "SPACES", "html_to_text", "plain_text"]
 
 DROPPED = frozenset({"script", "style", "template", "head", "title", "iframe", "noembed", "noframes"}) | frozenset(
     {"datalist", "rp"}
@@ -82,6 +90,9 @@ _CLOSES_P = (_BLOCK - frozenset({"br", "table", "tr"})) | frozenset({"listing", 
 _CELLS = frozenset({"td", "th"})
 _ROWS = _CELLS | frozenset({"tr"})
 _SECTIONS = _ROWS | frozenset({"thead", "tbody", "tfoot"})
+_HTML_SPACE = " \t\n\r\f"
+_FOREIGN = frozenset({"svg", "math"})
+"""What ends the text read, with all after it: HTML reads inside them by other rules (foreign content)."""
 _RAW_TEXT = frozenset({"script", "style", "xmp", "iframe", "noembed", "noframes", "plaintext", "textarea", "title"})
 """The elements whose text HTML's tokenizer reads raw (the stdlib parser's two lists and `<plaintext>`)."""
 
@@ -138,27 +149,11 @@ def _script_end(raw: str, at: int) -> int:
     return len(raw)
 
 
-# --- the inline style's `display`, read as CSS reads it -------------------------------------------------------------
+# --- the two hiding rules: the `hidden` attribute, and a `display` that may be none --------------------------------
 
-_CSS_SPACE = " \t\n\r\f"
-_CSS_SPACES = re.compile("[ \t\n\r\f]+")
-_CSS_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)", re.DOTALL)
 _CSS_ESCAPE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})[ \t\n\r\f]?|(.))", re.DOTALL)
-_IMPORTANT = re.compile(r"![ \t\n\r\f]*important[ \t\n\r\f]*\Z", re.IGNORECASE | re.ASCII)
-DISPLAY_VALUES = (
-    frozenset({"none", "contents", "block", "inline", "inline-block", "inline-table", "inline-flex", "inline-grid"})
-    | frozenset({"flow", "flow-root", "list-item", "table", "flex", "grid", "ruby", "run-in", "table-row-group"})
-    | frozenset({"table-header-group", "table-footer-group", "table-row", "table-cell", "table-column-group"})
-    | frozenset({"table-column", "table-caption", "ruby-base", "ruby-text", "ruby-base-container"})
-    | frozenset({"ruby-text-container", "math", "-webkit-box", "-webkit-inline-box", "inherit", "initial", "unset"})
-    | frozenset({"revert", "revert-layer"})
-)
-"""The one-word values of `display` (CSS Display 3, the CSS-wide keywords, and the two `-webkit-` boxes old mailers
-write). Two or three words are one too when each is of another kind (`_OUTSIDE`, `_INSIDE`, `list-item`), and
-`list-item` goes only with `flow` or `flow-root` inside (`inline flow-root`, `block list-item`). Any other value is
-ignored."""
-_OUTSIDE = frozenset({"block", "inline", "run-in"})
-_INSIDE = frozenset({"flow", "flow-root", "table", "flex", "grid", "ruby"})
+_DISPLAY = re.compile(r"display[ \t\n\r\f]*:", re.IGNORECASE)
+_MAY_BE_NONE = re.compile(r"none|var\(|env\(|attr\(", re.IGNORECASE)
 
 
 def _css_unescape(match: re.Match[str]) -> str:
@@ -169,36 +164,19 @@ def _css_unescape(match: re.Match[str]) -> str:
     return chr(code) if 0 < code <= sys.maxunicode and not 0xD800 <= code <= 0xDFFF else "\ufffd"
 
 
-def _is_display(value: str) -> bool:
-    if value in DISPLAY_VALUES:
-        return True
-    words = value.split(" ")
-    outside = [word for word in words if word in _OUTSIDE]
-    inside = [word for word in words if word in _INSIDE]
-    item = words.count("list-item")
-    return (
-        len(words) >= 2
-        and len(outside) + len(inside) + item == len(words)
-        and max(len(outside), len(inside), item) == 1
-        and (not item or inside in ([], ["flow"], ["flow-root"]))
-    )
-
-
-def _display(style: str) -> str | None:
-    """An inline style's `display` as its cascade leaves it: the last valid one wins, an `!important` one first;
-    lower-cased, CSS spaces collapsed; None without one. A value with a character beyond ASCII is none (Python's
-    `lower` would read U+212A, the Kelvin sign, as the `k` of `block`)."""
-    css = _CSS_ESCAPE.sub(_css_unescape, _CSS_COMMENT.sub(" ", style))
-    won: tuple[bool, str] | None = None
+def _style_hides(style: str) -> bool:
+    """Whether an inline style may set `display` to none (the module's docstring): over-dropping, never parsed. A
+    declaration that hides is `display`, spaces or comments, `:`, spaces or comments, then `none` or a substitution
+    function, so without a comment it is a stretch of the style without a `;`; a style with a comment and `display`
+    anywhere hides. Split at every `;` (one pass, so linear); entities are decoded by the parser, escapes here."""
+    css = _CSS_ESCAPE.sub(_css_unescape, style)
+    if "/*" in css:
+        return "display" in css.lower()
     for declaration in css.split(";"):
-        name, colon, text = declaration.partition(":")
-        if not colon or not text.isascii() or name.strip(_CSS_SPACE).lower() != "display":
-            continue  # every display value is ASCII, and CSS matches keywords in ASCII only
-        important = _IMPORTANT.search(text) is not None
-        text = _CSS_SPACES.sub(" ", _IMPORTANT.sub("", text).lower()).strip(" ")
-        if _is_display(text) and (won is None or important or not won[0]):
-            won = (important, text)
-    return None if won is None else won[1]
+        name = _DISPLAY.search(declaration)
+        if name is not None and _MAY_BE_NONE.search(declaration, name.end()) is not None:
+            return True
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,14 +187,10 @@ class _Open:
     dropped: bool
 
 
-def _hiding(tag: str, attrs: list[tuple[str, str | None]], parent: _Open) -> _Open:
-    """What an element gives the text inside it (the module's hiding rules)."""
-    attributes: dict[str, str] = {}
-    for name, value in attrs:
-        attributes.setdefault(name, value or "")  # HTML keeps an attribute's first value
-    display = _display(attributes.get("style", ""))
-    hidden = "hidden" in attributes and (display is None or attributes["hidden"].lower() == "until-found")
-    return _Open(tag, parent.dropped or tag in DROPPED or display == "none" or hidden)
+def _hides(attrs: list[tuple[str, str | None]]) -> bool:
+    """The `hidden` attribute, whatever its value and whatever the style says, or any `style` attribute that may
+    set `display` to none (a second `style` too, which HTML ignores: over-dropping)."""
+    return any(name == "hidden" or (name == "style" and _style_hides(value or "")) for name, value in attrs)
 
 
 class _Walk(HTMLParser):
@@ -231,6 +205,7 @@ class _Walk(HTMLParser):
         self.stack: list[_Open] = [_Open("#document", False)]
         self.open: list[dict[str, int]] = [{}]
         self.seen: set[str] = set()
+        self.ended = False
 
     def _pop(self) -> str:
         element = self.stack.pop()
@@ -264,7 +239,10 @@ class _Walk(HTMLParser):
             if tag in self.seen:
                 return  # a second one adds its attributes to the first in HTML: not modelled
             self.seen.add(tag)
-        element = _hiding(tag, attrs, self.stack[-1])
+        if tag in _FOREIGN:
+            self.ended = True  # nothing after an `<svg>` or `<math>` is read (the module's docstring)
+        parent = self.stack[-1]
+        element = _Open(tag, parent.dropped or tag in DROPPED or _hides(attrs))
         line_end = tag in _BLOCK and not element.dropped
         if line_end:
             self.out.append("\n")
@@ -300,10 +278,10 @@ class _Walk(HTMLParser):
     @override
     def handle_data(self, data: str) -> None:
         top = self.stack[-1]
-        if top.tag == "head" and data.strip(_CSS_SPACE):
+        if top.tag == "head" and data.strip(_HTML_SPACE):
             self._end_head()  # text cannot stand in `<head>`: it ends it
             top = self.stack[-1]
-        if not top.dropped:
+        if not top.dropped and not self.ended:
             self.out.append(" ")
             self.out.append(data)
             self.out.append(" ")
@@ -328,7 +306,8 @@ INVISIBLE = re.compile("[" + _INVISIBLE_RANGES + "]")
 runs), every format character (`Cf`), the twelve direction controls among them, and every default-ignorable code point
 (Unicode's `Default_Ignorable_Code_Point`: soft hyphen, joiners, zero-width spaces, fillers, variation selectors, tag
 characters). Not the thirteen prepended concatenation marks (`Cf`, such as U+0600 ARABIC NUMBER SIGN): they show a sign
-over the digits after them. A test holds it to Python's Unicode data and to Unicode's lists."""
+over the digits after them. Not U+2800 BRAILLE PATTERN BLANK either: a visible pattern character (`So`), kept. A test
+holds it to Python's Unicode data and to Unicode's lists."""
 
 _LINE_ENDS = "\r\n\u2028\u2029"
 SPACES = (

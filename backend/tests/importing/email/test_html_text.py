@@ -1,8 +1,9 @@
 """An email's HTML to its text, best effort (A-email-import B.6 "HTML to text", F-E21; the owner, 2026-12-27, S1512 fix
 round 3, Q4: "Simplify: best effort (Rec.)"; 2026-12-28, fix round 4: "the email reader should simply read the value
 from the email, however that happens, and proceed", then "Yes"): every email's HTML is read, never refused for its
-markup. What HTML never shows and what the two simple hiding rules name (`display:none` and the `hidden` attribute, by
-the element's own attributes and inline style) is dropped; everything else is read, in the order it is written. Text
+markup. What HTML never shows and what the two simple hiding rules name (a `display` that may be none and the `hidden`
+attribute, by the element's own attributes, over-dropping: fix round 5) is dropped, and nothing after an `<svg>` or a
+`<math>` is read; everything else is read, in the order it is written. Text
 hidden or reordered by other markup or styling is read, as in v0.3: a stated limit, held by
 `test_other_styling_is_read`.
 
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from app.importing.email.core.html_text import DISPLAY_VALUES, DROPPED, INVISIBLE, SPACES, html_to_text, plain_text
+from app.importing.email.core.html_text import DROPPED, INVISIBLE, SPACES, html_to_text, plain_text
 
 pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL"), pytest.mark.filterwarnings("error")]
 
@@ -142,13 +143,38 @@ def test_what_html_never_shows_is_dropped(html: str) -> None:
     assert html_to_text(f"{html}<p>INR 1.00</p>") == "INR 1.00"
 
 
-def test_noscript_svg_and_select_are_read() -> None:
-    """Must not pass: a mail client runs no script, so `<noscript>` shows; svg text and a select's option show too."""
-    html = "<noscript>a</noscript><svg><text>b</text></svg><select><option>c</option></select>"
-    assert html_to_text(html) == "a b c"
+def test_noscript_and_select_are_read() -> None:
+    """Must not pass: a mail client runs no script, so `<noscript>` shows; a select's option shows too."""
+    assert html_to_text("<noscript>a</noscript><select><option>c</option></select>") == "a c"
 
 
-# --- hidden: the simple rules ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "html",
+    [
+        pytest.param("<svg><text>INR 9.00</text></svg>", id="svg"),
+        pytest.param("<math><mi>INR 9.00</mi></math>", id="math"),
+        pytest.param("<svg/><p>INR 9.00</p>", id="self-closed-svg"),
+        pytest.param("<SVG><g hidden/><text>INR 9.00</text></SVG>", id="self-closed-foreign-element"),
+        pytest.param("<div hidden><svg><![CDATA[ > </div> ]]></svg>INR 9.00</div>", id="svg-cdata"),
+        pytest.param("<div hidden><math><![CDATA[ > </div> ]]></math>INR 9.00</div>", id="math-cdata"),
+        pytest.param("<svg><style><div hidden></style>INR 9.00</div></svg>", id="svg-style"),
+        pytest.param("<svg><script><div hidden></script>INR 9.00</div></svg>", id="svg-script"),
+        pytest.param("<svg><title><div hidden></title>INR 9.00</div></svg>", id="svg-title"),
+        pytest.param("<math><style><div hidden></style>INR 9.00</div></math>", id="math-style"),
+        pytest.param("<svg><iframe><div hidden></iframe>INR 9.00</div></svg>", id="svg-iframe"),
+        pytest.param("<svg><style><!--</style></svg>INR 9.00--></style></svg>", id="svg-style-comment"),
+        pytest.param("<svg><![CDATA[x</svg>INR 9.00]]></svg>", id="svg-cdata-end"),
+        pytest.param("<svg><g></g></svg>INR 9.00", id="text-after-a-closed-svg"),
+        pytest.param("<template><svg></template>INR 9.00", id="svg-inside-a-dropped-element"),
+    ],
+)
+def test_nothing_after_an_svg_or_math_start_tag_is_read(html: str) -> None:
+    """Fix round 5 (RT F-SVG2, V5-1): HTML reads inside `<svg>` and `<math>` by the rules of foreign content, so the
+    reader does not look for where they end: their start tag ends the text read. Text before it is kept."""
+    assert html_to_text(f"<p>INR 1.00</p>{html}<p>INR 2.00</p>") == "INR 1.00"
+
+
+# --- hidden: the two rules, over-dropping (fix round 5) -------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -157,103 +183,100 @@ def test_noscript_svg_and_select_are_read() -> None:
         pytest.param("<div hidden>", id="hidden"),
         pytest.param('<div hidden="until-found" style="display:block">', id="hidden-until-found"),
         pytest.param('<div hidden style="display:none">', id="hidden-and-display-none"),
+        pytest.param('<div hidden style="display:block">', id="hidden-whatever-its-display"),
+        pytest.param('<div hidden style="display:revert-layer">', id="hidden-with-revert-layer"),
+        pytest.param('<div hidden style="display:run-in">', id="hidden-with-run-in"),
+        pytest.param('<div hidden style="x:[;display:block;]">', id="hidden-with-a-faked-display"),
         pytest.param('<div style="display:none">', id="display-none"),
         pytest.param('<div style="DISPLAY : NONE !important">', id="display-none-spaced-important"),
         pytest.param('<div style="display:none ! IMPORTANT ;display:block">', id="important-wins"),
-        pytest.param('<div style="display:block;display:none">', id="the-last-wins"),
+        pytest.param('<div style="display:block;display:none">', id="a-later-none"),
+        pytest.param('<div style="display:none;display:block">', id="an-earlier-none"),
+        pytest.param('<div style="display:block!important;display:none!important">', id="a-later-important-none"),
         pytest.param('<div style="display&#58;none">', id="entity-in-style"),
         pytest.param('<div style="display:\\6e one">', id="css-escape"),
+        pytest.param('<div style="d\\69splay:none">', id="css-escape-in-the-name"),
         pytest.param('<div style="display:/* a */none">', id="css-comment"),
-        pytest.param('<div style="display:none" style="display:block">', id="first-attribute-wins"),
+        pytest.param('<div style="display/**/:none">', id="css-comment-before-the-colon"),
+        pytest.param('<div style="DISPLAY/**/:none">', id="css-comment-any-case"),
+        pytest.param('<div style="display:/*;*/none">', id="css-comment-holding-a-semicolon"),
+        pytest.param("<div style=\"font-family:'/*';display:/*;*/none\">", id="comment-opened-in-a-string"),
+        pytest.param('<div style="display:none" style="display:block">', id="first-style-hides"),
+        pytest.param('<div style="display:block" style="display:none">', id="second-style-hides"),
         pytest.param('<span style="display:none;max-height:0;overflow:hidden;mso-hide:all">', id="preheader"),
-        pytest.param('<div style="display:none;display:bogus">', id="a-later-invalid-display-is-ignored"),
-        pytest.param('<div style="display:none;display:">', id="a-later-empty-display-is-ignored"),
-        pytest.param('<div style="display:none;display:block block">', id="a-later-repeated-word-is-ignored"),
-        pytest.param('<div style="display:none;display:block inline">', id="a-later-two-outsides-is-ignored"),
-        pytest.param('<div style="display:none;display:flex grid">', id="a-later-two-insides-is-ignored"),
-        pytest.param('<div style="display:none;display:list-item flex">', id="a-later-item-of-flex-is-ignored"),
-        pytest.param('<div style="display:none;display:block none">', id="a-later-none-pair-is-ignored"),
-        pytest.param('<div hidden style="display:bogus">', id="hidden-with-an-invalid-display"),
-        pytest.param('<div hidden style="display:">', id="hidden-with-an-empty-display"),
+        pytest.param('<div style="display:none;display:bogus">', id="a-later-invalid-display"),
+        pytest.param('<div style="display:none;display:run-in">', id="a-later-run-in"),
+        pytest.param("<div style=\"display:none;font-family:';display:block;'\">", id="semicolon-in-a-string"),
+        pytest.param('<div style="display:none;x:&quot;a;display:block;b&quot;">', id="semicolon-in-a-double-string"),
+        pytest.param('<div style="display:none;x:[;display:block;]">', id="semicolon-in-brackets"),
+        pytest.param('<div style="display:none;x:(;display:block;)">', id="semicolon-in-parens"),
+        pytest.param('<div style="display:none;x:{a;display:block;b}">', id="semicolon-in-braces"),
+        pytest.param('<div style="display:none;background:url(a;display:block;b)">', id="semicolon-in-a-url"),
+        pytest.param('<div style="display:none;x:a\\;display:block">', id="escaped-semicolon"),
+        pytest.param("<div style=\"x:'/*';display:none;y:'*/'\">", id="comment-in-strings"),
+        pytest.param('<div style="background:url(a/*);display:none;b:url(*/)">', id="comment-in-urls"),
+        pytest.param('<div style="--h:none;display:var(--h)">', id="var"),
+        pytest.param('<div style="display:var(--nope, none)">', id="var-fallback"),
+        pytest.param('<div style="display:VAR(--h)">', id="var-any-case"),
+        pytest.param('<div style="display:env(nope, none)">', id="env"),
+        pytest.param('<div style="display:env(--h)">', id="env-without-a-fallback"),
+        pytest.param('<div data-d="none" style="display:attr(data-d type(<custom-ident>))">', id="attr"),
     ],
 )
 def test_a_hidden_element_is_dropped(opening: str) -> None:
+    """The reviewers' shapes (fix round 5: RT F-CSS1, F-CSS2, V5-2 to V5-5) and the rule's own: no declaration before
+    or after undoes a `display` that may be none, and `hidden` hides whatever the style says."""
     tag = opening[1 : opening.index(" ")]
     html = f"<p>Paid</p>{opening}INR 9.00 <b>decoy</b><table><tr><td>x</td></tr></table></{tag}><p>done</p>"
     assert html_to_text(html) == "Paid\n\ndone"
 
 
+def test_a_hidden_element_inside_keeps_its_text_hidden() -> None:
+    assert html_to_text('<p>Paid</p><div hidden><span style="display:block">INR 9.00</span></div>') == "Paid"
+    assert html_to_text('<p>Paid</p><div style="display:none"><span style="display:block">x</span></div>') == "Paid"
+
+
 @pytest.mark.parametrize(
     "html",
     [
-        pytest.param('<div hidden><span style="display:block">INR 9.00</span></div>', id="hidden-not-undone"),
-        pytest.param('<div hidden style="display:block\u00a0">INR 9.00</div>', id="block-with-a-no-break-space"),
-        pytest.param(
-            '<div style="display:none;display:\u3000block">INR 9.00</div>', id="block-after-an-ideographic-space"
-        ),
-        pytest.param('<div style="display:none;display:bloc\u212a">INR 9.00</div>', id="kelvin-sign-is-no-k"),
-        pytest.param('<div style="display:none"><span style="display:block">INR 9.00</span></div>', id="inside-none"),
+        pytest.param('<div style="display:nonesuch">INR 9.00</div>', id="none-inside-an-invalid-value"),
+        pytest.param('<div style="display:none\u00a0">INR 9.00</div>', id="none-with-a-no-break-space"),
+        pytest.param("<div style=\"font-family:'a;display:none'\">INR 9.00</div>", id="display-inside-a-string"),
+        pytest.param('<div style="/* note */ display:block">INR 9.00</div>', id="a-comment-beside-display"),
+        pytest.param('<div style="display\\3a none">INR 9.00</div>', id="an-escaped-colon"),
     ],
 )
-def test_what_does_not_undo_hiding_keeps_it_hidden(html: str) -> None:
-    """V3-3's lesson for the rules kept: CSS spaces and keywords are ASCII (a no-break space or an ideographic space is
-    part of the word, and a Kelvin sign is no `k`, so the later `display` is no display value); `hidden` is undone only
-    by the element's own display."""
+def test_shapes_genuine_alerts_do_not_write_are_over_dropped(html: str) -> None:
+    """The stated cost of over-dropping (fix round 5): a client shows these, the reader drops them."""
     assert html_to_text(f"<p>Paid</p>{html}") == "Paid"
 
 
 @pytest.mark.parametrize(
     ("html", "text"),
     [
-        pytest.param('<div hidden style="display:block">INR 1.00</div>', "INR 1.00", id="hidden-shown-by-display"),
-        pytest.param('<div hidden style="DISPLAY:Inline">INR 1.00</div>', "INR 1.00", id="hidden-shown-any-case"),
-        pytest.param('<div hidden style="display:inherit">INR 1.00</div>', "INR 1.00", id="hidden-shown-by-inherit"),
-        pytest.param(
-            '<div hidden style="display:inline flow-root">INR 1.00</div>', "INR 1.00", id="hidden-shown-by-two-words"
-        ),
-        pytest.param('<div style="display:none;display:block">INR 1.00</div>', "INR 1.00", id="the-last-display-wins"),
-        pytest.param('<div style="display:none;display:bogus;display:flex">INR 1.00</div>', "INR 1.00", id="valid"),
-        pytest.param('<div style="display:block" style="display:none">INR 1.00</div>', "INR 1.00", id="first-wins"),
-        pytest.param('<div style="display:none\u00a0">INR 1.00</div>', "INR 1.00", id="none-with-a-no-break-space"),
+        pytest.param('<div style="display:block;border:none">INR 1.00</div>', "INR 1.00", id="none-past-the-semicolon"),
+        pytest.param('<a style="display:inline-block;padding:8px;text-decoration:none">Pay</a>', "Pay", id="a-button"),
+        pytest.param('<div style="border:none;display:block">INR 1.00</div>', "INR 1.00", id="none-before-display"),
         pytest.param('<div style="display:inline">INR 1.00</div>', "INR 1.00", id="display-inline"),
         pytest.param('<div style="display:-webkit-box">INR 1.00</div>', "INR 1.00", id="webkit-box"),
-        pytest.param('<div hidden style="display:block flow">INR 1.00</div>', "INR 1.00", id="outside-and-inside"),
-        pytest.param('<div hidden style="display:flex inline">INR 1.00</div>', "INR 1.00", id="inside-then-outside"),
-        pytest.param('<div hidden style="display:list-item">INR 1.00</div>', "INR 1.00", id="list-item-alone"),
-        pytest.param(
-            '<div hidden style="display:inline flow-root list-item">INR 1.00</div>', "INR 1.00", id="three-words"
-        ),
-        pytest.param('<div aria-hidden="true" class="hidden">INR 1.00</div>', "INR 1.00", id="aria-and-class"),
+        pytest.param('<div style="color:var(--x);font-family:none">INR 1.00</div>', "INR 1.00", id="no-display"),
+        pytest.param('<div style="display:\\5c 6e one">INR 1.00</div>', "INR 1.00", id="escapes-undone-once"),
+        pytest.param('<div style="display:block">INR 1.00</div><p>x</p>', "INR 1.00\n\nx", id="display-block"),
+        pytest.param('<div data-hidden="1" aria-hidden="true" class="hidden">INR 1.00</div>', "INR 1.00", id="others"),
         pytest.param('<div style="color:red;">INR 1.00</div>', "INR 1.00", id="other-css"),
+        pytest.param("<div style>INR 1.00</div>", "INR 1.00", id="an-empty-style"),
     ],
 )
 def test_text_a_browser_shows_is_read(html: str, text: str) -> None:
-    """Must not pass: where the rules do not hide the text, it is read."""
+    """Must not pass: where the rules do not hide the text, it is read (a `none` of another declaration, past the
+    `;`, hides nothing: the usual button and image styles of alerts)."""
     assert html_to_text(html) == text
 
 
-_DISPLAY = [
-    *("none", "contents", "block", "inline", "inline-block", "inline-table", "inline-flex", "inline-grid"),
-    *("flow", "flow-root", "list-item", "table", "flex", "grid", "ruby", "run-in", "table-row-group"),
-    *("table-header-group",),
-    *("table-footer-group", "table-row", "table-cell", "table-column-group", "table-column", "table-caption"),
-    *("ruby-base", "ruby-text", "ruby-base-container", "ruby-text-container", "math", "-webkit-box"),
-    *("-webkit-inline-box", "inherit", "initial", "unset", "revert", "revert-layer"),
-]
-"""`display`'s one-word values, written out here apart from the module's list (CSS Display 3, the CSS-wide keywords)."""
-
-
-def test_the_display_values_are_stated() -> None:
-    assert sorted(DISPLAY_VALUES) == sorted(_DISPLAY)
-
-
-@pytest.mark.parametrize("value", _DISPLAY)
-def test_each_display_value_is_read_as_one(value: str) -> None:
-    """V4-3: a valid display value replaces an earlier `none`, and on a `hidden` element it shows the element (Chromium
-    1248 shows `display:revert` and `revert-layer` on one too: the fix round 4 fuzz)."""
-    text = "" if value == "none" else "INR 1.00"
-    assert html_to_text(f'<div style="display:none;display:{value}">INR 1.00</div>') == text
-    assert html_to_text(f'<div hidden style="display:{value}">INR 1.00</div>') == text
+def test_a_self_closed_textarea_reads_its_text_with_entities_decoded() -> None:
+    """`<textarea/>` opens a textarea (HTML ignores the `/`), whose text is escapable raw text: entities are decoded,
+    tags are text (the verifier's surviving mutant M4)."""
+    assert html_to_text("<textarea/>INR&nbsp;1.00 &amp; <b>x</textarea>") == "INR 1.00 & <b>x"
 
 
 # --- the tree, best effort ----------------------------------------------------------------------------------------
@@ -299,6 +322,7 @@ def test_the_tree_is_read_as_html_mostly_builds_it(html: str, text: str) -> None
         pytest.param("<script><!--<script>x</script>INR 9.00--></script>", id="double-escaped-then-unescaped"),
         pytest.param("<script><!--<SCRIPT/></Script\t>INR 9.00</script>", id="any-case-and-delimiter"),
         pytest.param("<script><!--<script>INR 9.00", id="never-ended"),
+        pytest.param("<script><!--<script></script><script></script>INR 9.00</script>", id="double-escaped-again"),
         pytest.param("<script/>INR 9.00</script>", id="self-closed-script"),
         pytest.param("<div><iframe/></div>INR 9.00</iframe>", id="self-closed-raw-text"),
         pytest.param("<div><title/></div>INR 9.00</title>", id="self-closed-title"),

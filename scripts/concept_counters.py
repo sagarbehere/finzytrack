@@ -318,12 +318,6 @@ REVIEWED: dict[Site, str] = {
         "over a period (S0324); the kind itself is the mirror's `account_kind`, never derived from a root here"
     ),
     Site(
-        "app.importing.email.core.html_text",
-        "_display",
-        "account-grammar",
-        "an account name taken apart by hand (.partition)",
-    ): "splits an inline CSS declaration (`display: none`) at its colon (S1512), not an account name",
-    Site(
         "app.importing.email.core.keys",
         "_split",
         "account-grammar",
