@@ -44,6 +44,7 @@
 - **A sankey link's colour may be `source`, `target` or `gradient`** (agent): ECharts' own words for that field, used by v0.3's gallery sankey (`"gradient"`), stated as a literal beside the colour grammar on `lineStyle.color`.
 - **`hsl()`'s percentages** (agent): B.1 says "numbers only"; a number may carry `%`, which `hsl()` needs. No space-separated form, no `var()`, lower-case names and functions only (B.1 writes them so).
 - **The first series' type** (agent; B.1): one stated table, `series_type` (`area` → `line`, `calendar` → `heatmap`, else the same name, read from the 26 seed charts); judged only when the first series states a type ECharts has (an unknown type is stage 2's one issue), never on later series.
+- **Two catches of the gates at the first hand-off commit, fixed** (agent): the concept counter (EP-23, number parsing) found the colour grammar's `_NUMBER` (one argument of `rgb()`/`hsl()`), now a reviewed site in `scripts/concept_counters.REVIEWED` with its reason (it reads no number and no ledger text); pyright found the options models' subclasses not frozen like their base and four untyped lists in the tests.
 - **Options are counted** (agent; B.1's count limits named them "the allow-list's"): a chart's options are walked as the rest of a visualization (100 keys an object, 200 entries a list); every list of the options models states `maxItems`.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)

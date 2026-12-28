@@ -149,9 +149,12 @@ class _Stage4:
 
     def first_series(self, viz: object, at: Parts) -> None:
         """A chart's first series against its `chartType` (the module's docstring)."""
-        if not isinstance(viz, dict) or viz.get("type") != "chart":
+        if not isinstance(viz, dict):
             return
-        chart_type, options = cast("dict[str, object]", viz).get("chartType"), viz.get("options")
+        chart = cast("dict[str, object]", viz)
+        if chart.get("type") != "chart":
+            return
+        chart_type, options = chart.get("chartType"), chart.get("options")
         series = cast("dict[str, object]", options).get("series") if isinstance(options, dict) else None
         first = cast("list[object]", series)[0] if isinstance(series, list) and series else None
         kind = cast("dict[str, object]", first).get("type") if isinstance(first, dict) else None

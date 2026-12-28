@@ -50,30 +50,32 @@ def test_a_sankey_links_colour_may_be_its_source_target_or_gradient() -> None:
     assert errors(bad) == [("BAD_VALUE", f"{OPTIONS}/series/0/lineStyle/color")]
 
 
-@pytest.mark.parametrize(
-    ("options", "place", "key"),
-    [
-        ({"toolbox": {}}, "", "toolbox"),
-        ({"polar": {}}, "", "polar"),
-        ({"angleAxis": {}}, "", "angleAxis"),
-        ({"backgroundColor": "#fff"}, "", "backgroundColor"),
-        ({"textStyle": {}}, "", "textStyle"),
-        ({"tooltip": {"formatter": "{b}"}}, "/tooltip", "formatter"),
-        ({"tooltip": {"extraCssText": "color: red"}}, "/tooltip", "extraCssText"),
-        ({"tooltip": {"className": "x"}}, "/tooltip", "className"),
-        ({"series": [{"type": "bar", "label": {"rich": {}}}]}, "/series/0/label", "rich"),
-        ({"series": [{"type": "bar", "itemStyle": {"image": "x.png"}}]}, "/series/0/itemStyle", "image"),
-        ({"series": [{"type": "bar", "decal": {}}]}, "/series/0", "decal"),
-        ({"graphic": [{"type": "text", "style": {"image": "x.png"}}]}, "/graphic/0/style", "image"),
-        ({"legend": {"icon": "circle"}}, "/legend", "icon"),
-    ],
-)
+LEFT_OUT: list[tuple[dict[str, Any], str, str]] = [
+    ({"toolbox": {}}, "", "toolbox"),
+    ({"polar": {}}, "", "polar"),
+    ({"angleAxis": {}}, "", "angleAxis"),
+    ({"backgroundColor": "#fff"}, "", "backgroundColor"),
+    ({"textStyle": {}}, "", "textStyle"),
+    ({"tooltip": {"formatter": "{b}"}}, "/tooltip", "formatter"),
+    ({"tooltip": {"extraCssText": "color: red"}}, "/tooltip", "extraCssText"),
+    ({"tooltip": {"className": "x"}}, "/tooltip", "className"),
+    ({"series": [{"type": "bar", "label": {"rich": {}}}]}, "/series/0/label", "rich"),
+    ({"series": [{"type": "bar", "itemStyle": {"image": "x.png"}}]}, "/series/0/itemStyle", "image"),
+    ({"series": [{"type": "bar", "decal": {}}]}, "/series/0", "decal"),
+    ({"graphic": [{"type": "text", "style": {"image": "x.png"}}]}, "/graphic/0/style", "image"),
+    ({"legend": {"icon": "circle"}}, "/legend", "icon"),
+]
+"""Keys left out of the allow-list on purpose (the module's docstring of `app.recipes.format.options`)."""
+
+
+@pytest.mark.parametrize(("options", "place", "key"), LEFT_OUT)
 def test_a_key_off_the_list_is_unknown_at_any_depth(options: object, place: str, key: str) -> None:
     assert errors(chart(options)) == [("UNKNOWN_KEY", f"{OPTIONS}{place}/{key}")]
 
 
 def test_an_unknown_key_gets_its_near_miss() -> None:
-    checked = check_text(text_of(chart({"series": [{"type": "bar", "itemStyl": {}}]})))
+    options: dict[str, Any] = {"series": [{"type": "bar", "itemStyl": {}}]}
+    checked = check_text(text_of(chart(options)))
     (one,) = checked.issues
     assert (one.code.value, one.path, one.suggestion) == ("UNKNOWN_KEY", f"{OPTIONS}/series/0/itemStyl", "itemStyle")
 

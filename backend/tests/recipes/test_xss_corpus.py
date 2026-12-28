@@ -48,7 +48,7 @@ def every_place() -> dict[str, Any]:
         {"id": "beans", "kind": "bql", "bql": "SELECT account"},
     ]
     widget = doc["widgets"][0]
-    widgets = []
+    widgets: list[dict[str, Any]] = []
     for n, viz in enumerate(EVERY_KEY.values()):
         one = copy.deepcopy(widget)
         one["id"] = f"w{n}"
@@ -164,7 +164,7 @@ def test_every_markup_payload_is_refused_in_a_title_and_an_option() -> None:
 
 def test_url_is_refused_at_every_option_place_and_passes_outside() -> None:
     base = every_place()
-    missed = []
+    missed: list[tuple[str | int, ...]] = []
     for place, is_key in places():
         if is_key or _code(place):
             continue
@@ -177,7 +177,7 @@ def test_url_is_refused_at_every_option_place_and_passes_outside() -> None:
 
 def test_every_key_with_markup_is_refused_at_its_place() -> None:
     base = every_place()
-    missed = []
+    missed: list[tuple[str | int, ...]] = []
     for place, is_key in places():
         if not is_key:
             continue

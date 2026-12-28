@@ -72,20 +72,20 @@ class _Closed(BaseModel, extra="forbid", strict=True, frozen=True):
     pass
 
 
-class _Place(_Closed):
+class _Place(_Closed, frozen=True):
     left: Size | None = None
     right: Size | None = None
     top: Size | None = None
     bottom: Size | None = None
 
 
-class TextStyle(_Closed):
+class TextStyle(_Closed, frozen=True):
     color: Colour | None = None
     fontSize: Number | None = None
     fontWeight: int | OptionText | None = None
 
 
-class LineStyle(_Closed):
+class LineStyle(_Closed, frozen=True):
     color: (
         Colour
         | Literal["source", "target", "gradient"]
@@ -99,7 +99,7 @@ class LineStyle(_Closed):
     curveness: Number | None = None
 
 
-class ItemStyle(_Closed):
+class ItemStyle(_Closed, frozen=True):
     color: Colour | None = None
     borderColor: Colour | None = None
     borderWidth: Number | None = None
@@ -108,12 +108,12 @@ class ItemStyle(_Closed):
     opacity: Number | None = None
 
 
-class AreaStyle(_Closed):
+class AreaStyle(_Closed, frozen=True):
     color: Colour | None = None
     opacity: Number | None = None
 
 
-class Label(TextStyle):
+class Label(TextStyle, frozen=True):
     show: bool | None = None
     position: OptionText | Annotated[list[Size], Field(max_length=2)] | None = None
     formatter: OptionText | None = None
@@ -128,29 +128,29 @@ class Label(TextStyle):
     interval: int | OptionText | None = None
 
 
-class Line(_Closed):
+class Line(_Closed, frozen=True):
     show: bool | None = None
     length: Size | None = None
     lineStyle: LineStyle | None = None
 
 
-class Shown(_Closed):
+class Shown(_Closed, frozen=True):
     show: bool | None = None
 
 
-class LabelLine(_Closed):
+class LabelLine(_Closed, frozen=True):
     show: bool | None = None
     length: Number | None = None
     length2: Number | None = None
 
 
-class Emphasis(_Closed):
+class Emphasis(_Closed, frozen=True):
     focus: OptionText | None = None
     label: Label | None = None
     itemStyle: ItemStyle | None = None
 
 
-class Encode(_Closed):
+class Encode(_Closed, frozen=True):
     """Which frame columns a series reads."""
 
     x: OptionText | Texts | None = None
@@ -159,7 +159,7 @@ class Encode(_Closed):
     value: OptionText | Texts | None = None
 
 
-class Level(_Closed):
+class Level(_Closed, frozen=True):
     """A ring of a sunburst or a depth of a treemap."""
 
     r: Size | None = None
@@ -169,13 +169,13 @@ class Level(_Closed):
     upperLabel: Shown | None = None
 
 
-class Pointer(_Closed):
+class Pointer(_Closed, frozen=True):
     show: bool | None = None
     length: Size | None = None
     width: Number | None = None
 
 
-class Detail(TextStyle):
+class Detail(TextStyle, frozen=True):
     formatter: OptionText | None = None
     offsetCenter: Annotated[list[Size], Field(max_length=2)] | None = None
     valueAnimation: bool | None = None
@@ -187,7 +187,7 @@ SeriesType = Literal[
 ]
 
 
-class Series(_Place):
+class Series(_Place, frozen=True):
     """One series; the keys of every series type Finzytrack draws (ECharts reads those its type has)."""
 
     type: SeriesType | None = None
@@ -231,7 +231,7 @@ class Series(_Place):
     nodeAlign: OptionText | None = None
 
 
-class Axis(_Closed):
+class Axis(_Closed, frozen=True):
     type: Literal["category", "value", "time", "log"] | None = None
     show: bool | None = None
     name: OptionText | None = None
@@ -246,11 +246,11 @@ class Axis(_Closed):
     splitLine: Line | None = None
 
 
-class Grid(_Place):
+class Grid(_Place, frozen=True):
     containLabel: bool | None = None
 
 
-class Legend(_Place):
+class Legend(_Place, frozen=True):
     show: bool | None = None
     data: Texts | None = None
     itemGap: Number | None = None
@@ -258,13 +258,13 @@ class Legend(_Place):
     textStyle: TextStyle | None = None
 
 
-class Tooltip(_Closed):
+class Tooltip(_Closed, frozen=True):
     show: bool | None = None
     trigger: Literal["item", "axis", "none"] | None = None
     triggerOn: Literal["mousemove", "click", "mousemove|click", "none"] | None = None
 
 
-class Title(_Place):
+class Title(_Place, frozen=True):
     show: bool | None = None
     text: OptionText | None = None
     subtext: OptionText | None = None
@@ -272,7 +272,7 @@ class Title(_Place):
     subtextStyle: TextStyle | None = None
 
 
-class DataZoom(_Place):
+class DataZoom(_Place, frozen=True):
     type: Literal["inside", "slider"] | None = None
     height: Size | None = None
     start: Number | None = None
@@ -282,12 +282,12 @@ class DataZoom(_Place):
     zoomOnMouseWheel: bool | OptionText | None = None
 
 
-class CalendarLabel(TextStyle):
+class CalendarLabel(TextStyle, frozen=True):
     show: bool | None = None
     firstDay: int | None = None
 
 
-class Calendar(_Place):
+class Calendar(_Place, frozen=True):
     range: int | OptionText | Annotated[list[OptionText], Field(max_length=2)] | None = None
     cellSize: Sizes | None = None
     orient: Literal["horizontal", "vertical"] | None = None
@@ -297,11 +297,11 @@ class Calendar(_Place):
     itemStyle: ItemStyle | None = None
 
 
-class InRange(_Closed):
+class InRange(_Closed, frozen=True):
     color: Colours | None = None
 
 
-class VisualMap(_Place):
+class VisualMap(_Place, frozen=True):
     type: Literal["continuous", "piecewise"] | None = None
     show: bool | None = None
     min: Number | None = None
@@ -311,11 +311,11 @@ class VisualMap(_Place):
     inRange: InRange | None = None
 
 
-class RadarName(TextStyle):
+class RadarName(TextStyle, frozen=True):
     show: bool | None = None
 
 
-class Radar(_Closed):
+class Radar(_Closed, frozen=True):
     shape: Literal["polygon", "circle"] | None = None
     splitNumber: int | None = None
     center: Annotated[list[Size], Field(max_length=2)] | None = None
@@ -326,7 +326,7 @@ class Radar(_Closed):
     splitArea: Shown | None = None
 
 
-class GraphicStyle(_Closed):
+class GraphicStyle(_Closed, frozen=True):
     text: OptionText | None = None
     fill: Colour | None = None
     stroke: Colour | None = None
@@ -335,7 +335,7 @@ class GraphicStyle(_Closed):
     fontWeight: int | OptionText | None = None
 
 
-class GraphicShape(_Closed):
+class GraphicShape(_Closed, frozen=True):
     x: Number | None = None
     y: Number | None = None
     width: Number | None = None
@@ -349,7 +349,7 @@ class GraphicShape(_Closed):
     y2: Number | None = None
 
 
-class Graphic(_Place):
+class Graphic(_Place, frozen=True):
     """A drawn element: text, a rectangle, a circle or a line, never an image (B.6)."""
 
     type: Literal["text", "rect", "circle", "line"]
@@ -359,7 +359,7 @@ class Graphic(_Place):
     shape: GraphicShape | None = None
 
 
-class ChartOptions(_Closed):
+class ChartOptions(_Closed, frozen=True):
     """The ECharts options a chart may set (the module's docstring)."""
 
     xAxis: Axis | None = None
