@@ -50,9 +50,14 @@
   - `when_agrees` now takes the caller → `test_propose_check.py::test_s2003_*` (on 284a8b18 `test_s2003_the_windows_failing_check_is_never_refused` failed: the old function read a `Caller` as an AI's kind).
 - Self-mutation (`scripts/mutants.py`, plan in the scratchpad; the security checks behind the predicates; the real-engine tests deselected, the copy has no engine venv): 8 loosening mutants (the assistant not an AI; a keyless agent not an app; an operation offered to the assistant though window-only; the assistant applying any plan; the assistant's failing check let through; the assistant reading another caller's session; the switch skipping a keyless agent; the assistant's plans in the window's quota): 7 killed, 1 survived (`assistant-sees-sessions`: no test read a session as the assistant) → `test_session_store.py::test_the_assistant_reads_only_its_own_session_and_the_window_reads_the_assistants`, then killed (rerun below).
 - Population: every comparison of a caller's kind in `backend/src/app` outside `app.platform.callers`, found by the scan itself on 284a8b18: 37 in 36 lines across 14 modules; in: 5 with `"agent"` (→ `is_ai_app`) and 32 with `"window"` (→ `is_ai_caller`), 0 with `"assistant"`; out: `plans.py`'s `plan_class == "window"` (a quota class), `mcp_route.py`'s scope marker (a transport string), and `callers.caller_of`'s key rule (the home). `frontend/src`, outside tests: 6 comparisons with `'agent'` in 5 files (`detail.ts` 2, `ChangeDetailPage.vue`, `ActivityPage.vue`, `undoChain.ts`, the gallery's `activityServer.ts`) → `isAiApp`; the `'window'` and `'assistant'` comparisons stay (`party.ts`'s words, `activityFilters.ts`'s Who values, the gallery's 2 reads of an AI applier). The row's "11 comparisons" are the 5 backend and 6 frontend `agent` ones; its "about 30 uses of the literal" include assignments, types and the generated API, which are not comparisons.
+- New regexes: none on an input. The lint selectors' anchored alternations (`/^[!=]==?$/`, `/^(startsWith|endsWith)$/`) run on our own source at lint time.
+- Population oracle: the scan found the inventory, and a separate grep of `kind ==`/`!=`/`in` with the three texts gave the same set plus the two non-caller comparisons. Fix round 1's broader rule, run on c343d6f6 (the verifier's `broad.py`), finds exactly those two.
 
-## Verifier
-- Round 1, head c343d6f6: PASS WITH FINDINGS (0 High, 3 Medium, 1 Low). Attacks: the 43 sites' truth tables (behaviour preserved), bypass probes of both rules, 20 predicate-swap mutants (6 survived).
+## Hand-off, fix round 1
+- F1 → `test_caller_kind_reads.py`, the broader rule: 20 must-not-pass shapes; the two exceptions pass only in their own module (`test_each_exception_passes_only_in_its_own_module`).
+- F2 → `oneWay.test.ts`: 5 more shapes and 5 folders; 8 of these failed on c343d6f6's lint config.
+- F3 → the verifier's six swaps rerun with the new tests (`swaps.sh` in the scratchpad, each copy's `app.__file__` in the copy): 6 killed. M15 is equivalent while the assistant's caller has no name (L-assistant B.3 item 1); its test names one, to pin the rule.
+- Round 1, head c343d6f6 (rebased onto c8873c46 as b2d07b81; its fixes are a3d6918c): PASS WITH FINDINGS (0 High, 3 Medium, 1 Low). Attacks: the 43 sites' truth tables (behaviour preserved), bypass probes of both rules, 20 predicate-swap mutants (6 survived).
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
@@ -65,3 +70,5 @@
 - none
 
 ## Retro
+- Build 95 min, fix 50 min, 1 verifier round, findings 0H/3M/1L. Cheaper gate: a predicate-swap mutant per call site, run before the hand-off, would have found F3 in the build. Process checks: self-mutation 1 catch / 0 false positive (the assistant's session read); verifier mutants 6 catches / 0 false positives; architecture scan 37 catches / 0 false positives (the refactor's inventory); lint rule 6 catches / 0 false positives.
+- Owner's batch: BL-1138's single `is_ai_caller` would have joined the built-in assistant to the AI-app key and switch rules; it landed as two predicates, `is_ai_caller` and `is_ai_app`.
