@@ -24,11 +24,23 @@
 - **Facts checked before they went into IMP-0148** (agent): S1510's count is seven fix rounds and six verifier rounds (its journal's headings on `lane/import`), landed at 88d11769. S1512's is six verifier rounds, with the owner's Q4 after round 3 and Q6 after round 4; "five rounds of browser rules" is its retro's "rounds 1 to 5". S2503 is in review on `lane/dashboards` (9107fe87, not yet pushed), has no retro yet, and needed one fix round; the regex lesson is its V1 (High, 328 s at 500k), the oracle lesson its V2's fix. The dispatch's "S2503's retro" is therefore cited as V1.
 - **BL-1150** (agent): the test is INV-13 and INV-01 tagged, so a second sighting is fixed, never quarantined (§9.5). The run is cited by its head and date, not its number: the privacy scan reads the 11-digit run ID as an account number (a false positive; worked around by leaving the ID out, PROCESS.md §8.3). Run checked with `gh`: attempt 1's `backend` job failed with `Conflict: WORKSPACE_NOT_READY` at `src/app/accounts/checks.py:418`, 1 failed and 13118 passed; attempt 2 passed every job.
 
+## Decisions, fix round 1
+- **The gate for the simplify rule** (verifier F1; agent): `scripts/check_fix_rounds.py`, run on the real journals by its meta-test, so in every full and docs push and in CI, with no hook change. It reads headings ("fix round N", "round N fixes"), so the journal template names that form; a fix round under another heading is a stated limit. It accepts `Options note: not needed: <reason>` because PROCESS.md's rule is about a second round *on the same mechanism*: a check with no such form would ask the owner about a second round that fixes something else. The verifier judges the reason. Grandfathered by name: 18 journals on `next` and 8 on the lanes (read from every local and `origin` branch with `git grep`, so the lane merges stay green); their second fix rounds came before the check.
+- **PROCESS.md's bytes** (F2, F1): "for the user" and the gate's name cost 54 bytes, paid by wording: §3.2's "the policy question first" (§3.1 already says the brief's first field answers it), §3.3's and §9.3's paths, §8.5's "three slots". 19,988 bytes. The rule map notes the rows touched (F4).
+
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
-- Checks that accept, tag or refuse: none added or changed.
-- Self-mutation: not applicable (no check).
+- Checks that accept, tag or refuse: none in the hand-off. Fix round 1 adds `check_fix_rounds.py` → must-not-pass `test_check_fix_rounds.py::SecondRoundNeedsANote::test_a_second_fix_round_with_no_note_is_refused`, `test_a_note_without_a_simplify_or_remove_option_is_refused`, `test_a_note_after_the_second_rounds_heading_does_not_count`, `test_the_words_split_across_paragraphs_do_not_make_a_note`; the grandfather list kept honest by `test_every_grandfathered_journal_on_this_tree_would_fail_without_the_list`.
+- Self-mutation: optional on tooling (§3.4); not run. The check guards a process record, not ledger data, finance, real-data privacy or security.
 - Population: none claimed.
 
 ## Verifier
+- Round 1, head 97e1f23d: PASS WITH FINDINGS (relayed by the orchestrator; severities given for F1 only).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | (c) | The simplify rule (IMP-0051, EP-30) was only reworded, with no enforcement point (§9.1). Gate `scripts/check_fix_rounds.py` and its meta-test; named in §3.5 item 3 and IMP-0148, which also answers the owner's "How come?" |
+| F2 | not stated | (d) | §3.1 item 3 lost "for the user" to the byte budget. Put back; bytes paid by wording elsewhere |
+| F3 | not stated | (d) | GATES.md's knip clause sat between "each package" and its engine and backend clauses. Moved after the backend clause |
+| F4 | not stated | (d) | The rule map did not say which rows S1047 moved or shortened. A dated note in `rewrite-2026-12.md` names P6.8, P11.6, P3.5.1 and the others |
 
 ## Retro

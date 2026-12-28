@@ -41,6 +41,9 @@ Template:
 |---|---|---|---|
 | <F1> | <High/Medium/Low> | <a-e> | <one line: what, and the fix, backlog ID or reason> |
 
+## Decisions, fix round <n> / ## Hand-off, fix round <n>
+(The heading form `scripts/check_fix_rounds.py` reads. Before the first section of fix round 2 or later, record the owner's options note, one option simplifying or removing the mechanism: `Options note: <inbox path or quote>`, or the question and answer quoted; `Options note: not needed: <reason>` only when the round fixes another mechanism (PROCESS.md §3.5 item 3; IMP-0148).)
+
 ## Golden changes
 - <file>: <why the old expectation was wrong>; verifier verdict: …; finding ID: …
 

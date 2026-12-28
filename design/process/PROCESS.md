@@ -19,7 +19,7 @@ A slice is the smallest change delivering one verifiable behaviour, at most abou
 **Before any mechanism is designed, the brief's first field answers:**
 1. **Which real setup needs this mechanism, or proves this outcome, and can a policy forbid the rest?** Per mechanism and per reported outcome ("saved", "already saved", "unchanged"); an outcome inferred from bounded memory or a guess is a mechanism too (IMP-0065, EP-30).
 2. **Has this mechanism or its family needed two or more fix rounds before?** Name the journals.
-3. **What does a rule infer that the data does not state?** List each; act on stated facts only, flag the rest (IMP-0148).
+3. **What does a rule infer that the data does not state?** List each; act on stated facts only, flag the rest for the user (IMP-0148).
 
 When the setup is rare, the outcome inferred, an inference kept, or the family has that history, **the policy goes to the owner at the brief, before coding**, as an options note's first option (§5). At the first class (a) finding in a rare setup, offer the policy before any fix round (IMP-0071).
 
@@ -27,7 +27,7 @@ When the setup is rare, the outcome inferred, an inference kept, or the family h
 
 ### 3.2 Brief
 
-The first section of `design/journal/<slice-id>.md` (template: `design/journal/README.md`, the policy question first). The orchestrator assigns the slice ID from the branch's ID block; rows the slice files take that block's next free number (IMP-0129).
+The first section of `design/journal/<slice-id>.md` (template: `design/journal/README.md`). The orchestrator assigns the slice ID from the branch's ID block; rows the slice files take that block's next free number (IMP-0129).
 1. Run `orient`; cite the ADRs, capability rows, invariants and specs.
 2. Name the kind and weight (product code, or a tool: who runs it, how often): it picks §3.5's row.
 3. A write-path brief names **the bytes it protects**; "none" means advisory, and "can a policy forbid it?" goes to the owner first (ADR-0068 D6).
@@ -36,7 +36,7 @@ The first section of `design/journal/<slice-id>.md` (template: `design/journal/R
 
 ### 3.3 Tests first
 
-Acceptance and golden tests fail on the base commit (`@characterization`, `@regression-guard` exempt). Behaviour v0.3 has gets characterization tests against the legacy app first (`scripts/oracle/launch_legacy.py`, copies only). Run old code as old code (IMP-0128; command: agent files). Unknown UI shape: spike, then pin it.
+Acceptance and golden tests fail on the base commit (`@characterization`, `@regression-guard` exempt). Behaviour v0.3 has gets characterization tests against the legacy app first (`scripts/oracle/launch_legacy.py`, copies only). Run old code as old code (IMP-0128, agent files). Unknown UI shape: spike, then pin it.
 
 ### 3.4 Build
 
@@ -61,7 +61,7 @@ A Full row gets a fresh round after any product-code fix; a Light one none, but 
 
 1. Classes (IMP-0069): (a) bytes or a false outcome, (b) a wrong number, (c) a gap in our checks, (d) docs or wording, (e) other. The outcome is exact, its cause best effort: a refusal's reason is (d), one generic honest text unless the owner asks more (IMP-0078).
 2. Round 1: fix every High; a Medium is fixed or gets a row; a Low is fixed or dropped with a reason, never a row when (c)/(d); a test- or docs-only fix needs no new round (IMP-0075).
-3. Full fresh round: fix only High and (a)/(b); the rest become rows, but Low (c)/(d) is fixed in tests or docs or dropped with a reason. Simplify before a second fix round (EP-30); a second fix round on one mechanism needs the owner's options note, one option to simplify or remove it (ADR-0068 D6).
+3. Full fresh round: fix only High and (a)/(b); the rest become rows, but Low (c)/(d) is fixed in tests or docs or dropped with a reason. Simplify before a second fix round (EP-30); one on the same mechanism needs the owner's options note offering to simplify or remove it, journalled before it (ADR-0068 D6; `check_fix_rounds.py`).
 4. Light: a fix round only for a High or a false outcome; on tooling and docs that is a shape the check promises to refuse, a false statement, or a finding in a guard of real data or privacy; other missed shapes are stated limits (IMP-0066). A one-off tool's High is only harm to the owner's files or ledger content leaving the machine (IMP-0079). At the first High outside product code, offer "accept as a stated limit" first.
 5. A slice with parts of several kinds takes each part's row. Structure checks stay strict at every weight (ADR-0072 d5). The safety core never lightens: the verifier on every slice, red teams and fresh rounds on Full rows, mutants on safety checks, the High exceptions of INV-01, INV-22, INV-32. **No write path is built happy-path-first** (IMP-0146): full rigour stays unchanged for anything that writes the ledger or computes money.
 
@@ -134,7 +134,7 @@ What each tier runs, its modes and limits: `GATES.md`.
 2. The owner's running app: never stop, start or call it; ask the owner when it is in the way (ADR-0065).
 3. **Privacy gate (INV-23):** nothing private enters the repo. The privacy scan and staged-file guard run on every commit and push. Only the owner adds `corpora/MANIFEST.tsv` rows (the guards refuse agent writes); real exports enter only anonymized, after the owner's review. A scan rule changes only with the owner; each false-positive workaround is a journal line.
 4. Oracles before opinions: Beancount, `bean-query`, the legacy app on copies, hand-checked fixtures. A changed expected output needs a journal reason and the verifier's side-by-side verdict.
-5. **Load rule:** start a test run or push only when the 1-minute load is below 12 and free memory at least 30%, read twice 30 s apart. Heavy runs only through `scripts/heavy_gate.py run -- <cmd>` (three at once; `-n auto`), other runs after `heavy_gate.py load --max-wait 540`. A run started outside the rule is rerun, never reported (IMP-0113, IMP-0145).
+5. **Load rule:** start a test run or push only when the 1-minute load is below 12 and free memory at least 30%, read twice 30 s apart. Heavy runs only through `scripts/heavy_gate.py run -- <cmd>` (`-n auto`, three slots), other runs after `heavy_gate.py load --max-wait 540`. A run started outside the rule is rerun, never reported (IMP-0113, IMP-0145).
 6. Bounded waits (IMP-0131): wait on a PID or a completion notice, with a deadline; never a log-grep loop or a self-matching `pgrep`. Stop all you started before handing back, and say so.
 7. Security repros against a released version stay private until a fix ships; `next` gets a neutral regression test.
 
@@ -142,7 +142,7 @@ What each tier runs, its modes and limits: `GATES.md`.
 
 1. Every escape becomes a gate: name the gate that should have caught it; the fix carries the prevention; a class never escapes twice.
 2. A retro line per slice, plus at most one for the owner's daily batch, in the journal template's countable forms: each check that fired with its catches and false positives, counted on a committed tree (IMP-0073, IMP-0093, IMP-0098, IMP-0141).
-3. Reflection at each weekly lane merge and milestone exit: `scripts/retro_tally.py`, then a cost-against-reward row per step, in `design/process/reflections/`. A step with no catch in its last 10 runs, or cost rising without catches, is offered to the owner to cut, cheapest first; never the data guards or the safety core (IMP-0103).
+3. Reflection at each weekly lane merge and milestone exit: `scripts/retro_tally.py`, then a cost-against-reward row per step, in `reflections/`. A step with no catch in its last 10 runs, or cost rising without catches, is offered to the owner to cut, cheapest first; never the data guards or the safety core (IMP-0103).
 4. Guardrails: tightenings are agent-approved and logged; loosening, reverting a gate, narrowing the verifier, or changing an invariant or the rubric is the owner's. No hardening against deliberate bypass; a new check script only after a real escape or for an invariant's due enforcement (IMP-0045, IMP-0055).
 5. Flaky tests: name a pass-on-rerun at first sighting, with the load; a second sighting is fixed or quarantined with a row, as is a fault outside the slice's code. A quarantine lasts at most 7 days; a lane's are fixed in one batch slice before the oldest runs out; INV-tagged and integrity-core tests are never quarantined (IMP-0095, IMP-0123).
 6. A process change is an `IMPROVEMENTS.md` entry and the edit here, in one commit; invariant and rubric changes are ADRs.
