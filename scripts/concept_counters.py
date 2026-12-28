@@ -343,6 +343,10 @@ REVIEWED: dict[Site, str] = {
         "`_NUMBER` is one argument of a CSS colour function (`rgb(156,163,175)`, `hsl(120, 50%, 50%)`; B-core B.1 "
         "\"Colours\", S2503): a recipe's colour checked by its grammar, never read as a number nor ledger text"
     ),
+    Site("app.recipes.format.options", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_PATH` is the character set of an SVG path a chart series' `symbol` may draw (`path://M0 0L1 1Z`; S2503 "
+        "red team L2): a recipe's drawing checked by its letters and numbers, never read as a number nor ledger text"
+    ),
     Site("app.domain.accounts", "<module>", "account-kinds", "a list of root names"): (
         "`KINDS` and `AccountKind` name the mirror's five canonical kinds and their one display order, shared by the "
         "totals (S0231) and the Activity list's net effect (S0251); `PERIOD_KINDS` the two the Accounts tree totals "
