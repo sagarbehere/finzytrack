@@ -89,7 +89,9 @@ def is_ai_caller(c: Caller) -> bool:
 
 def is_ai_app(c: Caller) -> bool:
     """Whether an outside AI app calls, over MCP (`agent`): the caller a key, the "Allow AI apps" switch and the key's
-    limit and level apply to. The built-in assistant is an AI caller (`is_ai_caller`) but not an AI app."""
+    limit and level apply to. The built-in assistant is an AI caller (`is_ai_caller`) but not an AI app. True for
+    `agent` only, so a kind added later is not an AI app for the key, switch, level and rate rules: whoever adds a kind
+    (L-assistant's AS1a for the assistant) decides those rules for it."""
     return c.kind == "agent"
 
 

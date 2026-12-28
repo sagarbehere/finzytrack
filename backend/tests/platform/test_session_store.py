@@ -523,6 +523,17 @@ def test_the_assistant_reads_only_its_own_session_and_the_window_reads_the_assis
     assert its in {v.session_id for v in store.views(WINDOW) if isinstance(v, View)}
 
 
+def test_s1048_the_assistant_never_discards_another_callers_session(store: SessionStore, tmp_path: Path) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M18): only the window discards another caller's session; the built-in
+    assistant, an AI caller (`is_ai_caller`), discards only its own, as an AI app does."""
+    chat = Caller("assistant", None, "chat-1")
+    agents, _ = created(store, owner=AGENT)
+    its, _ = created(store, owner=chat)
+    assert store.discard(chat, agents, uid(), Step("discarded", echo)) == Unknown()
+    assert (root(tmp_path) / agents).exists()
+    assert isinstance(store.discard(chat, its, uid(), Step("discarded", echo)), Answered)
+
+
 def test_the_window_discards_an_agents_session_and_the_agents_next_call_is_unknown(
     store: SessionStore, tmp_path: Path
 ) -> None:

@@ -151,6 +151,31 @@ describe("must not pass: a caller’s kind compared with 'agent' outside party.t
     )
   })
 
+  // S1048 verifier F2: the other shapes a comparison takes, and every folder of src (src/api and src/platform repeat
+  // their own lists, since later config replaces a rule's options)
+  it.each([
+    ['Object.is', "export const f = (p: { kind: string }) => Object.is(p.kind, 'agent')\n"],
+    ['startsWith', "export const f = (p: { kind: string }) => p.kind.startsWith('agent')\n"],
+    ['an array of kinds', "export const f = (p: { kind: string }) => ['agent'].includes(p.kind)\n"],
+    ['a set of kinds', "export const f = (p: { kind: string }) => new Set(['agent']).has(p.kind)\n"],
+    ['a named constant', "const AGENT = 'agent'\nexport const f = (p: { kind: string }) => p.kind === AGENT\n"],
+  ])('refuses %s in a page', async (_label, code) => {
+    expect(await messages(code, 'src/features/activity/view.ts')).toEqual(
+      expect.arrayContaining([expect.stringMatching(ONE_KIND)]),
+    )
+  })
+
+  it.each([
+    'src/api/client.ts',
+    'src/platform/clock.ts',
+    'src/platform/timeZone.ts',
+    'src/domain/money.ts',
+    'src/domain/format.ts',
+  ])('refuses it in %s', async (file) => {
+    const code = "export const f = (p: { kind: string }) => p.kind === 'agent'\n"
+    expect(await messages(code, file)).toEqual(expect.arrayContaining([expect.stringMatching(ONE_KIND)]))
+  })
+
   it('refuses it in a component and in the gallery', async () => {
     const code = "export const f = (p: { kind: string }) => p.kind === 'agent'\n"
     for (const file of ['src/components/app/roving.ts', 'src/app/gallery/activityServer.ts'])

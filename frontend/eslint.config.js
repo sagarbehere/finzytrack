@@ -336,10 +336,13 @@ const restrictedImports = (apiAllowed, cacheAllowed, dialogsAllowed = false) => 
   },
 ]
 // BL-1138 (S1048; the dependency review's T11): whether a party is an outside AI app over MCP (`kind: 'agent'`: its
-// name as claimed, its key, its Undo chain) is `isAiApp` in components/app/party.ts; elsewhere a comparison or a
-// `case` with the text 'agent' is refused, in script and template, so the built-in assistant is never read as one by
-// a new check, nor an AI app missed. Stated limits (left to review): the text held in a variable, a list of kinds
-// (`['agent'].includes(k)`), and a lookup keyed by kind.
+// name as claimed, its key, its Undo chain) is `isAiApp` in components/app/party.ts; elsewhere the text 'agent' is
+// refused where it would be compared (`===`, `!==`, `==`, `!=`, a `case`, `Object.is`, `startsWith`/`endsWith`), listed
+// (an array: `['agent'].includes(k)`, `new Set(['agent']).has(k)`) or named (`const AGENT = 'agent'`), in script and
+// template and in every folder of src (S1048 verifier F2: src/api and src/platform too), so the built-in assistant is
+// never read as one by a new check, nor an AI app missed. Stated limits (left to review): the text built at run time
+// or taken from another module's export, a lookup keyed by kind (`{ agent: true }[p.kind]`), and a test of the other
+// two kinds (`p.kind !== 'window' && p.kind !== 'assistant'`; those words stay, they choose words and filter values).
 const callerKind = 'BL-1138: an outside AI app is isAiApp (components/app/party.ts); compare no kind with agent'
 const oneCallerKind = [
   { selector: "BinaryExpression[operator=/^[!=]==?$/] > Literal[value='agent']", message: callerKind },
@@ -349,6 +352,16 @@ const oneCallerKind = [
     message: callerKind,
   },
   { selector: "SwitchCase > Literal.test[value='agent']", message: callerKind },
+  {
+    selector: "CallExpression[callee.object.name='Object'][callee.property.name='is'] > Literal[value='agent']",
+    message: callerKind,
+  },
+  {
+    selector: "CallExpression[callee.property.name=/^(startsWith|endsWith)$/] > Literal[value='agent']",
+    message: callerKind,
+  },
+  { selector: "ArrayExpression > Literal[value='agent']", message: callerKind },
+  { selector: "VariableDeclarator > Literal.init[value='agent']", message: callerKind },
 ]
 // The INV-06/INV-07/EP-23 bans inside Vue templates, where display formatting happens.
 const templateBans = [
@@ -545,6 +558,7 @@ export default tseslint.config(
         ...appClock,
         ...kernelConcepts,
         ...unboundedCache,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
@@ -672,6 +686,7 @@ export default tseslint.config(
         ...kernelConcepts,
         ...unboundedCache,
         ...networkSyntax,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
@@ -701,6 +716,7 @@ export default tseslint.config(
         ...kernelConcepts,
         ...unboundedCache,
         ...networkSyntax,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],

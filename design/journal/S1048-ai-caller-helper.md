@@ -38,8 +38,8 @@
 
 ## Decisions
 - Two predicates, not one (agent; the reasons above): `is_ai_caller` (not the window) and `is_ai_app` (an outside AI app); the row's single helper would have joined the assistant to the key and switch rules on its widening.
-- The backend rule matches a comparison whose other side is a `kind` name or a `.kind` attribute, not any use of the literal, so a plan class (`plan_class == "window"`) and the transport's scope marker are not caller kinds (agent).
-- The frontend rule refuses an equality comparison or `case` with the literal `'agent'` (the only uses of it in `src` are caller kinds); `'window'` and `'assistant'` comparisons stay in the frontend, where they choose words (`partyView`) and the Who filter's values (`activityFilters.ts`), not rules (agent; the row's scope is the `'agent'` checks).
+- The backend rule matches a comparison whose other side is a `kind` name or a `.kind` attribute, not any use of the literal, so a plan class (`plan_class == "window"`) and the transport's scope marker are not caller kinds (agent). **Superseded in fix round 1 (verifier F1):** any comparison or `case` pattern with a kind's text, whatever the other side, with the plan class and the scope marker as the two named exceptions by module and source.
+- The frontend rule refuses an equality comparison or `case` with the literal `'agent'` (the only uses of it in `src` are caller kinds); `'window'` and `'assistant'` comparisons stay in the frontend, where they choose words (`partyView`) and the Who filter's values (`activityFilters.ts`), not rules (agent; the row's scope is the `'agent'` checks). Fix round 1 (F2): also `Object.is`, `startsWith`/`endsWith`, an array holding the text and a constant named for it, in every folder of `src` (src/api and src/platform repeat their lists).
 - `when_agrees` takes the caller rather than its kind, so it asks `is_ai_caller` (agent).
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
@@ -52,6 +52,14 @@
 - Population: every comparison of a caller's kind in `backend/src/app` outside `app.platform.callers`, found by the scan itself on 284a8b18: 37 in 36 lines across 14 modules; in: 5 with `"agent"` (→ `is_ai_app`) and 32 with `"window"` (→ `is_ai_caller`), 0 with `"assistant"`; out: `plans.py`'s `plan_class == "window"` (a quota class), `mcp_route.py`'s scope marker (a transport string), and `callers.caller_of`'s key rule (the home). `frontend/src`, outside tests: 6 comparisons with `'agent'` in 5 files (`detail.ts` 2, `ChangeDetailPage.vue`, `ActivityPage.vue`, `undoChain.ts`, the gallery's `activityServer.ts`) → `isAiApp`; the `'window'` and `'assistant'` comparisons stay (`party.ts`'s words, `activityFilters.ts`'s Who values, the gallery's 2 reads of an AI applier). The row's "11 comparisons" are the 5 backend and 6 frontend `agent` ones; its "about 30 uses of the literal" include assignments, types and the generated API, which are not comparisons.
 
 ## Verifier
+- Round 1, head c343d6f6: PASS WITH FINDINGS (0 High, 3 Medium, 1 Low). Attacks: the 43 sites' truth tables (behaviour preserved), bypass probes of both rules, 20 predicate-swap mutants (6 survived).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | The AST rule missed a kind under another name, `d["kind"]`, `caller_json(c)["kind"]`, `str(c.kind)`, `"agent" in (c.kind,)` and class or mapping patterns. Fixed: the verifier's broader rule with two named exceptions; `test_caller_kind_reads.py` gains 9 must-not-pass shapes and `test_each_exception_passes_only_in_its_own_module`. |
+| F2 | Medium | c | `oneCallerKind` was missing from the src/api and src/platform blocks (later config replaces options). Fixed there, plus `Object.is`, `startsWith`, an array and a named constant; `oneWay.test.ts` cases for each and per folder (8 failed on c343d6f6's config). A lookup keyed by kind is a stated limit. |
+| F3 | Medium | c | 6 predicate-swap mutants survived (M7, M13, M15, M16, M18, M19): no test called those sites as the assistant. Fixed: one assistant test per site (`test_query_ops`, `test_add_operation`, `test_session_operations`, `test_staged`, `test_session_store`, `test_applies`); the swaps rerun: 6 killed. |
+| F4 | Low | d | `is_ai_app`'s docstring and shared-layer §2.1 now say it is true for `agent` only, so a new kind's key, switch, level and rate rules are decided by its slice. |
 
 ## Golden changes
 - none

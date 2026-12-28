@@ -53,6 +53,16 @@ def test_the_window_lists_its_own_and_the_agents_sessions_read_only(rig: Session
     assert (by_id[theirs]["files"], by_id[theirs]["created"]) == (["statement.csv"], "2026-12-12T09:00:00+00:00")
 
 
+def test_s1048_the_window_lists_the_assistants_session_read_only_with_its_recorded_name(rig: SessionRig) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M15): a session's recorded name is shown for every AI caller
+    (`is_ai_caller`), the built-in assistant included, and never for the window's own. The assistant's caller has no
+    name today (L-assistant B.3 item 1), so its row reads None; the name here pins the rule, not a shape it has."""
+    chat = rig.session(Caller("assistant", "AI Assistant", "chat-1"))
+    data = rig.get("import.sessions.list")["data"]
+    [row] = [s for s in data["sessions"] if s["session_id"] == chat]
+    assert (row["read_only"], row["client"]) == (True, "AI Assistant")
+
+
 def test_an_agent_sees_only_its_own(rig: SessionRig) -> None:
     rig.session(WINDOW)
     theirs = rig.session(AGENT)
