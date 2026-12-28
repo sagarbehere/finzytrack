@@ -6,18 +6,29 @@ stages run where" and "Two files with one id", B.11 `dashboards.list` and `get`;
 `app.recipes.adapters.folder` reads only regular files, at most `MAX_FILES` of them and `MAX_RECIPE_BYTES` each). Every
 call reads the folder afresh: the folder is the truth, and a file edited by hand is read at the next call.
 
+**Bounded in memory** (S2505 verifier F1): the folder is read one file at a time. Of each file only its `Facts` are kept
+(its name, hashes, id, origin, format, title, description and its parameters as a link target); its bytes and its
+parsed value are let go before the next file is read. A file that is checked or served is read again; one whose bytes
+changed since (another program wrote it during the call) is listed as not shown (`changed`), never served from facts
+that are not its bytes'. So a call holds at most one file's bytes and parse at a time, plus the cached checks.
+
 **Which dashboard a file is** is its own `id` (a valid id of at most `MAX_ID` characters), never its file name. A file
-whose `id` cannot be read (it does not parse, has none, or was not read) is listed by its file name with no id and is
-never opened by id. **Two files with one id** (the owner's [OWN-Q2], [TR-T24]): the file named `<id>.json` opens;
-when none is, the first by file name (the order of lane/import's rule store: case folded, then the name); every other
-one is listed as not shown, naming the file that opens (`duplicate_of`), and is not checked.
+whose `id` cannot be read (it does not parse, has none, has one too long, or was not read) is listed by its file name
+with no id and is never opened by id. **Two files with one id** (the owner's [OWN-Q2], [TR-T24]): the file named
+`<id>.json` opens, by that exact name, else by that name with its case folded (on a folder that ignores case, the
+system opens `Travel.json` for `travel.json`; F5); when none is, the first by file name (case folded, then the name);
+every other one is listed as not shown, naming the file that opens (`duplicate_of`), and is not checked. A file that is
+not shown carries its reason as a code with its words (`NotShown`); its status is `errors` and its counts include that
+one error, so the two always agree (F7).
 
 **Shipped, edited or yours**: a file whose id the pack ships now is that dashboard's edited copy and is served instead
 of the shipped one, unless it is **pristine** (its canonical text equals any shipped version of its id, the owner's
-rule): then the current shipped version is served, the entry is `shipped`, and the file stays as it is (it is never
-written or removed here). A file with any other id is `yours`. An edited copy's **version** is its `origin.version`
-when its `origin.id` is its own id, else the version the manifest finds for its canonical text, else 0 (B.1); one older
-than the shipped version is marked `newer_shipped`.
+rule): then the current shipped version is served, the entry is `shipped`, its `sha256` is the file's own and
+`shipped_sha256` the shipped text's (F6), and the file stays as it is (it is never written or removed here). A file
+with any other id is `yours`. **An edited copy's version** is its `origin.version` when its `origin.id` is its own id,
+else 0 (B.1: "the version the shipped manifest finds for its bytes, else 0": a file whose bytes the manifest finds is
+pristine, so an edited copy without `origin` is always 0, F9); one older than the shipped version is marked
+`newer_shipped`.
 
 **The check** is the one checker's (`app.recipes.usecases.check`; stages 1-4 and 6, scope `config`: no mirror, no
 ledger), read through the open workspace's bounded cache (`app.workspaces.recipe_cache`), keyed by the bytes' sha256
@@ -26,20 +37,21 @@ or memory, or a check stopped before it: `Checked.settled` false) is answered bu
 is listed `newer` and never read further (INV-17); a format 2 file is listed with the checker's interim error until the
 upgrader reads it (BL-2500).
 
-**Links to other dashboards** (`targets`): each listed dashboard's parameters, read for each `validate` (and later each
-run), never kept in the cache.
+**Links to other dashboards** (`targets`): each listed dashboard's parameters, read from its facts (its parsed bytes),
+never by the checker (F4), for each `validate` (and later each run), never kept in the cache.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, Literal, Protocol, cast
 
 from app.mirror.prepare_apart import SqlChildren
 from app.recipes.catalog.registry import catalog
+from app.recipes.core.canonical import canonical
 from app.recipes.core.dashboard_links import Target, target_of
 from app.recipes.core.issues import cut
 from app.recipes.core.shipped import Pack, sha256_hex
@@ -52,9 +64,11 @@ __all__ = [
     "MAX_ID",
     "Cache",
     "Entry",
+    "Facts",
     "Folder",
-    "FolderFile",
+    "FolderEntry",
     "NotShipped",
+    "NotShown",
     "Reading",
     "Served",
     "Status",
@@ -62,6 +76,9 @@ __all__ = [
     "TooManyFiles",
     "Unknown",
     "Unreadable",
+    "display_name",
+    "facts_of",
+    "not_shown_words",
 ]
 
 DASHBOARDS: Final = (".finzytrack", "dashboards")
@@ -69,15 +86,16 @@ DASHBOARDS: Final = (".finzytrack", "dashboards")
 MAX_FILES: Final = 256
 """The most `.json` files the folder may hold (IMP-0146): 0.3 shipped 12 dashboards; more is refused as a whole."""
 MAX_ID: Final = 128
-"""The longest id read from a file: a longer one is no id here (the file is listed by its name)."""
+"""The longest id read from a file: a longer one is no id here (the file is listed by its name, `ID_TOO_LONG`)."""
 MAX_DESCRIPTION: Final = 500
 """The most characters of a description an entry repeats (a title: the issues' `cut`, 120)."""
 _ID: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
 """B.1's id (`app.recipes.format.v3.ID_PATTERN`), matched only on a text of at most `MAX_ID` characters."""
 
-type Unreadable = Literal["too_large", "not_a_file", "unreadable", "not_utf8"]
+type Unreadable = Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed"]
 type Source = Literal["shipped", "edited", "yours"]
 type Status = Literal["ok", "warnings", "errors", "newer"]
+type NotShownCode = Literal["DUPLICATE_ID", "ID_TOO_LONG", "NO_ID", "FILE_UNREADABLE"]
 
 
 class TooManyFiles(Exception):
@@ -93,18 +111,20 @@ class NotShipped(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class FolderFile:
-    """One `.json` file of the folder: its name, and its bytes, or why it was not read."""
+class FolderEntry:
+    """One `.json` entry of the folder: its name, and whether it is a regular file (judged without following a link)."""
 
     name: str
-    data: bytes | None
-    why: Unreadable | None = None
+    regular: bool
 
 
 class Folder(Protocol):
-    """The folder port: the folder's `.json` files in file-name order; `TooManyFiles` past `MAX_FILES`."""
+    """The folder port: the folder's `.json` entries in file-name order (`TooManyFiles` past `MAX_FILES`), and one
+    file's bytes, or why it cannot be read."""
 
-    def files(self) -> tuple[FolderFile, ...]: ...
+    def names(self) -> tuple[FolderEntry, ...]: ...
+
+    def read(self, name: str) -> bytes | Unreadable: ...
 
 
 class Cache(Protocol):
@@ -113,24 +133,83 @@ class Cache(Protocol):
     def put(self, key: tuple[str, str], value: object, weight: int) -> None: ...
 
 
-@dataclass(frozen=True, slots=True)
-class Reading:
-    """What one file's bytes give (a value of the cache): its check (None for a newer format) and what an entry
-    repeats from it."""
+def _why(why: Unreadable) -> str:
+    match why:
+        case "too_large":
+            return "it is larger than 512 KiB, more than any dashboard needs"
+        case "not_a_file":
+            return "it is not a regular file (a link, a folder or a pipe)"
+        case "unreadable":
+            return "the system refused to read it"
+        case "not_utf8":
+            return "it is not UTF-8 text"
+        case "bad_name":
+            return "its name is not valid text"
+        case "changed":
+            return "it changed while Finzytrack read it"
 
+
+@dataclass(frozen=True, slots=True)
+class NotShown:
+    """Why a file is not shown: a code, and its words as a template with values (the window composes the sentence; an
+    AI gets the values wrapped)."""
+
+    code: NotShownCode
+    args: tuple[tuple[str, str], ...]
+
+    @property
+    def template(self) -> str:
+        return not_shown_words(self.code)[0]
+
+    @property
+    def next_step(self) -> str:
+        return not_shown_words(self.code)[1]
+
+
+def not_shown_words(code: NotShownCode) -> tuple[str, str]:
+    """A not-shown code's template and next step (B.3's sentence for `DUPLICATE_ID`)."""
+    match code:
+        case "DUPLICATE_ID":
+            return '"{file}" also says its id is "{id}"; it is not shown.', "Rename its id to show it."
+        case "ID_TOO_LONG":
+            return "This file's id is longer than 128 characters, so it is not shown.", "Give it a shorter id."
+        case "NO_ID":
+            return (
+                "This file has no id Finzytrack can read, so it is not shown.",
+                'Give it an "id" of lower-case letters, digits and hyphens, and correct the mistakes it lists.',
+            )
+        case "FILE_UNREADABLE":
+            return "This file could not be read: {why}.", "Correct or move the file, then read the dashboards again."
+
+
+def display_name(name: str) -> str:
+    """A file name as text an answer can carry: a name that is not valid UTF-8 (a Linux file name of other bytes comes
+    as surrogate escapes) has each such byte replaced by U+FFFD."""
+    return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    """What the store keeps of one file between reading it and serving it (the module's docstring)."""
+
+    name: str
     sha256: str
+    canonical_sha256: str | None
+    id: str | None
+    long_id: bool
+    origin: tuple[str, int] | None
     format: int | None
     title: str | None
     description: str | None
-    checked: Checked | None
     target: Target
 
-    @property
-    def status(self) -> Status:
-        if self.checked is None:
-            return "newer"
-        errors, warnings, _ = self.checked.counts
-        return "errors" if errors else "warnings" if warnings else "ok"
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """One file's check, a value of the cache (None for a newer format)."""
+
+    sha256: str
+    checked: Checked | None
 
     @property
     def counts(self) -> tuple[int, int, int]:
@@ -143,7 +222,7 @@ class Entry:
 
     id: str | None
     source: Source | None
-    """None for a file that is not shown (no id read, or another file has its id)."""
+    """None for a file that is not shown (`not_shown` says why)."""
     path: str | None
     """The workspace file's name, in `.finzytrack/dashboards/`: the file read, or a shipped entry's pristine file."""
     title: str | None
@@ -155,8 +234,12 @@ class Entry:
     status: Status
     counts: tuple[int, int, int]
     sha256: str | None
+    """The workspace file's own sha256 when there is a file (a pristine one's too); else the shipped text's."""
+    shipped_sha256: str | None = None
+    """A shipped entry's shipped text's sha256."""
     duplicate_of: str | None = None
     unreadable: Unreadable | None = None
+    not_shown: NotShown | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,45 +251,19 @@ class Served:
     entry: Entry
 
 
-@dataclass(frozen=True, slots=True)
-class _Peek:
-    name: str
-    data: bytes
-    text: str | None
-    value: object
-
-
-def _peek(one: FolderFile) -> _Peek | FolderFile:
-    if one.data is None:
-        return one
-    try:
-        text = one.data.decode("utf-8")
-    except UnicodeDecodeError:
-        return FolderFile(one.name, None, "not_utf8")
-    try:
-        value: object = json.loads(text, parse_float=Decimal)  # never money: ids, titles, parameters (INV-06)
-    except (ValueError, RecursionError):
-        value = None
-    return _Peek(one.name, one.data, text, value)
-
-
 def _field(value: object, key: str) -> object:
     return cast("dict[str, object]", value).get(key) if isinstance(value, dict) else None
 
 
-def _id(value: object) -> str | None:
-    found = _field(value, "id")
-    if isinstance(found, str) and len(found) <= MAX_ID and _ID.fullmatch(found):
-        return found
-    return None
+def _valid_id(found: object) -> str | None:
+    return found if isinstance(found, str) and len(found) <= MAX_ID and _ID.fullmatch(found) else None
 
 
 def _origin(value: object) -> tuple[str, int] | None:
     origin = _field(value, "origin")
-    oid, version = _field(origin, "id"), _field(origin, "version")
-    ok_id = isinstance(oid, str) and len(oid) <= MAX_ID and _ID.fullmatch(oid) is not None
+    oid, version = _valid_id(_field(origin, "id")), _field(origin, "version")
     ok_version = isinstance(version, int) and not isinstance(version, bool) and version >= 0
-    return (cast("str", oid), cast("int", version)) if ok_id and ok_version else None
+    return (oid, cast("int", version)) if oid is not None and ok_version else None
 
 
 def _text_of(value: object, key: str, limit: int) -> str | None:
@@ -219,45 +276,89 @@ def _format(value: object) -> int | None:
     return found if isinstance(found, int) and not isinstance(found, bool) else None
 
 
-class Store:
-    """One call's view of the dashboards (the module's docstring): the pack, the folder's files as read now, the
-    workspace's cache and the SQL-check children."""
+def facts_of(name: str, data: bytes) -> Facts | Unreadable:
+    """A file's facts from its bytes (`not_utf8` when they are not UTF-8); its bytes and parse are let go after."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return "not_utf8"
+    try:
+        value: object = json.loads(text, parse_float=Decimal)  # never money: ids, titles, parameters (INV-06)
+    except (ValueError, RecursionError):
+        value = None
+    found = _field(value, "id")
+    shape = canonical(data)
+    return Facts(
+        name,
+        sha256_hex(data),
+        None if shape is None else sha256_hex(shape.encode("utf-8")),
+        _valid_id(found),
+        isinstance(found, str) and len(found) > MAX_ID,
+        _origin(value),
+        _format(value),
+        _text_of(value, "title", 120),
+        _text_of(value, "description", MAX_DESCRIPTION),
+        target_of(value),
+    )
 
-    def __init__(self, pack: Pack, files: tuple[FolderFile, ...], cache: Cache, children: SqlChildren | None) -> None:
+
+def _status(counts: tuple[int, int, int], checked: bool = True) -> Status:
+    if not checked:
+        return "newer"
+    errors, warnings, _ = counts
+    return "errors" if errors else "warnings" if warnings else "ok"
+
+
+class Store:
+    """One call's view of the dashboards (the module's docstring): the pack, the folder, the workspace's cache and the
+    SQL-check children."""
+
+    def __init__(self, pack: Pack, folder: Folder, cache: Cache, children: SqlChildren | None) -> None:
         self.pack = pack
+        self.folder = folder
         self.cache = cache
         self.children = children
-        self.files = files
-        self._winners: dict[str, _Peek] = {}
+        self._winners: dict[str, Facts] = {}
         self._others: list[Entry] = []
-        self._no_id: list[_Peek] = []
+        self._no_id: list[Facts] = []
         """Files read whose id could not be read: checked only when listed (`entries`), never for a get."""
+        self._shipped_facts: dict[str, Facts] = {}
         self._sort()
 
     def _sort(self) -> None:
-        groups: dict[str, list[_Peek]] = {}
-        for one in sorted(self.files, key=lambda f: (f.name.casefold(), f.name)):
-            peeked = _peek(one)
-            if isinstance(peeked, FolderFile):
-                self._others.append(_unshown(peeked.name, None, unreadable=peeked.why))
+        groups: dict[str, list[Facts]] = {}
+        for entry in sorted(self.folder.names(), key=lambda e: (e.name.casefold(), e.name)):
+            shown = display_name(entry.name)
+            if shown != entry.name:
+                self._others.append(_unreadable(shown, "bad_name"))
                 continue
-            fid = _id(peeked.value)
-            if fid is None:
-                self._no_id.append(peeked)
+            if not entry.regular:
+                self._others.append(_unreadable(entry.name, "not_a_file"))
                 continue
-            groups.setdefault(fid, []).append(peeked)
+            data = self.folder.read(entry.name)
+            found = data if isinstance(data, str) else facts_of(entry.name, data)
+            del data  # one file's bytes at a time (F1)
+            if isinstance(found, str):
+                self._others.append(_unreadable(entry.name, found))
+                continue
+            if found.id is None:
+                self._no_id.append(found)
+                continue
+            groups.setdefault(found.id, []).append(found)
         for fid, group in groups.items():
-            named = [p for p in group if p.name == f"{fid}.json"]
-            winner = named[0] if named else group[0]
+            exact = [f for f in group if f.name == f"{fid}.json"]
+            folded = [f for f in group if f.name.casefold() == f"{fid}.json"]
+            winner = (exact or folded or group)[0]
             self._winners[fid] = winner
-            self._others.extend(
-                _unshown(p.name, fid, duplicate_of=winner.name, fmt=_format(p.value), sha=sha256_hex(p.data))
-                for p in group
-                if p is not winner
-            )
+            self._others.extend(_duplicate(f, fid, winner.name) for f in group if f is not winner)
+
+    def _bytes(self, facts: Facts) -> bytes | None:
+        """The file read again, or None when it changed since its facts were read (the module's docstring)."""
+        data = self.folder.read(facts.name)
+        return data if isinstance(data, bytes) and sha256_hex(data) == facts.sha256 else None
 
     def reading(self, data: bytes, text: str | None = None) -> Reading:
-        """The reading of `data`, through the cache (the module's docstring)."""
+        """The check of `data`, through the cache (the module's docstring)."""
         sha = sha256_hex(data)
         key = (sha, catalog().version)
         found = self.cache.get(key)
@@ -265,75 +366,86 @@ class Store:
             return found
         text = data.decode("utf-8") if text is None else text
         try:
-            value: object = json.loads(text, parse_float=Decimal)  # never money: ids, titles, parameters (INV-06)
-        except (ValueError, RecursionError):
-            value = None
-        try:
             checked: Checked | None = check_text(text, self.children)
         except FormatNewer:
             checked = None
-        made = Reading(
-            sha,
-            _format(value),
-            _text_of(value, "title", 120),
-            _text_of(value, "description", MAX_DESCRIPTION),
-            checked,
-            target_of(value) if checked is not None else Target(None),
-        )
+        made = Reading(sha, checked)
         if checked is None or checked.settled:
             self.cache.put(key, made, len(data))
         return made
 
-    def _entry(
-        self, fid: str | None, source: Source | None, peeked: _Peek | None, reading: Reading, path: str | None
-    ) -> Entry:
-        value = peeked.value if peeked is not None else None
-        origin = _origin(value)
-        shipped = self.pack.shipped("dashboard", fid) if fid is not None else None
-        version: int | None = None
-        newer: int | None = None
-        if source == "shipped" and shipped is not None:
-            version = shipped.version
-        elif source == "edited" and shipped is not None and peeked is not None:
-            if origin is not None and origin[0] == fid:
-                version = origin[1]
-            else:
-                version = self.pack.version_of("dashboard", cast("str", fid), peeked.data)
-            newer = shipped.version if version < shipped.version else None
-        return Entry(
-            fid,
-            source,
-            path if path is not None else (peeked.name if peeked is not None else None),
-            reading.title,
-            reading.description,
-            origin if source != "shipped" else None,
-            version,
-            newer,
-            reading.format,
-            reading.status,
-            reading.counts,
-            reading.sha256,
-        )
+    def _pack_facts(self, fid: str) -> Facts:
+        found = self._shipped_facts.get(fid)
+        if found is None:
+            shipped = self.pack.shipped("dashboard", fid)
+            if shipped is None:  # pragma: no cover (the callers ask only for a shipped id)
+                raise NotShipped(fid)
+            made = facts_of(f"{fid}.json", shipped.text.encode("utf-8"))
+            if isinstance(made, str):  # pragma: no cover (the build holds every pack file to UTF-8 JSON)
+                raise NotShipped(fid)
+            found = self._shipped_facts[fid] = made
+        return found
 
-    def _shipped(self, fid: str, path: str | None) -> Served:
+    def _shipped(self, fid: str, pristine: Facts | None) -> Served:
         shipped = self.pack.shipped("dashboard", fid)
         if shipped is None:  # pragma: no cover (the callers ask only for a shipped id)
             raise NotShipped(fid)
-        data = shipped.text.encode("utf-8")
-        reading = self.reading(data, shipped.text)
-        entry = self._entry(fid, "shipped", None, reading, None)
-        return Served(shipped.text, reading, replace(entry, path=path))
+        facts = self._pack_facts(fid)
+        reading = self.reading(shipped.text.encode("utf-8"), shipped.text)
+        counts = reading.counts
+        entry = Entry(
+            fid,
+            "shipped",
+            None if pristine is None else pristine.name,
+            facts.title,
+            facts.description,
+            None,
+            shipped.version,
+            None,
+            facts.format,
+            _status(counts, reading.checked is not None),
+            counts,
+            facts.sha256 if pristine is None else pristine.sha256,
+            shipped_sha256=facts.sha256,
+        )
+        return Served(shipped.text, reading, entry)
 
-    def _workspace(self, fid: str) -> Served:
-        peeked = self._winners[fid]
-        if self.pack.shipped("dashboard", fid) is not None:
-            if self.pack.pristine("dashboard", fid, peeked.data):
-                return self._shipped(fid, peeked.name)
-            source: Source = "edited"
-        else:
-            source = "yours"
-        reading = self.reading(peeked.data, peeked.text)
-        return Served(cast("str", peeked.text), reading, self._entry(fid, source, peeked, reading, None))
+    def _pristine(self, fid: str, facts: Facts) -> bool:
+        return facts.canonical_sha256 is not None and self.pack.pristine_sha("dashboard", fid, facts.canonical_sha256)
+
+    def _workspace(self, fid: str) -> Served | Entry:
+        """A winner served, or its not-shown entry when it changed during the call."""
+        facts = self._winners[fid]
+        shipped = self.pack.shipped("dashboard", fid)
+        if shipped is not None and self._pristine(fid, facts):
+            return self._shipped(fid, facts)
+        data = self._bytes(facts)
+        if data is None:
+            return _unreadable(facts.name, "changed", fid)
+        reading = self.reading(data)
+        version: int | None = None
+        newer: int | None = None
+        source: Source = "yours"
+        if shipped is not None:
+            source = "edited"
+            version = facts.origin[1] if facts.origin is not None and facts.origin[0] == fid else 0
+            newer = shipped.version if version < shipped.version else None
+        counts = reading.counts
+        entry = Entry(
+            fid,
+            source,
+            facts.name,
+            facts.title,
+            facts.description,
+            facts.origin,
+            version,
+            newer,
+            facts.format,
+            _status(counts, reading.checked is not None),
+            counts,
+            facts.sha256,
+        )
+        return Served(data.decode("utf-8"), reading, entry)
 
     def ids(self) -> tuple[str, ...]:
         """Every id the workspace lists, in order."""
@@ -345,37 +457,101 @@ class Store:
             if self.pack.shipped("dashboard", fid) is None:
                 raise NotShipped(fid)
             winner = self._winners.get(fid)
-            pristine = winner is not None and self.pack.pristine("dashboard", fid, winner.data)
-            return self._shipped(fid, winner.name if pristine and winner is not None else None)
+            return self._shipped(fid, winner if winner is not None and self._pristine(fid, winner) else None)
         if fid in self._winners:
-            return self._workspace(fid)
+            found = self._workspace(fid)
+            if isinstance(found, Served):
+                return found
+            raise Unknown(fid)
         if self.pack.shipped("dashboard", fid) is not None:
             return self._shipped(fid, None)
         raise Unknown(fid)
 
     def entries(self) -> tuple[Entry, ...]:
         """`dashboards.list`'s lines: every id in order, then the files that are not shown, in file-name order."""
-        shown = [self.served(fid).entry for fid in self.ids()]
-        # not shown, whatever its check says (an id over MAX_ID may check clean)
-        no_id = [
-            replace(self._entry(None, None, p, self.reading(p.data, p.text), None), status="errors")
-            for p in self._no_id
-        ]
-        return (*shown, *sorted([*self._others, *no_id], key=lambda e: ((e.path or "").casefold(), e.path or "")))
+        shown: list[Entry] = []
+        others = list(self._others)
+        for fid in self.ids():
+            if fid not in self._winners:
+                shown.append(self._shipped(fid, None).entry)
+                continue
+            found = self._workspace(fid)
+            if isinstance(found, Served):
+                shown.append(found.entry)
+            else:
+                others.append(found)
+        others.extend(self._without_id(facts) for facts in self._no_id)
+        return (*shown, *sorted(others, key=lambda e: ((e.path or "").casefold(), e.path or "")))
+
+    def _without_id(self, facts: Facts) -> Entry:
+        data = self._bytes(facts)
+        if data is None:
+            return _unreadable(facts.name, "changed")
+        errors, warnings, notes = self.reading(data).counts
+        code: NotShownCode = "ID_TOO_LONG" if facts.long_id else "NO_ID"
+        return Entry(
+            None,
+            None,
+            facts.name,
+            facts.title,
+            facts.description,
+            None,
+            None,
+            None,
+            facts.format,
+            "errors",
+            (errors + 1, warnings, notes),  # not shown: one error more, whatever its check says (F7)
+            facts.sha256,
+            not_shown=NotShown(code, ()),
+        )
 
     def targets(self) -> dict[str, Target]:
-        """Each listed dashboard as a link target (its served version's parameters)."""
-        return {fid: self.served(fid).reading.target for fid in self.ids()}
+        """Each listed dashboard as a link target: its served version's parameters, from its facts (no check, F4)."""
+        out: dict[str, Target] = {}
+        for fid in self.ids():
+            facts = self._winners.get(fid)
+            if facts is None or (self.pack.shipped("dashboard", fid) is not None and self._pristine(fid, facts)):
+                out[fid] = self._pack_facts(fid).target
+            else:
+                out[fid] = facts.target
+        return out
 
 
-def _unshown(
-    name: str,
-    fid: str | None,
-    *,
-    duplicate_of: str | None = None,
-    unreadable: Unreadable | None = None,
-    fmt: int | None = None,
-    sha: str | None = None,
-) -> Entry:
-    """A file that is not shown: not read (`unreadable`) or another file has its id (`duplicate_of`)."""
-    return Entry(fid, None, name, None, None, None, None, None, fmt, "errors", (1, 0, 0), sha, duplicate_of, unreadable)
+def _unreadable(name: str, why: Unreadable, fid: str | None = None) -> Entry:
+    """A file that is not shown because it was not read (or changed while it was)."""
+    return Entry(
+        fid,
+        None,
+        name,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        "errors",
+        (1, 0, 0),
+        None,
+        unreadable=why,
+        not_shown=NotShown("FILE_UNREADABLE", (("why", _why(why)),)),
+    )
+
+
+def _duplicate(facts: Facts, fid: str, winner: str) -> Entry:
+    """A file that is not shown because another file has its id (B.3's words); it is not checked."""
+    return Entry(
+        fid,
+        None,
+        facts.name,
+        facts.title,
+        facts.description,
+        None,
+        None,
+        None,
+        facts.format,
+        "errors",
+        (1, 0, 0),
+        facts.sha256,
+        duplicate_of=winner,
+        not_shown=NotShown("DUPLICATE_ID", (("file", facts.name), ("id", fid))),
+    )

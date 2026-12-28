@@ -25,11 +25,21 @@ import stat
 import sys
 from pathlib import Path
 
-from app.recipes.usecases.store import DASHBOARDS, MAX_FILES, FolderFile, TooManyFiles
+from app.recipes.usecases.store import DASHBOARDS, MAX_FILES, FolderEntry, TooManyFiles, Unreadable
 
-__all__ = ["DashboardsFolder"]
+__all__ = ["DashboardsFolder", "NoFolder"]
 
 _CHUNK = 1 << 16
+
+
+class NoFolder:
+    """A workspace container made without its folder (tests of the slot alone): no files."""
+
+    def names(self) -> tuple[FolderEntry, ...]:
+        return ()
+
+    def read(self, name: str) -> bytes | Unreadable:  # pragma: no cover (no name is ever listed)
+        return "unreadable"
 
 
 class DashboardsFolder:
@@ -39,8 +49,9 @@ class DashboardsFolder:
         self.folder = workspace.joinpath(*DASHBOARDS)
         self.max_bytes = max_bytes
 
-    def files(self) -> tuple[FolderFile, ...]:
-        entries: list[tuple[str, bool]] = []
+    def names(self) -> tuple[FolderEntry, ...]:
+        """The folder's `.json` entries in file-name order; none for a folder missing or that cannot be listed."""
+        entries: list[FolderEntry] = []
         try:
             with os.scandir(self.folder) as found:
                 for entry in found:
@@ -48,13 +59,13 @@ class DashboardsFolder:
                         continue
                     if len(entries) == MAX_FILES:
                         raise TooManyFiles
-                    entries.append((entry.name, entry.is_file(follow_symlinks=False)))
+                    entries.append(FolderEntry(entry.name, entry.is_file(follow_symlinks=False)))
         except OSError:
             return ()
-        entries.sort(key=lambda e: (e[0].casefold(), e[0]))
-        return tuple(self._read(name) if regular else FolderFile(name, None, "not_a_file") for name, regular in entries)
+        return tuple(sorted(entries, key=lambda e: (e.name.casefold(), e.name)))
 
-    def _read(self, name: str) -> FolderFile:
+    def read(self, name: str) -> bytes | Unreadable:
+        """One file's bytes, read without following a link or waiting, or why it was not read."""
         try:
             fd = os.open(
                 self.folder / name,
@@ -62,10 +73,10 @@ class DashboardsFolder:
             )
         except OSError:
             # a link put in its place (ELOOP under O_NOFOLLOW) or a file the system will not open
-            return FolderFile(name, None, "not_a_file" if (self.folder / name).is_symlink() else "unreadable")
+            return "not_a_file" if (self.folder / name).is_symlink() else "unreadable"
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
-                return FolderFile(name, None, "not_a_file")
+                return "not_a_file"
             chunks: list[bytes] = []
             size = 0
             while size <= self.max_bytes:
@@ -75,9 +86,9 @@ class DashboardsFolder:
                 chunks.append(chunk)
                 size += len(chunk)
             if size > self.max_bytes:
-                return FolderFile(name, None, "too_large")
-            return FolderFile(name, b"".join(chunks))
+                return "too_large"
+            return b"".join(chunks)
         except OSError:
-            return FolderFile(name, None, "unreadable")
+            return "unreadable"
         finally:
             os.close(fd)

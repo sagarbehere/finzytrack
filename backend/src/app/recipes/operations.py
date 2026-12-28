@@ -44,7 +44,7 @@ from app.ops.context import OpContext
 from app.ops.fields import Untrusted
 from app.ops.op import Op
 from app.platform.errors import ErrorCode, error
-from app.recipes.adapters.folder import DashboardsFolder
+from app.recipes.adapters.folder import DashboardsFolder, NoFolder
 from app.recipes.catalog.registry import SECTIONS, Entry, catalog
 from app.recipes.core.dashboard_links import Target, target_of
 from app.recipes.core.issues import Code, Issue
@@ -142,12 +142,12 @@ def _issue(found: Issue) -> RecipeIssue:
 
 def _store(ctx: OpContext) -> Store:
     """This call's view of the workspace's dashboards (`TOO_MANY_DASHBOARDS` past the folder's bound)."""
-    folder = ctx.ws.folder()
+    where = ctx.ws.folder()
+    folder = NoFolder() if where is None else DashboardsFolder(where, MAX_RECIPE_BYTES)
     try:
-        files = () if folder is None else DashboardsFolder(folder, MAX_RECIPE_BYTES).files()
+        return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, ctx.app.sql_children)
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_DASHBOARDS) from None
-    return Store(from_data(manifest(), pack()), files, ctx.ws.recipe_cache, ctx.app.sql_children)
 
 
 def _own(value: object) -> dict[str, Target]:
@@ -346,6 +346,15 @@ class ListInput(BaseModel, frozen=True, extra="forbid"):
     """Nothing: every dashboard of the workspace."""
 
 
+class NotShownOut(BaseModel, frozen=True):
+    """Why a file is not shown: its code, and its words as a template with values (as an issue's)."""
+
+    code: Literal["DUPLICATE_ID", "ID_TOO_LONG", "NO_ID", "FILE_UNREADABLE"]
+    template: str
+    next_step: str
+    args: Annotated[dict[str, StrictStr], Field(json_schema_extra={"x-ft-untrusted-cells": True})]
+
+
 class ListItem(BaseModel, frozen=True):
     """One dashboard, or one file of the folder that is not shown (`source` null: `duplicate_of` or `unreadable` says
     why, or its `id` could not be read)."""
@@ -367,9 +376,13 @@ class ListItem(BaseModel, frozen=True):
     status: Literal["ok", "warnings", "errors", "newer"]
     issue_counts: IssueCounts
     sha256: str | None
+    """The workspace file's own sha256 when there is one (a pristine file's too), else the shipped text's."""
+    shipped_sha256: str | None
+    """A shipped entry's shipped text's sha256."""
     duplicate_of: Untrusted | None
     """The file that opens for this file's id: this one is not shown."""
-    unreadable: Literal["too_large", "not_a_file", "unreadable", "not_utf8"] | None
+    unreadable: Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed"] | None
+    not_shown: NotShownOut | None
 
 
 class ListOutput(BaseModel, frozen=True):
@@ -391,8 +404,17 @@ def _item(entry: StoreEntry) -> ListItem:
         status=entry.status,
         issue_counts=IssueCounts(errors=errors, warnings=warnings, notes=notes),
         sha256=entry.sha256,
+        shipped_sha256=entry.shipped_sha256,
         duplicate_of=entry.duplicate_of,
         unreadable=entry.unreadable,
+        not_shown=None
+        if entry.not_shown is None
+        else NotShownOut(
+            code=entry.not_shown.code,
+            template=entry.not_shown.template,
+            next_step=entry.not_shown.next_step,
+            args=dict(entry.not_shown.args),
+        ),
     )
 
 

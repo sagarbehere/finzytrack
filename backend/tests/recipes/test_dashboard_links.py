@@ -133,6 +133,8 @@ def test_a_shipped_dashboard_is_a_target(rig: Rig) -> None:
 
 def test_the_recipe_checked_is_a_target_under_its_own_id(rig: Rig) -> None:
     assert codes(rig.call("dashboards.validate", {"document": linking({"tab": "travel", "month": "3"})})) == []
+    as_text = json.dumps(linking({"tab": "travel", "month": "3"}))
+    assert codes(rig.call("dashboards.validate", {"text": as_text})) == []  # the text form too (verifier M9)
     assert codes(rig.call("dashboards.validate", {"document": linking({"tab": "travel", "nope": "3"})})) == [
         "DASHBOARD_LINK_PARAM"
     ]

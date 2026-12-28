@@ -18,8 +18,9 @@ Spec, as the tests read it:
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
@@ -28,7 +29,7 @@ from app.recipes.core.shipped import Pack, build
 from app.recipes.usecases import check as check_module
 from app.recipes.usecases import store as store_module
 from app.recipes.usecases.check import Checked
-from app.recipes.usecases.store import FolderFile, NotShipped, Store, Unknown
+from app.recipes.usecases.store import FolderEntry, NotShipped, Store, Unknown, Unreadable
 from app.workspaces.recipe_cache import RecipeCache
 from tests.recipes.support import LEDGER_STEP, month
 
@@ -58,17 +59,32 @@ def pack() -> Pack:
     return build([("dashboard", "month-summary", raw(OLD))], [("dashboard", "month-summary", 2, SHIPPED_TEXT)])
 
 
+type File = tuple[str, bytes | Unreadable]
+"""A file of the folder in memory: its name, and its bytes or why it cannot be read."""
+
+
 @dataclass
-class Folder:
-    files: tuple[FolderFile, ...] = ()
+class Memory:
+    """The folder port over files in memory; `reads` counts each file read."""
+
+    files: dict[str, bytes | Unreadable]
+    reads: list[str] = field(default_factory=list[str])
+
+    def names(self) -> tuple[FolderEntry, ...]:
+        regular = {n: v != "not_a_file" for n, v in self.files.items()}
+        return tuple(FolderEntry(n, regular[n]) for n in sorted(self.files, key=lambda n: (n.casefold(), n)))
+
+    def read(self, name: str) -> bytes | Unreadable:
+        self.reads.append(name)
+        return self.files[name]
 
 
-def store(*files: FolderFile, cache: RecipeCache | None = None, the_pack: Pack | None = None) -> Store:
-    return Store(the_pack or pack(), files, cache if cache is not None else RecipeCache(), None)
+def store(*files: File, cache: RecipeCache | None = None, the_pack: Pack | None = None) -> Store:
+    return Store(the_pack or pack(), Memory(dict(files)), cache if cache is not None else RecipeCache(), None)
 
 
-def f(name: str, doc: object, indent: int | None = None) -> FolderFile:
-    return FolderFile(name, doc if isinstance(doc, bytes) else raw(doc, indent))
+def f(name: str, doc: object, indent: int | None = None) -> File:
+    return (name, doc if isinstance(doc, bytes) else raw(doc, indent))
 
 
 def one(s: Store, fid: str) -> store_module.Entry:
@@ -212,7 +228,13 @@ def test_the_file_named_after_the_id_opens_and_the_other_is_flagged() -> None:
         ("travel", "yours", "travel.json", None),
         ("travel", None, "a-travel.json", "travel.json"),
     ]
-    assert entries[2].status == "errors"
+    assert (entries[2].status, entries[2].counts) == ("errors", (1, 0, 0))
+    assert entries[2].not_shown is not None
+    assert entries[2].not_shown.code == "DUPLICATE_ID"
+    assert entries[2].not_shown.template.format(**dict(entries[2].not_shown.args)) == (
+        '"a-travel.json" also says its id is "travel"; it is not shown.'
+    )
+    assert entries[2].not_shown.next_step == "Rename its id to show it."
     assert json.loads(s.served("travel").text)["title"] == "Travel"
 
 
@@ -251,9 +273,9 @@ def test_files_without_a_readable_id_are_listed_by_name() -> None:
         f("noid.json", {k: v for k, v in dash().items() if k != "id"}),
         f("bad-id.json", dash("Not An Id")),
         f("long.json", dash("a" * 129)),
-        FolderFile("big.json", None, "too_large"),
-        FolderFile("link.json", None, "not_a_file"),
-        FolderFile("latin1.json", b'{"title": "\xe9"}'),
+        ("big.json", "too_large"),
+        ("link.json", "not_a_file"),
+        ("latin1.json", b'{"title": "\xe9"}'),
     )
     unshown = [(e.path, e.id, e.source, e.status, e.unreadable) for e in s.entries() if e.source is None]
     assert unshown == [
@@ -265,8 +287,25 @@ def test_files_without_a_readable_id_are_listed_by_name() -> None:
         ("long.json", None, None, "errors", None),
         ("noid.json", None, None, "errors", None),
     ]
-    broken = next(e for e in s.entries() if e.path == "broken.json")
-    assert broken.counts == (1, 0, 0)
+    codes = {e.path: (e.not_shown.code, dict(e.not_shown.args)) for e in s.entries() if e.not_shown is not None}
+    assert codes == {
+        "bad-id.json": ("NO_ID", {}),
+        "big.json": ("FILE_UNREADABLE", {"why": "it is larger than 512 KiB, more than any dashboard needs"}),
+        "broken.json": ("NO_ID", {}),
+        "latin1.json": ("FILE_UNREADABLE", {"why": "it is not UTF-8 text"}),
+        "link.json": ("FILE_UNREADABLE", {"why": "it is not a regular file (a link, a folder or a pipe)"}),
+        "long.json": ("ID_TOO_LONG", {}),
+        "noid.json": ("NO_ID", {}),
+    }
+    by_path = {e.path: e for e in s.entries()}
+    assert by_path["broken.json"].counts == (2, 0, 0)  # its JSON_SYNTAX and its not being shown
+    assert by_path["long.json"].counts == (1, 0, 0)  # it checks clean: the one error is its not being shown (F7)
+    assert by_path["long.json"].not_shown is not None
+    assert (
+        by_path["long.json"].not_shown.template == "This file's id is longer than 128 characters, so it is not shown."
+    )
+    for entry in s.entries():  # the status always agrees with the counts
+        assert (entry.status == "errors") == (entry.counts[0] > 0), entry.path
 
 
 def test_a_newer_format_is_listed_newer_and_read_no_further() -> None:
@@ -366,8 +405,114 @@ def test_the_cache_keeps_its_bounds() -> None:
 
 
 def test_the_cache_stays_under_its_bound_for_many_files() -> None:
-    cache = RecipeCache()
+    cache = RecipeCache(max_entries=100)
     files = tuple(f(f"d{i}.json", dash(f"d{i}", f"D{i}")) for i in range(150))
     store(*files, cache=cache).entries()
     assert len(cache) == cache.max_entries
+    assert RecipeCache().max_entries >= store_module.MAX_FILES + 1  # a full folder and the pack fit (F4)
     assert cache.weight <= cache.max_bytes
+
+
+# -- S2505 verifier round 1 -------------------------------------------------------------------------------------------
+
+
+def test_f1_a_call_holds_one_files_bytes_and_parse_at_a_time() -> None:
+    import tracemalloc
+
+    body = b"[" + b",".join([b"{}"] * 170_000) + b"]"  # 512 KiB of the costliest parse a file may have
+    assert len(body) <= 512 * 1024
+
+    def peak(n: int) -> tuple[int, int]:
+        folder = Memory({f"x{i}.json": body for i in range(n)})
+        the_pack, cache = pack(), RecipeCache(max_bytes=0)
+        tracemalloc.start()
+        s = Store(the_pack, folder, cache, None)
+        held = tracemalloc.get_traced_memory()[0]
+        s.entries()
+        top = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        return held, top
+
+    peak(1)  # the first call imports and builds what every call shares
+    one_held, one_peak = peak(1)
+    eight_held, eight_peak = peak(8)
+    assert eight_peak < 1.5 * one_peak  # eight files cost no more at once than one (it held all eight: ~8 times)
+    assert eight_held < one_held + 7 * 4096  # what is kept of each more file of 512 KiB: its facts only
+
+
+def test_f2_a_file_name_that_is_not_text_is_listed_and_never_stops_the_others() -> None:
+    folder = Memory({"bad\udcff.json": b"{}", "travel.json": raw(dash("travel"))})
+    s = Store(pack(), folder, RecipeCache(), None)
+    bad = next(e for e in s.entries() if e.unreadable is not None)
+    assert (bad.path, bad.unreadable, bad.status) == ("bad\ufffd.json", "bad_name", "errors")
+    assert [e.id for e in s.entries() if e.source is not None] == ["month-summary", "travel"]
+    assert "bad\udcff.json" not in folder.reads  # never read
+
+
+def test_f4_link_targets_are_read_without_the_checker(monkeypatch: pytest.MonkeyPatch) -> None:
+    count = Counting(monkeypatch)
+    trips = dash("trips", "Trips")
+    targets = store(f("trips.json", trips), f("old.json", OLD | {"id": "old"})).targets()
+    assert count.calls == 0
+    assert set(targets) == {"month-summary", "old", "trips"}
+    assert targets["old"].params is None  # a version 2 file's parameters are not read
+    assert targets["trips"].params is not None
+
+
+def test_f4_a_second_list_of_many_files_checks_none_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    count = Counting(monkeypatch)
+    cache = RecipeCache()
+    files = tuple(f(f"d{i:03}.json", dash(f"d{i:03}")) for i in range(store_module.MAX_FILES))
+    store(*files, cache=cache).entries()
+    first = count.calls
+    store(*files, cache=cache).entries()
+    assert (first, count.calls) == (store_module.MAX_FILES + 1, store_module.MAX_FILES + 1)
+
+
+def test_f5_the_file_named_after_the_id_opens_whatever_its_case() -> None:
+    s = store(f("a-copy.json", dash("travel", "Copy")), f("Travel.json", dash("travel", "Named")))
+    assert one(s, "travel").path == "Travel.json"
+    exact = store(f("Travel.json", dash("travel", "Folded")), f("travel.json", dash("travel", "Exact")))
+    assert one(exact, "travel").path == "travel.json"  # the exact name first (a folder that tells case apart)
+
+
+def test_f6_a_pristine_entrys_sha256_is_its_files_own() -> None:
+    data = raw(dict(reversed(list(SHIPPED.items()))), indent=7)
+    entry = one(store(f("month-summary.json", data)), "month-summary")
+    assert entry.source == "shipped"
+    assert entry.sha256 == hashlib.sha256(data).hexdigest()
+    assert entry.shipped_sha256 == hashlib.sha256(SHIPPED_TEXT).hexdigest()
+    plain = one(store(), "month-summary")
+    assert plain.sha256 == plain.shipped_sha256 == hashlib.sha256(SHIPPED_TEXT).hexdigest()
+
+
+def test_f8_the_cache_is_held_to_its_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = RecipeCache(max_bytes=3 * len(raw(dash("d0"))))
+    files = tuple(f(f"d{i}.json", dash(f"d{i}")) for i in range(10))
+    store(*files, cache=cache).entries()
+    assert cache.weight <= cache.max_bytes
+    assert len(cache) <= 3
+
+
+def test_f8_two_version_2_files_one_version_3_document_only_the_one_written_as_shipped_is_pristine() -> None:
+    # B.2's M3 turns a boolean default "true" into true, so the two would upgrade to one document
+    as_shipped = {**OLD, "params": [{"name": "all", "type": "boolean", "default": "true"}]}
+    other = {**OLD, "params": [{"name": "all", "type": "boolean", "default": True}]}
+    p = build([("dashboard", "month-summary", raw(as_shipped))], [("dashboard", "month-summary", 2, SHIPPED_TEXT)])
+    assert one(store(f("month-summary.json", as_shipped, indent=3), the_pack=p), "month-summary").source == "shipped"
+    assert one(store(f("month-summary.json", other, indent=3), the_pack=p), "month-summary").source == "edited"
+
+
+def test_f9_an_edited_copy_without_origin_is_version_0_even_with_a_stated_version() -> None:
+    entry = one(store(f("month-summary.json", {**SHIPPED, "title": "Mine", "version": 2})), "month-summary")
+    assert (entry.source, entry.version, entry.newer_shipped) == ("edited", 0, 2)
+
+
+def test_a_file_changed_during_the_call_is_not_served_from_its_old_facts() -> None:
+    folder = Memory({"travel.json": raw(dash("travel", "Old"))})
+    s = Store(pack(), folder, RecipeCache(), None)
+    folder.files["travel.json"] = raw(dash("trips", "New"))
+    (changed,) = [e for e in s.entries() if e.source is None]
+    assert (changed.path, changed.unreadable, changed.status) == ("travel.json", "changed", "errors")
+    with pytest.raises(Unknown):
+        s.served("travel")

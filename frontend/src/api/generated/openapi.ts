@@ -5067,6 +5067,7 @@ export interface components {
             issue_counts: components["schemas"]["IssueCounts"];
             /** Newer Shipped */
             newer_shipped: number | null;
+            not_shown: components["schemas"]["NotShownOut"] | null;
             origin: components["schemas"]["OriginOut"] | null;
             /** Path */
             path: (string & {
@@ -5074,6 +5075,8 @@ export interface components {
             }) | null;
             /** Sha256 */
             sha256: string | null;
+            /** Shipped Sha256 */
+            shipped_sha256: string | null;
             /** Source */
             source: ("shipped" | "edited" | "yours") | null;
             /**
@@ -5086,7 +5089,7 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
             /** Unreadable */
-            unreadable: ("too_large" | "not_a_file" | "unreadable" | "not_utf8") | null;
+            unreadable: ("too_large" | "not_a_file" | "unreadable" | "not_utf8" | "bad_name" | "changed") | null;
             /** Version */
             version: number | null;
         };
@@ -5685,6 +5688,25 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * NotShownOut
+         * @description Why a file is not shown: its code, and its words as a template with values (as an issue's).
+         */
+        NotShownOut: {
+            /** Args */
+            args: {
+                [key: string]: string;
+            };
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "DUPLICATE_ID" | "ID_TOO_LONG" | "NO_ID" | "FILE_UNREADABLE";
+            /** Next Step */
+            next_step: string;
+            /** Template */
+            template: string;
         };
         /** NothingToChangeError */
         NothingToChangeError: {

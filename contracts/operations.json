@@ -5668,6 +5668,17 @@
                 ],
                 "title": "Sha256"
               },
+              "shipped_sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Shipped Sha256"
+              },
               "duplicate_of": {
                 "anyOf": [
                   {
@@ -5687,7 +5698,9 @@
                       "too_large",
                       "not_a_file",
                       "unreadable",
-                      "not_utf8"
+                      "not_utf8",
+                      "bad_name",
+                      "changed"
                     ],
                     "type": "string"
                   },
@@ -5696,6 +5709,16 @@
                   }
                 ],
                 "title": "Unreadable"
+              },
+              "not_shown": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NotShownOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -5711,10 +5734,51 @@
               "status",
               "issue_counts",
               "sha256",
+              "shipped_sha256",
               "duplicate_of",
-              "unreadable"
+              "unreadable",
+              "not_shown"
             ],
             "title": "ListItem",
+            "type": "object"
+          },
+          "NotShownOut": {
+            "description": "Why a file is not shown: its code, and its words as a template with values (as an issue's).",
+            "properties": {
+              "code": {
+                "enum": [
+                  "DUPLICATE_ID",
+                  "ID_TOO_LONG",
+                  "NO_ID",
+                  "FILE_UNREADABLE"
+                ],
+                "title": "Code",
+                "type": "string"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "next_step": {
+                "title": "Next Step",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "code",
+              "template",
+              "next_step",
+              "args"
+            ],
+            "title": "NotShownOut",
             "type": "object"
           },
           "OriginOut": {
@@ -6084,6 +6148,17 @@
                 ],
                 "title": "Sha256"
               },
+              "shipped_sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Shipped Sha256"
+              },
               "duplicate_of": {
                 "anyOf": [
                   {
@@ -6103,7 +6178,9 @@
                       "too_large",
                       "not_a_file",
                       "unreadable",
-                      "not_utf8"
+                      "not_utf8",
+                      "bad_name",
+                      "changed"
                     ],
                     "type": "string"
                   },
@@ -6112,6 +6189,16 @@
                   }
                 ],
                 "title": "Unreadable"
+              },
+              "not_shown": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NotShownOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -6127,10 +6214,51 @@
               "status",
               "issue_counts",
               "sha256",
+              "shipped_sha256",
               "duplicate_of",
-              "unreadable"
+              "unreadable",
+              "not_shown"
             ],
             "title": "ListItem",
+            "type": "object"
+          },
+          "NotShownOut": {
+            "description": "Why a file is not shown: its code, and its words as a template with values (as an issue's).",
+            "properties": {
+              "code": {
+                "enum": [
+                  "DUPLICATE_ID",
+                  "ID_TOO_LONG",
+                  "NO_ID",
+                  "FILE_UNREADABLE"
+                ],
+                "title": "Code",
+                "type": "string"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "next_step": {
+                "title": "Next Step",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "code",
+              "template",
+              "next_step",
+              "args"
+            ],
+            "title": "NotShownOut",
             "type": "object"
           },
           "OriginOut": {

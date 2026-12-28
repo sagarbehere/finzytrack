@@ -21,8 +21,10 @@ from typing import Final
 
 __all__ = ["MAX_BYTES", "MAX_ENTRIES", "RecipeCache"]
 
-MAX_ENTRIES: Final = 128
-"""The most checks kept: 0.3 shipped 12 dashboards; the folder holds at most 256 files."""
+MAX_ENTRIES: Final = 512
+"""The most checks kept: every file the folder may hold (256) and the shipped pack, so a list of a full folder of
+small dashboards re-checks none of them (S2505 verifier F4); the bytes bound below is the one that binds first for
+larger ones (a stated limit: past 8 MiB of recipes, each list re-checks some)."""
 MAX_BYTES: Final = 8 * 1024 * 1024
 """The most recipe bytes the kept checks were read from (a recipe is at most 512 KiB; 0.3's largest is 45 KB)."""
 

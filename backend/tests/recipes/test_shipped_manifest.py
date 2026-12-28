@@ -95,7 +95,7 @@ def test_a_theme_states_the_version_its_text_gets() -> None:
             assert json.loads(data)["version"] == PACKED.version_of("theme", id_, data), (tag, id_)
 
 
-def test_an_edited_copy_of_a_0_3_seed_without_origin_gets_its_version_from_the_manifest() -> None:
+def test_the_manifest_gives_a_re_spaced_0_3_seed_its_version_and_an_edited_one_none() -> None:
     (data,) = [d for tag, _, id_, d in release_files() if (tag, id_) == ("v0.3.0", "month-summary")]
     respaced = json.dumps(json.loads(data), indent=4).encode()  # 0.3's editor's re-save: other spacing
     assert respaced != data

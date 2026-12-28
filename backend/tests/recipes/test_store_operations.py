@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ import pytest
 
 from app.mirror.query import QueryRunner
 from app.recipes.adapters.folder import DashboardsFolder
-from app.recipes.usecases.store import MAX_FILES, FolderFile, TooManyFiles
+from app.recipes.usecases.store import MAX_FILES, FolderEntry, TooManyFiles
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -212,8 +213,8 @@ def test_only_json_files_directly_in_the_folder_are_read(rig: Rig) -> None:
     (rig.folder / "sub").mkdir()
     (rig.folder / "sub" / "deep.json").write_text(json.dumps(dash("deep")))
     (rig.folder / "dir.json").mkdir()
-    files = DashboardsFolder(rig.workspace, 100_000).files()
-    assert [(f.name, f.why) for f in files] == [("dir.json", "not_a_file"), ("travel.JSON", None)]
+    names = DashboardsFolder(rig.workspace, 100_000).names()
+    assert [(e.name, e.regular) for e in names] == [("dir.json", False), ("travel.JSON", True)]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="links and FIFOs need privileges or do not exist on Windows")
@@ -231,19 +232,15 @@ def test_a_link_or_a_fifo_is_never_followed_or_opened(
     outside = tmp_path / "outside.json"
     outside.write_text(json.dumps(dash("outside")))
     (rig.folder / "link.json").symlink_to(outside)
-    # opening it to read would wait for a writer (POSIX only: the test is skipped on Windows)
     if sys.platform != "win32":  # the test is skipped there; this narrows `os` for the type check
-        os.mkfifo(rig.folder / "pipe.json")
-    files = DashboardsFolder(rig.workspace, 1000).files()
-    assert [(f.name, f.data, f.why) for f in files] == [
-        ("link.json", None, "not_a_file"),
-        ("pipe.json", None, "not_a_file"),
-    ]
-    assert opened == []  # judged from the listing: the open's O_NOFOLLOW is the second guard, not the first
+        os.mkfifo(rig.folder / "pipe.json")  # opening it to read would wait for a writer
+    names = DashboardsFolder(rig.workspace, 1000).names()
+    assert [(e.name, e.regular) for e in names] == [("link.json", False), ("pipe.json", False)]
     assert [(i["path"], i["unreadable"]) for i in listed(rig) if i["source"] is None] == [
         ("link.json", "not_a_file"),
         ("pipe.json", "not_a_file"),
     ]
+    assert opened == []  # judged from the listing: the open's O_NOFOLLOW is the second guard, not the first
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="O_NOFOLLOW does not exist on Windows (a stated limit)")
@@ -252,38 +249,59 @@ def test_a_link_put_in_a_files_place_after_the_listing_is_not_read(rig: Rig, tmp
     outside.write_text("{}")
     rig.write("swap.json", dash("swap"))
     folder = DashboardsFolder(rig.workspace, 1000)
+    assert folder.names()[0].regular
     (rig.folder / "swap.json").unlink()
     (rig.folder / "swap.json").symlink_to(outside)
-    assert folder._read("swap.json") == FolderFile("swap.json", None, "not_a_file")  # pyright: ignore[reportPrivateUsage]
+    assert folder.read("swap.json") == "not_a_file"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="FIFOs do not exist on Windows")
+def test_a_fifo_put_in_a_files_place_after_the_listing_is_neither_waited_on_nor_read(rig: Rig) -> None:
+    rig.write("swap.json", dash("swap"))
+    folder = DashboardsFolder(rig.workspace, 1000)
+    assert folder.names()[0].regular
+    (rig.folder / "swap.json").unlink()
+    if sys.platform != "win32":
+        os.mkfifo(rig.folder / "swap.json")
+    answer: list[object] = []
+    reader = threading.Thread(target=lambda: answer.append(folder.read("swap.json")), daemon=True)
+    reader.start()
+    reader.join(5)
+    if reader.is_alive():  # the open waited for a writer (no O_NONBLOCK): release it, then fail
+        with open(rig.folder / "swap.json", "wb"):
+            pass
+        reader.join(5)
+        pytest.fail("reading a FIFO waited for a writer")
+    assert answer == ["not_a_file"]  # its open handle is not a regular file (the fstat check), never read
 
 
 def test_a_file_over_the_cap_is_read_no_further(rig: Rig) -> None:
     rig.write("big.json", b" " * 101 + b"{}")
     rig.write("fits.json", b" " * 98 + b"{}")
-    files = {f.name: f for f in DashboardsFolder(rig.workspace, 100).files()}
-    assert (files["big.json"].data, files["big.json"].why) == (None, "too_large")
-    assert files["fits.json"].data == b" " * 98 + b"{}"
+    folder = DashboardsFolder(rig.workspace, 100)
+    assert folder.read("big.json") == "too_large"
+    assert folder.read("fits.json") == b" " * 98 + b"{}"
 
 
 def test_a_missing_folder_holds_no_dashboards(tmp_path: Path) -> None:
-    assert DashboardsFolder(tmp_path / "nowhere", 1000).files() == ()
+    assert DashboardsFolder(tmp_path / "nowhere", 1000).names() == ()
 
 
 @pytest.mark.error_code("TOO_MANY_DASHBOARDS")
 def test_more_files_than_the_bound_are_refused_before_any_is_read(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     for i in range(MAX_FILES):
         rig.write(f"d{i:03}.json", b"{}")
-    assert len(DashboardsFolder(rig.workspace, 1000).files()) == MAX_FILES
+    assert len(DashboardsFolder(rig.workspace, 1000).names()) == MAX_FILES
     rig.write("one-more.json", b"{}")
     opened: list[object] = []
 
-    def no_read(_self: DashboardsFolder, name: str) -> None:
+    def no_read(_self: DashboardsFolder, name: str) -> bytes:
         opened.append(name)
+        return b"{}"
 
-    monkeypatch.setattr(DashboardsFolder, "_read", no_read)
+    monkeypatch.setattr(DashboardsFolder, "read", no_read)
     with pytest.raises(TooManyFiles):
-        DashboardsFolder(rig.workspace, 1000).files()
-    assert opened == []
+        DashboardsFolder(rig.workspace, 1000).names()
     for op, payload in (
         ("dashboards.list", None),
         ("dashboards.get", {"id": "month-summary"}),
@@ -292,6 +310,7 @@ def test_more_files_than_the_bound_are_refused_before_any_is_read(rig: Rig, monk
     ):
         r = rig.call(op, payload)
         assert (r.status_code, body(r)["error"]["code"]) == (409, "TOO_MANY_DASHBOARDS"), op
+    assert opened == []  # refused before any file is read
 
 
 # -- an AI caller ------------------------------------------------------------------------------------------------------
@@ -331,3 +350,39 @@ def test_list_prepares_a_files_sql_apart_and_never_runs_it(rig: Rig) -> None:
     rig.write("with-sql.json", sql)
     item = next(i for i in listed(rig) if i["id"] == "with-sql")
     assert (item["status"], item["issue_counts"]["errors"]) == ("errors", 1)  # SQL_REFUSED, found by the prepare
+
+
+def test_f2_a_file_name_that_is_not_text_never_stops_the_listing(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    # a Linux file name of bytes that are not UTF-8 reaches Python as surrogate escapes (macOS refuses such names)
+    rig.write("travel.json", dash("travel"))
+    real = DashboardsFolder.names
+
+    def names(self: DashboardsFolder) -> tuple[FolderEntry, ...]:
+        return (*real(self), FolderEntry("bad\udcff.json", True))
+
+    monkeypatch.setattr(DashboardsFolder, "names", names)
+    items = listed(rig)
+    bad = next(i for i in items if i["unreadable"] is not None)
+    assert (bad["path"], bad["unreadable"], bad["not_shown"]["code"]) == (
+        "bad\ufffd.json",
+        "bad_name",
+        "FILE_UNREADABLE",
+    )
+    assert "travel" in [i["id"] for i in items]
+    by_ai = data_of(rig.agent().call("dashboards_list", {"workspace": K}))["dashboards"]
+    assert {"untrusted": "bad\ufffd.json"} in [i["path"] for i in by_ai]
+
+
+def test_f4_validate_reads_the_other_dashboards_without_checking_them(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.recipes.usecases import store as store_module
+
+    for i in range(5):
+        rig.write(f"d{i}.json", dash(f"d{i}"))
+    calls: list[object] = []
+    real = store_module.check_text
+    monkeypatch.setattr(store_module, "check_text", lambda *a, **k: calls.append(1) or real(*a, **k))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    r = rig.call("dashboards.validate", {"text": json.dumps(dash("new-one"))})
+    assert r.status_code == 200
+    assert calls == []  # no check of another dashboard, so no SQL-check child for one either

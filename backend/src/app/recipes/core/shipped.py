@@ -115,11 +115,15 @@ class Pack:
     def pristine(self, kind: Kind, id_: str, data: bytes) -> bool:
         """Whether a workspace file `data` with the shipped id `id_` equals a shipped version of it (the owner's
         rule)."""
+        text = canonical(data)
+        return text is not None and self.pristine_sha(kind, id_, sha256_hex(text.encode("utf-8")))
+
+    def pristine_sha(self, kind: Kind, id_: str, canonical_sha: str) -> bool:
+        """`pristine` for a file whose canonical text's sha256 is `canonical_sha`."""
         entry = self.manifest[kind].get(id_)
         if entry is None or entry.current is None:
             return False
-        text = canonical(data)
-        return text is not None and entry.version_of(sha256_hex(text.encode("utf-8"))) is not None
+        return entry.version_of(canonical_sha) is not None
 
     def version_of(self, kind: Kind, id_: str, data: bytes) -> int:
         """The shipped version `data`'s canonical text matches for `id_`, else 0 (B.1 `origin`)."""
