@@ -413,10 +413,10 @@ class _Checker:
 
     def options(self, value: Json, at: Parts, widget: str | None) -> None:
         """A chart's options: each theme token by name at a colour place the allow-list states (`colour_places`, a
-        list index written `*`); a token anywhere else is stage 2's one issue (S2503 V5); the first series' type is
-        stage 4's."""
+        list index written `*`, a pair's slot its index); a token anywhere else is stage 2's one issue (S2503 V5); the
+        first series' type is stage 4's."""
         for sub, text, _ in texts(_obj(value)):
-            if "{{" in text and tuple("*" if isinstance(p, int) else p for p in sub) in self.colour_places:
+            if "{{" in text and _colour_place(sub, self.colour_places):
                 self.colour(text, (*at, *sub), widget)
 
     # -- the grid ------------------------------------------------------------------------------------------------------
@@ -526,6 +526,15 @@ def _place(start: Parts, inner: Sequence[str | int]) -> Callable[[], Parts]:
     """The place of a text `inner` (the walk's live place) below `start`, built only when asked, which `tokens` does
     at most once, before the walk moves on (V3-F1, V3-F2)."""
     return lambda: (*start, *inner)
+
+
+def _colour_place(sub: Sequence[str | int], places: frozenset[tuple[str, ...]]) -> bool:
+    """Whether `sub` is one of `places`: each list index as `*`, or the last one as its own index (a pair's slot, the
+    only fixed position the options hold: a gauge band's colour, S2503 R2-F1)."""
+    stars = tuple("*" if isinstance(p, int) else p for p in sub)
+    if stars in places:
+        return True
+    return bool(sub) and isinstance(sub[-1], int) and (*stars[:-1], str(sub[-1])) in places
 
 
 def references(

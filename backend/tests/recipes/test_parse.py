@@ -23,8 +23,10 @@ import pytest
 
 from app.recipes.core.issues import Code, issue
 from app.recipes.core.references import references
+from app.recipes.format.apart import Apart
+from app.recipes.format.options import ChartOptions
 from app.recipes.operations import ValidateOutput, _issue  # pyright: ignore[reportPrivateUsage]
-from app.recipes.usecases import check
+from app.recipes.usecases import check, shape
 from app.recipes.usecases.check import (
     DEPTH_RULE,
     MAX_DEPTH,
@@ -321,6 +323,106 @@ def test_V1_F1_a_hostile_text_at_the_cap_takes_about_as_long_as_a_plain_one(host
     # never decides the outcome; the check's own time does (S2500 fix round 2: no flake under load)
     spent, _ = _seconds(text, 3 * wall + 21 * base)
     assert spent <= 20 * base
+
+
+MEASURED = """
+import json, sys, time, tracemalloc
+from app.recipes.usecases.check import check_text
+text = sys.stdin.read()
+if sys.argv[1] == "memory":
+    tracemalloc.start()
+start = time.perf_counter()
+checked = check_text(text)
+spent = time.perf_counter() - start
+print(json.dumps([spent, tracemalloc.get_traced_memory()[1], checked.total]))
+"""
+
+
+def _measured(text: str, what: str) -> tuple[float, int, int]:
+    """`check_text(text)` in a child: its seconds (`what` "time") or its peak of traced memory in bytes ("memory",
+    tracemalloc on, so its time is not compared), and the issues' total."""
+    done = subprocess.run(  # noqa: S603 - this interpreter and a fixed script
+        [sys.executable, "-c", MEASURED, what],
+        input=text,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=True,
+        cwd=Path(__file__).resolve().parents[2],
+    )
+    spent, peak, total = json.loads(done.stdout)
+    return float(spent), int(peak), int(total)
+
+
+def _cells(key: str, widgets: int, *, encode: bool = False) -> str:
+    """Charts whose 200 series each hold 200 empty objects under `key` (and, with `encode`, three more lists of 200
+    under `encode`), as compact JSON: about 490 KB, near the size cap."""
+    doc = month()
+    first = doc["widgets"][0]
+    doc["widgets"] = []
+    for i in range(widgets):
+        series: dict[str, Any] = {key: [{} for _ in range(200)]}
+        if encode:
+            series["encode"] = {name: [{} for _ in range(200)] for name in ("x", "y", "value")}
+        widget = json.loads(json.dumps(first))
+        widget["id"] = f"w{i}"
+        widget["visualization"] = {"type": "chart", "chartType": "bar", "options": {"series": [series] * 200}}
+        doc["widgets"].append(widget)
+    return json.dumps(doc, separators=(",", ":"))
+
+
+PLAIN_CHARTS = _cells("levels", 4)
+"""The plain recipe the error-dense ones are measured against: the same bytes and the same objects, each an empty
+`levels` entry, which is a level with no settings, so it has no issue."""
+DENSE = {
+    "four charts of 200 series, each 200 empty sizes": _cells("radius", 4),
+    "one chart of 200 series, each 200 empty sizes and 600 empty texts": _cells("radius", 1, encode=True),
+}
+"""Error-dense options (S2503 red team run 2, R2-1): each `{}` of a `radius` is three of pydantic's errors (a size is
+a number or a text, a list of them), each of `encode` one; 160,804 and 160,800 issues."""
+
+
+@pytest.mark.parametrize("dense", list(DENSE.values()), ids=list(DENSE))
+def test_R2_1_error_dense_options_at_the_cap_take_about_as_long_as_a_plain_recipe(dense: str) -> None:
+    """Every one of pydantic's errors is placed once, by a walk that finds each type's step once and resumes where
+    the last error's walk left the same parts, and a repeat of an issue is never built (S2503 R2-1: 12 to 15 s at
+    9107fe87, 30 times the plain recipe). `issues_total` stays exact (BL-2503 is the owner's)."""
+    assert len(dense.encode()) <= MAX_RECIPE_BYTES
+    base, _, plain_total = _measured(PLAIN_CHARTS, "time")
+    spent, _, total = _measured(dense, "time")
+    assert plain_total == 4  # the four charts overlap: AREA_OVERLAP warnings, nothing else
+    assert total > 160_000
+    assert spent <= 10 * max(base, 0.01)
+
+
+@pytest.mark.parametrize("dense", list(DENSE.values()), ids=list(DENSE))
+def test_R2_1_error_dense_options_at_the_cap_hold_about_as_much_memory_as_a_plain_recipe(dense: str) -> None:
+    """A chart's options, each series, level, `dataZoom` and `graphic` are read apart (`app.recipes.format.apart`), so
+    pydantic's errors are held for one of them at a time, never for a whole widget (S2503 R2-1: 376 MiB at 9107fe87;
+    traced, the errors' own objects, 9 times the plain recipe). Traced memory counts Python's objects only; pydantic's
+    own copy of each error grows with the same count."""
+    _, base, _ = _measured(PLAIN_CHARTS, "memory")
+    _, peak, total = _measured(dense, "memory")
+    assert total > 160_000
+    assert peak <= 2 * base
+
+
+def test_R2_1_the_parts_read_apart_are_found_by_a_walk_holding_one_place() -> None:
+    """The walk that finds a chart's options in its widget carries one live place, never a copy per value (as V3-F2's
+    walks): a widget whose step holds 100,000 values 56 levels down beside its chart."""
+    doc = month()
+    widget = doc["widgets"][0]
+    widget["steps"].append({"id": "f", "kind": "fn", "fn": "f", "inputs": ["main"], "args": {"a": _deep_flat(100_000)}})
+    widget["visualization"] = {"type": "chart", "chartType": "bar", "options": {"series": [{"type": "bar"}]}}
+    held: list[Apart] = [Apart(widget["visualization"]["options"], ChartOptions, entries=False)]
+    tracemalloc.start()
+    try:
+        found = shape._places(widget, held)  # pyright: ignore[reportPrivateUsage] - the walk under test
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert [place for place, _ in found] == [("visualization", "options")]
+    assert peak < 2_000_000
 
 
 def test_V1_F5_a_lone_surrogate_in_a_key_is_an_issue_at_the_object_holding_it() -> None:

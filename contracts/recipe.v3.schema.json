@@ -1549,18 +1549,16 @@
             },
             {
               "items": {
-                "items": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/$defs/Number"
-                    },
-                    {
-                      "type": "string"
-                    }
-                  ]
-                },
                 "maxItems": 2,
                 "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
                 "type": "array"
               },
               "maxItems": 200,
@@ -3009,14 +3007,7 @@
       "type": "object"
     },
     "Number": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "number"
-        }
-      ]
+      "type": "number"
     },
     "Option": {
       "additionalProperties": false,

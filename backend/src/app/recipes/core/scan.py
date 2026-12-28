@@ -2,7 +2,8 @@
 
 Every text a recipe holds, each string value and each object key, is read once (`app.recipes.core.walk.texts`), but the
 `sql` and `bql` text of a step, which is code, never shown, and where `<` is a comparison: only at a step's own place,
-`steps/<j>/sql` or `widgets/<i>/steps/<j>/sql` (and `bql`), never the same words deeper in an open map. Each text gets
+`steps/<j>/sql` or `widgets/<i>/steps/<j>/sql` (and `bql`), under the key the step's `kind` names, never the same
+words deeper in an open map. Each text gets
 at most one issue of each code, at its place (a key's place is its object's place and the key):
 
 - **`MARKUP`**, B.6's three rules as written, nothing more: `<` followed by an ASCII letter, `/` or `!`; a character
@@ -29,7 +30,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from html.entities import html5
-from typing import Final
+from typing import Final, cast
 
 from app.recipes.core.issues import Code, Issue, issue
 from app.recipes.core.walk import texts
@@ -61,15 +62,29 @@ def _url(text: str, in_options: bool) -> int | None:
     return min(starts, default=None)
 
 
-def _code(place: Sequence[Part]) -> bool:
+def _code(doc: object, place: Sequence[Part]) -> bool:
     """Whether the text at `place` is a step's own SQL or BQL: exactly `steps/<j>/sql` (or `bql`), a shared step's, or
-    `widgets/<i>/steps/<j>/sql`, a widget step's, `i` and `j` list indexes. The same words deeper (in a `ledger` spec,
-    an `fn` step's or a generator's arguments, a note text) are text like any other (S2503 V2)."""
+    `widgets/<i>/steps/<j>/sql`, a widget step's, `i` and `j` list indexes, and only under the key the step's `kind`
+    names (S2503 R2-F3: a `sql` key on a `ledger` step is text). The same words deeper (in a `ledger` spec, an `fn`
+    step's or a generator's arguments, a note text) are text like any other (S2503 V2)."""
     match place:
-        case ["steps", int(), "sql" | "bql"] | ["widgets", int(), "steps", int(), "sql" | "bql"]:
-            return True
+        case ["steps", int(j), "sql" | "bql" as key]:
+            return _kind(_at(doc, "steps", j)) == key
+        case ["widgets", int(i), "steps", int(j), "sql" | "bql" as key]:
+            return _kind(_at(_at(doc, "widgets", i), "steps", j)) == key
         case _:
             return False
+
+
+def _at(node: object, key: str, index: int) -> object:
+    """`node[key][index]`, or None where the value does not hold it."""
+    held = cast("dict[str, object]", node).get(key) if isinstance(node, dict) else None
+    items = cast("list[object]", held) if isinstance(held, list) else []
+    return items[index] if 0 <= index < len(items) else None
+
+
+def _kind(step: object) -> object:
+    return cast("dict[str, object]", step).get("kind") if isinstance(step, dict) else None
 
 
 def _in_options(place: Sequence[Part]) -> bool:
@@ -80,7 +95,7 @@ def _in_options(place: Sequence[Part]) -> bool:
 def scan(doc: object, add: Callable[[Issue], None]) -> None:
     """INV-09's issues of `doc` (any parsed JSON value), each given to `add` as found (the module's docstring)."""
     for place, text, is_key in texts(doc, keys=True):
-        if not is_key and _code(place):
+        if not is_key and _code(doc, place):
             continue
         markup = _markup(text)
         url = _url(text, _in_options(place))

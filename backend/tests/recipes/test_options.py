@@ -181,11 +181,15 @@ COLOUR_CHECK = get_args(Colour)[1]
 
 
 def colour_places(ann: object, at: tuple[str, ...] = ()) -> Iterator[tuple[str, ...]]:
-    """Each place under `ann` whose value the models type `Colour`, a list's items written `*`."""
+    """Each place under `ann` whose value the models type `Colour`, a list's items written `*`, a tuple's position its
+    index."""
     if isinstance(ann, TypeAliasType):
         yield from colour_places(cast("object", ann.__value__), at)
     elif get_origin(ann) is list:
         yield from colour_places(get_args(ann)[0], (*at, "*"))
+    elif get_origin(ann) is tuple:  # a fixed position: its index
+        for i, member in enumerate(get_args(ann)):
+            yield from colour_places(member, (*at, str(i)))
     elif get_origin(ann) in (Union, types.UnionType):
         for member in get_args(ann):
             yield from colour_places(member, at)
@@ -209,7 +213,7 @@ def test_the_colour_places_are_the_models_colour_fields() -> None:
         "series/*/itemStyle/color",
         "series/*/lineStyle/color",
         "series/*/axisLine/lineStyle/color",
-        "series/*/axisLine/lineStyle/color/*/*",
+        "series/*/axisLine/lineStyle/color/*/1",
         "visualMap/inRange/color/*",
         "graphic/*/style/fill",
         "graphic/*/style/stroke",
@@ -254,6 +258,37 @@ def test_a_gauges_colour_bands_are_colour_stops() -> None:
     assert errors(chart(options, "gauge")) == []
     bad = {"series": [{"type": "gauge", "axisLine": {"lineStyle": {"color": [[0.3, "url(x)"]]}}}]}
     assert errors(chart(bad, "gauge")) != []
+
+
+@pytest.mark.parametrize(
+    ("band", "ats"),
+    [
+        (["red", 0.3], ["0/0", "0/1"]),
+        (["red", "blue"], ["0/0"]),
+        ([0.3, 0.5], ["0/1"]),
+        (["{{theme.brand}}", 0.5], ["0/0", "0/1"]),
+        ([True, "red"], ["0/0"]),
+        (["0.3", "red"], ["0/0"]),
+        ([0.3], ["0"]),
+        ([0.3, "red", "blue"], ["0"]),
+    ],
+)
+def test_R2_F1_a_gauge_band_is_up_to_then_colour(band: list[Any], ats: list[str]) -> None:
+    """B-core B.1 "Colours" and the schema: a gauge's band is `[up to, colour]`, a number then a colour, each in its
+    own slot (S2503 verifier round 2, R2-F1: each slot was typed number or colour). The colour setting itself is also
+    named (a text colour is its other form), as every union's branches are at their own places."""
+    options = {"series": [{"type": "gauge", "axisLine": {"lineStyle": {"color": [band]}}}]}
+    place = f"{OPTIONS}/series/0/axisLine/lineStyle/color"
+    assert errors(chart(options, "gauge")) == [("BAD_VALUE", place)] + [("BAD_VALUE", f"{place}/{at}") for at in ats]
+
+
+def test_R2_F1_a_gauge_band_is_a_pair_in_the_schema() -> None:
+    schema = ChartOptions.model_json_schema()
+    gauge = schema["$defs"]["GaugeLineStyle"]["properties"]["color"]["anyOf"]
+    (bands,) = [arm for arm in gauge if arm.get("type") == "array"]
+    assert bands["items"]["prefixItems"][0] == {"type": "number"}
+    assert bands["items"]["prefixItems"][1]["type"] == "string"
+    assert (bands["items"]["minItems"], bands["items"]["maxItems"]) == (2, 2)
 
 
 def test_colour_bands_are_a_gauge_series_axis_lines_only() -> None:

@@ -8,12 +8,16 @@ near-miss in it is an error, never a warning"). Each refusal sits beside what mu
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
+from app.recipes.core.issues import Issue
 from app.recipes.core.nearmiss import distance, near_miss
 from app.recipes.usecases.check import check_text
+from app.recipes.usecases.shape import Reader
 from tests.recipes.support import DROP, LEDGER_STEP, both, changed, errors, found, month, text_of
 
 pytestmark = [pytest.mark.cap("CAP-DASH-SCHEMA"), pytest.mark.cap("CAP-DASH-VALIDATION")]
@@ -183,3 +187,54 @@ def test_a_visualizations_own_keys_are_checked() -> None:
     doc = month()
     doc["widgets"][0]["visualization"]["anyKey"] = {"x": 1}
     assert found(doc) == [("UNKNOWN_KEY", "/widgets/0/visualization/anyKey")]
+
+
+# -- the walk that places each error (S2503 fix round 2, R2-1) ---------------------------------------------------------
+
+
+def suggestions(doc: dict[str, Any]) -> list[tuple[str, str | None]]:
+    return [(one.path, one.suggestion) for one in check_text(text_of(doc)).issues if one.code.value == "UNKNOWN_KEY"]
+
+
+def test_R2_1_each_widgets_visualization_is_walked_by_its_own_type() -> None:
+    """A step of the walk is found once per type and part: a kpi's unknown key, then a chart's, each suggested from
+    its own visualization's keys (one tag of the union must never answer for another)."""
+    doc = month()
+    second = copy.deepcopy(doc["widgets"][0])
+    doc["widgets"][0]["visualization"]["iconColr"] = "red"
+    chart = {"type": "chart", "chartType": "bar", "yAxisLabelFormt": "-"}  # a key the kpi does not have
+    second.update(id="w2", area="2 / 1 / 3 / 5", visualization=chart)
+    doc["widgets"].append(second)
+    assert suggestions(doc) == [
+        ("/widgets/0/visualization/iconColr", "iconColor"),
+        ("/widgets/1/visualization/yAxisLabelFormt", "yAxisLabelFormat"),
+    ]
+
+
+def test_R2_1_each_key_of_a_model_is_walked_to_its_own_type() -> None:
+    """Two errors through one model by two keys: each unknown key suggested from its own object's keys."""
+    options = {"xAxis": {"inversee": True}, "legend": {"itemGp": 4}}
+    doc = month()
+    doc["widgets"][0]["visualization"] = {"type": "chart", "chartType": "bar", "options": options}
+    at = "/widgets/0/visualization/options"
+    assert suggestions(doc) == [(f"{at}/xAxis/inversee", "inverse"), (f"{at}/legend/itemGp", "itemGap")]
+
+
+class _Leaf(BaseModel, extra="forbid", strict=True, frozen=True):
+    width: int | None = None
+
+
+class _Either(BaseModel, extra="forbid", strict=True, frozen=True):
+    """A plain union of an object and a list of them (the format's own unions are discriminated or hold no object
+    beside a list; the walk serves any)."""
+
+    either: _Leaf | list[_Leaf] | None = None
+
+
+def test_R2_1_a_plain_unions_arm_is_picked_by_each_values_own_kind() -> None:
+    found: list[Issue] = []
+    reader = Reader(found.append)
+    reader.read(_Either, {"either": [{"widht": 1}]}, ("a",))
+    reader.read(_Either, {"either": {"widht": 1}}, ("b",))
+    unknown = [(one.at, one.suggestion) for one in found if one.code.value == "UNKNOWN_KEY"]
+    assert unknown == [(("a", "either", 0, "widht"), "width"), (("b", "either", "widht"), "width")]

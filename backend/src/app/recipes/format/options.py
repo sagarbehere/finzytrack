@@ -29,11 +29,12 @@ from __future__ import annotations
 import re
 from typing import Annotated, Final, Literal, get_args
 
-from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, WithJsonSchema, field_validator
+from pydantic import AfterValidator, BaseModel, Field, Strict, ValidationInfo, WithJsonSchema, field_validator
 
 from app.recipes.core.colours import colour_rule
 from app.recipes.core.limits import MAX_ENTRIES
 from app.recipes.core.tokens import TOKEN
+from app.recipes.format.apart import apart
 
 __all__ = [
     "COLOUR_PLACES",
@@ -65,14 +66,17 @@ def _no_token(text: str) -> str:
 
 OptionText = Annotated[str, AfterValidator(_no_token)]
 """A text ECharts reads (a position such as `3%` or `center`, a name, a formatter template): no `{{…}}` token."""
-type Number = int | float  # not money: a chart's settings (sizes, angles, opacity), as JSON writes them
+type Number = float
+"""A JSON number, whole or not (strict: an int is a number, a bool or a text is not); not money: a chart's settings
+(sizes, angles, opacity)."""
 type Size = Number | OptionText
 """A number, or a text ECharts reads as one (`50%`, `auto`, `center`)."""
 type Sizes = Size | Annotated[list[Size], Field(max_length=MAX_ENTRIES)]
 type Texts = Annotated[list[OptionText], Field(max_length=MAX_ENTRIES)]
 type Colours = Annotated[list[Colour], Field(max_length=MAX_ENTRIES)]
-ColourStop = Annotated[list[Number | Colour], Field(min_length=2, max_length=2)]
-"""A gauge's band: `[up to, colour]`."""
+ColourStop = Annotated[tuple[Annotated[float, Strict()], Annotated[Colour, Strict()]], Strict(False)]
+"""A gauge's band: `[up to, colour]`, a number then a colour, each in its own slot (S2503 R2-F1; the schema's
+`prefixItems`). The pair is read from a JSON list (`Strict(False)` on the pair only; each slot stays strict)."""
 FontWeight = Literal["normal", "bold", "bolder", "lighter"] | Annotated[int, Field(ge=1, le=1000)]
 """A font weight: CSS's four words or a number from 1 to 1000, nothing else (S2503 V6: a free text reached CSS)."""
 SYMBOLS: Final = ("circle", "emptyCircle", "rect", "roundRect", "triangle", "diamond", "pin", "arrow", "none")
@@ -264,7 +268,7 @@ class Series(_Place, frozen=True):
     radius: Sizes | None = None
     center: Annotated[list[Size], Field(max_length=2)] | None = None
     roseType: bool | OptionText | None = None
-    levels: Annotated[list[Level], Field(max_length=MAX_ENTRIES)] | None = None
+    levels: Annotated[list[Level], Field(max_length=MAX_ENTRIES), apart(Level, entries=True)] | None = None
     breadcrumb: Shown | None = None
     roam: bool | OptionText | None = None
     sort: OptionText | None = None
@@ -436,15 +440,15 @@ class ChartOptions(_Closed, frozen=True):
     yAxis: Axis | None = None
     grid: Grid | None = None
     legend: Legend | None = None
-    series: Annotated[list[Series], Field(max_length=MAX_ENTRIES)] | None = None
+    series: Annotated[list[Series], Field(max_length=MAX_ENTRIES), apart(Series, entries=True)] | None = None
     tooltip: Tooltip | None = None
     title: Title | None = None
     color: Colours | None = None
-    dataZoom: Annotated[list[DataZoom], Field(max_length=MAX_ENTRIES)] | None = None
+    dataZoom: Annotated[list[DataZoom], Field(max_length=MAX_ENTRIES), apart(DataZoom, entries=True)] | None = None
     calendar: Calendar | None = None
     visualMap: VisualMap | None = None
     radar: Radar | None = None
-    graphic: Annotated[list[Graphic], Field(max_length=MAX_ENTRIES)] | None = None
+    graphic: Annotated[list[Graphic], Field(max_length=MAX_ENTRIES), apart(Graphic, entries=True)] | None = None
 
 
 def series_type(chart_type: str) -> str:
@@ -476,7 +480,7 @@ COLOUR_PLACES: Final = frozenset(
         ("series", "*", "areaStyle", "color"),
         ("series", "*", "axisLabel", "color"),
         ("series", "*", "axisLine", "lineStyle", "color"),
-        ("series", "*", "axisLine", "lineStyle", "color", "*", "*"),
+        ("series", "*", "axisLine", "lineStyle", "color", "*", "1"),
         ("series", "*", "detail", "color"),
         ("series", "*", "emphasis", "itemStyle", "borderColor"),
         ("series", "*", "emphasis", "itemStyle", "color"),
@@ -500,6 +504,6 @@ COLOUR_PLACES: Final = frozenset(
         ("yAxis", "splitLine", "lineStyle", "color"),
     }
 )
-"""The places of a chart's options that hold a colour, as the models above state them (a list's items written `*`;
-`test_options.py` derives them from the models and holds the two equal): stage 3 judges a theme colour's name only
-there (`app.recipes.core.references`; S2503 V5)."""
+"""The places of a chart's options that hold a colour, as the models above state them (a list's items written `*`, a
+pair's slot its index: a gauge band's colour is `1`; `test_options.py` derives them from the models and holds the two
+equal): stage 3 judges a theme colour's name only there (`app.recipes.core.references`; S2503 V5, R2-F1)."""

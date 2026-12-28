@@ -44,7 +44,8 @@ KEY_PAYLOADS = ["<img src=x>", "&#60;", "image://x"]
 
 
 DEEP = {"steps": [{"sql": "x", "bql": "y"}], "sql": "z", "inner": {"steps": {"0": {"sql": "w"}}}}
-"""Open-map text holding a step's words at depth: text like any other (S2503 V2)."""
+"""Open-map text holding a step's words at depth: text like any other (S2503 V2); and a step whose `sql` key is not its
+`kind`'s (the shared step `odd`), text too (S2503 R2-F3)."""
 
 
 def every_place() -> dict[str, Any]:
@@ -53,6 +54,7 @@ def every_place() -> dict[str, Any]:
         {"id": "shared", "kind": "sql", "sql": "SELECT 1 AS n"},
         {"id": "beans", "kind": "bql", "bql": "SELECT account"},
         {"id": "deep", "kind": "ledger", "ledger": {"measure": "flow", **copy.deepcopy(DEEP)}},
+        {"id": "odd", "kind": "ledger", "ledger": {"measure": "flow"}, "sql": "SELECT 2"},
     ]
     doc["params"].append(
         {"name": "day", "label": "Day", "type": "date", "default": {"$gen": "civil_date", **copy.deepcopy(DEEP)}}
@@ -149,9 +151,9 @@ def test_the_population() -> None:
     widgets = len(every_place()["widgets"])
     assert widgets == 32  # the six visualizations and v0.3's 26 seed charts
     assert len([p for p in values if _code(p)]) == widgets + 2  # each widget's sql step, the shared sql and bql steps
-    assert len([p for p in values if not _code(p)]) == 776
+    assert len([p for p in values if not _code(p)]) == 780  # the step `odd` adds its id, kind, measure and sql
     assert len([p for p in values if _in_options(p)]) == 321
-    assert len(keys) == 1511  # every key but the document's `schemaVersion`
+    assert len(keys) == 1516  # every key but the document's `schemaVersion`
 
 
 def test_every_text_value_with_markup_is_refused_at_its_place() -> None:
@@ -168,7 +170,7 @@ def test_every_text_value_with_markup_is_refused_at_its_place() -> None:
             code = "URL_IN_OPTION" if payload in URL_ANYWHERE else "MARKUP"
             if not has(doc, code, at):
                 missed.append((place, payload))
-    assert tried == 3 * 776
+    assert tried == 3 * 780
     assert missed == []
 
 

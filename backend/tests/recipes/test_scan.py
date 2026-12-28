@@ -165,6 +165,27 @@ def test_sql_and_bql_are_code_and_never_scanned() -> None:
     assert codes(doc) == []
 
 
+def test_R2_F3_only_the_key_a_steps_own_kind_names_is_code() -> None:
+    """B.6, as the XSS oracle reads it (`test_xss_corpus.code_places`): a step's text is code only under the key its
+    `kind` names, `sql` of an `sql` step and `bql` of a `bql` step; the other word on a step, or either on a step of
+    another kind, is text (S2503 verifier round 2, R2-F3)."""
+    doc = month()
+    doc["steps"] = [
+        {"id": "s", "kind": "ledger", "ledger": {"measure": "flow"}, "sql": "<script>x</script>"},
+        {"id": "t", "kind": "sql", "sql": "SELECT 1 WHERE a <b", "bql": "<b>"},
+        {"id": "u", "kind": "bql", "bql": "SELECT account WHERE number <b", "sql": "<i>"},
+        {"id": "v", "sql": "<s>"},
+    ]
+    doc["widgets"][0]["steps"][0]["bql"] = "<u>"
+    assert codes(doc) == [  # the document's order: `steps` was added after `widgets`
+        ("MARKUP", "/widgets/0/steps/0/bql"),
+        ("MARKUP", "/steps/0/sql"),
+        ("MARKUP", "/steps/1/bql"),
+        ("MARKUP", "/steps/2/sql"),
+        ("MARKUP", "/steps/3/sql"),
+    ]
+
+
 def test_image_urls_are_refused_wherever_they_stand_and_url_only_in_options() -> None:
     assert codes(titled("image://x.png")) == [("URL_IN_OPTION", TITLE)]
     assert codes(titled("IMAGE://x.png")) == [("URL_IN_OPTION", TITLE)]

@@ -27,6 +27,7 @@ from pydantic import BaseModel, Discriminator, Field, Tag
 
 from app.domain.accounts import AccountKind
 from app.recipes.core.limits import MAX_ENTRIES, MAX_KEYS
+from app.recipes.format.apart import apart
 from app.recipes.format.options import ChartOptions, Colour
 
 __all__ = [
@@ -201,7 +202,7 @@ class Chart(BaseModel, extra="forbid", strict=True, frozen=True):
 
     type: Literal["chart"]
     chartType: ChartType
-    options: ChartOptions | None = None
+    options: Annotated[ChartOptions, apart(ChartOptions, entries=False)] | None = None
     clickLink: Link | None = None
     seriesClickLinks: Annotated[dict[str, SeriesLink], Field(max_length=MAX_KEYS)] | None = None
     seriesLabelFormat: Format | None = None

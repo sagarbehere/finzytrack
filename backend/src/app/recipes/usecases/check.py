@@ -21,12 +21,14 @@ deeper than `MAX_DEPTH` stops at stage 1, before any stage walks it, and a docum
 limits (`app.recipes.core.limits`) stops there too, before the shape check, with one issue per place over its limit
 (S2500 fix round 3; the owner, 2026-12-26, "Count limits (Rec.)").
 
-**No more issues kept than can be listed** (S2500 fix round 3, RT2-H2): stage 2 reads the document a part at a time
-(the dashboard, each parameter, each shared step, each widget, each of its parameters and steps), so pydantic's errors
-for one part are all that is held at once; each issue, as it is found, goes to `_Listing`, which counts it and keeps
-only the first `MAX_ISSUES` in the list's order. Repeated issues are one: a union's branches failing at one place
-(stage 2), a token repeated in one text (stage 3, by the recipe's own words, never their cut echo, V3-F3). An issue's
-place is kept as the recipe's own parts (`Issue.at`), so the order and the line are found from the uncut key (V3-F5).
+**No more issues kept than can be listed** (S2500 fix round 3, RT2-H2): stage 2 reads the document a part at a time (the
+dashboard, each parameter, each shared step, each widget, each of its parameters and steps, and in a chart its options,
+each series, each level of a series, each `dataZoom` and each `graphic`, `app.recipes.format.apart`, S2503 R2-1), so
+pydantic's errors for one part are all that is held at once; each issue, as it is found, goes to `_Listing`, which
+counts it and keeps only the first `MAX_ISSUES` in the list's order. Repeated issues are one: a union's branches failing
+at one place (stage 2), a token repeated in one text (stage 3, by the recipe's own words, never their cut echo, V3-F3).
+An issue's place is kept as the recipe's own parts (`Issue.at`), so the order and the line are found from the uncut key
+(V3-F5).
 """
 
 from __future__ import annotations
