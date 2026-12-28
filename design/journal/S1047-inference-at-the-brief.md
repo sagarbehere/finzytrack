@@ -44,3 +44,5 @@
 | F4 | not stated | (d) | The rule map did not say which rows S1047 moved or shortened. A dated note in `rewrite-2026-12.md` names P6.8, P11.6, P3.5.1 and the others |
 
 ## Retro
+- Build 60 min, fix 45 min, 1 verifier rounds, findings 0H/1M/3L (F2-F4 counted Low; their severities were not relayed). Cheaper gate: a rule written only as text needs its gate in the same change (F1); `check_fix_rounds.py` is that gate for the simplify rule. Process checks: privacy scan 0 catch / 2 false positive (a CI run ID and a date with a time read as account numbers); test_gate_timer's PROCESS.md guard 1 catch / 0 false positive (the hang detector's numbers moved).
+- Owner batch: your lesson of 2026-12-27 is now a rule (IMP-0148): every brief lists what a rule would guess about the data and acts only on stated facts; a second fix round now needs a recorded options note that offers to simplify or remove, checked by a script.
