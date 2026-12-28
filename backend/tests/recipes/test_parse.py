@@ -359,7 +359,7 @@ def _cells(key: str, widgets: int, *, encode: bool = False) -> str:
     under `encode`), as compact JSON: about 490 KB, near the size cap."""
     doc = month()
     first = doc["widgets"][0]
-    doc["widgets"] = []
+    charts: list[dict[str, Any]] = []
     for i in range(widgets):
         series: dict[str, Any] = {key: [{} for _ in range(200)]}
         if encode:
@@ -367,7 +367,8 @@ def _cells(key: str, widgets: int, *, encode: bool = False) -> str:
         widget = json.loads(json.dumps(first))
         widget["id"] = f"w{i}"
         widget["visualization"] = {"type": "chart", "chartType": "bar", "options": {"series": [series] * 200}}
-        doc["widgets"].append(widget)
+        charts.append(widget)
+    doc["widgets"] = charts
     return json.dumps(doc, separators=(",", ":"))
 
 

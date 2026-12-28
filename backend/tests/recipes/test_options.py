@@ -286,7 +286,8 @@ def test_R2_F1_a_gauge_band_is_a_pair_in_the_schema() -> None:
     schema = ChartOptions.model_json_schema()
     gauge = schema["$defs"]["GaugeLineStyle"]["properties"]["color"]["anyOf"]
     (bands,) = [arm for arm in gauge if arm.get("type") == "array"]
-    assert bands["items"]["prefixItems"][0] == {"type": "number"}
+    assert bands["items"]["prefixItems"][0] == {"$ref": "#/$defs/Number"}
+    assert schema["$defs"]["Number"] == {"type": "number"}
     assert bands["items"]["prefixItems"][1]["type"] == "string"
     assert (bands["items"]["minItems"], bands["items"]["maxItems"]) == (2, 2)
 

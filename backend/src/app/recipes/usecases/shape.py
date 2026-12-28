@@ -199,7 +199,7 @@ class _Walk:
                 parts = had[:size]
         for n in range(begin, len(loc)):
             part = loc[n]
-            before.append((ann, node, len(parts)))
+            before.append((ann, cast("object", node), len(parts)))
             last = n == len(loc) - 1
             tagged = self.tag(ann, part)
             if tagged is not None:
@@ -247,7 +247,7 @@ class _Walk:
                     ann = members.get(tag) if isinstance(tag, str) else None
                 case ("union", arms, _):
                     kind = "list" if isinstance(node, list) else "dict" if isinstance(node, dict) else "other"
-                    ann = self._once(("arm", id(arms), kind), arms, lambda a=arms: _by_node(a, node))
+                    ann = self._once(("arm", id(arms), kind), arms, lambda a=arms: _by_node(a, cast("object", node)))
                 case ("base", base, _):
                     ann = base
                 case _:

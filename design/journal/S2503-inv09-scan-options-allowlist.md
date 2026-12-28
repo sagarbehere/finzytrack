@@ -55,6 +55,7 @@
 - **Fix round 2: a number is one JSON number** (agent; found while fixing R2-F1): `Number = int | float` named a wrong value "it should be a whole number" (the int branch's words) where 0.5 is allowed; strict `float` takes an int and refuses a bool and a text, so `Number = float`, and the schema states `number`.
 - **Fix round 2, R2-F2** (the orchestrator's decision): the keyword-like option texts stay open for now and are closed to ECharts' documented keywords with the renderer slices, BL-2508.
 - **Fix round 2, R2-F3: the scan reads the step's `kind`** (agent; the oracle's rule, B.6): code is only the text under the key the step's own `kind` names (`scan._code`); the XSS population holds a `ledger` step with an `sql` key (`odd`), whose text is scanned.
+- **Fix round 2's gate catch at the landing commit** (agent): INV-06's money check found the band's up-to slot typed `float` without its "not money" mark (now `Number`, whose line carries the mark; the schema states it by its `$ref`); strict pyright found four partly unknown types (`apart`'s validator narrowing its value, the walk's node, a test's list). Fixed in the landing's fix commit; no behaviour changed (the recipe tests, 689, pass).
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:

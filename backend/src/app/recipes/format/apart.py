@@ -14,7 +14,7 @@ generated schema, any other caller), the field is validated in place as its type
 
 from __future__ import annotations
 
-from typing import Any, Final, cast
+from typing import Final, cast
 
 from pydantic import BaseModel, ValidationInfo, ValidatorFunctionWrapHandler, WrapValidator
 
@@ -41,9 +41,10 @@ def apart(model: type[BaseModel], *, entries: bool) -> WrapValidator:
     """The marker of a field read apart by `model`: a list of its entries (`entries`), or one object."""
     kind = list if entries else dict
 
-    def defer(value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
-        held = cast("dict[str, object]", info.context).get(APART) if isinstance(info.context, dict) else None
-        if isinstance(held, list) and isinstance(value, kind):
+    def defer(value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> object:
+        context = cast("object", info.context)
+        held = cast("dict[str, object]", context).get(APART) if isinstance(context, dict) else None
+        if isinstance(held, list) and issubclass(type(value), kind):
             cast("Held", held).append(Apart(value, model, entries=entries))
             return value
         return handler(value)

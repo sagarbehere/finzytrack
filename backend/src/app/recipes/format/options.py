@@ -66,7 +66,7 @@ def _no_token(text: str) -> str:
 
 OptionText = Annotated[str, AfterValidator(_no_token)]
 """A text ECharts reads (a position such as `3%` or `center`, a name, a formatter template): no `{{…}}` token."""
-type Number = float
+type Number = float  # not money: a chart's settings
 """A JSON number, whole or not (strict: an int is a number, a bool or a text is not); not money: a chart's settings
 (sizes, angles, opacity)."""
 type Size = Number | OptionText
@@ -74,7 +74,7 @@ type Size = Number | OptionText
 type Sizes = Size | Annotated[list[Size], Field(max_length=MAX_ENTRIES)]
 type Texts = Annotated[list[OptionText], Field(max_length=MAX_ENTRIES)]
 type Colours = Annotated[list[Colour], Field(max_length=MAX_ENTRIES)]
-ColourStop = Annotated[tuple[Annotated[float, Strict()], Annotated[Colour, Strict()]], Strict(False)]
+ColourStop = Annotated[tuple[Annotated[Number, Strict()], Annotated[Colour, Strict()]], Strict(False)]
 """A gauge's band: `[up to, colour]`, a number then a colour, each in its own slot (S2503 R2-F1; the schema's
 `prefixItems`). The pair is read from a JSON list (`Strict(False)` on the pair only; each slot stays strict)."""
 FontWeight = Literal["normal", "bold", "bolder", "lighter"] | Annotated[int, Field(ge=1, le=1000)]

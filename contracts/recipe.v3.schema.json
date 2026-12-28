@@ -1553,7 +1553,7 @@
                 "minItems": 2,
                 "prefixItems": [
                   {
-                    "type": "number"
+                    "$ref": "#/$defs/Number"
                   },
                   {
                     "type": "string"
