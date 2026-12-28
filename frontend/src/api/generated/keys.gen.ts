@@ -80,6 +80,12 @@ export const operations = {
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/dashboards.get': {
+    get: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboards.list': {
+    get: { scope: 'config', writes: 'none' },
+  },
   '/api/w/{ws}/ops/dashboards.validate': {
     post: { scope: 'config', writes: 'none' },
   },

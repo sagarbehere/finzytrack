@@ -5431,7 +5431,9 @@
           "SQL_REFUSED",
           "SQL_ERROR",
           "SQL_UNCHECKED",
-          "BQL_REFUSED"
+          "BQL_REFUSED",
+          "DASHBOARD_LINK_TARGET",
+          "DASHBOARD_LINK_PARAM"
         ],
         "title": "Code",
         "type": "string"
@@ -6187,6 +6189,76 @@
           "correlation_id"
         ],
         "title": "CursorStaleError",
+        "type": "object"
+      },
+      "DashboardUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "DASHBOARD_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "DashboardUnknownError",
         "type": "object"
       },
       "DeleteAction": {
@@ -8267,6 +8339,22 @@
         "title": "Envelope[DraftDiscarded]",
         "type": "object"
       },
+      "Envelope_GetOutput_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GetOutput"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[GetOutput]",
+        "type": "object"
+      },
       "Envelope_Guide_": {
         "properties": {
           "data": {
@@ -8313,6 +8401,22 @@
           "meta"
         ],
         "title": "Envelope[LedgerErrorsData]",
+        "type": "object"
+      },
+      "Envelope_ListOutput_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ListOutput"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ListOutput]",
         "type": "object"
       },
       "Envelope_MarkedReviewed_": {
@@ -8679,6 +8783,7 @@
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
+                "DASHBOARD_UNKNOWN": "#/components/schemas/DashboardUnknownError",
                 "DRAFTS_FULL": "#/components/schemas/DraftsFullError",
                 "DRAFT_HELD": "#/components/schemas/DraftHeldError",
                 "DRAFT_NEWER": "#/components/schemas/DraftNewerError",
@@ -8708,6 +8813,7 @@
                 "NEWER_APP_STATE": "#/components/schemas/NewerAppStateError",
                 "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceError",
                 "NOTHING_TO_CHANGE": "#/components/schemas/NothingToChangeError",
+                "NOT_SHIPPED": "#/components/schemas/NotShippedError",
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PAD_NOT_OFFERED": "#/components/schemas/PadNotOfferedError",
@@ -8729,6 +8835,7 @@
                 "TARGET_AMBIGUOUS": "#/components/schemas/TargetAmbiguousError",
                 "TARGET_CHANGED": "#/components/schemas/TargetChangedError",
                 "TARGET_NOT_EDITABLE": "#/components/schemas/TargetNotEditableError",
+                "TOO_MANY_DASHBOARDS": "#/components/schemas/TooManyDashboardsError",
                 "TRAIL_RECORDS_DAMAGED": "#/components/schemas/TrailRecordsDamagedError",
                 "TRAIL_RECORD_UNREADABLE": "#/components/schemas/TrailRecordUnreadableError",
                 "TRAIL_SET_ASIDE_FAILED": "#/components/schemas/TrailSetAsideFailedError",
@@ -8946,6 +9053,15 @@
               },
               {
                 "$ref": "#/components/schemas/CatalogEntryUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/DashboardUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/NotShippedError"
+              },
+              {
+                "$ref": "#/components/schemas/TooManyDashboardsError"
               },
               {
                 "$ref": "#/components/schemas/SessionUnknownError"
@@ -9620,6 +9736,51 @@
         "title": "FormatNewerError",
         "type": "object"
       },
+      "GetOutput": {
+        "description": "The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the\nright shape).",
+        "properties": {
+          "dashboard": {
+            "$ref": "#/components/schemas/ListItem"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "dashboard",
+          "text",
+          "document",
+          "issues",
+          "issues_total"
+        ],
+        "title": "GetOutput",
+        "type": "object"
+      },
       "Guide": {
         "description": "Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).",
         "properties": {
@@ -10034,6 +10195,29 @@
           "message"
         ],
         "title": "Issue",
+        "type": "object"
+      },
+      "IssueCounts": {
+        "properties": {
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "integer"
+          },
+          "warnings": {
+            "title": "Warnings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "errors",
+          "warnings",
+          "notes"
+        ],
+        "title": "IssueCounts",
         "type": "object"
       },
       "JobCancelledDetails": {
@@ -10798,6 +10982,204 @@
           "remove"
         ],
         "title": "LinksEditAnswer",
+        "type": "object"
+      },
+      "ListItem": {
+        "description": "One dashboard, or one file of the folder that is not shown (`source` null: `duplicate_of` or `unreadable` says\nwhy, or its `id` could not be read).",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "issue_counts": {
+            "$ref": "#/components/schemas/IssueCounts"
+          },
+          "newer_shipped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newer Shipped"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OriginOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "shipped",
+                  "edited",
+                  "yours"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "warnings",
+              "errors",
+              "newer"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "unreadable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "too_large",
+                  "not_a_file",
+                  "unreadable",
+                  "not_utf8"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreadable"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "path",
+          "title",
+          "description",
+          "origin",
+          "version",
+          "newer_shipped",
+          "format",
+          "status",
+          "issue_counts",
+          "sha256",
+          "duplicate_of",
+          "unreadable"
+        ],
+        "title": "ListItem",
+        "type": "object"
+      },
+      "ListOutput": {
+        "properties": {
+          "dashboards": {
+            "items": {
+              "$ref": "#/components/schemas/ListItem"
+            },
+            "title": "Dashboards",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboards"
+        ],
+        "title": "ListOutput",
         "type": "object"
       },
       "ListState": {
@@ -12321,6 +12703,76 @@
         ],
         "type": "string"
       },
+      "NotShippedError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "NOT_SHIPPED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "NotShippedError",
+        "type": "object"
+      },
       "NothingToChangeError": {
         "properties": {
           "class": {
@@ -12615,6 +13067,25 @@
           "correlation_id"
         ],
         "title": "OperationUnknownError",
+        "type": "object"
+      },
+      "OriginOut": {
+        "description": "The shipped dashboard a file was made from (B.1 `origin`).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "title": "OriginOut",
         "type": "object"
       },
       "OutsideChange": {
@@ -17924,6 +18395,76 @@
         "title": "ThroughCheck",
         "type": "object"
       },
+      "TooManyDashboardsError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TOO_MANY_DASHBOARDS",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TooManyDashboardsError",
+        "type": "object"
+      },
       "TrailRecordUnreadableError": {
         "properties": {
           "class": {
@@ -19219,7 +19760,7 @@
       },
       "ValidateInput": {
         "additionalProperties": false,
-        "description": "The recipe to check: its `text` (JSON, as written in the editor) or its `document` (a JSON object); exactly\none.",
+        "description": "The recipe to check: its `text` (JSON, as written in the editor), its `document` (a JSON object) or the `id` of a\ndashboard of the workspace; exactly one.",
         "properties": {
           "document": {
             "anyOf": [
@@ -19232,6 +19773,20 @@
               }
             ],
             "title": "Document"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "text": {
             "anyOf": [
@@ -21948,6 +22503,117 @@
         },
         "summary": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.",
         "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/dashboards.get": {
+      "get": {
+        "operationId": "dashboards_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "shipped",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_GetOutput_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "One dashboard's recipe as Finzytrack serves it, with its mistakes; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.",
+        "x-ft-scope": "config",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/dashboards.list": {
+      "get": {
+        "operationId": "dashboards_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ListOutput_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Every dashboard of the workspace: the shipped ones, edited copies of them and the workspace's own, each with its title, where it comes from, whether it has mistakes, and a newer shipped version when there is one. Reads no ledger.",
+        "x-ft-scope": "config",
         "x-ft-writes": "none"
       }
     },

@@ -6,11 +6,17 @@ name and one line, a section's index, or one entry whole with its schema and exa
 needs (B.8). Scope `app`: it reads nothing of a workspace and answers with none open (F19). Its one cap: a section or
 entry name is at most 64 characters (`MAX_NAME`), refused before anything is looked up. Every text it answers is ours.
 
-`dashboards.validate` checks a recipe before it is saved: the checker's stages 1-4 now (`app.recipes.usecases.check`),
-stages 6 and 7 as BC5 adds them. Scope `config`: it reads no ledger and opens no mirror (F19), so its answer
-carries no `ledger_version`; stage 5, which needs the ledger, runs only in `dashboards.run {check_only}` (BC6a). It
-takes the recipe as `text` (the editor's, so issues carry line and column) or as `document` (an AI's object); `{id}`, a
-stored dashboard, comes with the store (BC4; BL-2500).
+`dashboards.validate` checks a recipe before it is saved: the checker's stages 1-4 and 6 (`app.recipes.usecases.check`).
+Scope `config`: it reads no ledger and opens no mirror (F19), so its answer carries no `ledger_version`; stage 5, which
+needs the ledger, runs only in `dashboards.run {check_only}` (BC6a). It takes the recipe as `text` (the editor's, so
+issues carry line and column), as `document` (an AI's object) or as `id`, a dashboard of the workspace as
+`dashboards.get` serves it (S2505, BC4). Each link to another dashboard is judged against the workspace's dashboards,
+read for this call (`DASHBOARD_LINK_TARGET`, `DASHBOARD_LINK_PARAM`; the recipe checked counts as one of them, under its
+own id).
+
+`dashboards.list` and `dashboards.get` (S2505, BC4) read the store (`app.recipes.usecases.store`): the shipped pack
+and the workspace's `.finzytrack/dashboards/` (`app.recipes.adapters.folder`), each file checked by the same checker
+through the open workspace's bounded cache (`app.workspaces.recipe_cache`). Scope `config`, as `validate`.
 
 **Untrusted text** (B.3, [RR-F14]; shared-layer §4.4): an issue carries its code's template and the template's values,
 never a sentence composed with recipe text, and every text an AI gets from the recipe is marked: `args` as
@@ -32,37 +38,60 @@ from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
 
+from app.content.shipped_gen import MANIFEST, PACK
 from app.ops.context import OpContext
 from app.ops.fields import Untrusted
 from app.ops.op import Op
 from app.platform.errors import ErrorCode, error
+from app.recipes.adapters.folder import DashboardsFolder
 from app.recipes.catalog.registry import SECTIONS, Entry, catalog
+from app.recipes.core.dashboard_links import Target, target_of
 from app.recipes.core.issues import Code, Issue
-from app.recipes.usecases.check import Checked, FormatNewer, RecipeTooLarge, check_text, check_value
+from app.recipes.core.shipped import from_data
+from app.recipes.format.v3 import ID_PATTERN
+from app.recipes.usecases.check import (
+    MAX_RECIPE_BYTES,
+    Checked,
+    FormatNewer,
+    RecipeTooLarge,
+    check_text,
+    check_value,
+)
+from app.recipes.usecases.store import MAX_ID, NotShipped, Store, TooManyFiles, Unknown
+from app.recipes.usecases.store import Entry as StoreEntry
 
 __all__ = [
     "CATALOG",
+    "GET",
+    "LIST",
     "OPERATIONS",
     "VALIDATE",
     "CatalogInput",
     "CatalogOutput",
+    "GetInput",
+    "GetOutput",
+    "ListInput",
+    "ListOutput",
     "RecipeIssue",
     "ValidateInput",
     "ValidateOutput",
 ]
 
+DashboardId = Annotated[str, Field(min_length=1, max_length=MAX_ID, pattern=ID_PATTERN)]
+
 
 class ValidateInput(BaseModel, frozen=True, extra="forbid"):
-    """The recipe to check: its `text` (JSON, as written in the editor) or its `document` (a JSON object); exactly
-    one."""
+    """The recipe to check: its `text` (JSON, as written in the editor), its `document` (a JSON object) or the `id` of a
+    dashboard of the workspace; exactly one."""
 
     text: StrictStr | None = None
     document: dict[str, Any] | None = None  # any JSON: the MCP server reads a fraction as a Decimal (RT-M1)
+    id: DashboardId | None = None
 
     @model_validator(mode="after")
     def _exactly_one(self) -> Self:
-        if (self.text is None) == (self.document is None):
-            msg = "give exactly one of text and document"
+        if [self.text is None, self.document is None, self.id is None].count(False) != 1:
+            msg = "give exactly one of text, document and id"
             raise ValueError(msg)
         return self
 
@@ -110,13 +139,50 @@ def _issue(found: Issue) -> RecipeIssue:
     )
 
 
+def _store(ctx: OpContext) -> Store:
+    """This call's view of the workspace's dashboards (`TOO_MANY_DASHBOARDS` past the folder's bound)."""
+    folder = ctx.ws.folder()
+    try:
+        files = () if folder is None else DashboardsFolder(folder, MAX_RECIPE_BYTES).files()
+    except TooManyFiles:
+        raise error(ErrorCode.TOO_MANY_DASHBOARDS) from None
+    pack = from_data(MANIFEST, PACK)
+    return Store(pack, files, ctx.ws.recipe_cache, ctx.app.sql_children)
+
+
+def _own(value: object) -> dict[str, Target]:
+    """The recipe checked as a link target under its own id (it exists once saved)."""
+    fid = value.get("id") if isinstance(value, dict) else None
+    return {fid: target_of(value)} if isinstance(fid, str) else {}
+
+
+def _parsed(text: str) -> object:
+    """The recipe's text parsed for its own id and parameters, within the recipe cap (else the checker refuses it)."""
+    if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
+        raise RecipeTooLarge
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+
+
 def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
-    """The checker; of `ctx` only the app's SQL-check children are read: nothing of the workspace is (F19)."""
+    """The checker over the recipe, with the workspace's dashboards as its links' targets; of the workspace only its
+    dashboards are read, never its ledger or mirror (F19)."""
+    store = _store(ctx)
+    targets = store.targets()
     try:
         children = ctx.app.sql_children  # at most DEFAULT_CHILDREN SQL checks' children at once (RT2-L2)
-        checked: Checked = (
-            check_text(inp.text, children) if inp.text is not None else check_value(inp.document, children)
-        )
+        if inp.id is not None:
+            try:
+                text = store.served(inp.id).text
+            except Unknown:
+                raise error(ErrorCode.DASHBOARD_UNKNOWN) from None
+            checked: Checked = check_text(text, children, targets)
+        elif inp.text is not None:
+            checked = check_text(inp.text, children, targets | _own(_parsed(inp.text)))
+        else:
+            checked = check_value(inp.document, children, targets | _own(inp.document))
     except RecipeTooLarge:
         raise error(ErrorCode.RECIPE_TOO_LARGE) from None
     except FormatNewer:
@@ -136,7 +202,12 @@ VALIDATE = Op(
     ),
     input=ValidateInput,
     output=ValidateOutput,
-    errors=(ErrorCode.RECIPE_TOO_LARGE, ErrorCode.FORMAT_NEWER),
+    errors=(
+        ErrorCode.RECIPE_TOO_LARGE,
+        ErrorCode.FORMAT_NEWER,
+        ErrorCode.DASHBOARD_UNKNOWN,
+        ErrorCode.TOO_MANY_DASHBOARDS,
+    ),
     run=validate,
     transport="post",
     use_for=("dashboards.check",),
@@ -252,4 +323,153 @@ CATALOG = Op(
     not_for=("query.views", "guide.recipes"),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (VALIDATE, CATALOG)
+# -- dashboards.list and dashboards.get (S2505, BC4) -------------------------------------------------------------------
+
+
+class IssueCounts(BaseModel, frozen=True):
+    errors: int
+    warnings: int
+    notes: int
+
+
+class OriginOut(BaseModel, frozen=True):
+    """The shipped dashboard a file was made from (B.1 `origin`)."""
+
+    id: str
+    version: int
+
+
+class ListInput(BaseModel, frozen=True, extra="forbid"):
+    """Nothing: every dashboard of the workspace."""
+
+
+class ListItem(BaseModel, frozen=True):
+    """One dashboard, or one file of the folder that is not shown (`source` null: `duplicate_of` or `unreadable` says
+    why, or its `id` could not be read)."""
+
+    id: str | None
+    source: Literal["shipped", "edited", "yours"] | None
+    """`shipped`: this build's own (a pristine file of its id is served as it); `edited`: a workspace file with a
+    shipped id; `yours`: any other workspace file."""
+    path: Untrusted | None
+    """The workspace file's name in `.finzytrack/dashboards/`: the file read, or a shipped entry's pristine file."""
+    title: Untrusted | None
+    description: Untrusted | None
+    origin: OriginOut | None
+    version: int | None
+    """A shipped entry's version; an edited copy's (its `origin`, else the shipped manifest's, else 0)."""
+    newer_shipped: int | None
+    """The shipped version, when it is newer than the edited copy's."""
+    format: int | None
+    status: Literal["ok", "warnings", "errors", "newer"]
+    issue_counts: IssueCounts
+    sha256: str | None
+    duplicate_of: Untrusted | None
+    """The file that opens for this file's id: this one is not shown."""
+    unreadable: Literal["too_large", "not_a_file", "unreadable", "not_utf8"] | None
+
+
+class ListOutput(BaseModel, frozen=True):
+    dashboards: list[ListItem]
+
+
+def _item(entry: StoreEntry) -> ListItem:
+    errors, warnings, notes = entry.counts
+    return ListItem(
+        id=entry.id,
+        source=entry.source,
+        path=entry.path,
+        title=entry.title,
+        description=entry.description,
+        origin=None if entry.origin is None else OriginOut(id=entry.origin[0], version=entry.origin[1]),
+        version=entry.version,
+        newer_shipped=entry.newer_shipped,
+        format=entry.format,
+        status=entry.status,
+        issue_counts=IssueCounts(errors=errors, warnings=warnings, notes=notes),
+        sha256=entry.sha256,
+        duplicate_of=entry.duplicate_of,
+        unreadable=entry.unreadable,
+    )
+
+
+def list_dashboards(ctx: OpContext, inp: ListInput) -> ListOutput:
+    """The store's entries: every dashboard by id, then the files that are not shown."""
+    return ListOutput(dashboards=[_item(one) for one in _store(ctx).entries()])
+
+
+LIST = Op(
+    name="dashboards.list",
+    version=1,
+    kind="query",
+    scope="config",
+    summary=(
+        "Every dashboard of the workspace: the shipped ones, edited copies of them and the workspace's own, each with"
+        " its title, where it comes from, whether it has mistakes, and a newer shipped version when there is one."
+        " Reads no ledger."
+    ),
+    input=ListInput,
+    output=ListOutput,
+    errors=(ErrorCode.TOO_MANY_DASHBOARDS,),
+    run=list_dashboards,
+    use_for=("dashboards.find",),
+)
+
+
+class GetInput(BaseModel, frozen=True, extra="forbid"):
+    """A dashboard's `id`; `source: shipped` for the shipped version of an edited one."""
+
+    id: DashboardId
+    source: Literal["shipped"] | None = None
+
+
+class GetOutput(BaseModel, frozen=True):
+    """The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the
+    right shape)."""
+
+    dashboard: ListItem
+    text: Untrusted
+    """The file's text as written (for a shipped one, the shipped text)."""
+    document: Untrusted | None
+    """The version 3 document, written as JSON text, when its shape is right."""
+    issues: list[RecipeIssue]
+    issues_total: int
+
+
+def get_dashboard(ctx: OpContext, inp: GetInput) -> GetOutput:
+    """The served version of one dashboard (`DASHBOARD_UNKNOWN`, `NOT_SHIPPED`)."""
+    try:
+        served = _store(ctx).served(inp.id, shipped_only=inp.source == "shipped")
+    except Unknown:
+        raise error(ErrorCode.DASHBOARD_UNKNOWN) from None
+    except NotShipped:
+        raise error(ErrorCode.NOT_SHIPPED) from None
+    checked = served.reading.checked
+    document = None if checked is None or checked.document is None else json.dumps(checked.document, ensure_ascii=False)
+    issues = [] if checked is None else [_issue(one) for one in checked.issues]
+    return GetOutput(
+        dashboard=_item(served.entry),
+        text=served.text,
+        document=document,
+        issues=issues,
+        issues_total=0 if checked is None else checked.total,
+    )
+
+
+GET = Op(
+    name="dashboards.get",
+    version=1,
+    kind="query",
+    scope="config",
+    summary=(
+        "One dashboard's recipe as Finzytrack serves it, with its mistakes; `source: shipped` gives the shipped version"
+        " of a dashboard that was edited. Reads no ledger."
+    ),
+    input=GetInput,
+    output=GetOutput,
+    errors=(ErrorCode.DASHBOARD_UNKNOWN, ErrorCode.NOT_SHIPPED, ErrorCode.TOO_MANY_DASHBOARDS),
+    run=get_dashboard,
+    use_for=("dashboards.read",),
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (VALIDATE, CATALOG, LIST, GET)

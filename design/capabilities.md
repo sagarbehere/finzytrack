@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 32, deferred 26, partial 42, planned 259; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 13, cut 32, deferred 26, partial 44, planned 257; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -181,11 +181,11 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DASH-METAHINT | Dismissible "add details" offer above a dashboard when recognized metadata is unset, linking to… | keep | planned | L-B | yes | none |
 | CAP-DASH-ACTION-PRICES | Dashboard action `update-prices`: button with the price date in use and how many holdings need a… | keep | planned | L-Investments | yes | ledger |
 | CAP-DASH-EDITOR | Settings → Dashboards: recipe file list, JSON editor, New, Save (backup on overwrite), Delete… | change | planned | L-B | yes | config |
-| CAP-DASH-FILES | Edit recipe files directly in `config/recipes/dashboards/` | change | planned | L-B | yes | none |
+| CAP-DASH-FILES | Edit recipe files directly in `config/recipes/dashboards/` | change | partial | L-B | yes | none |
 | CAP-DASH-VALIDATION | Recipe validation (dashboard, widget and step rules; id-conflict detection) on save and for the AI | change | partial | L-B | yes | none |
 | CAP-DASH-SCHEMA | Recipe format v2 (`schemaVersion: 2`, steps/DAG), one JSON Schema with generated TS, enums and AI… | change | partial | L-B | yes | none |
 | CAP-DASH-OPTIONS-SAFE | ECharts `options` pass-through (silent allow-list: `calendar`, `visualMap`, `radar`, `graphic`… | change | partial | L-B | yes | none |
-| CAP-DASH-SEED-FIX | Updated shipped dashboards: pristine copies refreshed | change | planned | L-B | yes | config |
+| CAP-DASH-SEED-FIX | Updated shipped dashboards: pristine copies refreshed | change | partial | L-B | yes | config |
 | CAP-DASH-WIDGET-LIBRARY | Dashboards reference shipped widgets by id and override only what changes, so fixes flow through | cut | cut | L-B | n/a | none |
 | CAP-DASH-LEDGER-STEP | Semantic `ledger` step: measures (balance, flow, value, cost, unrealized and realized gain, income… | new | planned | L-B | yes | none |
 | CAP-DASH-SQL-OVER-STEPS | SQL over the outputs of earlier steps (an in-memory `steps` schema) | new | planned | L-B | yes | none |

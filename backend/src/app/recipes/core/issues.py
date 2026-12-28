@@ -76,6 +76,8 @@ class Code(StrEnum):
     SQL_ERROR = "SQL_ERROR"
     SQL_UNCHECKED = "SQL_UNCHECKED"
     BQL_REFUSED = "BQL_REFUSED"
+    DASHBOARD_LINK_TARGET = "DASHBOARD_LINK_TARGET"
+    DASHBOARD_LINK_PARAM = "DASHBOARD_LINK_PARAM"
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +220,22 @@ def spec_for(code: Code) -> CodeSpec:
                 "error",
                 "A BQL query here starts with SELECT, BALANCES, JOURNAL or PRINT.",
                 "Rewrite it as one of these, or as an sql step.",
+            )
+        case Code.DASHBOARD_LINK_TARGET:
+            # S2505 (BC4; B-boards B.8 item 18 (c), joint read L7): from the workspace's dashboards, never cached
+            return CodeSpec(
+                code,
+                "warning",
+                'This link opens the dashboard "{tab}", which this workspace does not have.',
+                "Use the id of a dashboard of this workspace, or remove the link.",
+            )
+        case Code.DASHBOARD_LINK_PARAM:
+            # S2505 (BC4): `why` is ours (`app.recipes.core.dashboard_links`)
+            return CodeSpec(
+                code,
+                "warning",
+                'This link gives "{key}" to the dashboard "{tab}", but {why}.',
+                "Use one of that dashboard's parameters, with a value it offers, or remove the key.",
             )
 
 

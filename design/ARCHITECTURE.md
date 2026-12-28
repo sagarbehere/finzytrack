@@ -337,7 +337,12 @@ backend/src/app/
                  4), `usecases/shape.py` (a part read with a model, each error located), and
                  `dashboards.catalog` (scope `app`). Built (S2503, BC5): `format/options.py` (a chart's
                  options as a closed allow-list), `core/colours.py` (the colour grammar), `core/scan.py`
-                 (stage 6's INV-09 scan). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
+                 (stage 6's INV-09 scan). Built (S2505, BC4): `core/canonical.py` (the pristine rule's
+                 canonical text), `core/shipped.py` (the shipped pack and its manifest; the pack itself is the
+                 generated `content/shipped_gen.py`), `core/dashboard_links.py` (the warnings of a link to
+                 another dashboard), `usecases/store.py` (the store's reads over the folder port),
+                 `adapters/folder.py` (`.finzytrack/dashboards/`'s regular files), `dashboards.list` and
+                 `dashboards.get` (scope `config`), the checks cached in `workspaces/recipe_cache.py`. Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
                  dashboards, Budgets and Investments; `PriceIndex`, the budget resolver and the balance fold
@@ -630,6 +635,7 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | Workspace registry (`workspaces.json`) | `UserContainer` | one registry read from the file, at most `MAX_REGISTRY_BYTES` (1 MiB; a change that would exceed it is refused) | ADR-0017, ADR-0019; the gate resolves `{ws}` in it (INV-28). Built in S0182: `app.workspaces.registry.WorkspaceRegistry` over the pure format `app.workspaces.format.registry`, written by `app.platform.adapters.app_files`; a newer or damaged file refuses every change (INV-17) and stops the boot in the app's own phase (S0183); registered in `platform/state_registry.py` |
 | The boot's state (`app.boot.sequence.Boot`, S0173) | `UserContainer` | one published state (`Recovering`, then one `Ended`) and one boot thread, which ends once the boot's recover-all has answered and the target is probed | replaced once at the boot's end; registered in `platform/state_registry.py` |
 | "Copy to workspace…" item carried across a switch | `UserContainer` | at most one item (a dashboard, rule or theme file's text) | ADR-0063, ADR-0021 amendment; dropped when the user cancels or after the target adds it or declines. **Cut** with CAP-WS-COPY-ITEM (owner, 2026-12-17, L-Workspaces Q6: "Cut both (Recommended)"; S1026): never built |
+| Recipe checks (`RecipeCache`) | `WorkspaceContainer` (S2505, `app.workspaces.recipe_cache`) | at most 128 checks and 8 MiB of the recipe bytes they were read from, LRU | `dashboards.list` and `get`'s checks of the workspace's and the pack's dashboard files, keyed by (file sha256, catalog version); a check that depends on the machine's load is never kept; dropped with its container at a switch (B-core B.3); registered in `platform/state_registry.py` |
 | Recipe memo | `WorkspaceContainer` | configurable bytes, LRU | Keyed per node on the generation (for nodes that read the ledger), the node's spec hash, the resolved values of the parameters it depends on, today, the Profile and catalog versions and its input frames' content hashes; single-flight; dropped with its generation (ADR-0029; B-core B.7) |
 | Categorizer model handle | `WorkspaceContainer`; persisted per `ledger_version` in the cache dir | 1 per ws | L4-13 |
 | Import sessions (and Reconcile's, `reconcile-sessions/`) | disk, `local/<key>/import-sessions/`, read per call, never held (S0307, `app.platform.sessions`) | per caller and family, declared once in `app.platform.staged` (the window one import, an AI client four); never evicted, never deleted by age (A-import D9); the ending answers of the last 256 ended sessions of a family (`.ended/`, a few hundred bytes each) | ADR-0027; ends only at commit or discard |

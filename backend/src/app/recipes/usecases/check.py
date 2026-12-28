@@ -40,7 +40,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any, Final, cast
@@ -49,6 +49,7 @@ from pydantic import BaseModel, Field
 
 from app.mirror.prepare_apart import SqlChildren
 from app.recipes.catalog.registry import catalog
+from app.recipes.core.dashboard_links import Target, dashboard_links
 from app.recipes.core.issues import SEVERITIES, Code, Issue, Parts, cut, issue
 from app.recipes.core.limits import over_limits
 from app.recipes.core.locate import Places, places
@@ -59,7 +60,7 @@ from app.recipes.format import v3
 from app.recipes.format.options import COLOUR_PLACES
 from app.recipes.usecases.shape import Reader, lower
 from app.recipes.usecases.stage4 import stage4
-from app.recipes.usecases.stage6 import stage6
+from app.recipes.usecases.stage6 import READS_STEP, stage6
 
 __all__ = [
     "MAX_DEPTH",
@@ -104,50 +105,58 @@ class Checked:
     document: dict[str, Any] | None
     total: int = 0
     """How many issues the recipe has; `issues` lists at most `MAX_ISSUES` of them."""
+    counts: tuple[int, int, int] = (0, 0, 0)
+    """How many of them are errors, warnings and notes (S2505: `dashboards.list`'s `issue_counts`)."""
+    settled: bool = True
+    """False when an issue depends on the machine's load (a SQL statement left unchecked for its time or memory, or a
+    check stopped before it; S2505): such a check is never cached (`app.recipes.usecases.store`)."""
 
 
-def check_text(text: str, children: SqlChildren | None = None) -> Checked:
+def check_text(text: str, children: SqlChildren | None = None, links: Mapping[str, Target] | None = None) -> Checked:
     """Checks a recipe's text (the editor's): issues carry their line and column in it. `children` are the user
-    container's SQL-check children (stage 6; a place of its own when None)."""
+    container's SQL-check children (stage 6; a place of its own when None); `links`, the workspace's dashboards, judge
+    each link to a dashboard (`app.recipes.core.dashboard_links`, S2505; not judged when None)."""
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
     if (bad := _SURROGATE.search(text)) is not None:
         line, column = _line_column(text, bad.start())
         found = issue(Code.BAD_VALUE, (), rule=SURROGATE_RULE)
-        return Checked((_placed(found, line=line, column=column),), None, 1)
+        return Checked((_placed(found, line=line, column=column),), None, 1, (1, 0, 0))
     try:
         # A recipe's JSON numbers are settings (grid, bounds, chart options), never money, which travels as Money text
         # (ADR-0038); the document comes back with them as the caller wrote them (S2500's journal).
         value = json.loads(text, parse_constant=_no_constant, parse_float=_finite, parse_int=_whole)
     except json.JSONDecodeError as e:
         found = issue(Code.JSON_SYNTAX, (), line=e.lineno, column=e.colno, reason=lower(e.msg))
-        return Checked((_placed(found, line=e.lineno, column=e.colno),), None, 1)
+        return Checked((_placed(found, line=e.lineno, column=e.colno),), None, 1, (1, 0, 0))
     except NotFinite:
         line, column = _line_column(text, _too_large_at(text))
         found = issue(Code.JSON_SYNTAX, (), line=line, column=column, reason=TOO_LARGE)
-        return Checked((_placed(found, line=line, column=column),), None, 1)
+        return Checked((_placed(found, line=line, column=column),), None, 1, (1, 0, 0))
     except (RecursionError, ValueError):
         found = issue(Code.JSON_SYNTAX, (), line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
-        return Checked((_placed(found, line=1, column=1),), None, 1)
-    return _check(value, text, children)
+        return Checked((_placed(found, line=1, column=1),), None, 1, (1, 0, 0))
+    return _check(value, text, children, links)
 
 
-def check_value(value: object, children: SqlChildren | None = None) -> Checked:
+def check_value(
+    value: object, children: SqlChildren | None = None, links: Mapping[str, Target] | None = None
+) -> Checked:
     """Checks a parsed recipe (an AI's object): issues carry their JSON Pointer, no line. A number the caller's JSON
     reader gave as a `Decimal` (the MCP server reads fractions so, RT-M1) is read as the text form reads it."""
     if _depth(value) > MAX_DEPTH:
-        return Checked((issue(Code.BAD_VALUE, (), rule=DEPTH_RULE),), None, 1)
+        return Checked((issue(Code.BAD_VALUE, (), rule=DEPTH_RULE),), None, 1, (1, 0, 0))
     try:
         value = _plain(value)
         text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     except NotFinite:
-        return Checked((issue(Code.JSON_SYNTAX, (), line=1, column=1, reason=TOO_LARGE),), None, 1)
+        return Checked((issue(Code.JSON_SYNTAX, (), line=1, column=1, reason=TOO_LARGE),), None, 1, (1, 0, 0))
     except (RecursionError, ValueError):
         found = issue(Code.JSON_SYNTAX, (), line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
-        return Checked((found,), None, 1)
+        return Checked((found,), None, 1, (1, 0, 0))
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
-    return _check(value, None, children)
+    return _check(value, None, children, links)
 
 
 def _plain(value: object) -> object:
@@ -218,7 +227,9 @@ def _too_large_at(text: str) -> int:
     return 0
 
 
-def _check(value: object, text: str | None, children: SqlChildren | None) -> Checked:
+def _check(
+    value: object, text: str | None, children: SqlChildren | None, links: Mapping[str, Target] | None = None
+) -> Checked:
     """Stages 1-3 over a parsed value; `text`, when the caller sent text, places the listed issues in it. The depth is
     judged before anything walks the value (RT-H1), the count limits before the shape (fix round 3)."""
     listing = _Listing(value)
@@ -244,6 +255,8 @@ def _check(value: object, text: str | None, children: SqlChildren | None) -> Che
     theme_tokens = frozenset(e.name for e in cat.section("theme_tokens"))
     references(doc, listing.add, theme_tokens=theme_tokens, colour_places=COLOUR_PLACES)
     stage4(doc, listing.add, cat)
+    if links is not None:
+        dashboard_links(doc, listing.add, links)
     scan(doc, listing.add)
     stage6(doc, listing.add, children)
     return _done(listing, doc, text, doc if shaped else None)
@@ -257,9 +270,14 @@ class _Listing:
         self.order = _Order(doc)
         self.kept: list[tuple[tuple[int, tuple[int, ...], int], Issue]] = []
         self.total = 0
+        self.counts = [0, 0, 0]
+        self.settled = True
 
     def add(self, one: Issue) -> None:
         self.total += 1
+        self.counts[SEVERITIES.index(one.severity)] += 1
+        if one.code == Code.SQL_UNCHECKED and one.args.get("why") != READS_STEP:
+            self.settled = False
         self.kept.append(((SEVERITIES.index(one.severity), self.order.of(one.at), self.total), one))
         if len(self.kept) >= 2 * MAX_ISSUES:
             self._trim()
@@ -286,7 +304,8 @@ def _done(listing: _Listing, doc: object, text: str | None, document: dict[str, 
         if size > MAX_ISSUE_BYTES:
             listed = listed[:n]
             break
-    return Checked(tuple(listed), document, listing.total)
+    errors, warnings, notes = listing.counts
+    return Checked(tuple(listed), document, listing.total, (errors, warnings, notes), listing.settled)
 
 
 def _size(one: Issue) -> int:

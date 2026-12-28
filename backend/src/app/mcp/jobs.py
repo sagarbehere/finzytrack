@@ -88,6 +88,8 @@ JOBS: Final = (
     GuideJob("import.inspect", "look at one import in progress"),
     GuideJob("import.discard", "throw away an import in progress and the work in it"),
     GuideJob("guide.recipes", "learn the steps of a job that takes several tools"),
+    GuideJob("dashboards.find", "find which dashboards exist and what each shows"),
+    GuideJob("dashboards.read", "read a dashboard's recipe, or the shipped version of it"),
     GuideJob("dashboards.check", "check a dashboard recipe for mistakes before saving it"),
     GuideJob(
         "dashboards.learn",

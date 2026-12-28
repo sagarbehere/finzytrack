@@ -186,7 +186,7 @@ class BootOpener:
         key = WorkspaceKey(end.key)
         if end.root is None:  # pragma: no cover (an `Opened` comes only from an open that ran with its root)
             return OpenFailed(Failed(_internal()))
-        for effect in self._record.handle(WorkspaceLoaded(key, lineage, end.root)):
+        for effect in self._record.handle(WorkspaceLoaded(key, lineage, end.root, end.identity.canonical)):
             if isinstance(effect, Refused):
                 if effect.reason == "blocked":
                     return Blocked(_first_blocker(recovery, key, lineage))

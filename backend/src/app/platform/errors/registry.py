@@ -145,6 +145,9 @@ class ErrorCode(StrEnum):
     FORMAT_NEWER = "FORMAT_NEWER"
     CATALOG_SECTION_UNKNOWN = "CATALOG_SECTION_UNKNOWN"
     CATALOG_ENTRY_UNKNOWN = "CATALOG_ENTRY_UNKNOWN"
+    DASHBOARD_UNKNOWN = "DASHBOARD_UNKNOWN"
+    NOT_SHIPPED = "NOT_SHIPPED"
+    TOO_MANY_DASHBOARDS = "TOO_MANY_DASHBOARDS"
     INTERNAL = "INTERNAL"
 
 
@@ -1352,6 +1355,34 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="That section of the dashboard catalog has no entry of that name.",
             data_safe=True,  # a read of our own catalog
             next_step="Ask for the section without a name to see its entries.",
+            details=None,
+        ),
+        # S2505 (B-core B.11, BC4): the store's reads (`dashboards.list`, `get`, `validate {id}`)
+        ErrorSpec(
+            ErrorCode.DASHBOARD_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This workspace has no dashboard with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="List the dashboards to see their ids.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.NOT_SHIPPED,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="Finzytrack ships no dashboard with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Ask for the dashboard without the shipped version, or list the dashboards.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.TOO_MANY_DASHBOARDS,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The workspace's dashboards folder holds more than 256 files, more than Finzytrack reads.",
+            data_safe=True,  # refused before any file was read: nothing is written
+            next_step="Move some files out of the folder .finzytrack/dashboards in the workspace, then try again.",
             details=None,
         ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,

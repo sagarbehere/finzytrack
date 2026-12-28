@@ -100,8 +100,11 @@ def test_json_that_does_not_parse_is_an_issue_not_a_refusal(rig: Rig) -> None:
     assert data["document"] is None
 
 
-@pytest.mark.parametrize("payload", [{}, {"text": "{}", "document": {}}, {"text": 3}, {"id": "x"}])
-def test_exactly_one_of_text_and_document(rig: Rig, payload: dict[str, Any]) -> None:
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"text": "{}", "document": {}}, {"text": 3}, {"text": "{}", "id": "x"}, {"id": "X Y"}, {"id": "a" * 129}],
+)
+def test_exactly_one_of_text_document_and_id(rig: Rig, payload: dict[str, Any]) -> None:
     r = rig.post(payload)
     assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED")
 

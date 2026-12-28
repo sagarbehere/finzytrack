@@ -133,6 +133,15 @@ REGISTRY: tuple[StateEntry, ...] = (
         "goes with its WorkspaceContainer at the close",
     ),
     StateEntry(
+        "app.workspaces.recipe_cache",
+        "RecipeCache",
+        "WorkspaceContainer",  # S2505 (B-core B.3, BC4): dashboards.list and get read their checks from it
+        "at most MAX_ENTRIES (128) checks of dashboard files, keyed by (file sha256, catalog version), and MAX_BYTES "
+        "(8 MiB) of the recipe bytes they were read from; one lock",
+        "the least recently used check goes first past either bound; a check heavier than MAX_BYTES is not kept; "
+        "the whole goes with its WorkspaceContainer at the close",
+    ),
+    StateEntry(
         "app.workspaces.queues",
         "SessionQueues",
         "UserContainer",  # S0307 (A-import B.2 "Concurrency", JB-3); fix round 1 (RT-2): given to every open

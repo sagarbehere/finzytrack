@@ -5436,6 +5436,749 @@
       "description": "What a dashboard recipe can use: step kinds, functions, visualizations and their keys, chart types, formats, generators, option sources, link pages and theme colours. No input: the index; a section: its entries; a section and a name: one entry with its schema and an example.\nUse for: learn what a dashboard recipe can use: steps, functions, charts, formats and their settings.\nNot for: learn which ledger views and columns a custom query can read, and how to read their values (use query_schema); learn the steps of a job that takes several tools (use guide_get)."
     },
     {
+      "name": "dashboards.get",
+      "mcp_name": "dashboards_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "config",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/dashboards.get",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "A dashboard's `id`; `source: shipped` for the shipped version of an edited one.",
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "const": "shipped",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GetInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Code": {
+            "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
+            "enum": [
+              "JSON_SYNTAX",
+              "FORMAT_TOO_OLD",
+              "FORMAT_NOT_YET_READ",
+              "UNKNOWN_KEY",
+              "MISSING_KEY",
+              "BAD_VALUE",
+              "DUPLICATE_ID",
+              "UNKNOWN_REF",
+              "CYCLE",
+              "AREA_OVERLAP",
+              "NOT_SHOWN",
+              "TOO_MANY",
+              "UNKNOWN_NAME",
+              "DROPPED",
+              "DEPRECATED",
+              "MARKUP",
+              "URL_IN_OPTION",
+              "SQL_REFUSED",
+              "SQL_ERROR",
+              "SQL_UNCHECKED",
+              "BQL_REFUSED",
+              "DASHBOARD_LINK_TARGET",
+              "DASHBOARD_LINK_PARAM"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "IssueCounts": {
+            "properties": {
+              "errors": {
+                "title": "Errors",
+                "type": "integer"
+              },
+              "warnings": {
+                "title": "Warnings",
+                "type": "integer"
+              },
+              "notes": {
+                "title": "Notes",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "errors",
+              "warnings",
+              "notes"
+            ],
+            "title": "IssueCounts",
+            "type": "object"
+          },
+          "ListItem": {
+            "description": "One dashboard, or one file of the folder that is not shown (`source` null: `duplicate_of` or `unreadable` says\nwhy, or its `id` could not be read).",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "shipped",
+                      "edited",
+                      "yours"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source"
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Path"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Title"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Description"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OriginOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Version"
+              },
+              "newer_shipped": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Newer Shipped"
+              },
+              "format": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Format"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "warnings",
+                  "errors",
+                  "newer"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "issue_counts": {
+                "$ref": "#/$defs/IssueCounts"
+              },
+              "sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Sha256"
+              },
+              "duplicate_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Duplicate Of"
+              },
+              "unreadable": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "too_large",
+                      "not_a_file",
+                      "unreadable",
+                      "not_utf8"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unreadable"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "path",
+              "title",
+              "description",
+              "origin",
+              "version",
+              "newer_shipped",
+              "format",
+              "status",
+              "issue_counts",
+              "sha256",
+              "duplicate_of",
+              "unreadable"
+            ],
+            "title": "ListItem",
+            "type": "object"
+          },
+          "OriginOut": {
+            "description": "The shipped dashboard a file was made from (B.1 `origin`).",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "version": {
+                "title": "Version",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ],
+            "title": "OriginOut",
+            "type": "object"
+          },
+          "RecipeIssue": {
+            "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
+            "properties": {
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "note"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              },
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "widget": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Widget"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Step"
+              },
+              "line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Line"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Column"
+              },
+              "suggestion": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suggestion"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "template",
+              "args",
+              "path",
+              "widget",
+              "step",
+              "line",
+              "column",
+              "suggestion"
+            ],
+            "title": "RecipeIssue",
+            "type": "object"
+          }
+        },
+        "description": "The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the\nright shape).",
+        "properties": {
+          "dashboard": {
+            "$ref": "#/$defs/ListItem"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/$defs/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dashboard",
+          "text",
+          "document",
+          "issues",
+          "issues_total"
+        ],
+        "title": "GetOutput",
+        "type": "object"
+      },
+      "errors": [
+        "DASHBOARD_UNKNOWN",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "NOT_SHIPPED",
+        "TOO_MANY_DASHBOARDS",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "One dashboard's recipe as Finzytrack serves it, with its mistakes; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.\nUse for: read a dashboard's recipe, or the shipped version of it."
+    },
+    {
+      "name": "dashboards.list",
+      "mcp_name": "dashboards_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "config",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/dashboards.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Nothing: every dashboard of the workspace.",
+        "properties": {},
+        "title": "ListInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "IssueCounts": {
+            "properties": {
+              "errors": {
+                "title": "Errors",
+                "type": "integer"
+              },
+              "warnings": {
+                "title": "Warnings",
+                "type": "integer"
+              },
+              "notes": {
+                "title": "Notes",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "errors",
+              "warnings",
+              "notes"
+            ],
+            "title": "IssueCounts",
+            "type": "object"
+          },
+          "ListItem": {
+            "description": "One dashboard, or one file of the folder that is not shown (`source` null: `duplicate_of` or `unreadable` says\nwhy, or its `id` could not be read).",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "shipped",
+                      "edited",
+                      "yours"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source"
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Path"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Title"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Description"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OriginOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Version"
+              },
+              "newer_shipped": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Newer Shipped"
+              },
+              "format": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Format"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "warnings",
+                  "errors",
+                  "newer"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "issue_counts": {
+                "$ref": "#/$defs/IssueCounts"
+              },
+              "sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Sha256"
+              },
+              "duplicate_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Duplicate Of"
+              },
+              "unreadable": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "too_large",
+                      "not_a_file",
+                      "unreadable",
+                      "not_utf8"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unreadable"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "path",
+              "title",
+              "description",
+              "origin",
+              "version",
+              "newer_shipped",
+              "format",
+              "status",
+              "issue_counts",
+              "sha256",
+              "duplicate_of",
+              "unreadable"
+            ],
+            "title": "ListItem",
+            "type": "object"
+          },
+          "OriginOut": {
+            "description": "The shipped dashboard a file was made from (B.1 `origin`).",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "version": {
+                "title": "Version",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ],
+            "title": "OriginOut",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "dashboards": {
+            "items": {
+              "$ref": "#/$defs/ListItem"
+            },
+            "title": "Dashboards",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboards"
+        ],
+        "title": "ListOutput",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "TOO_MANY_DASHBOARDS",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Every dashboard of the workspace: the shipped ones, edited copies of them and the workspace's own, each with its title, where it comes from, whether it has mistakes, and a newer shipped version when there is one. Reads no ledger.\nUse for: find which dashboards exist and what each shows."
+    },
+    {
       "name": "dashboards.validate",
       "mcp_name": "dashboards_validate",
       "version": 1,
@@ -5451,7 +6194,7 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "The recipe to check: its `text` (JSON, as written in the editor) or its `document` (a JSON object); exactly\none.",
+        "description": "The recipe to check: its `text` (JSON, as written in the editor), its `document` (a JSON object) or the `id` of a\ndashboard of the workspace; exactly one.",
         "properties": {
           "text": {
             "anyOf": [
@@ -5477,6 +6220,21 @@
             ],
             "default": null,
             "title": "Document"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
           }
         },
         "title": "ValidateInput",
@@ -5507,7 +6265,9 @@
               "SQL_REFUSED",
               "SQL_ERROR",
               "SQL_UNCHECKED",
-              "BQL_REFUSED"
+              "BQL_REFUSED",
+              "DASHBOARD_LINK_TARGET",
+              "DASHBOARD_LINK_PARAM"
             ],
             "title": "Code",
             "type": "string"
@@ -5660,10 +6420,12 @@
         "type": "object"
       },
       "errors": [
+        "DASHBOARD_UNKNOWN",
         "FORMAT_NEWER",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
         "RECIPE_TOO_LARGE",
+        "TOO_MANY_DASHBOARDS",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"

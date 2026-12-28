@@ -70,6 +70,7 @@ from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
+from app.workspaces.recipe_cache import RecipeCache
 from app.workspaces.writes import Advise, Guard, Kinds, Previewed, Summary
 
 LOCAL: Final = "local"
@@ -278,6 +279,9 @@ class WorkspaceContainer:
     (`in_turn`), so a call of a new open waits for the old open's call on the same session."""
     answers: StageAnswers = field(default_factory=StageAnswers)
     """The app's one answer book for a stage that keeps no answers of its own (S0307 fix round 1, F9), shared alike."""
+    recipe_cache: RecipeCache = field(default_factory=RecipeCache)
+    """This open's checks of its dashboard files (S2505, B-core B.3; `app.workspaces.recipe_cache`): a new open, a
+    new cache."""
 
     async def in_turn[T](self, keys: Iterable[str], work: Callable[[], Awaitable[T]]) -> T:
         """`work` run in its turn on each of `keys` in this workspace (`app.workspaces.queues`)."""
@@ -292,6 +296,11 @@ class WorkspaceContainer:
         """The workspace's machine-local folder, `<app_local_data>/local/<key>/` (ADR-0017): its staged sessions live
         there (S0307). None when the container was made without the app's folder (tests of the slot alone)."""
         return None if self.checks is None else self.checks.app_local_data / LOCAL / self.key
+
+    def folder(self) -> Path | None:
+        """The workspace folder this open loaded (its canonical path; S1509: Import reads its `.finzytrack/rules/`);
+        None when the container was made without it (tests of the slot alone)."""
+        return None if self.ledger is None or self.ledger.folder is None else Path(self.ledger.folder)
 
     def session_store(self, family: Family) -> SessionStore | None:
         """The store of `family`'s staged sessions in this workspace (S0307), made per call; None without the app's

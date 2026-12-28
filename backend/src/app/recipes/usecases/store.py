@@ -1,0 +1,380 @@
+"""The dashboards store's reads: which dashboards a workspace has, and what each one serves (B-core B.10, B.3 "Which
+stages run where" and "Two files with one id", B.11 `dashboards.list` and `get`; ADR-0019; S2505, BC4).
+
+**The dashboards** are this build's shipped ones (`app.recipes.core.shipped`, read-only) and the workspace's files: each
+`.json` file directly in `.finzytrack/dashboards/`, read through the folder port (`Folder`; its adapter
+`app.recipes.adapters.folder` reads only regular files, at most `MAX_FILES` of them and `MAX_RECIPE_BYTES` each). Every
+call reads the folder afresh: the folder is the truth, and a file edited by hand is read at the next call.
+
+**Which dashboard a file is** is its own `id` (a valid id of at most `MAX_ID` characters), never its file name. A file
+whose `id` cannot be read (it does not parse, has none, or was not read) is listed by its file name with no id and is
+never opened by id. **Two files with one id** (the owner's [OWN-Q2], [TR-T24]): the file named `<id>.json` opens;
+when none is, the first by file name (the order of lane/import's rule store: case folded, then the name); every other
+one is listed as not shown, naming the file that opens (`duplicate_of`), and is not checked.
+
+**Shipped, edited or yours**: a file whose id the pack ships now is that dashboard's edited copy and is served instead
+of the shipped one, unless it is **pristine** (its canonical text equals any shipped version of its id, the owner's
+rule): then the current shipped version is served, the entry is `shipped`, and the file stays as it is (it is never
+written or removed here). A file with any other id is `yours`. An edited copy's **version** is its `origin.version`
+when its `origin.id` is its own id, else the version the manifest finds for its canonical text, else 0 (B.1); one older
+than the shipped version is marked `newer_shipped`.
+
+**The check** is the one checker's (`app.recipes.usecases.check`; stages 1-4 and 6, scope `config`: no mirror, no
+ledger), read through the open workspace's bounded cache (`app.workspaces.recipe_cache`), keyed by the bytes' sha256
+and the catalog's version. A check whose answer depends on the machine's load (a statement left unchecked for its time
+or memory, or a check stopped before it: `Checked.settled` false) is answered but never kept. A file of a newer format
+is listed `newer` and never read further (INV-17); a format 2 file is listed with the checker's interim error until the
+upgrader reads it (BL-2500).
+
+**Links to other dashboards** (`targets`): each listed dashboard's parameters, read for each `validate` (and later each
+run), never kept in the cache.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, replace
+from typing import Final, Literal, Protocol, cast
+
+from app.mirror.prepare_apart import SqlChildren
+from app.recipes.catalog.registry import catalog
+from app.recipes.core.dashboard_links import Target, target_of
+from app.recipes.core.issues import cut
+from app.recipes.core.shipped import Pack, sha256_hex
+from app.recipes.usecases.check import Checked, FormatNewer, check_text
+
+__all__ = [
+    "DASHBOARDS",
+    "MAX_DESCRIPTION",
+    "MAX_FILES",
+    "MAX_ID",
+    "Cache",
+    "Entry",
+    "Folder",
+    "FolderFile",
+    "NotShipped",
+    "Reading",
+    "Served",
+    "Status",
+    "Store",
+    "TooManyFiles",
+    "Unknown",
+    "Unreadable",
+]
+
+DASHBOARDS: Final = (".finzytrack", "dashboards")
+"""The workspace's dashboards folder, inside the workspace folder (B.10; ADR-0017)."""
+MAX_FILES: Final = 256
+"""The most `.json` files the folder may hold (IMP-0146): 0.3 shipped 12 dashboards; more is refused as a whole."""
+MAX_ID: Final = 128
+"""The longest id read from a file: a longer one is no id here (the file is listed by its name)."""
+MAX_DESCRIPTION: Final = 500
+"""The most characters of a description an entry repeats (a title: the issues' `cut`, 120)."""
+_ID: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
+"""B.1's id (`app.recipes.format.v3.ID_PATTERN`), matched only on a text of at most `MAX_ID` characters."""
+
+type Unreadable = Literal["too_large", "not_a_file", "unreadable", "not_utf8"]
+type Source = Literal["shipped", "edited", "yours"]
+type Status = Literal["ok", "warnings", "errors", "newer"]
+
+
+class TooManyFiles(Exception):
+    """The dashboards folder holds more than `MAX_FILES` `.json` files."""
+
+
+class Unknown(Exception):
+    """No dashboard of the workspace has that id."""
+
+
+class NotShipped(Exception):
+    """The shipped version of an id the pack does not ship was asked for."""
+
+
+@dataclass(frozen=True, slots=True)
+class FolderFile:
+    """One `.json` file of the folder: its name, and its bytes, or why it was not read."""
+
+    name: str
+    data: bytes | None
+    why: Unreadable | None = None
+
+
+class Folder(Protocol):
+    """The folder port: the folder's `.json` files in file-name order; `TooManyFiles` past `MAX_FILES`."""
+
+    def files(self) -> tuple[FolderFile, ...]: ...
+
+
+class Cache(Protocol):
+    def get(self, key: tuple[str, str]) -> object | None: ...
+
+    def put(self, key: tuple[str, str], value: object, weight: int) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """What one file's bytes give (a value of the cache): its check (None for a newer format) and what an entry
+    repeats from it."""
+
+    sha256: str
+    format: int | None
+    title: str | None
+    description: str | None
+    checked: Checked | None
+    target: Target
+
+    @property
+    def status(self) -> Status:
+        if self.checked is None:
+            return "newer"
+        errors, warnings, _ = self.checked.counts
+        return "errors" if errors else "warnings" if warnings else "ok"
+
+    @property
+    def counts(self) -> tuple[int, int, int]:
+        return (0, 0, 0) if self.checked is None else self.checked.counts
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """One line of `dashboards.list` (B.11)."""
+
+    id: str | None
+    source: Source | None
+    """None for a file that is not shown (no id read, or another file has its id)."""
+    path: str | None
+    """The workspace file's name, in `.finzytrack/dashboards/`: the file read, or a shipped entry's pristine file."""
+    title: str | None
+    description: str | None
+    origin: tuple[str, int] | None
+    version: int | None
+    newer_shipped: int | None
+    format: int | None
+    status: Status
+    counts: tuple[int, int, int]
+    sha256: str | None
+    duplicate_of: str | None = None
+    unreadable: Unreadable | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Served:
+    """What `dashboards.get` serves for an id: the text, its reading and its entry."""
+
+    text: str
+    reading: Reading
+    entry: Entry
+
+
+@dataclass(frozen=True, slots=True)
+class _Peek:
+    name: str
+    data: bytes
+    text: str | None
+    value: object
+
+
+def _peek(one: FolderFile) -> _Peek | FolderFile:
+    if one.data is None:
+        return one
+    try:
+        text = one.data.decode("utf-8")
+    except UnicodeDecodeError:
+        return FolderFile(one.name, None, "not_utf8")
+    try:
+        value: object = json.loads(text)
+    except (ValueError, RecursionError):
+        value = None
+    return _Peek(one.name, one.data, text, value)
+
+
+def _field(value: object, key: str) -> object:
+    return cast("dict[str, object]", value).get(key) if isinstance(value, dict) else None
+
+
+def _id(value: object) -> str | None:
+    found = _field(value, "id")
+    if isinstance(found, str) and len(found) <= MAX_ID and _ID.fullmatch(found):
+        return found
+    return None
+
+
+def _origin(value: object) -> tuple[str, int] | None:
+    origin = _field(value, "origin")
+    oid, version = _field(origin, "id"), _field(origin, "version")
+    ok_id = isinstance(oid, str) and len(oid) <= MAX_ID and _ID.fullmatch(oid) is not None
+    ok_version = isinstance(version, int) and not isinstance(version, bool) and version >= 0
+    return (cast("str", oid), cast("int", version)) if ok_id and ok_version else None
+
+
+def _text_of(value: object, key: str, limit: int) -> str | None:
+    found = _field(value, key)
+    return cut(found, limit) if isinstance(found, str) else None
+
+
+def _format(value: object) -> int | None:
+    found = _field(value, "schemaVersion")
+    return found if isinstance(found, int) and not isinstance(found, bool) else None
+
+
+class Store:
+    """One call's view of the dashboards (the module's docstring): the pack, the folder's files as read now, the
+    workspace's cache and the SQL-check children."""
+
+    def __init__(self, pack: Pack, files: tuple[FolderFile, ...], cache: Cache, children: SqlChildren | None) -> None:
+        self.pack = pack
+        self.cache = cache
+        self.children = children
+        self.files = files
+        self._winners: dict[str, _Peek] = {}
+        self._others: list[Entry] = []
+        self._no_id: list[_Peek] = []
+        """Files read whose id could not be read: checked only when listed (`entries`), never for a get."""
+        self._sort()
+
+    def _sort(self) -> None:
+        groups: dict[str, list[_Peek]] = {}
+        for one in sorted(self.files, key=lambda f: (f.name.casefold(), f.name)):
+            peeked = _peek(one)
+            if isinstance(peeked, FolderFile):
+                self._others.append(_unshown(peeked.name, None, unreadable=peeked.why))
+                continue
+            fid = _id(peeked.value)
+            if fid is None:
+                self._no_id.append(peeked)
+                continue
+            groups.setdefault(fid, []).append(peeked)
+        for fid, group in groups.items():
+            named = [p for p in group if p.name == f"{fid}.json"]
+            winner = named[0] if named else group[0]
+            self._winners[fid] = winner
+            self._others.extend(
+                _unshown(p.name, fid, duplicate_of=winner.name, fmt=_format(p.value), sha=sha256_hex(p.data))
+                for p in group
+                if p is not winner
+            )
+
+    def reading(self, data: bytes, text: str | None = None) -> Reading:
+        """The reading of `data`, through the cache (the module's docstring)."""
+        sha = sha256_hex(data)
+        key = (sha, catalog().version)
+        found = self.cache.get(key)
+        if isinstance(found, Reading):
+            return found
+        text = data.decode("utf-8") if text is None else text
+        try:
+            value: object = json.loads(text)
+        except (ValueError, RecursionError):
+            value = None
+        try:
+            checked: Checked | None = check_text(text, self.children)
+        except FormatNewer:
+            checked = None
+        made = Reading(
+            sha,
+            _format(value),
+            _text_of(value, "title", 120),
+            _text_of(value, "description", MAX_DESCRIPTION),
+            checked,
+            target_of(value) if checked is not None else Target(None),
+        )
+        if checked is None or checked.settled:
+            self.cache.put(key, made, len(data))
+        return made
+
+    def _entry(
+        self, fid: str | None, source: Source | None, peeked: _Peek | None, reading: Reading, path: str | None
+    ) -> Entry:
+        value = peeked.value if peeked is not None else None
+        origin = _origin(value)
+        shipped = self.pack.shipped("dashboard", fid) if fid is not None else None
+        version: int | None = None
+        newer: int | None = None
+        if source == "shipped" and shipped is not None:
+            version = shipped.version
+        elif source == "edited" and shipped is not None and peeked is not None:
+            if origin is not None and origin[0] == fid:
+                version = origin[1]
+            else:
+                version = self.pack.version_of("dashboard", cast("str", fid), peeked.data)
+            newer = shipped.version if version < shipped.version else None
+        return Entry(
+            fid,
+            source,
+            path if path is not None else (peeked.name if peeked is not None else None),
+            reading.title,
+            reading.description,
+            origin if source != "shipped" else None,
+            version,
+            newer,
+            reading.format,
+            reading.status,
+            reading.counts,
+            reading.sha256,
+        )
+
+    def _shipped(self, fid: str, path: str | None) -> Served:
+        shipped = self.pack.shipped("dashboard", fid)
+        if shipped is None:  # pragma: no cover (the callers ask only for a shipped id)
+            raise NotShipped(fid)
+        data = shipped.text.encode("utf-8")
+        reading = self.reading(data, shipped.text)
+        entry = self._entry(fid, "shipped", None, reading, None)
+        return Served(shipped.text, reading, replace(entry, path=path))
+
+    def _workspace(self, fid: str) -> Served:
+        peeked = self._winners[fid]
+        if self.pack.shipped("dashboard", fid) is not None:
+            if self.pack.pristine("dashboard", fid, peeked.data):
+                return self._shipped(fid, peeked.name)
+            source: Source = "edited"
+        else:
+            source = "yours"
+        reading = self.reading(peeked.data, peeked.text)
+        return Served(cast("str", peeked.text), reading, self._entry(fid, source, peeked, reading, None))
+
+    def ids(self) -> tuple[str, ...]:
+        """Every id the workspace lists, in order."""
+        return tuple(sorted(set(self.pack.ids("dashboard")) | set(self._winners)))
+
+    def served(self, fid: str, *, shipped_only: bool = False) -> Served:
+        """What `dashboards.get {id}` serves: the shipped version with `shipped_only`; `Unknown`, `NotShipped`."""
+        if shipped_only:
+            if self.pack.shipped("dashboard", fid) is None:
+                raise NotShipped(fid)
+            winner = self._winners.get(fid)
+            pristine = winner is not None and self.pack.pristine("dashboard", fid, winner.data)
+            return self._shipped(fid, winner.name if pristine and winner is not None else None)
+        if fid in self._winners:
+            return self._workspace(fid)
+        if self.pack.shipped("dashboard", fid) is not None:
+            return self._shipped(fid, None)
+        raise Unknown(fid)
+
+    def entries(self) -> tuple[Entry, ...]:
+        """`dashboards.list`'s lines: every id in order, then the files that are not shown, in file-name order."""
+        shown = [self.served(fid).entry for fid in self.ids()]
+        # not shown, whatever its check says (an id over MAX_ID may check clean)
+        no_id = [
+            replace(self._entry(None, None, p, self.reading(p.data, p.text), None), status="errors")
+            for p in self._no_id
+        ]
+        return (*shown, *sorted([*self._others, *no_id], key=lambda e: ((e.path or "").casefold(), e.path or "")))
+
+    def targets(self) -> dict[str, Target]:
+        """Each listed dashboard as a link target (its served version's parameters)."""
+        return {fid: self.served(fid).reading.target for fid in self.ids()}
+
+
+def _unshown(
+    name: str,
+    fid: str | None,
+    *,
+    duplicate_of: str | None = None,
+    unreadable: Unreadable | None = None,
+    fmt: int | None = None,
+    sha: str | None = None,
+) -> Entry:
+    """A file that is not shown: not read (`unreadable`) or another file has its id (`duplicate_of`)."""
+    return Entry(fid, None, name, None, None, None, None, None, fmt, "errors", (1, 0, 0), sha, duplicate_of, unreadable)
