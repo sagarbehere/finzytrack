@@ -8,6 +8,7 @@ import tseslint from 'typescript-eslint'
 import boundaries from './eslint.boundaries.js'
 import { keysPlugin, LISTENER_FILES, REGISTRY_FILES } from './scripts/keys-rule.mjs'
 import { plugin as rawColours } from './scripts/raw-colours.mjs'
+import { SCRIPT_CAP, SCRIPT_EXEMPT } from './scripts/sfc-script-cap.mjs'
 
 const today = 'INV-07: no system "today" or clock; use src/domain dates'
 const floatParse = 'INV-06: money is never parsed as a float; parse it through src/domain'
@@ -755,6 +756,17 @@ export default tseslint.config(
       ],
     },
   },
+  // INV-12 (S1049, BL-1046; R-24, C-7): a component's script holds its wiring, not its logic: at most SCRIPT_CAP lines;
+  // the components over it when the cap came are held at their length (`scripts/sfc-script-cap.mjs`), a list that
+  // only shrinks (tests/unit/sfcScriptCap.test.ts).
+  {
+    files: ['src/**/*.vue'],
+    rules: { 'vue/max-lines-per-block': ['error', { script: SCRIPT_CAP }] },
+  },
+  ...Object.entries(SCRIPT_EXEMPT).map(([file, ceiling]) => ({
+    files: [file],
+    rules: { 'vue/max-lines-per-block': ['error', { script: ceiling }] },
+  })),
   {
     files: srcTests,
     rules: {
