@@ -34,7 +34,7 @@ now, page later", 2026-12-26); a recipe over one of the format's count limits ge
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self, cast
 
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
 
@@ -151,8 +151,11 @@ def _store(ctx: OpContext) -> Store:
 
 def _own(value: object) -> dict[str, Target]:
     """The recipe checked as a link target under its own id (it exists once saved)."""
-    fid = value.get("id") if isinstance(value, dict) else None
-    return {fid: target_of(value)} if isinstance(fid, str) else {}
+    if not isinstance(value, dict):
+        return {}
+    doc = cast("dict[str, object]", value)
+    fid = doc.get("id")
+    return {fid: target_of(doc)} if isinstance(fid, str) else {}
 
 
 def _parsed(text: str) -> object:

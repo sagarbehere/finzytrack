@@ -38,7 +38,7 @@ def git(*args: str) -> bytes:
 def release_files() -> list[tuple[str, str, str, bytes]]:
     """(tag, kind, file id, bytes) of every seed file of every 0.2 and 0.3 release tag."""
     tags = [t for t in git("tag", "--list").decode().split() if re.fullmatch(r"v0\.[23]\.\d+", t)]
-    out = []
+    out: list[tuple[str, str, str, bytes]] = []
     for tag in tags:
         for path in git("ls-tree", "-r", "--name-only", tag).decode().splitlines():
             for folder, kind in SEED_DIRS.items():
@@ -108,7 +108,7 @@ def test_an_edited_copy_of_a_0_3_seed_without_origin_gets_its_version_from_the_m
 def test_no_id_is_shipped_now_until_its_pack_file_lands() -> None:
     # B-boards' seed slices add the v0.4 files (format 3); until then each id is in the history only
     assert pack() == {"dashboard": {}, "theme": {}}
-    assert all(e.current is None for kind in ("dashboard", "theme") for e in PACKED.manifest[kind].values())  # type: ignore[index]
+    assert all(e.current is None for kind in ("dashboard", "theme") for e in PACKED.manifest[kind].values())
 
 
 # -- build's rules -----------------------------------------------------------------------------------------------------

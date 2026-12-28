@@ -152,10 +152,10 @@ def build(history: Iterable[tuple[Kind, str, bytes]], pack: Iterable[tuple[Kind,
             msg = f"{kind} {id_} (0.2/0.3): its id is {value.get('id')!r}"
             raise ManifestError(msg)
         found = versions.setdefault((kind, id_), [])
-        for _, known, files in found:
+        for _, known, shas in found:
             if known == sha:
-                if sha256_hex(data) not in files:
-                    files.append(sha256_hex(data))
+                if sha256_hex(data) not in shas:
+                    shas.append(sha256_hex(data))
                 break
         else:
             found.append((len(found) + 1, sha, [sha256_hex(data)]))

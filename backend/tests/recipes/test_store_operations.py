@@ -66,7 +66,7 @@ class Rig:
             if hasattr(QueryRunner, name):
                 monkeypatch.setattr(QueryRunner, name, refuse)
         monkeypatch.setattr(QueryRunner, "__init__", refuse)
-        monkeypatch.setattr("app.recipes.operations.from_data", lambda *_: pack())
+        monkeypatch.setattr("app.recipes.operations.from_data", lambda *_args: pack())  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
 
     def write(self, name: str, doc: object, indent: int | None = 2) -> Path:
         path = self.folder / name
@@ -217,16 +217,29 @@ def test_only_json_files_directly_in_the_folder_are_read(rig: Rig) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="links and FIFOs need privileges or do not exist on Windows")
-def test_a_link_or_a_fifo_is_never_followed_or_opened(rig: Rig, tmp_path: Path) -> None:
+def test_a_link_or_a_fifo_is_never_followed_or_opened(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+    real_open = os.open
+
+    def spy(path: Any, flags: int, *args: Any) -> int:
+        opened.append(Path(path).name)
+        return real_open(path, flags, *args)
+
+    monkeypatch.setattr("app.recipes.adapters.folder.os.open", spy)
     outside = tmp_path / "outside.json"
     outside.write_text(json.dumps(dash("outside")))
     (rig.folder / "link.json").symlink_to(outside)
-    os.mkfifo(rig.folder / "pipe.json")  # opening it to read would wait for a writer
+    # opening it to read would wait for a writer (POSIX only: the test is skipped on Windows)
+    if sys.platform != "win32":  # the test is skipped there; this narrows `os` for the type check
+        os.mkfifo(rig.folder / "pipe.json")
     files = DashboardsFolder(rig.workspace, 1000).files()
     assert [(f.name, f.data, f.why) for f in files] == [
         ("link.json", None, "not_a_file"),
         ("pipe.json", None, "not_a_file"),
     ]
+    assert opened == []  # judged from the listing: the open's O_NOFOLLOW is the second guard, not the first
     assert [(i["path"], i["unreadable"]) for i in listed(rig) if i["source"] is None] == [
         ("link.json", "not_a_file"),
         ("pipe.json", "not_a_file"),
@@ -241,7 +254,7 @@ def test_a_link_put_in_a_files_place_after_the_listing_is_not_read(rig: Rig, tmp
     folder = DashboardsFolder(rig.workspace, 1000)
     (rig.folder / "swap.json").unlink()
     (rig.folder / "swap.json").symlink_to(outside)
-    assert folder._read("swap.json") == FolderFile("swap.json", None, "not_a_file")
+    assert folder._read("swap.json") == FolderFile("swap.json", None, "not_a_file")  # pyright: ignore[reportPrivateUsage]
 
 
 def test_a_file_over_the_cap_is_read_no_further(rig: Rig) -> None:
@@ -263,7 +276,11 @@ def test_more_files_than_the_bound_are_refused_before_any_is_read(rig: Rig, monk
     assert len(DashboardsFolder(rig.workspace, 1000).files()) == MAX_FILES
     rig.write("one-more.json", b"{}")
     opened: list[object] = []
-    monkeypatch.setattr(DashboardsFolder, "_read", lambda _self, name: opened.append(name))
+
+    def no_read(_self: DashboardsFolder, name: str) -> None:
+        opened.append(name)
+
+    monkeypatch.setattr(DashboardsFolder, "_read", no_read)
     with pytest.raises(TooManyFiles):
         DashboardsFolder(rig.workspace, 1000).files()
     assert opened == []
