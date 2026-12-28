@@ -17,7 +17,7 @@ import dataclasses
 import functools
 import traceback
 from collections.abc import Awaitable, Callable, MutableMapping
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
@@ -96,7 +96,8 @@ def _error_shape(spec: ErrorSpec) -> type[BaseModel]:
     details: Any = spec.details if spec.details is not None else None
     possible = outcomes_of(spec)
     # S1052: the code's outcomes, or null (none, or an answer to any operation but `changes.apply`: round 1, V2)
-    outcome: Any = (Literal[*possible] | None) if possible else None
+    values: Any = Literal[*possible] if possible else None
+    outcome: Any = Optional[values] if possible else None  # noqa: UP045 (a type built at run time: `|` does not type)
     return create_model(
         name,
         __config__=ConfigDict(frozen=True, populate_by_name=True),

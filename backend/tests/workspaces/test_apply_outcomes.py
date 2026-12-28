@@ -534,6 +534,7 @@ def test_busy_before_a_call_runs_tells_not_saved_only_for_the_save(
         "params": {"name": tool, "arguments": {"workspace": K, **args}},
     }
     answer = run_as_served(server.handle(json.dumps(message).encode(), caller, dispatcher, "0", key=key))
+    assert answer is not None
     refused = error_of(json.loads(answer)["result"])
     assert (refused["code"], refused["outcome"]) == ("BUSY", outcome)
     assert op_rig.applies.applied == []
