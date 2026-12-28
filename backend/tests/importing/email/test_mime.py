@@ -14,14 +14,12 @@ import threading
 import pytest
 
 from app.domain.text import UntrustedText
-from app.importing.email.core.html_text import DIRECTION_CONTROLS
 from app.importing.email.core.mime import (
     MAX_EMAIL_BYTES,
     MAX_PARTS,
     EmailDoc,
     Unreadable,
     Why,
-    near_digits,
     read_email,
 )
 from tests.importing.email.messages import (
@@ -523,6 +521,7 @@ def test_an_email_without_exactly_one_sender_has_none(head: list[tuple[bytes, by
         pytest.param("alerts@example.test\U000e0041", id="tag-character"),
         pytest.param("alerts@\u202etset.elpmaxe", id="right-to-left-override"),
         pytest.param("alerts@example.test\ufe0f", id="variation-selector"),
+        pytest.param("alerts@\u0600example.test", id="a-format-character-that-shows"),
         pytest.param("alerts@example.test@evil.test", id="two-at-signs"),
         pytest.param('"alerts@example.test"@evil.test', id="quoted-local-part"),
         pytest.param("Bank <alerts@exam ple.test>", id="space-in-angle-brackets"),
@@ -551,122 +550,62 @@ def test_a_visible_sender_address_is_given_as_written(written: str, address: str
     assert doc(message([(b"From", written.encode())], b"x")).sender == UntrustedText(address)
 
 
-# --- direction controls: flagged, never refused (the owner's "Flag, don't refuse", fix round 3) -----------------------
+# --- direction: read as written, never refused or flagged (the owner, 2026-12-28, fix round 4) -----------------------
+
+_CONTROLS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+"""Unicode's twelve `Bidi_Control` characters (`test_html_text.py` holds the removal to Python's Unicode data)."""
 
 
-@pytest.mark.parametrize("control", list(DIRECTION_CONTROLS))
-def test_no_direction_control_refuses_an_email(control: str) -> None:
-    """The owner (2026-12-27): "I don't want Finzytrack to be capable of parsing only English language emails", A
-    "Flag, don't refuse": each of the twelve is read, flagged next to an amount, and removed from the text."""
+@pytest.mark.parametrize("control", list(_CONTROLS))
+def test_a_direction_control_is_removed_and_the_email_read(control: str) -> None:
+    """The owner: "The email reader should simply read the value from the email, however that happens, and proceed":
+    each of the twelve is removed, the digits read as written, the email never refused."""
     body = f"Debited Rs {control}05.21 from your a/c".encode()
     got = doc(message(alert_headers((b"Content-Type", b"text/plain; charset=utf-8")), body))
     assert got.text == UntrustedText("Debited Rs 05.21 from your a/c")
-    assert got.direction_near_digits
-
-
-@pytest.mark.parametrize(
-    "html",
-    [
-        pytest.param("<p>Amount &rlm;500 - 12000 avl bal</p>", id="rlm-swaps-two-numbers"),
-        pytest.param("<p>Rs 12&rlm;.50</p>", id="rlm-moves-the-point"),
-        pytest.param("<p>Amount &#x61c;500 - 12000 avl bal</p>", id="alm-swaps-two-numbers"),
-        pytest.param("<p>Rs &#8238;05.21&#8236;</p>", id="override"),
-    ],
-)
-def test_the_verifiers_reordering_marks_are_flagged(html: str) -> None:
-    """V3-4 (Chromium shows "Amount 12000 - 500" and "Rs 1250."): read, flagged, the marks removed."""
-    got = doc(message(alert_headers((b"Content-Type", b"text/html; charset=utf-8")), html.encode()))
-    assert got.direction_near_digits
-    assert not any(c in got.text.text for c in DIRECTION_CONTROLS)
 
 
 @pytest.mark.parametrize(
     "data",
     [
         pytest.param(message([(b"Subject", "Rs \u202e05.21".encode())], b"x"), id="subject"),
-        pytest.param(message([(b"Subject", b"=?utf-8?q?Rs_=E2=80=8F12?=")], b"x"), id="encoded-subject"),
+        pytest.param(message([(b"Subject", b"=?utf-8?q?Rs_=E2=80=8F05.21?=")], b"x"), id="encoded-subject"),
         pytest.param(message([(b"From", "Bank 24\u200f <a@example.test>".encode())], b"x"), id="sender-name"),
-        pytest.param(message(alert_headers((b"Content-Type", b"text/html")), b"Rs &#8207;1"), id="html-entity"),
+        pytest.param(message(alert_headers((b"Content-Type", b"text/html")), b"Rs &#8207;05.21"), id="html-entity"),
+        pytest.param(
+            message(alert_headers((b"Content-Type", b"text/html")), b'<bdo dir="rtl">Rs 05.21</bdo>'),
+            id="html-markup",
+        ),
     ],
 )
-def test_a_direction_control_next_to_a_digit_in_any_text_rules_read_is_flagged(data: bytes) -> None:
+def test_no_text_read_keeps_a_direction_control(data: bytes) -> None:
     got = doc(data)
-    assert got.direction_near_digits
     texts = (got.subject.text, got.sender_name.text, got.text.text)
-    assert not any(c in t for t in texts for c in DIRECTION_CONTROLS)
+    assert not any(c in t for t in texts for c in _CONTROLS)
+    assert any("05.21" in t or t == "Bank 24" for t in texts)
 
 
-def test_a_direction_control_in_the_date_or_message_id_is_removed_not_flagged() -> None:
-    """A client shows the date it parses, never the Date header as written; the Message-ID is never shown."""
+def test_a_direction_control_in_the_date_or_message_id_is_removed() -> None:
     head = [(b"Date", "Sun, 13 Dec 2026 \u202e".encode()), (b"Message-ID", "<m1\u202e@x.test>".encode())]
     got = doc(message(head, b"x"))
     assert got.date == UntrustedText("Sun, 13 Dec 2026")
     assert got.message_id == UntrustedText("<m1@x.test>")
-    assert not got.direction_near_digits
 
 
-_AMOUNT = "\u0627\u0644\u0645\u0628\u0644\u063a"
-"""Arabic "the amount"."""
-_RIYAL = "\u0631\u064a\u0627\u0644"
-_SUM = "\u05e1\u05db\u05d5\u05dd"
-"""Hebrew "sum"."""
-
-
-@pytest.mark.parametrize(
-    ("text", "flagged"),
-    [
-        pytest.param("Debited Rs \u200e500.00", True, id="lrm-before-digits"),
-        pytest.param("Debited Rs 500.00\u200f", True, id="rlm-after-digits"),
-        pytest.param("Debited Rs 500.00 \u061c, thanks", True, id="alm-after-a-space-and-a-comma"),
-        pytest.param("Rs 1\u200f2", True, id="between-digits"),
-        pytest.param("\u202eRs 05.21", True, id="override-reaches-past-letters"),
-        pytest.param("\u2067Rs\u2069 is debited 500", True, id="isolate-reaches-to-the-line-end"),
-        pytest.param("\u200fDear customer, Rs 500 debited", False, id="mark-then-letters"),
-        pytest.param("Rs 500 debited \u200e", False, id="letters-then-mark"),
-        pytest.param("Rs 500 debited \u202e(card)", False, id="override-after-the-digits-and-letters"),
-        pytest.param("Dear \u200ecustomer\n500 debited", False, id="another-line"),
-        pytest.param("\u202e\n500", False, id="override-alone-on-its-line"),
-        pytest.param("Rs 500 debited", False, id="no-control"),
-        pytest.param(f"{_AMOUNT} \u200f500 {_RIYAL}", True, id="arabic-western-digits"),
-        pytest.param(f"{_AMOUNT} \u0665\u0660\u0660\u200f {_RIYAL}", True, id="arabic-indic-digits"),
-        pytest.param(f"{_AMOUNT} \u06f5\u06f0\u06f0\u061c", True, id="extended-arabic-indic-digits"),
-        pytest.param(f"\u200f{_AMOUNT} \u0665\u0660\u0660 {_RIYAL}", False, id="arabic-mark-then-letters"),
-        pytest.param(f"{_AMOUNT} \u0665\u0660\u0660 {_RIYAL}\u061c", False, id="arabic-letters-then-mark"),
-        pytest.param(f"\u200f{_SUM}: 500 \u20aa", False, id="hebrew-mark-at-the-line-start"),
-        pytest.param(f"{_SUM}: \u200e500 \u20aa", True, id="hebrew-lrm-before-digits"),
-        pytest.param(f"{_SUM} 500 \u05e9\u05f4\u05d7", False, id="hebrew-without-a-control"),
-        pytest.param("Rs \u0966\u0967\u200e", True, id="devanagari-digits"),
-    ],
-)
-def test_next_to_a_digit_means_no_letter_between(text: str, flagged: bool) -> None:
-    """The flag's meaning (B.6): a digit of any script on the control's line with no letter between them, either side;
-    an embedding, override or isolate reaches every digit after it on the line."""
-    assert near_digits(text) is flagged
-
-
-def test_right_to_left_letters_alone_are_read_and_not_flagged() -> None:
-    """Stated limit (V2-7): right-to-left letters alone are read; a client may show the numbers beside them in another
-    order (a minus sign on the other side), and that is not flagged."""
+def test_right_to_left_letters_are_read_as_written() -> None:
+    """Every language is read; the text keeps the order it is written in (Hebrew letters between two amounts)."""
     got = doc(message([], "Debited Rs 100 \u05d0 50".encode()))
     assert got.text == UntrustedText("Debited Rs 100 \u05d0 50")
-    assert not got.direction_near_digits
 
 
-def test_an_email_without_controls_is_not_flagged() -> None:
-    """Must not pass."""
-    assert not doc(alert_alternative()).direction_near_digits
+def test_an_email_has_no_direction_flag() -> None:
+    """Fix round 4 removed fix round 3's `direction_near_digits` (the owner: read the value and proceed)."""
+    names = [f.name for f in dataclasses.fields(EmailDoc)]
+    assert names == ["sender", "sender_name", "subject", "date", "message_id", "text", "from_html"]
 
 
 def test_only_marks_is_no_text() -> None:
     assert why(message([], "\u200e \u200f".encode())) is Why.NO_TEXT
-
-
-def test_a_direction_control_in_hidden_text_is_not_read() -> None:
-    """Must not pass: a direction control inside a hidden element is not in the text, so nothing is flagged."""
-    html = b'<span style="display:none">&#8238;</span>INR 1.00'
-    got = doc(message(alert_headers((b"Content-Type", b"text/html")), html))
-    assert got.text == UntrustedText("INR 1.00")
-    assert not got.direction_near_digits
 
 
 def test_an_empty_date_or_message_id_is_none() -> None:

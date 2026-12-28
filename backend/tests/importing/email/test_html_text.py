@@ -1,8 +1,10 @@
 """An email's HTML to its text, best effort (A-email-import B.6 "HTML to text", F-E21; the owner, 2026-12-27, S1512 fix
-round 3, Q4: "Simplify: best effort (Rec.)"): every email's HTML is read, never refused for its markup. What HTML
-never shows and what the simple hiding rules name (display:none, `hidden`, visibility:hidden, opacity 0, a zero font
-size, by the element's own attributes and inline style) is dropped; everything else is read. Text hidden by other
-styling may be read, as in v0.3: a stated limit, held by `test_other_styling_is_read`.
+round 3, Q4: "Simplify: best effort (Rec.)"; 2026-12-28, fix round 4: "the email reader should simply read the value
+from the email, however that happens, and proceed", then "Yes"): every email's HTML is read, never refused for its
+markup. What HTML never shows and what the two simple hiding rules name (`display:none` and the `hidden` attribute, by
+the element's own attributes and inline style) is dropped; everything else is read, in the order it is written. Text
+hidden or reordered by other markup or styling is read, as in v0.3: a stated limit, held by
+`test_other_styling_is_read`.
 
 As v0.3 read it (`html_extractor.py`, legacy 0b2f855d; the design's "so v0.3 rules see the same text"): every text
 node is set apart by a space (BeautifulSoup's `get_text(separator=' ')`), a line end in the source text stays a line
@@ -16,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from app.importing.email.core.html_text import DIRECTION_CONTROLS, DROPPED, INVISIBLE, SPACES, html_to_text, plain_text
+from app.importing.email.core.html_text import DISPLAY_VALUES, DROPPED, INVISIBLE, SPACES, html_to_text, plain_text
 
 pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL"), pytest.mark.filterwarnings("error")]
 
@@ -75,7 +77,12 @@ def test_a_realistic_alert_template_is_read(name: str, lines: list[str]) -> None
     "html",
     [
         pytest.param('<bdo dir="rtl">05.21</bdo>', id="bdo"),
+        pytest.param('<span dir="rtl">05.21</span>', id="dir-attribute"),
         pytest.param('<span style="unicode-bidi:bidi-override;direction:rtl">05.21</span>', id="direction-css"),
+        pytest.param('<span style="visibility:hidden">05.21</span>', id="visibility-hidden"),
+        pytest.param('<span style="opacity:0">05.21</span>', id="opacity-0"),
+        pytest.param('<span style="font-size:0">05.21</span>', id="font-size-0"),
+        pytest.param('<span style="mso-hide:all">05.21</span>', id="mso-hide"),
         pytest.param("<frameset><frame></frameset>05.21", id="frameset"),
         pytest.param("<div popover>05.21</div>", id="popover"),
         pytest.param('<span style="color:#ffffff">05.21</span>', id="white-on-white"),
@@ -90,8 +97,9 @@ def test_a_realistic_alert_template_is_read(name: str, lines: list[str]) -> None
     ],
 )
 def test_other_styling_is_read(html: str) -> None:
-    """Q4's stated limit: markup the rules do not name is read, never refused (`html_to_text` always gives a text;
-    Show email shows it, so a decoy read here is visible in review)."""
+    """Q4's stated limit, and fix round 4's: markup the two hiding rules do not name is read, in the order written,
+    never refused (`html_to_text` always gives a text; Show email shows it, so a decoy read here is visible in
+    review)."""
     assert "05.21" in html_to_text(f"<p>INR 1.00 debited</p>{html}")
 
 
@@ -158,14 +166,15 @@ def test_noscript_svg_and_select_are_read() -> None:
         pytest.param('<div style="display:/* a */none">', id="css-comment"),
         pytest.param('<div style="display:none" style="display:block">', id="first-attribute-wins"),
         pytest.param('<span style="display:none;max-height:0;overflow:hidden;mso-hide:all">', id="preheader"),
-        pytest.param('<div style="opacity:0">', id="opacity-0"),
-        pytest.param('<div style="opacity:0.0%">', id="opacity-0-percent"),
-        pytest.param('<div style="opacity:-1">', id="opacity-negative"),
-        pytest.param('<div style="visibility:hidden">', id="visibility-hidden"),
-        pytest.param('<div style="visibility:collapse">', id="visibility-collapse"),
-        pytest.param('<div style="font-size:0">', id="font-size-0"),
-        pytest.param('<div style="font-size:0px">', id="font-size-0px"),
-        pytest.param('<div style="font-size:0.0em">', id="font-size-0em"),
+        pytest.param('<div style="display:none;display:bogus">', id="a-later-invalid-display-is-ignored"),
+        pytest.param('<div style="display:none;display:">', id="a-later-empty-display-is-ignored"),
+        pytest.param('<div style="display:none;display:block block">', id="a-later-repeated-word-is-ignored"),
+        pytest.param('<div style="display:none;display:block inline">', id="a-later-two-outsides-is-ignored"),
+        pytest.param('<div style="display:none;display:flex grid">', id="a-later-two-insides-is-ignored"),
+        pytest.param('<div style="display:none;display:list-item flex">', id="a-later-item-of-flex-is-ignored"),
+        pytest.param('<div style="display:none;display:block none">', id="a-later-none-pair-is-ignored"),
+        pytest.param('<div hidden style="display:bogus">', id="hidden-with-an-invalid-display"),
+        pytest.param('<div hidden style="display:">', id="hidden-with-an-empty-display"),
     ],
 )
 def test_a_hidden_element_is_dropped(opening: str) -> None:
@@ -177,30 +186,19 @@ def test_a_hidden_element_is_dropped(opening: str) -> None:
 @pytest.mark.parametrize(
     "html",
     [
-        pytest.param('<div style="font-size:0"><span style="font-size:2em">INR 9.00</span></div>', id="em-of-zero"),
-        pytest.param('<div style="font-size:0"><span style="font-size:150%">INR 9.00</span></div>', id="percent"),
-        pytest.param('<div style="font-size:0"><span style="font-size:larger">INR 9.00</span></div>', id="larger"),
-        pytest.param('<div style="font-size:0"><span style="font-size:-4px">INR 9.00</span></div>', id="negative"),
-        pytest.param('<div style="font-size:0"><span style="font-size:14qq">INR 9.00</span></div>', id="not-a-unit"),
-        pytest.param('<div style="opacity:0"><span style="opacity:1">INR 9.00</span></div>', id="opacity-not-undone"),
         pytest.param('<div hidden><span style="display:block">INR 9.00</span></div>', id="hidden-not-undone"),
+        pytest.param('<div hidden style="display:block\u00a0">INR 9.00</div>', id="block-with-a-no-break-space"),
         pytest.param(
-            '<div style="visibility:hidden"><span style="visibility:visible\u00a0">INR 9.00</span></div>',
-            id="visible-with-a-no-break-space",
+            '<div style="display:none;display:\u3000block">INR 9.00</div>', id="block-after-an-ideographic-space"
         ),
-        pytest.param(
-            '<div style="visibility:hidden"><span style="visibility:\u3000visible">INR 9.00</span></div>',
-            id="visible-after-an-ideographic-space",
-        ),
-        pytest.param(
-            '<div style="visibility:hidden"><span style="visibility:visible\u212a">INR 9.00</span></div>',
-            id="kelvin-sign-is-no-k",
-        ),
+        pytest.param('<div style="display:none;display:bloc\u212a">INR 9.00</div>', id="kelvin-sign-is-no-k"),
+        pytest.param('<div style="display:none"><span style="display:block">INR 9.00</span></div>', id="inside-none"),
     ],
 )
 def test_what_does_not_undo_hiding_keeps_it_hidden(html: str) -> None:
-    """V3-3's lesson for the rules kept: CSS spaces are ASCII (a no-break space or an ideographic space is part of the
-    word, so `visible` is not undone), a Kelvin sign is no `k`; a size that scales zero stays zero."""
+    """V3-3's lesson for the rules kept: CSS spaces and keywords are ASCII (a no-break space or an ideographic space is
+    part of the word, and a Kelvin sign is no `k`, so the later `display` is no display value); `hidden` is undone only
+    by the element's own display."""
     assert html_to_text(f"<p>Paid</p>{html}") == "Paid"
 
 
@@ -208,28 +206,23 @@ def test_what_does_not_undo_hiding_keeps_it_hidden(html: str) -> None:
     ("html", "text"),
     [
         pytest.param('<div hidden style="display:block">INR 1.00</div>', "INR 1.00", id="hidden-shown-by-display"),
+        pytest.param('<div hidden style="DISPLAY:Inline">INR 1.00</div>', "INR 1.00", id="hidden-shown-any-case"),
+        pytest.param('<div hidden style="display:inherit">INR 1.00</div>', "INR 1.00", id="hidden-shown-by-inherit"),
         pytest.param(
-            '<div style="visibility:hidden"><span style="visibility:visible">INR 1.00</span>x</div>',
-            "INR 1.00",
-            id="visibility-undone",
+            '<div hidden style="display:inline flow-root">INR 1.00</div>', "INR 1.00", id="hidden-shown-by-two-words"
         ),
-        pytest.param(
-            '<div style="font-size:0"><span style="font-size:14px">INR 1.00</span>x</div>', "INR 1.00", id="px"
-        ),
-        pytest.param(
-            '<div style="font-size:0"><span style="font-size:14">INR 1.00</span></div>', "INR 1.00", id="bare"
-        ),
-        pytest.param(
-            '<div style="font-size:0"><span style="font-size:small">INR 1.00</span></div>', "INR 1.00", id="kw"
-        ),
-        pytest.param('<div style="font-size:0"><b style="font-size:1rem">INR 1.00</b></div>', "INR 1.00", id="rem"),
         pytest.param('<div style="display:none;display:block">INR 1.00</div>', "INR 1.00", id="the-last-display-wins"),
+        pytest.param('<div style="display:none;display:bogus;display:flex">INR 1.00</div>', "INR 1.00", id="valid"),
         pytest.param('<div style="display:block" style="display:none">INR 1.00</div>', "INR 1.00", id="first-wins"),
         pytest.param('<div style="display:none\u00a0">INR 1.00</div>', "INR 1.00", id="none-with-a-no-break-space"),
         pytest.param('<div style="display:inline">INR 1.00</div>', "INR 1.00", id="display-inline"),
-        pytest.param('<div style="opacity:0.01">INR 1.00</div>', "INR 1.00", id="faint-but-not-zero"),
-        pytest.param('<div style="font-size:1px">INR 1.00</div>', "INR 1.00", id="tiny-but-not-zero"),
-        pytest.param('<div style="visibility:inherit">INR 1.00</div>', "INR 1.00", id="visibility-inherit"),
+        pytest.param('<div style="display:-webkit-box">INR 1.00</div>', "INR 1.00", id="webkit-box"),
+        pytest.param('<div hidden style="display:block flow">INR 1.00</div>', "INR 1.00", id="outside-and-inside"),
+        pytest.param('<div hidden style="display:flex inline">INR 1.00</div>', "INR 1.00", id="inside-then-outside"),
+        pytest.param('<div hidden style="display:list-item">INR 1.00</div>', "INR 1.00", id="list-item-alone"),
+        pytest.param(
+            '<div hidden style="display:inline flow-root list-item">INR 1.00</div>', "INR 1.00", id="three-words"
+        ),
         pytest.param('<div aria-hidden="true" class="hidden">INR 1.00</div>', "INR 1.00", id="aria-and-class"),
         pytest.param('<div style="color:red;">INR 1.00</div>', "INR 1.00", id="other-css"),
     ],
@@ -237,6 +230,30 @@ def test_what_does_not_undo_hiding_keeps_it_hidden(html: str) -> None:
 def test_text_a_browser_shows_is_read(html: str, text: str) -> None:
     """Must not pass: where the rules do not hide the text, it is read."""
     assert html_to_text(html) == text
+
+
+_DISPLAY = [
+    *("none", "contents", "block", "inline", "inline-block", "inline-table", "inline-flex", "inline-grid"),
+    *("flow", "flow-root", "list-item", "table", "flex", "grid", "ruby", "run-in", "table-row-group"),
+    *("table-header-group",),
+    *("table-footer-group", "table-row", "table-cell", "table-column-group", "table-column", "table-caption"),
+    *("ruby-base", "ruby-text", "ruby-base-container", "ruby-text-container", "math", "-webkit-box"),
+    *("-webkit-inline-box", "inherit", "initial", "unset", "revert", "revert-layer"),
+]
+"""`display`'s one-word values, written out here apart from the module's list (CSS Display 3, the CSS-wide keywords)."""
+
+
+def test_the_display_values_are_stated() -> None:
+    assert sorted(DISPLAY_VALUES) == sorted(_DISPLAY)
+
+
+@pytest.mark.parametrize("value", _DISPLAY)
+def test_each_display_value_is_read_as_one(value: str) -> None:
+    """V4-3: a valid display value replaces an earlier `none`, and on a `hidden` element it shows the element (Chromium
+    1248 shows `display:revert` and `revert-layer` on one too: the fix round 4 fuzz)."""
+    text = "" if value == "none" else "INR 1.00"
+    assert html_to_text(f'<div style="display:none;display:{value}">INR 1.00</div>') == text
+    assert html_to_text(f'<div hidden style="display:{value}">INR 1.00</div>') == text
 
 
 # --- the tree, best effort ----------------------------------------------------------------------------------------
@@ -273,6 +290,71 @@ def test_text_a_browser_shows_is_read(html: str, text: str) -> None:
 def test_the_tree_is_read_as_html_mostly_builds_it(html: str, text: str) -> None:
     """HTML's common implied ends and stray end tags, read as a browser reads them."""
     assert html_to_text(html) == text
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        pytest.param("<script><!--<script></script>INR 9.00</script>", id="double-escaped"),
+        pytest.param("<script><!--<script>x</script>INR 9.00--></script>", id="double-escaped-then-unescaped"),
+        pytest.param("<script><!--<SCRIPT/></Script\t>INR 9.00</script>", id="any-case-and-delimiter"),
+        pytest.param("<script><!--<script>INR 9.00", id="never-ended"),
+        pytest.param("<script/>INR 9.00</script>", id="self-closed-script"),
+        pytest.param("<div><iframe/></div>INR 9.00</iframe>", id="self-closed-raw-text"),
+        pytest.param("<div><title/></div>INR 9.00</title>", id="self-closed-title"),
+    ],
+)
+def test_a_script_ends_where_htmls_tokenizer_ends_it(html: str) -> None:
+    """F-TREE1, V4-5: HTML's script data escape states (the stdlib parser ends a script at its first `</script>`);
+    a raw-text element written with `/>` is opened, as HTML ignores the `/`."""
+    assert "9.00" not in html_to_text(f"<p>INR 1.00</p>{html}<p>done</p>")
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        pytest.param("<script>a</script>", id="plain"),
+        pytest.param("<script><!-- a --></script>", id="escaped"),
+        pytest.param("<script><!--><script></script>", id="escape-ended-at-once"),
+        pytest.param("<script><!---><script></script>", id="escape-ended-at-once-by-three-dashes"),
+        pytest.param("<script><!--<scripts></script>", id="no-script-start"),
+        pytest.param("<script><!--<script>--></script>", id="double-escape-left-by-its-dashes"),
+        pytest.param("<script><!--<script></script></script>", id="double-escape-left-then-ended"),
+        pytest.param("<script>--></script>", id="dashes-outside-an-escape"),
+    ],
+)
+def test_a_script_ended_by_its_end_tag_lets_the_text_after_it_be_read(html: str) -> None:
+    """Must not pass: where HTML's tokenizer ends the script, the text after it is read."""
+    assert html_to_text(f"{html}INR 1.00") == "INR 1.00"
+
+
+@pytest.mark.parametrize(
+    ("html", "text"),
+    [
+        pytest.param("<div>INR 1.00<template></div>INR 9.00</template></div>", "INR 1.00", id="an-outer-end"),
+        pytest.param("<p>a<template><div></p>INR 9.00</div></template>b", "a b", id="an-outer-p-end"),
+        pytest.param("<template><template></template>INR 9.00</template>INR 1.00", "INR 1.00", id="nested"),
+        pytest.param("<div><template><span>x</template>INR 1.00</div>", "INR 1.00", id="its-own-end-closes-inside"),
+    ],
+)
+def test_inside_a_template_an_end_tag_of_an_outer_element_is_ignored(html: str, text: str) -> None:
+    """F-TREE2: HTML builds a template's contents apart, so an end tag inside it never closes it from outside."""
+    assert html_to_text(html) == text
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        pytest.param('<table><tr><td style="display:none"><span>d<td>INR 1.00</td></tr></table>', id="td"),
+        pytest.param('<p style="display:none">pre<span>more<div>INR 1.00</div>', id="p"),
+        pytest.param('<ul><li style="display:none"><span>x<li>INR 1.00</ul>', id="li"),
+        pytest.param('<a style="display:none" href=x>decoy<a href=y>INR 1.00</a>', id="nested-a"),
+    ],
+)
+def test_an_implied_end_reaches_only_the_top_of_the_stack(html: str) -> None:
+    """V4-6, a stated limit: HTML's implied end reaches past the open `<span>` (or ends the first `<a>`); here the
+    hidden element stays open and the visible text after it is lost, never a decoy read."""
+    assert html_to_text(html) == ""
 
 
 def test_an_unclosed_hidden_element_hides_to_the_end() -> None:
@@ -373,13 +455,20 @@ _DEFAULT_IGNORABLE = [
 written out here from Unicode's file, apart from the module's list."""
 
 
+_PREPENDED_CONCATENATION_MARKS = [*range(0x0600, 0x0606), 0x06DD, 0x070F, 0x0890, 0x0891, 0x08E2, 0x110BD, 0x110CD]
+"""Unicode's `Prepended_Concatenation_Mark` (PropList.txt of Unicode 15.1): format characters that show a sign over the
+digits after them (U+0600 ARABIC NUMBER SIGN), written out here from Unicode's file."""
+
+
 def test_every_character_that_shows_nothing_is_removed() -> None:
-    """V-3, RT F7a: the controls, every format character (`Cf`) and every default-ignorable code point (tag characters,
-    variation selectors, fillers) are removed, but the direction controls; a scan of all of Unicode."""
+    """V-3, RT F7a: the controls, every format character (`Cf`, the direction controls among them) and every
+    default-ignorable code point (tag characters, variation selectors, fillers) are removed, but the prepended
+    concatenation marks, which show (V4-7); a scan of all of Unicode."""
     assert unicodedata.unidata_version == "15.1.0"
     shows_nothing = {c for c in range(sys.maxunicode + 1) if unicodedata.category(chr(c)) in {"Cc", "Cf"}}
-    expected = (shows_nothing | set(_DEFAULT_IGNORABLE)) - {ord(c) for c in DIRECTION_CONTROLS + SPACES}
-    assert {0x1D, 0xFFF9, 0xE0041, 0xFE0F, 0xE0100, 0x3164} <= expected | {0x1D}
+    marks = set(_PREPENDED_CONCATENATION_MARKS)
+    expected = (shows_nothing | set(_DEFAULT_IGNORABLE)) - {ord(c) for c in SPACES} - marks
+    assert {0x1D, 0xFFF9, 0xE0041, 0xFE0F, 0xE0100, 0x3164, 0x200F, 0x202E} <= expected | {0x1D}
     spaces = {ord(c) for c in SPACES}  # made spaces before the removal runs
     found = {c for c in range(sys.maxunicode + 1) if c not in spaces and c not in range(0xD800, 0xE000)}
     found = {c for c in found if INVISIBLE.match(chr(c))}
@@ -390,19 +479,38 @@ def test_every_character_that_shows_nothing_is_removed() -> None:
     assert plain_text(every) == "".join(c for c in every if ord(c) not in expected)
 
 
-def test_the_direction_controls_are_every_bidi_control() -> None:
-    """Unicode's `Bidi_Control`: the embeddings, overrides and isolates by their class, and the three marks."""
+def test_a_prepended_concatenation_mark_is_kept() -> None:
+    """V4-7: U+0600 ARABIC NUMBER SIGN shows a sign over the digits after it, so it is read."""
+    assert html_to_text("\u0600\u0661\u0662") == "\u0600\u0661\u0662"
+
+
+def test_every_direction_control_is_removed() -> None:
+    """Fix round 4 (the owner: "read the value from the email, however that happens"): Unicode's `Bidi_Control`
+    characters (the embeddings, overrides and isolates by their class, and the three marks) are removed; the text
+    keeps the order it is written in."""
     classes = {"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
     scanned = {chr(c) for c in range(sys.maxunicode + 1) if unicodedata.bidirectional(chr(c)) in classes}
-    marks = {unicodedata.lookup(n) for n in ("LEFT-TO-RIGHT MARK", "RIGHT-TO-LEFT MARK", "ARABIC LETTER MARK")}
-    assert set(DIRECTION_CONTROLS) == scanned | marks
+    names = ("LEFT-TO-RIGHT MARK", "RIGHT-TO-LEFT MARK", "ARABIC LETTER MARK")
+    controls = scanned | {unicodedata.lookup(n) for n in names}
+    assert len(controls) == 12
+    for control in controls:
+        assert plain_text(f"Rs {control}05.21") == "Rs 05.21"
+    assert html_to_text("Rs &#8238;05.21&#8236;") == "Rs 05.21"
 
 
-def test_direction_controls_are_kept_for_the_reader() -> None:
-    """The owner's "Flag, don't refuse": `plain_text` keeps them; the reader flags the ones next to a digit, then
-    removes them (`test_mime.py`)."""
-    assert html_to_text("Rs &#8238;05.21&#8236;") == "Rs \u202e05.21\u202c"
-    assert plain_text("Rs \u200f12.50") == "Rs \u200f12.50"
+@pytest.mark.parametrize(
+    "html",
+    [
+        pytest.param('<p>Amount: Rs <bdo dir="rtl">05.21</bdo></p>', id="bdo"),
+        pytest.param('<p dir="rtl">Amount: Rs 05.21</p>', id="dir-attribute"),
+        pytest.param('<p>Amount: Rs <span style="unicode-bidi:bidi-override;direction:rtl">05.21</span></p>', id="css"),
+        pytest.param("<p>Amount: Rs \u202e\n05.21</p>", id="override-across-a-source-line-end"),
+    ],
+)
+def test_direction_markup_is_read_in_the_order_written(html: str) -> None:
+    """Fix round 4 (the owner; V4-1, V4-2): direction markup changes only how a client shows the text; the reader
+    reads the characters as written and never refuses or flags them (for a forged email, a stated limit; BL-1545)."""
+    assert html_to_text(html).replace("\n", " ") == "Amount: Rs 05.21"
 
 
 def test_tag_characters_and_variation_selectors_are_removed() -> None:

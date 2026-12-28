@@ -42,20 +42,18 @@ label (`charsets.CODECS`, the labels a client's HTML engine reads: `iso-8859-1` 
 `unicode` UTF-16LE); a byte order mark decides the encoding, as the standard's decoder lets it; any other name (`utf-7`,
 `hz`, `cp037`, Python's own `utf_8`, the replacement encoding's labels, `x-user-defined`) is `unknown_charset`; bytes
 that do not decode are `undecodable`. No charset (or an empty one) and the ASCII labels are read as UTF-8, a departure
-from the standard's windows-1252 that changes no ASCII character, so no digit. A transfer encoding is undone as the
-stdlib does it (lenient on damaged base64: stated limit).
+from the standard's windows-1252 that changes no ASCII character, so no digit. Stated limits: an HTML part whose MIME
+header names no charset is read as UTF-8 and its `<meta charset>` is not read (no prescan; a client may read the part in
+the meta's charset), and a transfer encoding is undone as the stdlib does it (lenient on damaged base64).
 
-**Direction controls** (the owner, 2026-12-27, S1512 fix round 3: "Yes, A", "Flag, don't refuse"): every language and
-every one of the twelve `DIRECTION_CONTROLS` is read; none refuses an email. A direction control can make a client show
-digits in another order than they are written (`Rs \\u202e05.21` shows as `Rs 12.50`; `Rs 12\\u200f.50` as
-`Rs 1250.`), so `EmailDoc.direction_near_digits` says one stood next to a digit in the sender's name, the subject or
-the text (`near_digits`): a digit of any script on its line with no letter between them, on either side, and for the
-nine that embed, override or isolate (whose reach runs to the end of the line) any digit after it on the line. EM2 and
-EM4 turn it into the line's review flag ("This email may display the amount differently; check it with Show email",
-BL-1544). Then the controls are removed from every text, so the rules, the AI and Show email read one text: the
-characters in the order they are written, never reordered by the window's own display of the controls. Stated limit:
-right-to-left letters alone are read and not flagged, though a client may show the numbers beside them in another
-order (a minus sign on the other side).
+**Direction** (the owner, 2026-12-28, S1512 fix round 4: "The email reader should simply read the value from the
+email, however that happens, and proceed"; then "Yes"): every language is read, and no email is refused or flagged for
+how it orders its text. Every text is kept in the order it is written (its logical order); the direction controls,
+which show nothing and change only how a client displays the text, are removed by `plain_text` with the other
+invisible characters, so the rules, the AI and Show email read the digits as written. For a genuine email in any
+language these are the real amount. A forged email that reorders its digits on screen (`Rs \\u202e05.21`, shown
+`Rs 12.50`; or direction markup) is read as written, a stated limit: the defence against forged mail is the sender's
+authenticity (BL-1545), and a rule that says how to read an email's amounts is added when a real alert needs one.
 
 **The sender** is the one address of the one `From` field, as written: with two fields, two addresses or none, or an
 address that is not written whole in the field (folded or split), holds no single `@`, or holds a space, a control or
@@ -78,9 +76,9 @@ from typing import cast, overload, override
 
 from app.domain.text import UntrustedText
 from app.importing.email.core.charsets import codec_of
-from app.importing.email.core.html_text import DIRECTION_CONTROLS, INVISIBLE, html_to_text, plain_text
+from app.importing.email.core.html_text import INVISIBLE, html_to_text, plain_text
 
-__all__ = ["MAX_EMAIL_BYTES", "MAX_PARTS", "EmailDoc", "Unreadable", "Why", "near_digits", "read_email"]
+__all__ = ["MAX_EMAIL_BYTES", "MAX_PARTS", "EmailDoc", "Unreadable", "Why", "read_email"]
 
 MAX_EMAIL_BYTES = 2 * 1024 * 1024
 """The size cap (IMP-0146): the bytes of one email handed to the reader."""
@@ -109,9 +107,7 @@ class Unreadable:
 @dataclass(frozen=True, slots=True)
 class EmailDoc:
     """One email as read. `sender` is its one address (None without exactly one); `date` and `message_id` are the
-    headers as written (None when missing); `text` is its own text; `from_html` says a part read was HTML;
-    `direction_near_digits` says a direction control stood next to a digit (the module's docstring), so the email may
-    show an amount in another order than its text reads."""
+    headers as written (None when missing); `text` is its own text; `from_html` says a part read was HTML."""
 
     sender: UntrustedText | None
     sender_name: UntrustedText
@@ -120,7 +116,6 @@ class EmailDoc:
     message_id: UntrustedText | None
     text: UntrustedText
     from_html: bool
-    direction_near_digits: bool
 
 
 class _Refused(Exception):
@@ -182,11 +177,6 @@ _ASCII = frozenset({"us-ascii", "ascii", "ansi_x3.4-1968"})
 """ASCII's labels, read as UTF-8 (its superset; S1512 D6), where the WHATWG standard reads windows-1252: the two differ
 only on bytes that are no ASCII character, so never on a digit."""
 _BOMS = ((b"\xef\xbb\xbf", "utf_8"), (b"\xff\xfe", "utf_16_le"), (b"\xfe\xff", "utf_16_be"))
-_REACHING = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
-"""The nine embeddings, overrides and isolates (and their ends): their reach runs to the end of the line."""
-_CONTROL = re.compile("[" + DIRECTION_CONTROLS + "]")
-_STRONG = frozenset({"L", "R", "AL"})
-"""The bidirectional classes of letters, which end a mark's reach over the digits beside it."""
 
 
 def _decode(data: bytes, charset: str | None) -> str:
@@ -280,13 +270,8 @@ def _headers(message: Message) -> dict[str, list[str]]:
 
 def _shows(char: str) -> bool:
     """Whether a character of an address is one a reader sees: no space, control, format or unassigned character,
-    nothing default-ignorable, no direction control."""
-    return (
-        unicodedata.category(char)[0] not in "CZ"
-        and not char.isspace()
-        and not INVISIBLE.match(char)
-        and char not in DIRECTION_CONTROLS
-    )
+    nothing default-ignorable (a direction control is a format character)."""
+    return unicodedata.category(char)[0] not in "CZ" and not char.isspace() and not INVISIBLE.match(char)
 
 
 def _sender(values: list[str]) -> tuple[UntrustedText | None, UntrustedText]:
@@ -489,49 +474,13 @@ def read_email(data: bytes) -> EmailDoc | Unreadable:
         subject_text = _one_line(_words(_raw(subject[0]))) if subject else ""
         doc = EmailDoc(
             sender=sender,
-            sender_name=_unmarked(sender_name.text) or UntrustedText(""),
-            subject=_unmarked(subject_text) or UntrustedText(""),
-            date=_unmarked_field(_first(found, "date")),
-            message_id=_unmarked_field(_first(found, "message-id")),
-            text=_unmarked(text, one_line=False) or UntrustedText(""),
+            sender_name=sender_name,
+            subject=UntrustedText(subject_text),
+            date=_first(found, "date"),
+            message_id=_first(found, "message-id"),
+            text=UntrustedText(text),
             from_html=any(part.get_content_type() == "text/html" for part in parts),
-            direction_near_digits=any(near_digits(t) for t in (sender_name.text, subject_text, text)),
         )
     except _Refused as refused:
         return Unreadable(refused.why)
-    return doc if doc.text.text else Unreadable(Why.NO_TEXT)
-
-
-def near_digits(text: str) -> bool:
-    """Whether a direction control stands next to a digit in a text (the module's docstring): a digit of any script
-    (Unicode's `Nd`) on its line with no letter (a character of a strong direction) between them, on either side;
-    for an embedding, override or isolate, any digit after it on the line. One pass, linear."""
-    if not _CONTROL.search(text):
-        return False
-    for line in text.split("\n"):
-        digit_before = control_before = reaching = False
-        for char in line:
-            if char in DIRECTION_CONTROLS:
-                if digit_before:
-                    return True
-                control_before = True
-                reaching = reaching or char in _REACHING
-            elif char.isdecimal():
-                if control_before or reaching:
-                    return True
-                digit_before = True
-            elif unicodedata.bidirectional(char) in _STRONG:
-                digit_before = control_before = False
-    return False
-
-
-def _unmarked(text: str, *, one_line: bool = True) -> UntrustedText | None:
-    """A text without its direction controls, cleaned again; None when nothing is left."""
-    if _CONTROL.search(text):
-        text = plain_text(_CONTROL.sub("", text))
-        text = _one_line(text) if one_line else text
-    return UntrustedText(text) if text else None
-
-
-def _unmarked_field(field: UntrustedText | None) -> UntrustedText | None:
-    return None if field is None else _unmarked(field.text)
+    return doc

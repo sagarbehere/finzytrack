@@ -5,9 +5,10 @@ The definition (ADR-0026, with the exact bytes S1512 fixed in its note of 2026-1
 - with a Message-ID: `v1:email:` and the first 32 hex digits of SHA-256 over `mid:` and the Message-ID's bytes, the
   header's value unfolded (CR and LF removed), surrounding spaces and tabs stripped, one pair of enclosing angle
   brackets removed;
-- with none (or an empty one): over `raw:`, the raw `From` value, LF, the raw `Date:` value (each unfolded and
-  stripped as above; empty when missing), LF, and the lowercase hex SHA-256 of the raw body bytes (everything after
-  the header block's first empty line), never the extracted text.
+- with none (or an empty one): `v1:emailh:` (its own kind since the note of 2026-12-28: a hash Finzytrack makes, never a
+  bank-given id) and the first 32 hex digits of SHA-256 over `raw:`, the raw `From` value, LF, the raw `Date:` value
+  (each unfolded and stripped as above; empty when missing), LF, and the lowercase hex SHA-256 of the raw body bytes
+  (everything after the header block's first empty line), never the extracted text.
 The header block ends at its first empty line; a header's name is matched without regard to case; the first field of
 a name counts.
 
@@ -29,11 +30,11 @@ V1 = "v1:email:fb41ee6f8312bafd1ed62876c398a8d1"
 """`mid:20261213094107.ABC123@mail.example.test`."""
 V3 = "v1:email:7aec91a9e5dbd5872842ddc5d0b94e6a"
 """`mid:abc@example.test`."""
-V5 = "v1:email:3a0e8f5bc8d3e27176259534e44e0fec"
+V5 = "v1:emailh:3a0e8f5bc8d3e27176259534e44e0fec"
 """`raw:Example Bank Alerts <alerts@example.test>\\nSun, 13 Dec 2026 09:41:07 +0530\\n` + sha256(b"hello\\r\\n")."""
-V5_OTHER_BODY = "v1:email:cb6a3bd9e820b12de22d8290d4505572"
+V5_OTHER_BODY = "v1:emailh:cb6a3bd9e820b12de22d8290d4505572"
 """As V5 with the body `hello\\r\\n!`."""
-V6 = "v1:email:8661bbfcfd3655b1b94aedae0b474576"
+V6 = "v1:emailh:8661bbfcfd3655b1b94aedae0b474576"
 """`raw:\\n\\n` + sha256(b"")."""
 V9 = "v1:email:358795d5f7b582fe559fabfcc71dd308"
 """`mid:café@example.test`, the é as its UTF-8 bytes."""
@@ -45,6 +46,14 @@ def test_the_element_of_a_message_id_is_frozen() -> None:
 
 def test_the_element_has_the_frozen_form() -> None:
     assert re.fullmatch(r"v1:email:[0-9a-f]{32}", email_element(message(alert_headers(), b"x")))
+    assert re.fullmatch(r"v1:emailh:[0-9a-f]{32}", email_element(b"From: a@example.test\r\n\r\nx"))
+
+
+def test_the_fallback_is_never_the_message_id_kind() -> None:
+    """Note of 2026-12-28: an element Finzytrack makes from the content is its own kind, so the matcher never reads it
+    as an id the sender gave (S1510's `BANK_KINDS` holds `email`, never `emailh`)."""
+    assert email_element(b"From: a@example.test\r\n\r\nx").startswith("v1:emailh:")
+    assert email_element(b"Message-ID: <>\r\n\r\nx").startswith("v1:emailh:")
 
 
 @pytest.mark.parametrize(

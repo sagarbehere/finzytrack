@@ -1,12 +1,14 @@
-"""The `email` element of the import key, frozen (ADR-0026 amendment of 2026-12-17, item 1, with its note of 2026-12-27
-giving the exact bytes; A-email-import B.4 `keys.py`, T6; INV-21: read forever, a change is a `v2`).
+"""The element of the import key that names one email, frozen (ADR-0026 amendment of 2026-12-17, item 1, with its
+notes of 2026-12-27 giving the exact bytes and of 2026-12-28 giving the fallback its own kind; A-email-import B.4
+`keys.py`, T6; INV-21: read forever, a change is a `v2`).
 
-`v1:email:` and the first 32 lowercase hex digits of SHA-256 over:
-- with a Message-ID: `mid:` and its value's bytes, unfolded (every CR and LF removed), spaces and tabs stripped from
-  both ends, and one pair of enclosing angle brackets removed;
-- with none, or one that is empty so read: `raw:`, the `From` value, LF, the `Date:` value (each read as the
-  Message-ID is, without the bracket rule; empty when missing), LF, and the lowercase hex SHA-256 of the raw body
-  bytes. Never the extracted text, which a better reader may change.
+The first 32 lowercase hex digits of SHA-256, after a prefix that names the kind:
+- with a Message-ID, `v1:email:` (an id the sender gave the email): over `mid:` and its value's bytes, unfolded
+  (every CR and LF removed), spaces and tabs stripped from both ends, and one pair of enclosing angle brackets removed;
+- with none, or one that is empty so read, `v1:emailh:` (a hash Finzytrack makes of the email's content, a guess at
+  its identity, so never among the matcher's bank-given kinds; S1510's `match.BANK_KINDS`): over `raw:`, the `From`
+  value, LF, the `Date:` value (each read as the Message-ID is, without the bracket rule; empty when missing), LF, and
+  the lowercase hex SHA-256 of the raw body bytes. Never the extracted text, which a better reader may change.
 
 The bytes are the message's own, read here without the `email` package, so no parser's version can move them: the
 header block ends at the first empty line (a line of nothing but an optional CR); the body is every byte after that
@@ -23,12 +25,13 @@ import hashlib
 __all__ = ["email_element", "email_element_of_message_id"]
 
 _PREFIX = "v1:email:"
+_FALLBACK_PREFIX = "v1:emailh:"
 _WSP = b" \t"
 _READ = frozenset({b"message-id", b"from", b"date"})
 
 
-def _digest(data: bytes) -> str:
-    return _PREFIX + hashlib.sha256(data).hexdigest()[:32]
+def _digest(data: bytes, prefix: str = _PREFIX) -> str:
+    return prefix + hashlib.sha256(data).hexdigest()[:32]
 
 
 def _value(raw: bytes) -> bytes:
@@ -88,4 +91,5 @@ def email_element(data: bytes) -> str:
     if message_id is not None and (mid := _message_id(message_id)):
         return _digest(b"mid:" + mid)
     sender, date = _value(fields.get(b"from", b"")), _value(fields.get(b"date", b""))
-    return _digest(b"raw:" + sender + b"\n" + date + b"\n" + hashlib.sha256(body).hexdigest().encode())
+    content = b"raw:" + sender + b"\n" + date + b"\n" + hashlib.sha256(body).hexdigest().encode()
+    return _digest(content, _FALLBACK_PREFIX)

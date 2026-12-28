@@ -319,13 +319,10 @@ REVIEWED: dict[Site, str] = {
     ),
     Site(
         "app.importing.email.core.html_text",
-        "_style",
+        "_display",
         "account-grammar",
         "an account name taken apart by hand (.partition)",
     ): "splits an inline CSS declaration (`display: none`) at its colon (S1512), not an account name",
-    Site("app.importing.email.core.html_text", "<module>", "number-parsing", "a regex on written numbers"): (
-        "`_NUMBER` reads a CSS number in an email's inline style (`opacity`, `font-size`; S1512), no amount"
-    ),
     Site(
         "app.importing.email.core.keys",
         "_split",
