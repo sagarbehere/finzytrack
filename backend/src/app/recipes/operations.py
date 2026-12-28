@@ -34,6 +34,7 @@ now, page later", 2026-12-26); a recipe over one of the format's count limits ge
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Annotated, Any, Final, Literal, Self, cast
 
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
@@ -163,7 +164,7 @@ def _parsed(text: str) -> object:
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
     try:
-        return json.loads(text)
+        return json.loads(text, parse_float=Decimal)  # only its id and parameters are read (INV-06)
     except (ValueError, RecursionError):
         return None
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Final, cast
 
 from app.recipes.core.issues import Code, Issue, Parts, issue
@@ -41,11 +42,12 @@ class Target:
 
 def _text(value: object) -> str | None:
     """A literal value as URL text, or None for a value that is not one (a token, an object, a list, a boolean)."""
-    if isinstance(value, bool) or not isinstance(value, str | int | float):
+    if isinstance(value, bool) or not isinstance(value, str | int | float | Decimal):
         return None
     if isinstance(value, str):
         return None if "{{" in value else value
-    return json.dumps(value)
+    # a fraction as the checker reads it, a float; a store's reading gives a Decimal
+    return json.dumps(float(value) if isinstance(value, Decimal) else value)  # not money: a parameter's option
 
 
 def _values(param: dict[str, object]) -> frozenset[str] | None:

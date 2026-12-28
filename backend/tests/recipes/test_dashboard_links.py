@@ -143,3 +143,15 @@ def test_list_and_get_carry_no_link_warning(rig: Rig) -> None:
     (item,) = [i for i in body(rig.call("dashboards.list"))["data"]["dashboards"] if i["id"] == "travel"]
     assert (item["status"], item["issue_counts"]["warnings"]) == ("ok", 0)
     assert codes(rig.call("dashboards.get", {"id": "travel"})) == []
+
+
+def test_a_fraction_in_a_files_options_matches_the_same_fraction_in_a_link(rig: Rig) -> None:
+    # the store reads a file's fractions as Decimals (INV-06's rule for every JSON read); a URL value is text
+    target = dash("rates", "Rates")
+    target["params"] = [
+        {"name": "rate", "type": "select", "options": [{"value": 2.5, "label": "2.5"}, {"value": 1e2, "label": "x"}]}
+    ]
+    rig.write("rates.json", target)
+    for value, warns in (("2.5", []), ("100.0", []), ("2.25", ["DASHBOARD_LINK_PARAM"])):
+        doc = linking({"tab": "rates", "rate": value})
+        assert codes(rig.call("dashboards.validate", {"document": doc})) == warns, value

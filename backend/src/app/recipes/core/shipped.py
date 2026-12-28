@@ -26,6 +26,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Final, Literal, TypedDict, cast
 
 from app.recipes.core.canonical import canonical
@@ -135,7 +136,7 @@ def _read(data: bytes, what: str) -> tuple[str, dict[str, object]]:
     if text is None:
         msg = f"{what}: not one JSON object of unique keys"
         raise ManifestError(msg)
-    value = json.loads(data)
+    value = json.loads(data, parse_float=Decimal)  # only its id and version are read (INV-06)
     if not isinstance(value, dict):
         msg = f"{what}: not a JSON object"
         raise ManifestError(msg)

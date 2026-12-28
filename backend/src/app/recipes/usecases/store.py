@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Final, Literal, Protocol, cast
 
 from app.mirror.prepare_apart import SqlChildren
@@ -183,7 +184,7 @@ def _peek(one: FolderFile) -> _Peek | FolderFile:
     except UnicodeDecodeError:
         return FolderFile(one.name, None, "not_utf8")
     try:
-        value: object = json.loads(text)
+        value: object = json.loads(text, parse_float=Decimal)  # never money: ids, titles, parameters (INV-06)
     except (ValueError, RecursionError):
         value = None
     return _Peek(one.name, one.data, text, value)
@@ -264,7 +265,7 @@ class Store:
             return found
         text = data.decode("utf-8") if text is None else text
         try:
-            value: object = json.loads(text)
+            value: object = json.loads(text, parse_float=Decimal)  # never money: ids, titles, parameters (INV-06)
         except (ValueError, RecursionError):
             value = None
         try:
