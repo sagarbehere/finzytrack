@@ -501,12 +501,19 @@ class MatchEntry(BaseModel, frozen=True):
     evidence: Literal["identical", "transfer", "same_details", "same_id", "nearby"] = Field(
         description=(
             "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other "
-            "half of a transfer already in your ledger; same_details: the same date, amount and payee (Finzytrack's "
-            "content key, no bank id); same_id: the same id otherwise; nearby: the same amount within the window."
+            "half of a transfer already in your ledger; same_details: the same date, amount and payee as written; "
+            "same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line "
+            "with a candidate is decided by the user."
         )
     )
     shared_id: Literal["key", "legacy", "reference"] | None = Field(
         description="The kind of the id both share (an import key, a legacy id, a bank reference alone), or null."
+    )
+    id_source: Literal["bank", "content", "other"] | None = Field(
+        description=(
+            "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount "
+            "and payee), other; null when they share no id."
+        )
     )
     id_repeated: bool = Field(description="True when the bank repeats the shared id (so it does not tell lines apart).")
     same_amount: bool
@@ -890,7 +897,7 @@ def _matches(
     held.update(e for x in earlier for e in x.item.elements)
     keys = line_keys(lines, read.currency, payee_mapped=read.payee_mapped, held=held)
     items = [*(x.item for x in earlier), *line_items(lines, keys, read.currency)]
-    added = [*sources, *([max(sources, default=-1) + 1] * len(lines))]  # the files numbered as added (RT3-3)
+    added = [*sources, *([max(sources, default=-1) + 1] * len(lines))]  # each file its place in the session
     try:
         found = find(
             items,

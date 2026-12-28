@@ -5422,7 +5422,7 @@ export interface components {
             draft_id: string | null;
             /**
              * Evidence
-             * @description identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee (Finzytrack's content key, no bank id); same_id: the same id otherwise; nearby: the same amount within the window.
+             * @description identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.
              * @enum {string}
              */
             evidence: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
@@ -5431,6 +5431,11 @@ export interface components {
              * @description True when the bank repeats the shared id (so it does not tell lines apart).
              */
             id_repeated: boolean;
+            /**
+             * Id Source
+             * @description Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.
+             */
+            id_source: ("bank" | "content" | "other") | null;
             /** Payee */
             payee: string & {
                 readonly __ftBrand: 'UntrustedText';

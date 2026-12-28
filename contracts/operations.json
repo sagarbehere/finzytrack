@@ -5762,7 +5762,7 @@
                 "x-ft-type": "UntrustedText"
               },
               "evidence": {
-                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee (Finzytrack's content key, no bank id); same_id: the same id otherwise; nearby: the same amount within the window.",
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
                 "enum": [
                   "identical",
                   "transfer",
@@ -5789,6 +5789,23 @@
                 ],
                 "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
                 "title": "Shared Id"
+              },
+              "id_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "bank",
+                      "content",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+                "title": "Id Source"
               },
               "id_repeated": {
                 "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
@@ -5818,6 +5835,7 @@
               "account",
               "evidence",
               "shared_id",
+              "id_source",
               "id_repeated",
               "same_amount",
               "days_apart",
@@ -6432,7 +6450,7 @@
                 "x-ft-type": "UntrustedText"
               },
               "evidence": {
-                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee (Finzytrack's content key, no bank id); same_id: the same id otherwise; nearby: the same amount within the window.",
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
                 "enum": [
                   "identical",
                   "transfer",
@@ -6459,6 +6477,23 @@
                 ],
                 "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
                 "title": "Shared Id"
+              },
+              "id_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "bank",
+                      "content",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+                "title": "Id Source"
               },
               "id_repeated": {
                 "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
@@ -6488,6 +6523,7 @@
               "account",
               "evidence",
               "shared_id",
+              "id_source",
               "id_repeated",
               "same_amount",
               "days_apart",

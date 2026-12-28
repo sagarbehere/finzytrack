@@ -302,6 +302,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                         "account": "Assets:Bank",
                         "evidence": "nearby",
                         "shared_id": None,
+                        "id_source": None,
                         "id_repeated": False,
                         "same_amount": True,
                         "days_apart": 1,

@@ -4,33 +4,29 @@ ADR-0028; JA-5, JA-16, JB-18; slice I5). Every amount, payee and id is invented 
 Spec for Import (`find`), from the owner's answer of 2026-12-27 ("Show, don't pair (Rec.)": "The matcher stops
 pairing. For each line it lists every same-amount candidate within the window (ledger entries and other files' lines)
 with the evidence: same ID, same date, payee likeness, and "this bank repeats IDs". Every line with a candidate is
-flagged for you, and no line ever points at another as its one twin, so chains and wrong groups can't happen. Bulk
-buttons work by evidence ("leave out lines with an identical candidate: same ID, amount and date")"), with the earlier
-answers in force: "Same amount, else review", "Stricter exact", "Same date for all", "Flag them all", and "Bank IDs
-only (Rec.)" (S1510 fix round 6: "'Identical', and so the bulk buttons, need a shared bank-given ID (OFX transaction
-ID, or a reference column the CSV rule maps), plus the same amount and date. Lines that match only on Finzytrack's
-content key (date, amount, payee) are flagged 'same date, amount and payee' and decided one by one"). A line's
-candidates, in its currency, are the postings given (its account's) and the lines of the import's other files: those
-sharing a plain element (no `~dup`) within 30 days, any amount, and those of the same amount within the narrow window
-(the line's own for a posting, the wider of the two lines' for a line of another file; default 3 days), whatever
-their ids and payees. Evidence, strongest first: **identical** (a shared plain element of a bank-given kind, `ofx`,
-`email`, `upi`, `imps`, `neft` or `rrn`, that the bank does not repeat, the same amount, the same date; the bank
-repeats an id the call sees with a `~dup`, on two postings, or on two lines of one file), **transfer** (a posting with
-no key whose transaction's other leg is keyed, the same amount, the narrow window), **same_details** (a shared `h:`
-element, Finzytrack's content key, with the same amount and date, and no identical id), **same_id** (a shared plain
-element otherwise), **nearby** (the same amount in the narrow window). At most `MAX_LISTED` listed (identical, then
-transfer, then the rest by days, the stronger evidence first on a tie; the ledger first, then date, file, place),
-`total` all of them. The files are numbered in the order they were added (S1510 fix round 6, RT3-3).
+flagged for you, and no line ever points at another as its one twin, so chains and wrong groups can't happen"), with
+the earlier answers in force: "Same amount, else review", "Stricter exact", "Same date for all", "Flag them all", "Bank
+IDs only (Rec.)" (S1510 fix round 6), and "Remove the bulk buttons (Rec.)" (S1510 fix round 7, 2026-12-28: "Every
+flagged line is decided by you one by one; the candidate list with its evidence stays and makes each decision quick.
+No bulk action trusts a bank's ID anymore"). A line's candidates, in its currency, are the postings given (its
+account's) and the lines of the import's other files: those sharing a plain element (no `~dup`) within 30 days, any
+amount, and those of the same amount within the narrow window (the line's own for a posting, the wider of the two
+lines' for a line of another file; default 3 days), whatever their ids and payees. Evidence, a label for the person
+that decides nothing, strongest first: **identical** (a shared plain element of a bank-given kind, `ofx`, `email`,
+`upi`, `imps`, `neft` or `rrn`, that the bank does not repeat, the same amount, the same date; the bank repeats an id
+the call sees with a `~dup`, on two postings, or on two lines of one file), **transfer** (a posting with no key whose
+transaction's other leg is keyed, the same amount, the narrow window), **same_details** (the same date, amount and
+payee, the payees compared as written and not empty, whatever the keys), **same_id** (a shared plain element
+otherwise), **nearby** (the same amount in the narrow window). The shared id's source is stated: `bank` (a bank-given
+kind among the shared elements), `content` (Finzytrack's `h:` key), `other`. At most `MAX_LISTED` listed (identical,
+then transfer, then the rest by days, the stronger evidence first on a tie; the ledger first, then date, file, place),
+`total` all of them. Every line with a candidate is flagged; no bulk action exists (fix round 7).
 
 Spec for Reconcile (`pair`, ADR-0028: one to one; first-match pairing rejected): the ledger only; `matched` (a shared
-plain id with the same amount and date, or a transfer leg), `probable` (the same amount in the window, payees alike),
-`pair_to_check` (a shared id otherwise, or a crowded line left over); a rank-maximal matching (the most exact pairs,
-then the most transfer pairs, then the most pairs).
-
-**The bulk actions** (BL-1542 (2), A-import Part A; modelled here as `_left_out`, never by the matcher): "Leave out all
-already in your ledger" leaves out the lines with an identical candidate in the ledger; "Leave out all already in this
-import" the lines with an identical candidate in a file added before their own, so of the copies of one bank line the
-first file's stays. Never by `same_details`, `same_id`, `transfer` or `nearby`.
+plain id of a bank-given kind that the bank does not repeat, with the same amount and date, or a transfer leg: "Bank
+IDs only", S1510 fix round 7, V5-3), `probable` (the same amount in the window, payees alike, whatever else is
+shared), `pair_to_check` (a shared id otherwise, or a crowded line left over); a rank-maximal matching (the most exact
+pairs, then the most transfer pairs, then the most pairs).
 """
 
 from __future__ import annotations
@@ -209,13 +205,14 @@ def test_an_id_its_own_file_repeats_is_never_identical() -> None:
     got = find(lines, [post("-5.00", 0, "KIOSK", "v1:ofx:0")], files=[0, 0])
     assert [[(s.evidence, s.id_repeated) for s in g.candidates] if g else None for g in got] == [
         [("same_id", True)],
-        [("nearby", False)],
+        [("same_details", False)],  # the kiosk's `~dup2` shares no id; its date, amount and payee are the posting's
     ]
     two = find(
         [line("-5.00", 0, "B", "v1:ofx:7"), line("-6.00", 1, "K", "v1:ofx:7")], [post("-5.00", 0, "B", "v1:ofx:7")]
     )
     assert two[0] is not None
-    assert two[0].candidates[0].evidence == "same_id"  # two lines of one file (no `files`: one file) hold it
+    # two lines of one file (no `files`: one file) hold it: the posting is only the same details
+    assert (two[0].candidates[0].evidence, two[0].candidates[0].id_repeated) == ("same_details", True)
 
 
 # --- a bank reference alone (ADR-0027 amendment of 2026-12-17; its date: "Same date for all (Rec.)") -----------------
@@ -262,18 +259,14 @@ def test_a_content_key_with_another_amount_or_date_is_only_the_same_id(amount: s
 
 
 @pytest.mark.parametrize(
-    ("key", "evidence"),
-    [
-        ("v1:h:m0", "same_details"),
-        ("v2:h:m0", "same_details"),
-        ("v1:csv:m0", "same_id"),
-        ("v1:x:7", "same_id"),
-        ("m0", "same_id"),
-    ],
+    ("key", "source"),
+    [("v1:h:m0", "content"), ("v2:h:m0", "content"), ("v1:csv:m0", "other"), ("v1:x:7", "other"), ("m0", "other")],
 )
-def test_no_other_kind_is_ever_identical(key: str, evidence: str) -> None:
-    got = only(find([line("-2.90", 0, "METRO", key)], [post("-2.90", 0, "METRO", key)]))
+@pytest.mark.parametrize(("payee", "evidence"), [("METRO", "same_details"), ("METRO CARD", "same_id")])
+def test_no_other_kind_is_ever_identical(key: str, source: str, payee: str, evidence: str) -> None:
+    got = only(find([line("-2.90", 0, "METRO", key)], [post("-2.90", 0, payee, key)]))
     assert got.strongest == evidence
+    assert got.candidates[0].id_source == source  # V5-4: the wire tells a bank id from Finzytrack's key
 
 
 def test_a_bank_id_beside_a_content_key_is_identical() -> None:
@@ -284,7 +277,8 @@ def test_a_bank_id_beside_a_content_key_is_identical() -> None:
         [line("-3.00", 0, "CAFE", "v1:h:c", "v1:upi:R")],
         [post("-3.00", 0, "Cafe", "v1:h:c", "v1:upi:R"), post("-8.00", 5, "Shop", "v1:upi:R")],
     )
-    assert first(rep)[:3] == ("same_details", "key", False)  # the reference repeats: the content key is what is left
+    assert first(rep)[:3] == ("same_id", "key", False)  # the reference repeats; the payees differ as written
+    assert only(rep).candidates[0].id_source == "bank"
 
 
 def test_a_key_shared_beside_a_legacy_reference_is_a_key() -> None:
@@ -294,40 +288,76 @@ def test_a_key_shared_beside_a_legacy_reference_is_a_key() -> None:
     assert first(got)[:2] == ("identical", "key")
 
 
-def test_two_look_alike_purchases_either_side_of_a_statements_cut_off_are_both_kept() -> None:
+def test_two_look_alike_purchases_either_side_of_a_statements_cut_off_are_both_flagged() -> None:
     # RT3-1 (the data-safety red team, run 3): metro A in statement 1, metro B (another ride, the same day, amount and
     # payee) in statement 2; each file keys its own at ordinal 0, so both carry one `h:` key
     one = [(csv_row("-40.00", "GROCER", 5), "grocer"), (csv_row("-2.90", "METRO", 10), "ride A")]
     two = [(csv_row("-2.90", "METRO", 10), "ride B"), (csv_row("-6.00", "BAKERY", 12), "bakery")]
-    _check_bulk([one, two], [])
-    items, _real, added, got = _import([one, two], [])
+    _check_flagged([one, two], [])
+    items, _real, _added, got = _import([one, two], [])
     assert items[1].elements == items[2].elements
-    assert _left_out(got, added) == set()
-    assert got[1] is not None
-    assert got[1].strongest == "same_details"
+    assert [g.strongest if g else None for g in got] == [None, "same_details", "same_details", None]
 
 
-def test_a_look_alike_of_a_ledger_line_is_never_already_in_your_ledger() -> None:
+def test_a_look_alike_of_a_ledger_line_is_never_identical() -> None:
     # RT3-1 against the ledger: ride A was saved from statement 1 with its `h:` key; statement 2 holds ride B
     key = line_keys([csv_row("-2.90", "METRO", 10)])[0]
     ledger = [(Candidate(date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", frozenset(key)), "ride A")]
     two = [(csv_row("-2.90", "METRO", 10), "ride B"), (csv_row("-6.00", "BAKERY", 12), "bakery")]
-    _check_bulk([two], ledger)
-    _items, _real, added, got = _import([two], ledger)
-    assert _left_out(got, added) == set()
+    _check_flagged([two], ledger)
+    _items, _real, _added, got = _import([two], ledger)
     assert got[0] is not None
-    assert got[0].strongest == "same_details"
+    assert (got[0].strongest, got[0].candidates[0].id_source) == ("same_details", "content")
 
 
-def test_a_line_the_bank_redated_never_makes_a_later_purchase_already_in_your_ledger() -> None:
+def test_a_line_the_bank_redated_and_a_later_purchase_are_both_flagged() -> None:
     # V4-2 (the verifier's test): coffee P1 saved on the 10th; the next download dates P1 the 9th and holds coffee P2
     # on the 10th, whose `h:` key is P1's saved one
     key = line_keys([csv_row("-3.50", "CAFE", 10)])[0]
     ledger = [(Candidate(date(2026, 3, 10), Decimal("-3.50"), "EUR", "CAFE", frozenset(key)), "P1")]
     dl = [(csv_row("-3.50", "CAFE", 9), "P1"), (csv_row("-3.50", "CAFE", 10), "P2")]
-    _check_bulk([dl], ledger)
-    _items, _real, added, got = _import([dl], ledger)
-    assert _left_out(got, added) == set()
+    _check_flagged([dl], ledger)
+    _items, _real, _added, got = _import([dl], ledger)
+    assert [g.strongest if g else None for g in got] == ["nearby", "same_details"]
+
+
+# --- same details: the date, amount and payee as stated, whatever the keys (V5-2) -----------------------------------
+
+
+def test_look_alikes_have_the_same_details_whatever_their_ordinal() -> None:
+    # V5-2 (the verifier's probe): file A holds two look-alike rides (ordinals 0 and 1), file B one (ordinal 0): B's
+    # ride has the same details as both of A's, though it shares a key with the first only
+    a = line_keys([csv_row("-2.90", "METRO", 10), csv_row("-2.90", "METRO", 10)])
+    b = line_keys([csv_row("-2.90", "METRO", 10)])
+    items = [Item(date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", k) for k in (*a, *b)]
+    got = find(items, [], files=[0, 0, 1])
+    assert got[2] is not None
+    assert {s.target: (s.evidence, s.id_source) for s in got[2].candidates} == {
+        0: ("same_details", "content"),
+        1: ("same_details", None),
+    }
+
+
+def test_a_saved_line_whose_payee_was_edited_is_only_the_same_id() -> None:
+    # V5-2: the saved ride's payee was edited since; its key still says METRO, so it is listed by the key, and the
+    # label never says "same payee"
+    key = line_keys([csv_row("-2.90", "METRO", 10)])[0]
+    got = find(
+        [Item(date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", key)],
+        [Candidate(date(2026, 3, 10), Decimal("-2.90"), "EUR", "Metro ride to work", frozenset(key))],
+    )
+    assert first(got)[:3] == ("same_id", "key", False)
+
+
+@pytest.mark.parametrize(("a", "b", "evidence"), [("Cafe", "Cafe", "same_details"), ("Cafe", "CAFE", "nearby")])
+def test_the_payees_are_compared_as_written(a: str, b: str, evidence: str) -> None:
+    assert first(find([line("-3.00", 0, a)], [post("-3.00", 0, b)]))[0] == evidence
+
+
+def test_no_payee_on_either_side_is_not_the_same_details() -> None:
+    assert first(find([line("-3.00", 0, "")], [post("-3.00", 0, "")]))[0] == "nearby"
+    assert first(find([line("-3.00", 1, "Cafe")], [post("-3.00", 0, "Cafe")]))[0] == "nearby"
+    assert first(find([line("-3.00", 0, "Cafe")], [post("-3.00", 0, "Cafe")]))[0] == "same_details"
 
 
 # --- nearby: the same amount in the narrow window, whatever the ids and payees ----------------------------------------
@@ -434,14 +464,14 @@ def test_a_transfer_leg_otherwise_is_no_candidate(amount: str, offset: int) -> N
 
 def test_a_keyed_leg_or_one_with_no_keyed_other_leg_is_only_nearby() -> None:
     assert (
-        first(find([line("-250.00", 0, "T", "v1:h:t")], [post("-250.00", 0, "T", "v1:h:o", other_leg_keyed=True)]))[0]
+        first(find([line("-250.00", 0, "T", "v1:h:t")], [post("-250.00", 0, "X", "v1:h:o", other_leg_keyed=True)]))[0]
         == "nearby"
     )
-    assert first(find([line("-250.00", 0, "T", "v1:h:t")], [post("-250.00", 0, "T")]))[0] == "nearby"
+    assert first(find([line("-250.00", 0, "T", "v1:h:t")], [post("-250.00", 0, "X")]))[0] == "nearby"
 
 
 def test_another_line_is_never_a_transfer() -> None:
-    got = find([line("-1.00", 0, "B", "v1:h:y"), line("-1.00", 0, "B", "v1:h:x")], [], files=[0, 1])
+    got = find([line("-1.00", 0, "B", "v1:h:y"), line("-1.00", 0, "C", "v1:h:x")], [], files=[0, 1])
     assert [g.strongest if g else None for g in got] == ["nearby", "nearby"]
 
 
@@ -570,7 +600,7 @@ def _spec(
     listed: int = MAX_LISTED,
 ) -> list[tuple[list[tuple[object, ...]], int] | None]:
     """Each line's candidates by the module docstring's spec, written out here: (the listed (against, target,
-    evidence, shared id, repeated, same amount, days), the total), or None."""
+    evidence, shared id, its source, repeated, same amount, days), the total), or None."""
     fs = files if files is not None else [0] * len(lines)
     ws = windows if windows is not None else [t.window_days] * len(lines)
     repeated: set[str] = set()
@@ -606,6 +636,7 @@ def _spec(
                 continue
             days = abs((x.day - c.day).days)
             same = c.amount == x.amount
+            details = same and days == 0 and x.payee != "" and x.payee == c.payee
             shared = _plains(x.elements) & _plains(c.elements)
             if shared and days <= WIDE_WINDOW_DAYS:
                 kinds = {_kind(e) for e in shared}
@@ -616,24 +647,31 @@ def _spec(
                 )
                 rep = shared <= repeated
                 bank = {e for e in shared if _kind(e) in {"ofx", "email", "upi", "imps", "neft", "rrn"}}
+                source = "bank" if bank else "content" if "h" in kinds else "other"
                 if same and days == 0 and bank - repeated:
                     ev, rep = "identical", False
-                elif same and days == 0 and "h" in kinds:
+                elif details:
                     ev = "same_details"
                 else:
                     ev = "same_id"
                 found.append(
                     (
-                        (min(order.index(ev), 2), days, order.index(ev), against != "ledger", c.day, f, j),
-                        (against, j, ev, basis, rep, same, days),
+                        (min(order.index(ev), 2), days, False, against != "ledger", c.day, f, j),
+                        (against, j, ev, basis, source, rep, same, days),
                     )
                 )
             elif same and days <= window:
-                ev = "transfer" if against == "ledger" and not c.elements and c.other_leg_keyed else "nearby"
+                ev = (
+                    "transfer"
+                    if against == "ledger" and not c.elements and c.other_leg_keyed
+                    else "same_details"
+                    if details
+                    else "nearby"
+                )
                 found.append(
                     (
-                        (min(order.index(ev), 2), days, order.index(ev), against != "ledger", c.day, f, j),
-                        (against, j, ev, None, False, True, days),
+                        (min(order.index(ev), 2), days, True, against != "ledger", c.day, f, j),
+                        (against, j, ev, None, None, False, True, days),
                     )
                 )
         found.sort(key=lambda g: g[0])
@@ -647,7 +685,7 @@ def _seen(g: Listing | None) -> tuple[list[tuple[object, ...]], int] | None:
     assert g.total_exact
     return (
         [
-            (s.against, s.target, s.evidence, s.shared_id, s.id_repeated, s.same_amount, s.days_apart)
+            (s.against, s.target, s.evidence, s.shared_id, s.id_source, s.id_repeated, s.same_amount, s.days_apart)
             for s in g.candidates
         ],
         g.total,
@@ -662,7 +700,7 @@ _lines = st.lists(
         _days,
         st.sampled_from(["-1.00", "-2.00"]),
         _elements,
-        st.sampled_from(["P", "Q"]),
+        st.sampled_from(["P", "Q", ""]),
         st.integers(0, 2),
         st.sampled_from([0, 1, 3]),
     ),
@@ -727,9 +765,9 @@ def test_every_line_lists_its_candidates_by_the_spec(
 def test_the_order_files_are_added_changes_no_flag_count_or_candidate(
     files_spec: list[list[tuple[int, str, str, bool]]], perm: list[int]
 ) -> None:
-    # the files are numbered in the order they were added (RT3-3): that order breaks ties between equal candidates
-    # (which are listed when more than `MAX_LISTED` are), never whether a line is flagged, its count, its strongest
-    # evidence or, when all are listed, its candidates
+    # each file's number is its place in the session (the order it was added): that order breaks ties between equal
+    # candidates (which are listed when more than `MAX_LISTED` are), never whether a line is flagged, its count, its
+    # strongest evidence or, when all are listed, its candidates
     files = [[line(a, d, p, f"v1:ofx:{p}{d}" if bank else f"v1:h:{p}{d}") for d, a, p, bank in f] for f in files_spec]
     order = [k for k in perm if k < len(files)]
 
@@ -756,26 +794,15 @@ def test_the_order_files_are_added_changes_no_flag_count_or_candidate(
     assert outcome(order) == outcome(list(range(len(files))))
 
 
-# --- the bulk actions by evidence (BL-1542 (2)) never remove a real purchase -----------------------------------------
-
-
-def _left_out(got: list[Listing | None], added: list[int]) -> set[int]:
-    """The lines "Leave out all already in your ledger" and "Leave out all already in this import" leave out: an
-    identical candidate in the ledger, or in a file added before the line's own."""
-    out: set[int] = set()
-    for i, g in enumerate(got):
-        for s in g.candidates if g else ():
-            if s.evidence == "identical" and (s.against == "ledger" or added[s.target] < added[i]):
-                out.add(i)
-    return out
+# --- every copy of a purchase is flagged; nothing leaves a line out (owner, 2026-12-28: "Remove the bulk buttons") ---
 
 
 def _import(
     downloads: list[list[tuple[KeyRow, str]]], ledger: list[tuple[Candidate, str]], windows: list[int] | None = None
 ) -> tuple[list[Item], list[str], list[int], list[Listing | None]]:
     """The downloads parsed in their order as Import does (each keyed against what the ledger and the import hold,
-    the files numbered in the order they were added), then listed: (the lines, each line's real purchase, the order
-    its file was added, the lists). `windows[n]`: download n's rule window."""
+    each file numbered by its place in the session), then listed: (the lines, each line's real purchase, its file's
+    number, the lists). `windows[n]`: download n's rule window."""
     held = {e for c, _r in ledger for e in c.elements}
     items: list[Item] = []
     real: list[str] = []
@@ -792,18 +819,23 @@ def _import(
     return items, real, added, got
 
 
-def _check_bulk(downloads: list[list[tuple[KeyRow, str]]], ledger: list[tuple[Candidate, str]]) -> None:
-    for seq in (downloads, downloads[::-1]):
-        items, real, added, got = _import(seq, ledger)
-        assert [_seen(g) for g in got] == _spec(items, added, [c for c, _r in ledger], Thresholds())
-        out = _left_out(got, added)
-        kept = {real[i] for i in range(len(items)) if i not in out}
+def _check_flagged(
+    downloads: list[list[tuple[KeyRow, str]]],
+    ledger: list[tuple[Candidate, str]],
+    windows: list[int] | None = None,
+) -> None:
+    """In both orders the downloads may be added: every list is the spec's, and every line whose purchase is on
+    another file's line or in the ledger is flagged (never silently new). Nothing here leaves a line out: each is the
+    person's to decide."""
+    for seq, ws in ((downloads, windows), (downloads[::-1], None if windows is None else windows[::-1])):
+        items, real, added, got = _import(seq, ledger, ws)
+        per_line = None if ws is None else [ws[f] for f in added]
+        assert [_seen(g) for g in got] == _spec(items, added, [c for c, _r in ledger], Thresholds(), per_line)
         in_ledger = {r for _c, r in ledger}
-        assert set(real) - in_ledger <= kept, "a real purchase was left out by a bulk action"
-        for i in range(len(items)):  # a line whose purchase has another line or posting is flagged: never silently new
+        for i in range(len(items)):
             others = [j for j in range(len(items)) if j != i and real[j] == real[i] and added[j] != added[i]]
             if others or real[i] in in_ledger:
-                assert got[i] is not None
+                assert got[i] is not None, f"line {i} ({real[i]}) has a copy but no flag"
 
 
 def ofx_row(amount: str, payee: str, d: int, fitid: str) -> KeyRow:
@@ -819,43 +851,24 @@ def csv_row(amount: str, payee: str, d: int) -> KeyRow:
     [([10, 11], [10, 11]), ([8, 10, 12], [10, 12, 14]), ([8, 10], [10, 11])],
     ids=["same-twice", "rolling", "overlap-one"],
 )
-def test_overlapping_csv_downloads_keep_every_real_coffee(a: list[int], b: list[int]) -> None:
+def test_overlapping_csv_downloads_flag_every_copy(a: list[int], b: list[int]) -> None:
     # RT2-1 (the data-safety red team's probes 7 and 7b)
-    _check_bulk(
+    _check_flagged(
         [[(csv_row("-3.50", "CAFE", d), f"c{d}") for d in a], [(csv_row("-3.50", "CAFE", d), f"c{d}") for d in b]], []
     )
 
 
-def test_two_coffees_with_their_own_fitids_in_one_file_read_twice_keep_both() -> None:
+def test_two_coffees_with_their_own_fitids_in_one_file_read_twice_are_each_flagged_identical() -> None:
     rows = [(ofx_row("-3.50", "CAFE", 10, "F1"), "c1"), (ofx_row("-3.50", "CAFE", 10, "F2"), "c2")]
-    _check_bulk([rows, rows], [])
-    _items, _real, added, got = _import([rows, rows], [])
-    assert _left_out(got, added) == {2, 3}  # the second file's copies; the first file's lines stay
-
-
-@pytest.mark.parametrize("seed", range(3))
-def test_more_copies_than_the_bound_keep_one_after_the_bulk_actions(seed: int) -> None:
-    # RT3-3 and V4-1: seven to nine downloads each hold purchase X (its own FITID) and one other line; whatever the
-    # order they are added, "Leave out all already in this import" keeps exactly one copy of X, the first file's
-    rnd = random.Random(seed)  # noqa: S311 (test data)
-    for _trial in range(40):
-        n = rnd.randint(MAX_LISTED + 2, MAX_LISTED + 4)
-        downloads = [
-            [
-                (ofx_row("-3.50", "CAFE", 10, "X"), "X"),
-                (ofx_row(f"-{20 + k}.00", "SHOP", 1 + k % 9, f"S{k}"), f"S{k}"),
-            ]
-            for k in range(n)
-        ]
-        rnd.shuffle(downloads)
-        items, real, added, got = _import(downloads, [])
-        out = _left_out(got, added)
-        assert [added[i] for i in range(len(items)) if real[i] == "X" and i not in out] == [0]
-        for i in range(len(items)):
-            g = got[i]
-            if real[i] == "X" and added[i] > 0:  # the first file's copy is listed first, the bound never hides it
-                assert g is not None
-                assert (g.candidates[0].evidence, added[g.candidates[0].target], g.total) == ("identical", 0, n - 1)
+    _check_flagged([rows, rows], [])
+    _items, _real, _added, got = _import([rows, rows], [])
+    # each copy lists the other as identical and the other coffee as the same details; none is chosen as "the" copy
+    assert [[(s.target, s.evidence, s.id_source) for s in g.candidates] if g else None for g in got] == [
+        [(2, "identical", "bank"), (3, "same_details", None)],
+        [(3, "identical", "bank"), (2, "same_details", None)],
+        [(0, "identical", "bank"), (1, "same_details", None)],
+        [(1, "identical", "bank"), (0, "same_details", None)],
+    ]
 
 
 @pytest.mark.parametrize(
@@ -928,8 +941,8 @@ def test_the_red_teams_shapes_list_every_candidate_and_never_lose_a_purchase(
 ) -> None:
     # H1 (p1_order: a bank that reuses ids, two real purchases of one day and amount in another order) and H2 (p2_chain:
     # chains of possible duplicates across two downloads): every line lists its candidates, no line points at one twin,
-    # and the bulk actions by evidence never leave out a real purchase
-    _check_bulk(downloads, ledger)
+    # and every line whose purchase has another copy is flagged
+    _check_flagged(downloads, ledger)
 
 
 def test_a_reused_id_with_new_coffees_is_never_identical() -> None:
@@ -954,14 +967,13 @@ def test_a_reused_id_with_new_coffees_is_never_identical() -> None:
 
 
 @pytest.mark.parametrize("seed", range(4))
-def test_leaving_out_by_evidence_never_loses_a_purchase_and_keeps_a_bank_line_once(seed: int) -> None:
-    # the verifier's recovery oracle (round 4), widened in fix round 6 (RT3-1, RT3-2, RT3-3): real purchases with
-    # look-alikes (the same day, amount and payee), overlapping downloads (each a window of the real list, read as an
-    # OFX with one FITID per purchase or as a CSV keyed by content), up to nine downloads (more copies than the bound),
-    # each with its own rule window, some purchases already in the ledger (saved from an OFX with their FITID, or from
-    # a CSV with their content key). After both bulk actions: no purchase outside the ledger is lost; none is kept
-    # twice from OFX copies, nor from an OFX copy when the ledger holds its FITID; every line whose purchase has another
-    # line or posting is flagged
+def test_every_copy_of_a_purchase_is_flagged_by_the_spec(seed: int) -> None:
+    # the verifier's recovery oracle (round 4), widened in fix round 6 and, with the bulk actions removed (fix round 7),
+    # reduced to what the matcher answers: real purchases with look-alikes (the same day, amount and payee),
+    # overlapping downloads (each a window of the real list, read as an OFX with one FITID per purchase or as a CSV
+    # keyed by content), up to nine downloads (more copies than the bound), each with its own rule window, some
+    # purchases already in the ledger (saved from an OFX with their FITID, or from a CSV with their content key). Every
+    # list is the spec's and every line whose purchase has another line or posting is flagged
     rnd = random.Random(seed)  # noqa: S311 (test data)
     for _trial in range(120):
         n = rnd.randint(2, 12)
@@ -970,7 +982,6 @@ def test_leaving_out_by_evidence_never_loses_a_purchase_and_keeps_a_bank_line_on
             for _ in range(n)
         )
         downloads: list[list[tuple[KeyRow, str]]] = []
-        kinds: list[str] = []
         for _ in range(rnd.randint(1, 9)):
             lo = rnd.randint(0, n - 1)
             kind = rnd.choice(["ofx", "csv"])
@@ -986,29 +997,59 @@ def test_leaving_out_by_evidence_never_loses_a_purchase_and_keeps_a_bank_line_on
                     for k in ks
                 ]
             )
-            kinds.append(kind)
-        inl = rnd.sample(range(n), rnd.randint(0, n // 3))
         ledger: list[tuple[Candidate, str]] = []
-        for k in sorted(inl):
+        for k in sorted(rnd.sample(range(n), rnd.randint(0, n // 3))):
             d, a, p = real[k]
             key = f"v1:ofx:F{k}" if rnd.random() < 0.5 else line_keys([csv_row(a, p, d)])[0][0]
             ledger.append((Candidate(date(2026, 3, d), Decimal(a), "EUR", p, frozenset({key})), str(k)))
-        windows = [rnd.choice([0, 1, 3]) for _ in downloads]
-        items, who, added, got = _import(downloads, ledger, windows)
-        assert [_seen(g) for g in got] == _spec(
-            items, added, [c for c, _r in ledger], Thresholds(), [windows[f] for f in added]
-        )
-        out = _left_out(got, added)
-        kept = [i for i in range(len(items)) if i not in out]
-        assert {who[i] for i in kept} >= set(who) - {str(k) for k in inl}
-        bank_kept = Counter(who[i] for i in kept if kinds[added[i]] == "ofx")
-        assert all(c == 1 for c in bank_kept.values())
-        in_ledger_by_id = {r for c, r in ledger if any(e.startswith("v1:ofx:") for e in c.elements)}
-        assert not set(bank_kept) & in_ledger_by_id
-        for i in range(len(items)):
-            others = [j for j in range(len(items)) if j != i and who[j] == who[i] and added[j] != added[i]]
-            if others or who[i] in {r for _c, r in ledger}:
-                assert got[i] is not None
+        _check_flagged(downloads, ledger, [rnd.choice([0, 1, 3]) for _ in downloads])
+
+
+# --- R4 (the data-safety red team, run 4): a bank id the bank gives to two purchases is still only a label ----------
+
+# download 1, taken 03-10 noon: 03-09 GROCER FITID 1, 03-10 METRO FITID 2 (ride A); download 2, from 03-10, numbered
+# again: 03-10 METRO FITID 1 (ride A again), 03-10 METRO FITID 2 (ride B, new). Ride B's FITID 2 is ride A's in
+# download 1
+_D1 = [(ofx_row("-40.00", "GROCER", 9, "1"), "grocer"), (ofx_row("-2.90", "METRO", 10, "2"), "ride A")]
+_D2 = [(ofx_row("-2.90", "METRO", 10, "1"), "ride A"), (ofx_row("-2.90", "METRO", 10, "2"), "ride B")]
+
+
+def test_r4_1_ids_renumbered_per_download_flag_both_rides() -> None:
+    # R4-1: ride B is labelled identical to ride A (the same FITID, amount and date): the label is all it is; both rides
+    # of download 2 are flagged and each lists download 1's ride
+    _check_flagged([_D1, _D2], [])
+    _items, _real, _added, got = _import([_D1, _D2], [])
+    assert [[(s.target, s.evidence) for s in g.candidates] if g else None for g in got[2:]] == [
+        [(1, "same_details"), (0, "same_id")],  # and the grocer, by FITID 1
+        [(1, "identical")],
+    ]
+
+
+@pytest.mark.parametrize(
+    "posting",
+    [
+        Candidate(date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", frozenset({"v1:ofx:2"})),  # R4-2
+        Candidate(
+            date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", frozenset({"v1:ofx:2"}), frozenset({"v1:ofx:2"})
+        ),  # R4-4: a v0.3 entry's `external_id: "2"`, `external_id_type: OFX`
+    ],
+    ids=["R4-2-saved", "R4-4-legacy"],
+)
+def test_r4_a_saved_ride_with_the_same_fitid_leaves_both_new_rides_flagged(posting: Candidate) -> None:
+    _check_flagged([_D2], [(posting, "ride A")])
+    _items, _real, _added, got = _import([_D2], [(posting, "ride A")])
+    assert [g.strongest if g else None for g in got] == ["same_details", "identical"]
+
+
+def test_r4_3_a_fitid_made_from_the_content_flags_the_second_ride() -> None:
+    # R4-3: the bank's FITID is the date, amount and payee; ride A saved from statement 1, ride B in statement 2
+    fit = "20260310-2.90-METRO"
+    ledger = [(Candidate(date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", frozenset({f"v1:ofx:{fit}"})), "A")]
+    st2 = [(ofx_row("-2.90", "METRO", 10, fit), "B"), (ofx_row("-6.00", "BAKERY", 12, "20260312-6.00-BAKERY"), "bk")]
+    _check_flagged([st2], ledger)
+    _items, _real, _added, got = _import([st2], ledger)
+    assert got[0] is not None
+    assert (got[0].strongest, got[1]) == ("identical", None)
 
 
 # --- Reconcile: one pair per line, the ledger only (ADR-0028) ---------------------------------------------------------
@@ -1016,6 +1057,7 @@ def test_leaving_out_by_evidence_never_loses_a_purchase_and_keeps_a_bank_line_on
 
 def test_reconcile_calls_an_identical_pair_matched_and_a_transfer_leg_matched() -> None:
     assert one(pair([line("-1.00", 0, "X", "v1:ofx:F")], [post("-1.00", 0, "X", "v1:ofx:F")])).kind == "matched"
+    assert one(pair([line("-1.00", 0, "X", "v1:upi:R")], [post("-1.00", 0, "Y", "v1:upi:R")])).kind == "matched"
     f = one(pair([line("-250.00", 2, "TRANSFER", "v1:h:t")], [post("-250.00", 0, "x", other_leg_keyed=True)]))
     assert (f.kind, f.basis) == ("matched", "transfer")  # JA-5
 
@@ -1026,6 +1068,47 @@ def test_reconcile_calls_a_shared_id_otherwise_a_pair_to_check(offset: int) -> N
     assert (f.kind, f.basis) == ("pair_to_check", "key")
     r = one(pair([line("-500.00", 0, "RENT", "v1:h:1", "v1:upi:63")], [post("500.00", 0, "L", "v1:upi:63")]))
     assert (r.kind, r.basis) == ("pair_to_check", "reference")
+
+
+@pytest.mark.parametrize("key", ["v1:h:m0", "v2:h:m0", "v1:csv:m0", "m0"])
+def test_reconcile_never_calls_a_content_key_or_an_unknown_kind_matched(key: str) -> None:
+    # V5-3 (the verifier's probe): "Bank IDs only" holds in Reconcile too; such a key is at most probable
+    f = one(pair([line("-2.90", 0, "METRO", key)], [post("-2.90", 0, "METRO", key)]))
+    assert (f.kind, f.basis) == ("probable", "amount")
+    g = one(pair([line("-2.90", 0, "METRO", key)], [post("-2.90", 0, "BAKERY", key)]))
+    assert (g.kind, g.basis) == ("pair_to_check", "key")
+
+
+@pytest.mark.parametrize(
+    ("lines", "posts"),
+    [
+        (
+            [line("-5.00", 0, "KIOSK", "v1:ofx:0")],
+            [post("-5.00", 0, "KIOSK", "v1:ofx:0"), post("-9.00", 3, "SHOP", "v1:ofx:0")],
+        ),
+        (
+            [line("-5.00", 0, "KIOSK", "v1:ofx:0"), line("-7.00", 2, "SHOP", "v1:ofx:0")],
+            [post("-5.00", 0, "KIOSK", "v1:ofx:0")],
+        ),
+        (
+            [line("-5.00", 0, "KIOSK", "v1:ofx:0")],
+            [post("-5.00", 0, "KIOSK", "v1:ofx:0"), post("-9.00", 3, "SHOP", "v1:ofx:0~dup2")],
+        ),
+    ],
+    ids=["two-postings", "two-lines", "a-dup"],
+)
+def test_reconcile_never_calls_an_id_the_bank_repeats_matched(lines: list[Item], posts: list[Candidate]) -> None:
+    # V5-3: an id on two postings, on two statement lines, or seen with a `~dup`, cannot tell two purchases apart
+    found = pair(lines, posts)
+    assert found[0] is not None
+    assert found[0].kind != "matched"
+
+
+@pytest.mark.parametrize("key", ["v1:h:m0", "v1:ofx:F-1"])
+def test_in_reconcile_a_shared_id_past_the_window_is_a_pair_to_check_however_alike(key: str) -> None:
+    # fix round 7's self-mutation (`pair-shared-window-ignored`): "probable" says the same amount within the window
+    f = one(pair([line("-2.90", 0, "METRO", key)], [post("-2.90", WINDOW_DAYS + 1, "METRO", key)]))
+    assert (f.kind, f.basis) == ("pair_to_check", "key")
 
 
 def test_in_reconcile_a_pair_by_amount_counts_only_when_the_payees_are_alike() -> None:
@@ -1082,8 +1165,8 @@ def test_transfer_legs_are_a_maximum_matching_too() -> None:
 
 
 def test_exact_pairs_are_a_maximum_matching_too() -> None:
-    lines = [line("-5.00", 0, "P", "v1:ofx:A"), line("-5.00", 0, "P", "v1:ofx:B")]
-    posts = [post("-5.00", 0, "P", "v1:ofx:A", "v1:ofx:B"), post("-5.00", 0, "P", "v1:ofx:A")]
+    lines = [line("-5.00", 0, "P", "v1:ofx:A", "v1:upi:C"), line("-5.00", 0, "P", "v1:ofx:B")]
+    posts = [post("-5.00", 0, "P", "v1:ofx:A", "v1:ofx:B"), post("-5.00", 0, "P", "v1:upi:C")]
     assert [(f.kind, f.target) if f else None for f in pair(lines, posts)] == [("matched", 1), ("matched", 0)]
 
 
@@ -1136,13 +1219,26 @@ def test_more_pairs_never_cost_an_exact_one(lines: list[Item], posts: list[Candi
 _TIER = {"exact": 0, "transfer": 1, "possible": 2}
 
 
-def _pair_tier(x: Item, c: Candidate, t: Thresholds) -> int | None:
-    """One pair's tier by Reconcile's spec, written out here."""
+def _pair_repeated(lines: list[Item], posts: list[Candidate]) -> set[str]:
+    """The ids the bank repeats as `pair` sees them: with a `~dup`, on two postings, or on two statement lines."""
+    groups = [[x.elements for x in lines], [tuple(c.elements) for c in posts]]
+    out = {e.split("~dup")[0] for g in groups for es in g for e in es if "~dup" in e}
+    for g in groups:
+        seen = Counter(e for es in g for e in _plains(es))
+        out |= {e for e, n in seen.items() if n > 1}
+    return out
+
+
+def _pair_tier(x: Item, c: Candidate, t: Thresholds, repeated: set[str]) -> int | None:
+    """One pair's tier by Reconcile's spec, written out here: `matched` only on a bank-given id the bank does not
+    repeat (V5-3)."""
     if x.currency != c.currency:
         return None
     days = abs((x.day - c.day).days)
-    if _plains(x.elements) & _plains(c.elements) and days <= WIDE_WINDOW_DAYS:
-        return _TIER["exact"] if x.amount == c.amount and days == 0 else _TIER["possible"]
+    shared = _plains(x.elements) & _plains(c.elements)
+    if shared and days <= WIDE_WINDOW_DAYS:
+        bank = {e for e in shared if _kind(e) in BANK_KINDS} - repeated
+        return _TIER["exact"] if x.amount == c.amount and days == 0 and bank else _TIER["possible"]
     if x.amount != c.amount or days > t.window_days:
         return None
     if not c.elements and c.other_leg_keyed:
@@ -1158,6 +1254,7 @@ def _tier_of(f: Found) -> int:
 
 def _check_pairs(lines: list[Item], posts: list[Candidate], t: Thresholds | None = None) -> None:
     t = t or Thresholds()
+    repeated = _pair_repeated(lines, posts)
     found = pair(lines, posts, thresholds=t)
     counts = [0, 0, 0]
     taken: list[int] = []
@@ -1165,13 +1262,13 @@ def _check_pairs(lines: list[Item], posts: list[Candidate], t: Thresholds | None
         if f is None:
             continue
         assert not f.shared  # small inputs: no crowd
-        tier = _pair_tier(lines[i], posts[f.target], t)
+        tier = _pair_tier(lines[i], posts[f.target], t, repeated)
         assert tier is not None
         assert tier == _tier_of(f)
         counts[tier] += 1
         taken.append(f.target)
     assert len(taken) == len(set(taken))  # one to one
-    options = [[(j, k) for j, p in enumerate(posts) if (k := _pair_tier(x, p, t)) is not None] for x in lines]
+    options = [[(j, k) for j, p in enumerate(posts) if (k := _pair_tier(x, p, t, repeated)) is not None] for x in lines]
     best = (0, 0, 0)
 
     def go(i: int, used: frozenset[int], e: int, tr: int, a: int) -> None:
@@ -1222,12 +1319,14 @@ def test_a_crowd_of_like_lines_meets_a_crowd_of_like_postings_one_to_one() -> No
     assert sorted(f.target for f in got if f is not None) == list(range(20))
 
 
-def test_an_exact_partner_is_found_behind_a_crowd_of_its_ids_other_lines() -> None:
+def test_an_id_on_a_crowd_of_postings_is_never_matched() -> None:
+    # fix round 7 (V5-3): before it, the exact partner behind this crowd was `matched`; an id the bank gave to 21
+    # postings cannot tell them apart, so the line is paired by its amount and payee at most
     posts = [post(f"-{k + 10}.00", 0, "Shop", legacy=("v1:ofx:0",)) for k in range(20)]
     posts += [post("-3.00", 0, "Coffee", f"v1:ofx:0~dup{k + 2}") for k in range(20)]
     posts.append(post("-3.00", 0, "Coffee", legacy=("v1:ofx:0",)))
     f = one(pair([line("-3.00", 0, "COFFEE", "v1:ofx:0")], posts))
-    assert (f.kind, f.target, f.shared) == ("matched", 40, False)
+    assert f.kind == "probable"
 
 
 def test_a_crowded_line_still_reads_its_nearest_candidates() -> None:

@@ -830,3 +830,82 @@ Asked (2026-12-27, question dialog): "Import matcher (S1510), 6th round. A real 
   `editlog_same` 2.32-2.37; CPU 1.3-1.9, the edit log's 3.4.
 - **Removed:** `matching.signature` and `matching.file_numbers` (the files' content numbering), and `h:` from the
   kinds that make a line identical.
+
+## Data-safety red team run 4 and verifier round 5 (at 4929f727)
+Red team (bulk only): FAIL (R4-1 High). Verifier: PASS WITH FINDINGS (V5-1 Medium, V5-2 to V5-4 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R4-1 | High | a | Fixed at the root by the owner's "Remove the bulk buttons (Rec.)": no action leaves lines out by their evidence. A bank that renumbers its FITIDs per download (R4-1, R4-2), builds them from the date, amount and payee (R4-3), or a v0.3 legacy OFX id (R4-4) gives two purchases one id the call cannot see as repeated; `identical` still labels them, and both rides stay flagged. The red team's four probes are tests: domain `test_r4_1_ids_renumbered_per_download_flag_both_rides`, `test_r4_a_saved_ride_with_the_same_fitid_leaves_both_new_rides_flagged[R4-2-saved, R4-4-legacy]`, `test_r4_3_a_fitid_made_from_the_content_flags_the_second_ride`; at parse `test_r4_1_ids_renumbered_per_download_leave_both_rides_flagged`, `test_r4_a_saved_ride_sharing_a_fitid_leaves_both_new_rides_flagged[...]`, `test_r4_3_a_fitid_made_from_the_content_leaves_the_second_ride_flagged`. |
+| V5-1 | Medium | b | Filed: BL-1546 (a CSV rule's `reference` column; the next free number after this branch's BL-1543 and lane/import-email's BL-1544 and BL-1545, read from both checkouts; lane/import holds none in the 154x block). |
+| V5-2 | Low | a | Fixed: `same_details` is read from the stated fields (decision below). `test_look_alikes_have_the_same_details_whatever_their_ordinal` (the verifier's probe), `test_a_saved_line_whose_payee_was_edited_is_only_the_same_id`, `test_the_payees_are_compared_as_written`, `test_no_payee_on_either_side_is_not_the_same_details`; at parse `test_look_alikes_in_two_csvs_have_the_same_details_whatever_their_ordinal`. |
+| V5-3 | Low | a | Fixed: Reconcile's `matched` needs a shared bank-given id the bank does not repeat (ADR-0028's amendment of 2026-12-28). `test_reconcile_never_calls_a_content_key_or_an_unknown_kind_matched` (the verifier's probe, four kinds), `test_reconcile_never_calls_an_id_the_bank_repeats_matched` (two postings, two lines, a `~dup`), the brute force `_pair_tier` with the repeat. |
+| V5-4 | Low | a | Fixed: each candidate carries `id_source` (`bank`, `content`, `other`, or null) on the wire. `test_no_other_kind_is_ever_identical` (each kind's source), `test_overlapping_ofx_downloads_flag_every_copy_identical`, `test_each_line_lists_its_ledger_candidates_before_it_is_staged` (the wire's whole entry), the spec property. |
+
+## Decisions, fix round 7 ("Remove the bulk buttons")
+Asked (2026-12-28, question dialog): "Import matcher (S1510): 'Bank IDs only' still loses a real purchase when a bank breaks the OFX rule that its transaction IDs are unique (it renumbers IDs per download, or builds them from date, amount and payee). Two same-day, same-fare rides then share an ID, and 'Leave out all already in your ledger / this import' drops one. It is rare, and Finzytrack cannot always detect such a bank. What should happen to the bulk leave-out buttons?" The owner's answer: **"Remove the bulk buttons (Rec.)"**, whose option text was: "Cleanest, and the simplest code (removal). Every flagged line is decided by you one by one; the candidate list with its evidence stays and makes each decision quick. No bulk action trusts a bank's ID anymore. Cost: overlapping re-imports take a click per overlapping line. Overlaps are avoidable: each file's row already shows where your ledger's lines for that account end, so you download from there. The rounds aren't wasted: the per-line evidence and flags built in rounds 5-6 are what you'd use." (Rejected: "Keep them, state the limit", "Distrust self-contradicting IDs".) This supersedes "bulk button per group" (2026-12-27, "1. A") and the bulk parts of "Show, don't pair" and "Bank IDs only".
+- **What was removed** (the bulk actions were specified and modelled in the tests, never built): both leave-out actions from A-import Part A item 4, B.2 "Matching" and its As built, Flow 1 step 3, Flow 2's overlapping files, the review table's chips, B.7 (I9's row), BL-1542 (2) and ADR-0027 (a new amendment bullet; the earlier bullets stay as history); in the tests `_left_out` (both files), `_check_bulk` (now `_check_flagged`: the spec and "every copy is flagged", nothing left out), `test_more_copies_than_the_bound_keep_one_after_the_bulk_actions`, `test_more_downloads_than_the_bound_keep_one_copy`, and every assertion on what a bulk action leaves out; the recovery oracle keeps its generator and checks the spec and the flags only.
+- **The files' numbers** (the brief: "keep add-order numbering only if something else needs it"): kept, as each file's place in the session (`_earlier`'s `order[src.source_id] = k`, the new file `max + 1`). Something else needs a number per file: a line never lists its own file's lines (`find`'s `files`, the reads' `own` spans), and ties between equal candidates need a stable order. The place in the session is the number the operation already has; nothing was added to make it. What existed only for the bulk was the reason given for it ("so the bound never hides the copy the bulk action keeps", RT3-3) and the two tests above, both removed. The order still decides which of more than five equal candidates are listed (a stated limit, kept in B.2).
+- **`same_details` from the stated fields** (V5-2; the brief): the same date, the same amount and the same payee, compared as written (the line's payee, else its narration, as the draft shows it; the posting's payee, else its narration), whatever the keys. Not empty: two lines with neither payee nor narration are not "the same payee" (a label must not claim what it cannot see). An `h:` shared with another payee (a saved line whose payee was edited) is `same_id`. A line with an id the bank repeats and the same details is `same_details` with `id_repeated` true (the label says what is the same; the flag says the id tells nothing).
+- **The list's order on a tie** (agent; found by the spec property after V5-2): fix round 6 ordered equal days by evidence (`same_details`, `same_id`, `nearby`). With `same_details` now found by amount too, that order promoted a look-alike from the amount's crowd, which `find` reads nearest first and at most five per list, past candidates it never read: the listed five differed from the spec's. On a tie a candidate sharing an id now comes first (round 5's rule: ids are read whole, up to `ID_SCAN`), then the ledger's, date, file, place. Stated: among more than five same-amount candidates on one day, a `same_details` one may be counted and not listed (the count says "5 of N").
+- **Reconcile's `matched`** (V5-3; the brief: "apply 'Bank IDs only' to Reconcile's `pair`"): a shared plain element of a bank kind the bank does not repeat (read as `find` reads it, every statement line one file), the same amount and date. A pair sharing any other id within the narrow window with the same amount is judged by the amount rule (`probable` when the payees are alike), else `pair_to_check`. Without that fall-through a shared content key would make a same-day, same-amount, same-payee pair weaker (`pair_to_check`) than the same pair with no key (`probable`). The tiers and the assignment are unchanged (both kinds are the possible tier). Recorded in ADR-0028's amendment of 2026-12-28.
+- **`id_source`** (V5-4): `bank` when a `BANK_KINDS` element is among the shared ones, else `content` for `h:`, else `other`; null with no shared id. A new field beside `shared_id` (key, legacy, reference), which says what the element is, not who made it.
+- **Restatus** unchanged: every line with a candidate stays flagged; a flag is never cleared by a later file.
+- **For the owner (open, through the orchestrator):** "Keep all" on a chip is still specified (BL-1542 (2), A-import B.2): the brief named the two leave-out actions only, while the owner's option text says "Every flagged line is decided by you one by one". "Keep all" cannot lose a purchase; it can save a duplicate. Kept as written; the question is in the hand-off report.
+
+## Hand-off, fix round 7
+- **Checks changed, each with its must-not-pass test** (`backend/tests/domain/test_match.py` unless named):
+  - no action leaves a line out by its evidence (R4-1 to R4-4; the bulk actions removed): every line whose purchase
+    is on another file's line or in the ledger is flagged, whatever its evidence → `_check_flagged` in
+    `test_the_red_teams_shapes_list_every_candidate_and_never_lose_a_purchase` (P1-P4, C1-C3),
+    `test_every_copy_of_a_purchase_is_flagged_by_the_spec` (4 seeds x 120 imports, both add orders),
+    `test_overlapping_csv_downloads_flag_every_copy`, the R4 tests (`test_r4_1_...`, `test_r4_a_saved_ride_...[R4-2-saved,
+    R4-4-legacy]`, `test_r4_3_...`), the RT3-1 and V4-2 tests (now "both flagged"); at parse the R4 tests,
+    `test_overlapping_ofx_downloads_flag_every_copy_identical`, `test_overlapping_csv_downloads_are_flagged_line_by_line`,
+    `test_a_bank_that_reuses_ids_flags_both_purchases`, `test_no_candidate_leaves_a_line_out_or_decides_it` (kept);
+    restatus never clears a flag: `test_an_earlier_line_given_any_candidate_needs_review`,
+    `test_a_file_in_another_currency_never_clears_an_earlier_lines_flag` (kept, unchanged);
+  - `same_details` from the stated fields (V5-2) → `test_look_alikes_have_the_same_details_whatever_their_ordinal`,
+    `test_a_saved_line_whose_payee_was_edited_is_only_the_same_id`, `test_the_payees_are_compared_as_written`,
+    `test_no_payee_on_either_side_is_not_the_same_details`, `test_no_other_kind_is_ever_identical` (each kind with the
+    same and another payee), the spec property (`_spec`: details by the fields; lines' payees now include the empty
+    text); at parse `test_look_alikes_in_two_csvs_have_the_same_details_whatever_their_ordinal`;
+  - `id_source` (V5-4) → `test_no_other_kind_is_ever_identical` (`content`, `other`),
+    `test_a_bank_id_beside_a_content_key_is_identical` (`bank`), `test_two_coffees_with_their_own_fitids_in_one_file_read_twice_are_each_flagged_identical`,
+    the spec property; at parse `test_each_line_lists_its_ledger_candidates_before_it_is_staged` (the wire's whole
+    entry), `test_overlapping_ofx_downloads_flag_every_copy_identical`, `test_two_look_alike_purchases_split_across_two_statements_are_both_flagged`;
+  - the list's tie order (a shared id first) → the spec property and `test_every_copy_of_a_purchase_is_flagged_by_the_spec`
+    (both compare the listed five with the spec's; the evidence-first order failed them);
+  - Reconcile's `matched` needs a bank-given id the bank does not repeat (V5-3) →
+    `test_reconcile_never_calls_a_content_key_or_an_unknown_kind_matched`, `test_reconcile_never_calls_an_id_the_bank_repeats_matched`,
+    `test_in_reconcile_a_shared_id_past_the_window_is_a_pair_to_check_however_alike`, `test_an_id_on_a_crowd_of_postings_is_never_matched`,
+    `test_reconcile_keeps_the_tiers_order_and_pairs_the_most` (400 examples against the brute force, which now reads
+    the repeat), `test_more_pairs_never_cost_an_exact_one`, `test_exact_pairs_are_a_maximum_matching_too` (its ids no
+    longer repeated, so it still tests the exact tier's maximum).
+- **Base-commit run** (the working tree at 4929f727 with only this round's three test files changed;
+  `backend/.venv/bin/python -c 'import app; print(app.__file__)'` printed `<s1510 checkout>/backend/src/app/__init__.py`,
+  the base's source; under the heavy gate): 60 failed, 192 passed (`s1510-fix7/base_run.txt`). Most fail for the
+  missing `id_source` (the spec property, every test through `_check_flagged`, the wire's entry) and for V5-2 and V5-3
+  (`test_look_alikes_...`, `test_a_saved_line_whose_payee_was_edited_...`, `test_the_payees_are_compared_as_written[Cafe-Cafe]`,
+  `test_reconcile_never_calls_...` (all seven), `test_an_id_on_a_crowd_of_postings_is_never_matched`, the three
+  `test_more_pairs_never_cost_an_exact_one` cases, the Reconcile brute force). The R4 tests fail at the base only by
+  `id_source`: their flags held there too, since the bulk actions were never built; what the red team's probes caught
+  was the tests' `_left_out` model, now removed. A removal of an unbuilt, modelled action has no other must-not-pass.
+- **Self-mutation** (`scripts/mutants.py`, plan `s1510-fix7/mutants.toml`, under the heavy gate, each run on its
+  copy's own `backend/src`, asserted by the command): `same_details` ignoring the payee, allowing empty payees,
+  casefolding them, ignoring the date, only with a shared id, never with one, from the `h:` key again; `id_source`
+  without `other`, or `content` before `bank`; identical ignoring the repeat or of any kind; the tie order by evidence,
+  or none; Reconcile's `matched` of any kind, ignoring the repeat, with no repeat read; a shared id always a pair to
+  check, past the window not checked, or dropped when not alike; the wire dropping `id_source`: 20 tried, 19 killed,
+  1 survived (`pair-shared-window-ignored`: `test_in_reconcile_a_shared_id_past_the_window_is_a_pair_to_check_however_alike`
+  added; `mutants2.toml` run again: 1 tried, 1 killed). In all 21 tried, 21 killed after the added test.
+- **Removed:** the tests' bulk model (`_left_out` in both test files, `_check_bulk`, two bulk-only tests, every
+  left-out assertion), the bulk actions from A-import (Part A item 4, Flow 1 step 3, Flow 2, the chips, B.2 and its
+  As built, B.7's I9 row), BL-1542 (2) and ADR-0027 (a superseding bullet); the reason "so the bound never hides the
+  copy the bulk action keeps" from `match.py`, `matching.py`, the operation's comment and the docs. No production
+  code existed for the bulk actions. Diff, `backend/src`: 96 added, 64 removed (`match.py` 78/54, of which most is
+  the docstring); tests 397 added, 232 removed.
+- **Stated limits kept or added:** a bank that gives two purchases one id the call cannot see repeated has them
+  labelled identical (a label only); among more than five same-amount candidates on one day, a `same_details` one
+  may be counted and not listed; which of more than five equal candidates are listed depends on the order the files
+  were added.

@@ -37,42 +37,51 @@ import's other files (two lines of one file are two bank lines: never each other
   (Rec.)"): for a posting the line's own window (`windows[i]`, its file's rule key `match_window_days`; else
   `Thresholds.window_days`), for a line of another file the wider of the two lines' windows, so two lines list each
   other or neither (S1510 fix round 6, RT3-2: a later file's rule never changes an earlier line's window).
-Each candidate carries its evidence (`Seen`), the strongest first:
+Each candidate carries its evidence (`Seen`), a label for the person that decides nothing (owner, 2026-12-28:
+"Remove the bulk buttons (Rec.)": "Every flagged line is decided by you one by one; the candidate list with its
+evidence stays and makes each decision quick. No bulk action trusts a bank's ID anymore"), the strongest first:
 1. **identical**: a shared plain element of a bank-given kind (`BANK_KINDS`: `ofx`, `email` and the bank payment
    references) that the bank does not repeat, the same amount and the same date (owner, 2026-12-27: "Stricter exact
    (Rec.)": "the same ID, the same amount AND the same date"; a bank reference alone too: "Same date for all (Rec.)";
-   and "Bank IDs only (Rec.)": "'Identical', and so the bulk buttons, need a shared bank-given ID (OFX transaction ID,
-   or a reference column the CSV rule maps), plus the same amount and date"). The bank *repeats* an id (`repeated`)
-   when the call sees it with a `~dup<n>` anywhere, on two ledger postings, or on two lines of one file. The `h:`
-   element is Finzytrack's, made from the line's content: two look-alike purchases (the same day, amount and payee)
-   in two statements, or a line the bank re-dated, carry one `h:` key, so it is never identical (RT3-1, V4-2);
+   and "Bank IDs only (Rec.)"). The bank *repeats* an id (`repeated`) when the call sees it with a `~dup<n>` anywhere,
+   on two ledger postings, or on two lines of one file. The `h:` element is Finzytrack's, made from the line's
+   content: two look-alike purchases (the same day, amount and payee) in two statements, or a line the bank
+   re-dated, carry one `h:` key, so it is never identical (RT3-1, V4-2). A bank that renumbers its ids per download
+   or builds them from the content gives two purchases one id the call cannot see as repeated (the red team's R4):
+   the label still says identical, which is why nothing acts on it;
 2. **transfer** (ledger only; T11): a posting with no element of its own whose transaction's other leg carries
    another account's key, the same amount, within the narrow window;
-3. **same_details**: a shared `h:` element with the same amount and date and no identical id: "same date, amount and
-   payee" (the owner's "Bank IDs only (Rec.)": "flagged 'same date, amount and payee' and decided one by one");
-4. **same_id**: a shared plain element otherwise (another amount, another date, an id the bank repeats, or a kind
-   that is neither the bank's nor `h:`);
+3. **same_details**: the same date, the same amount and the same payee, the payees compared as written and not
+   empty, whatever the keys ("same date, amount and payee", the owner's "Bank IDs only (Rec.)"; S1510 fix round 7,
+   V5-2: from the stated fields, so look-alikes get one label whatever their `h:` ordinal, and a saved line whose
+   payee was edited since is no longer said to have the same payee);
+4. **same_id**: a shared plain element otherwise (another amount, another date, another payee, an id the bank
+   repeats, or a kind that is neither the bank's nor `h:`);
 5. **nearby**: the same amount within the narrow window and no shared id.
-Every line with a candidate is the user's to decide (Import's draft carries `needs: review`); nothing is decided or
-left out here, and whether a line has a candidate, its count and its evidence do not depend on any other line's
-answer nor on the order of lines and files (each candidate is named by its index, the session's lines by the order
-the caller gives them). Ties between equal candidates are broken by the caller's file numbers, which Import gives in
-the order the files were added (S1510 fix round 6, RT3-3), so a line's identical candidates are listed the first
-added first and the bound never hides the copy the bulk action keeps.
+With it, the shared id's `IdBasis` and its `IdSource`: `bank` when a bank-given kind is among the shared elements,
+`content` for Finzytrack's `h:` key, `other` for any other kind (V5-4). Every line with a candidate is the user's to
+decide (Import's draft carries `needs: review`); nothing is decided or left out here, and whether a line has a
+candidate, its count and its evidence do not depend on any other line's answer nor on the order of lines and files
+(each candidate is named by its index, the session's lines by the order the caller gives them). Ties between equal
+candidates are broken by the caller's file numbers (Import gives each file its place in the session).
 
 **The list's bound** (`Listing`): at most `MAX_LISTED` candidates: the identical ones first, then the transfer legs,
-then the rest by the fewest days apart (the stronger evidence first), then the ledger's before the import's,
-then the date, the file's number and the place; `total` counts every candidate (those
+then the rest by the fewest days apart (on a tie a candidate sharing an id first: those are all read, while a
+crowd by amount is read nearest first, so a stronger label among the amount's crowd is never promoted past what was
+read; S1510 fix round 7), then the ledger's before the import's, then the date, the file's number and the place;
+`total` counts every candidate (those
 by amount by bisection, so a crowd is counted, never read); a line with a candidate is never answered None. The ids
 are read nearest dates first, at most `ID_SCAN` per id and list: past that (one id on hundreds of postings in two
 months) `total` is a lower bound and `total_exact` False.
 
 **Reconcile: pairs** (`pair`; ADR-0028: "one-to-one assignment"; "First-match pairing" rejected; A-accounts B.3
 "Matching" 1; conventions: "probably the same line" is about pairing): a statement line against the ledger only,
-never against other lines. A pair is `matched` on a shared plain element with the same amount and date, or a transfer
-leg as above; `probable` on the same amount within the narrow window when the payees are at least
-`Thresholds.payee_alike` alike ("Probably the same line"); `pair_to_check` on a shared plain element otherwise; a pair
-of the same amount whose payees are not alike is none (Reconcile's leftover pass looks at it). One to one by a
+never against other lines. A pair is `matched` on a shared plain element of a bank-given kind that the bank does not
+repeat (as `find` sees it: a `~dup<n>`, two postings, two statement lines), with the same amount and date, or a
+transfer leg as above ("Bank IDs only" in Reconcile too, S1510 fix round 7, V5-3); `probable` on the same amount
+within the narrow window when the payees are at least `Thresholds.payee_alike` alike ("Probably the same line"),
+whatever else the two share; `pair_to_check` on a shared plain element otherwise; a pair of the same amount whose
+payees are not alike is none (Reconcile's leftover pass looks at it). One to one by a
 rank-maximal matching (`_assign`): the most exact pairs, then among those the most transfer pairs, then the most pairs
 in all; within a tier the closest dates, then the most alike payees, then the line's order, then the posting's. Each
 line reads at most `MAX_PAIRS` candidates of each list (exact ones by element, amount and date; ids within 30 days;
@@ -124,6 +133,7 @@ __all__ = [
     "Evidence",
     "Found",
     "IdBasis",
+    "IdSource",
     "Item",
     "Kind",
     "Listing",
@@ -176,6 +186,9 @@ EVIDENCE: Final[tuple[Evidence, ...]] = ("identical", "transfer", "same_details"
 """The evidence a candidate is found by, strongest first (`find`)."""
 type IdBasis = Literal["key", "legacy", "reference"]
 """What a shared id is: an import key element (`ofx`, `email`, `h`), a legacy key, or a bank reference alone."""
+type IdSource = Literal["bank", "content", "other"]
+"""Who made a shared id: the bank (a `BANK_KINDS` element among those shared), Finzytrack from the line's content
+(`h:`), or neither (V5-4)."""
 type Kind = Literal["matched", "probable", "pair_to_check"]
 """A pair's kind (`pair`; JA-16, JB-18, JA-5)."""
 type Basis = Literal["key", "legacy", "reference", "amount", "transfer"]
@@ -350,13 +363,14 @@ class Candidate:
 class Seen:
     """One candidate of a line (`find`): a ledger posting (`against: ledger`, `target` its index) or a line of another
     file of the import (`against: session`, `target` its index in the lines), with its evidence: what it is found by,
-    the shared id's kind (None when no id is shared), whether the bank repeats that id, whether the amount is the
-    same, the days apart and how alike the payees are (a whole percent)."""
+    the shared id's kind and who made it (None when no id is shared), whether the bank repeats that id, whether the
+    amount is the same, the days apart and how alike the payees are (a whole percent)."""
 
     against: Literal["ledger", "session"]
     target: int
     evidence: Evidence
     shared_id: IdBasis | None
+    id_source: IdSource | None
     id_repeated: bool
     same_amount: bool
     days_apart: int
@@ -549,16 +563,18 @@ def _listing(
         for j, days in got.items():
             steps.tick()
             c = pool.cands[j]
-            evidence, basis, rep = _evidence(x, plains, c, pool.plains[j], repeated, ledger=side == "ledger")
+            evidence, basis, source, rep = _evidence(x, plains, c, pool.plains[j], repeated, ledger=side == "ledger")
             if not (c.amount == x.amount and days <= max(window, pool.windows[j])):
                 extra += 1
-            key = (_order(evidence), days, EVIDENCE.index(evidence), k, pool.codes[j], j)
-            gathered.append((key, Seen(side, j, evidence, basis, rep, c.amount == x.amount, days, -1)))
+            key = (_order(evidence), days, basis is None, k, pool.codes[j], j)
+            gathered.append((key, Seen(side, j, evidence, basis, source, rep, c.amount == x.amount, days, -1)))
     if not gathered:
         return None
     gathered.sort(key=lambda g: g[0])
     listed = tuple(
-        Seen(s.against, s.target, s.evidence, s.shared_id, s.id_repeated, s.same_amount, s.days_apart, alike)
+        Seen(
+            s.against, s.target, s.evidence, s.shared_id, s.id_source, s.id_repeated, s.same_amount, s.days_apart, alike
+        )
         for _key, s in gathered[:MAX_LISTED]
         for alike in (likeness(x.payee, pools[0 if s.against == "ledger" else 1][0].cands[s.target].payee),)
     )
@@ -572,24 +588,24 @@ def _order(evidence: Evidence) -> int:
 
 def _evidence(
     x: Item, plains: frozenset[str], c: Candidate, theirs: frozenset[str], repeated: frozenset[str], *, ledger: bool
-) -> tuple[Evidence, IdBasis | None, bool]:
-    """What candidate `c` is found by (the module's docstring), with the shared id's kind and whether the bank
-    repeats it. `c` was read from a list of the line's currency within its window (a shared id's 30 days, the amount's
-    narrow window): each window lives in its read alone."""
-    same = c.amount == x.amount
+) -> tuple[Evidence, IdBasis | None, IdSource | None, bool]:
+    """What candidate `c` is found by (the module's docstring), with the shared id's kind, who made it and whether
+    the bank repeats it. `c` was read from a list of the line's currency within its window (a shared id's 30 days, the
+    amount's narrow window): each window lives in its read alone."""
+    same_day = c.amount == x.amount and c.day == x.day
+    details = same_day and x.payee != "" and x.payee == c.payee
     shared = plains & theirs
-    if shared:
-        kinds = {element_kind(e) for e in shared}
-        basis: IdBasis = ("legacy" if shared <= c.legacy else "key") if kinds - REFERENCE_KINDS else "reference"
-        if same and c.day == x.day:
-            if any(element_kind(e) in BANK_KINDS and e not in repeated for e in shared):
-                return "identical", basis, False
-            if "h" in kinds:
-                return "same_details", basis, shared <= repeated
-        return "same_id", basis, shared <= repeated
-    if ledger and not c.elements and c.other_leg_keyed:
-        return "transfer", None, False
-    return "nearby", None, False
+    if not shared:
+        if ledger and not c.elements and c.other_leg_keyed:
+            return "transfer", None, None, False
+        return ("same_details" if details else "nearby"), None, None, False
+    kinds = {element_kind(e) for e in shared}
+    basis: IdBasis = ("legacy" if shared <= c.legacy else "key") if kinds - REFERENCE_KINDS else "reference"
+    bank = [e for e in shared if element_kind(e) in BANK_KINDS]
+    source: IdSource = "bank" if bank else "content" if "h" in kinds else "other"
+    if same_day and any(e not in repeated for e in bank):
+        return "identical", basis, source, False
+    return ("same_details" if details else "same_id"), basis, source, shared <= repeated
 
 
 def _nearest(
@@ -681,7 +697,7 @@ def pair(
     steps = _Steps(stopped)
     pool = _Pool(ledger, None)
     alike = _Likeness(lines, ledger)
-    edges, crowded = _pair_edges(lines, pool, thresholds, steps)
+    edges, crowded = _pair_edges(lines, pool, thresholds, _repeated(lines, None, ledger), steps)
     out: list[Found | None] = [None] * len(lines)
     for e in _assign(edges, alike, steps):
         out[e.line] = Found(e.kind, e.target, e.days, alike.of(e), e.basis)
@@ -711,7 +727,9 @@ def _lists(pool: _Pool, x: Item, plains: frozenset[str], t: Thresholds) -> Itera
         yield got, t.window_days
 
 
-def _pair_edges(lines: Sequence[Item], pool: _Pool, t: Thresholds, steps: _Steps) -> tuple[list[_Edge], set[int]]:
+def _pair_edges(
+    lines: Sequence[Item], pool: _Pool, t: Thresholds, repeated: frozenset[str], steps: _Steps
+) -> tuple[list[_Edge], set[int]]:
     """The pairs each line makes, at most `MAX_PAIRS` per list it reads, and the lines that had more candidates in a
     list than they read."""
     edges: list[_Edge] = []
@@ -729,7 +747,7 @@ def _pair_edges(lines: Sequence[Item], pool: _Pool, t: Thresholds, steps: _Steps
                 crowded.add(i)
         for j in sorted(near):
             steps.tick()
-            if (e := _edge(i, x, plains, j, pool, t)) is not None:
+            if (e := _edge(i, x, plains, j, pool, t, repeated)) is not None:
                 edges.append(e)
     return edges, crowded
 
@@ -773,23 +791,29 @@ def _take(lst: _List, spans: Sequence[tuple[int, int]], room: int, turn: int, ap
     return took
 
 
-def _edge(i: int, x: Item, plains: frozenset[str], j: int, pool: _Pool, t: Thresholds) -> _Edge | None:
+def _edge(
+    i: int, x: Item, plains: frozenset[str], j: int, pool: _Pool, t: Thresholds, repeated: frozenset[str]
+) -> _Edge | None:
     c = pool.cands[j]
     days = _apart(x.day, c.day)
     same = c.amount == x.amount
     shared = plains & pool.plains[j]
+    basis: Basis | None = None
     if shared:  # read within the wide window (the id lists)
         strong = any(element_kind(e) not in REFERENCE_KINDS for e in shared)
-        basis: Basis = ("legacy" if shared <= c.legacy else "key") if strong else "reference"
-        if same and days == 0:
+        basis = ("legacy" if shared <= c.legacy else "key") if strong else "reference"
+        if same and days == 0 and any(element_kind(e) in BANK_KINDS and e not in repeated for e in shared):
             return _Edge(i, j, _EXACT, "matched", basis, days)
-        return _Edge(i, j, _POSSIBLE, "pair_to_check", basis, days)
-    if not same:  # read within the narrow window (the amount lists)
+        if not (same and days <= t.window_days):  # past the amount's narrow window: the id alone
+            return _Edge(i, j, _POSSIBLE, "pair_to_check", basis, days)
+    elif not same:  # read within the narrow window (the amount lists)
         return None
     if not c.elements and c.other_leg_keyed:
         return _Edge(i, j, _TRANSFER, "matched", "transfer", days)
     alike = likeness(x.payee, c.payee)
-    return _Edge(i, j, _POSSIBLE, "probable", "amount", days, alike) if alike >= t.payee_alike else None
+    if alike >= t.payee_alike:
+        return _Edge(i, j, _POSSIBLE, "probable", "amount", days, alike)
+    return None if basis is None else _Edge(i, j, _POSSIBLE, "pair_to_check", basis, days, alike)
 
 
 # --- one to one: a rank-maximal matching ----------------------------------------------------------------------------

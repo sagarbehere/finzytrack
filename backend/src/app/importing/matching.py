@@ -18,17 +18,17 @@ the rules are `app.domain.match`'s.
   never the draft. Every parse lists the candidates of all the import's lines of that account again: an earlier line
   whose list changes (a later file brings it a candidate) is given its new `status` by an edit in the same call
   (`restatus`).
-- **The files' numbers**: the matcher breaks ties between equal candidates by their file's number, which is the order
-  the file was added (the operation's; S1510 fix round 6, RT3-3): a line's identical candidates are then listed the
-  first added first, so the bound never hides the copy "Leave out all already in this import" keeps. Whether a line
+- **The files' numbers**: each file's place in the session (the order it was added; the operation's): a line never
+  lists a line of its own file, and the matcher breaks ties between equal candidates by these numbers. Whether a line
   is flagged, its count and its evidence do not depend on that order.
 - **The windows**: each line is listed with its own file's `match_window_days` (the source's meta holds it;
   a source staged before S1510 fix round 6 has none and takes the rule key's default), never a later file's (RT3-2).
 - **The draft's status** (`status_fields`, `restatus`): `keys`, and `status.match` `{strongest, total, total_exact,
-  candidates: [{against, target?, draft_id?, date, payee, amount, account, evidence, shared_id, id_repeated,
-  same_amount, days_apart, payee_likeness}]}` (owner, 2026-12-27: "Show, don't pair (Rec.)"); a line with any
-  candidate needs `review`: nothing is decided or left out here (owner, 2026-12-27, "1. A"); Save waits until each is
-  decided, and the bulk actions work by the evidence (I8, I10, I10b; BL-1542).
+  candidates: [{against, target?, draft_id?, date, payee, amount, account, evidence, shared_id, id_source,
+  id_repeated, same_amount, days_apart, payee_likeness}]}` (owner, 2026-12-27: "Show, don't pair (Rec.)"); a line
+  with any candidate needs `review`: nothing is decided or left out here (owner, 2026-12-27, "1. A"); Save waits until
+  each is decided, one by one: no action leaves lines out by their evidence (owner, 2026-12-28: "Remove the bulk
+  buttons (Rec.)"; I8, I10, I10b; BL-1542).
 """
 
 from __future__ import annotations
@@ -246,6 +246,7 @@ def status_fields(
         entry["account"] = anchor
         entry["evidence"] = seen.evidence
         entry["shared_id"] = seen.shared_id
+        entry["id_source"] = seen.id_source
         entry["id_repeated"] = seen.id_repeated
         entry["same_amount"] = seen.same_amount
         entry["days_apart"] = seen.days_apart

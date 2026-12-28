@@ -6,14 +6,15 @@ and date is invented).
 Spec, from the design as the owner amended it (2026-12-27: "Show, don't pair (Rec.)"): each draft carries its import
 key elements (`keys`: `v1:ofx:<FITID>`, else `v1:h:` over the date, amount, currency, the payee or, when the rule maps
 none, the narration, and the ordinal) and, when it has candidates, `status.match {strongest, total, total_exact,
-candidates: [{against, target | draft_id, date, payee, amount, account, evidence, shared_id, id_repeated, same_amount,
-days_apart, payee_likeness}]}`: every ledger posting on the anchor account at the call's generation and every line of
-the import's other files of that account that shares an id with it within 30 days, or has its amount within
-`match_window_days` (the line's own file's; for two lines of two files the wider of theirs), with its evidence
+candidates: [{against, target | draft_id, date, payee, amount, account, evidence, shared_id, id_source, id_repeated,
+same_amount, days_apart, payee_likeness}]}`: every ledger posting on the anchor account at the call's generation and
+every line of the import's other files of that account that shares an id with it within 30 days, or has its amount
+within `match_window_days` (the line's own file's; for two lines of two files the wider of theirs), with its evidence
 (`identical`: the same bank-given id the bank does not repeat, amount and date, "Bank IDs only (Rec.)"; `transfer`:
-the unkeyed leg of a transfer whose other leg is keyed; `same_details`: the same content key, amount and date;
-`same_id`; `nearby`). The files are numbered in the order they were added. A line with a candidate needs
-review; none is decided or left out, and no line points at one twin. A posting on another account, a legacy
+the unkeyed leg of a transfer whose other leg is keyed; `same_details`: the same date, amount and payee as written;
+`same_id`; `nearby`), each a label that decides nothing, with the shared id's source (`bank`, `content`, `other`). A
+line with a candidate needs review; none is decided or left out, no line points at one twin, and no bulk action
+leaves lines out (owner, 2026-12-28: "Remove the bulk buttons (Rec.)"). A posting on another account, a legacy
 `content_hash` and a line with no candidate change nothing. A repeat answers its first answer; a fault or a stop in
 the matcher stages nothing; an import holds at most 64 MiB (owner, 2026-12-27: "Same 64 MiB cap (Rec.)").
 """
@@ -158,6 +159,7 @@ def test_each_line_lists_its_ledger_candidates_before_it_is_staged(rig: SessionR
                 "account": CHK,
                 "evidence": "identical",
                 "shared_id": "key",
+                "id_source": "bank",
                 "id_repeated": False,
                 "same_amount": True,
                 "days_apart": 0,
@@ -536,19 +538,18 @@ def test_files_added_in_any_order_give_every_line_the_same_match(tmp_path: Path)
             names[out["source"]["source_id"]] = name
         assert session is not None
         seen.append(_everything(rig, session, names))
-    # the order the files were added breaks ties between equal candidates only (RT3-3): the same flags, counts and
-    # candidates
+    # the order the files were added breaks ties between equal candidates only: the same flags, counts and candidates
     same = [
         {who: v if v[0] is None else (v[0], sorted(v[1], key=repr), v[2]) for who, v in got.items()} for got in seen
     ]
     assert same[1] == same[0]
     assert same[2] == same[0]
     got = seen[0]
-    # nothing is silently new: only the bakery line has no candidate; the two CSVs' kiosk lines have the same details
-    # (the same text gives the same content key; "Bank IDs only (Rec.)": never identical), the OFX's is nearby
+    # nothing is silently new: only the bakery line has no candidate; the kiosk lines of the two CSVs and the OFX have
+    # the same details (the same date, amount and payee as written; "Bank IDs only (Rec.)": never identical)
     assert [who for who, v in got.items() if v[0] is None] == [("bank_new.csv", 4)]
     assert ("same_details", ("bank_new.csv", 3), 0) in got[("bank_old.csv", 3)][1]
-    assert ("nearby", ("march.ofx", 2), 0) in got[("bank_old.csv", 3)][1]
+    assert ("same_details", ("march.ofx", 2), 0) in got[("bank_old.csv", 3)][1]
     assert got[("march.ofx", 1)][1][0] == ("nearby", "hand-1", 0)
 
 
@@ -645,10 +646,10 @@ def test_a_redownload_of_a_crowded_reused_id_is_never_silently_new(tmp_path: Pat
     items = parse(rig, write(tmp_path, late(*(trn(a, p, "20260320", "X") for a, p in rows))))["drafts_page"]["items"]
     assert len(items) == 20
     assert [d["keys"] for d in items if d["status"]["match"] is None] == []
-    # the bank repeats X: never identical (no bulk action leaves these out), each lists its own posting to review
-    assert top(items[0]) == ("same_id", "t0", 0)
+    # the bank repeats X: never identical, each lists its own posting to review
+    assert top(items[0]) == ("same_details", "t0", 0)  # the same date, amount and payee; the id tells nothing
     assert items[0]["status"]["match"]["candidates"][0]["id_repeated"] is True
-    assert all(top(d)[:2] == ("nearby", f"t{n}") for n, d in enumerate(items) if n)
+    assert all(top(d)[:2] == ("same_details", f"t{n}") for n, d in enumerate(items) if n)
 
 
 @pytest.mark.error_code("IMPORT_TOO_LARGE")
@@ -888,28 +889,11 @@ def _all(rig: SessionRig, session_id: str, sources: list[str]) -> list[dict[str,
     return out
 
 
-def _left_out(drafts: list[dict[str, Any]], order: dict[str, int]) -> set[str]:
-    """The drafts the bulk actions by evidence leave out (BL-1542 (2)): an identical candidate in the ledger ("Leave out
-    all already in your ledger"), or in a file added before the line's own ("Leave out all already in this import")."""
-    source = {d["draft_id"]: d["source_id"] for d in drafts}
-    out: set[str] = set()
-    for d in drafts:
-        m = d["status"]["match"]
-        for e in m["candidates"] if m else ():
-            if e["evidence"] == "identical" and (
-                e["against"] == "ledger" or order[source[e["draft_id"]]] < order[d["source_id"]]
-            ):
-                out.add(d["draft_id"])
-    return out
-
-
 @pytest.mark.parametrize("second", [["10", "12", "14"], ["10", "11"], ["08", "10"]])
-def test_overlapping_csv_downloads_are_flagged_line_by_line_and_never_left_out(
-    tmp_path: Path, second: list[str]
-) -> None:
+def test_overlapping_csv_downloads_are_flagged_line_by_line(tmp_path: Path, second: list[str]) -> None:
     # RT2-1 (the data-safety red team's probes 7 and 7b) under "Bank IDs only (Rec.)": two overlapping CSV downloads
-    # (no bank id) of coffees a day or two apart. Every copy is flagged, a copy by "same_details"; no bulk action leaves
-    # a line out, so every real coffee is kept (the user leaves the copies out one by one)
+    # (no bank id) of coffees a day or two apart. Every copy is flagged, a copy by "same_details"; the user leaves the
+    # copies out one by one
     rig = SessionRig(tmp_path, [], ACCOUNTS, META)
     rig.rule("bank.yaml", CSV_RULE)
     first_days = ["08", "10", "12"] if len(second) == 3 else ["08", "10"]
@@ -920,14 +904,14 @@ def test_overlapping_csv_downloads_are_flagged_line_by_line_and_never_left_out(
     sources = [a["source"]["source_id"], b["source"]["source_id"]]
     drafts = _all(rig, a["session_id"], sources)
     assert all(d["status"]["match"] is not None for d in drafts)  # each has a coffee in the other file nearby
-    assert _left_out(drafts, {s: k for k, s in enumerate(sources)}) == set()
+    assert all(d["status"]["needs"] == ["category", "review"] for d in drafts)
     copies = {d["date"] for d in drafts if d["status"]["match"]["strongest"] == "same_details"}
     assert copies == {f"2026-03-{x}" for x in set(first_days) & set(second)}
 
 
 @pytest.mark.parametrize("second", [["10", "12", "14"], ["10", "11"], ["08", "10"]])
-def test_overlapping_ofx_downloads_keep_every_real_line_once(tmp_path: Path, second: list[str]) -> None:
-    # the same with the bank's ids: the bulk actions by evidence keep every real coffee exactly once
+def test_overlapping_ofx_downloads_flag_every_copy_identical(tmp_path: Path, second: list[str]) -> None:
+    # the same with the bank's ids: each copy is labelled identical, a bank id, and waits for the user like any line
     rig = SessionRig(tmp_path, [], ACCOUNTS, META)
     first_days = ["08", "10", "12"] if len(second) == 3 else ["08", "10"]
 
@@ -938,12 +922,17 @@ def test_overlapping_ofx_downloads_keep_every_real_line_once(tmp_path: Path, sec
     b = parse(rig, write(tmp_path, dl(second), "b.ofx"), session_id=a["session_id"])
     sources = [a["source"]["source_id"], b["source"]["source_id"]]
     drafts = _all(rig, a["session_id"], sources)
-    out = _left_out(drafts, {s: k for k, s in enumerate(sources)})
-    kept = sorted(d["date"] for d in drafts if d["draft_id"] not in out)
-    assert kept == sorted(f"2026-03-{x}" for x in set(first_days) | set(second))
+    assert all(d["status"]["needs"] == ["category", "review"] for d in drafts)
+    copies = {f"2026-03-{x}" for x in set(first_days) & set(second)}
+    for d in drafts:
+        e = d["status"]["match"]["candidates"][0]
+        if d["date"] in copies:
+            assert (e["evidence"], e["id_source"], e["id_repeated"]) == ("identical", "bank", False)
+        else:
+            assert e["evidence"] != "identical"
 
 
-# --- fix round 6 (owner, 2026-12-27: "Bank IDs only (Rec.)"; RT3-1, RT3-2, RT3-3, V4-1, V4-2) -------------------------
+# --- fix round 6 (owner, 2026-12-27: "Bank IDs only (Rec.)"; RT3-1, RT3-2, V4-2) --------------------------------------
 
 # a card cycle cut by posting date with lines shown by purchase date: metro ride A (purchased 03-10, posted 03-10) in
 # the first statement, ride B (purchased 03-10, posted 03-11) in the next: two rides, the same date, amount and payee
@@ -951,9 +940,9 @@ CYCLE_1 = "Date,Description,Amount\n05/03/2026,GROCER,-40.00\n10/03/2026,METRO,-
 CYCLE_2 = "Date,Description,Amount\n10/03/2026,METRO,-2.90\n12/03/2026,BAKERY,-6.00\n"
 
 
-def test_two_look_alike_purchases_split_across_two_statements_are_both_kept(tmp_path: Path) -> None:
+def test_two_look_alike_purchases_split_across_two_statements_are_both_flagged(tmp_path: Path) -> None:
     # RT3-1 (the red team's test): each file keys its ride at ordinal 0, so both carry one content key; before fix
-    # round 6 they were "identical" and "Leave out all already in this import" dropped ride B
+    # round 6 they were "identical" and the bulk leave-out (removed in fix round 7) dropped ride B
     rig = SessionRig(tmp_path, [], ACCOUNTS, META)
     rig.rule("bank.yaml", CSV_RULE)
     a = parse(rig, write(tmp_path, CYCLE_1, "bank_cycle1.csv"))
@@ -964,11 +953,10 @@ def test_two_look_alike_purchases_split_across_two_statements_are_both_kept(tmp_
     assert rides[0]["keys"] == rides[1]["keys"]
     assert [d["status"]["match"]["strongest"] for d in rides] == ["same_details", "same_details"]
     assert all(d["status"]["needs"] == ["category", "review"] for d in rides)
-    out = _left_out(drafts, {s: k for k, s in enumerate(sources)})
-    assert [d for d in rides if d["draft_id"] not in out] == rides
+    assert [d["status"]["match"]["candidates"][0]["id_source"] for d in rides] == ["content", "content"]
 
 
-def test_a_look_alike_of_a_saved_line_is_never_already_in_your_ledger(tmp_path: Path) -> None:
+def test_a_look_alike_of_a_saved_line_is_never_identical(tmp_path: Path) -> None:
     # RT3-1 against the ledger (the red team's test): ride A was saved from the first statement with its content key;
     # the next statement's ride B carries the same key
     key = h_element(date(2026, 3, 10), Decimal("-2.90"), "EUR", "METRO", 0)
@@ -988,7 +976,7 @@ def test_a_look_alike_of_a_saved_line_is_never_already_in_your_ledger(tmp_path: 
     drafts = _all(rig, b["session_id"], [b["source"]["source_id"]])
     assert drafts[0]["keys"] == [key]
     assert top(drafts[0]) == ("same_details", "ride-A", 0)
-    assert _left_out(drafts, {b["source"]["source_id"]: 0}) == set()
+    assert drafts[0]["status"]["needs"] == ["category", "review"]
 
 
 OTHER_RULE = (
@@ -1048,28 +1036,10 @@ def test_two_files_with_other_windows_list_each_other_whatever_the_order(tmp_pat
     assert all(d["status"]["needs"] == ["category", "review"] for d in drafts)
 
 
-def test_more_downloads_than_the_bound_keep_one_copy(tmp_path: Path) -> None:
-    # RT3-3 and V4-1 at parse: seven downloads each hold coffee X (FITID X) and a line of their own; the files added
-    # in an order their content would rank otherwise. "Leave out all already in this import" keeps the first file's
-    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
-    session: str | None = None
-    sources: list[str] = []
-    for k in (2, 6, 5, 0, 3, 1, 4):  # file 2 is the one its content ranked last (`signature`, before fix round 6)
-        data = ofx(trn("-3.50", "CAFE", "20260310", "X"), trn(f"-{20 + k}.00", "SHOP", f"2026030{1 + k}", f"S{k}"))
-        out = parse(rig, write(tmp_path, data, f"dl{k}.ofx"), **({} if session is None else {"session_id": session}))
-        session = out["session_id"]
-        sources.append(out["source"]["source_id"])
-    assert session is not None
-    drafts = _all(rig, session, sources)
-    out_ = _left_out(drafts, {s: k for k, s in enumerate(sources)})
-    kept = [d["source_id"] for d in drafts if d["keys"] == ["v1:ofx:X"] and d["draft_id"] not in out_]
-    assert kept == [sources[0]]
-
-
-def test_a_bank_that_reuses_ids_keeps_both_purchases(tmp_path: Path) -> None:
+def test_a_bank_that_reuses_ids_flags_both_purchases(tmp_path: Path) -> None:
     # H1 (the data-safety red team's p1_order): one FITID on every line; a morning download (the kiosk) and an
-    # evening one (a bakery, then the kiosk). The bank repeats the id, so nothing is identical: no bulk action leaves a
-    # line out, and every line is flagged for the user
+    # evening one (a bakery, then the kiosk). The bank repeats the id, so nothing is identical, and every line is
+    # flagged for the user
     rig = SessionRig(tmp_path, [], ACCOUNTS, META)
     a = parse(rig, write(tmp_path, ofx(trn("-5.00", "KIOSK", "20260310", "0")), "a.ofx"))
     b = parse(
@@ -1081,7 +1051,6 @@ def test_a_bank_that_reuses_ids_keeps_both_purchases(tmp_path: Path) -> None:
     drafts = _all(rig, a["session_id"], sources)
     assert [d["keys"] for d in drafts] == [["v1:ofx:0"], ["v1:ofx:0"], ["v1:ofx:0~dup2"]]
     assert all(d["status"]["needs"] == ["category", "review"] for d in drafts)
-    assert _left_out(drafts, {s: k for k, s in enumerate(sources)}) == set()
     bakery = drafts[1]["status"]["match"]["candidates"][0]
     assert (bakery["evidence"], bakery["id_repeated"], bakery["draft_id"]) == ("same_id", True, drafts[0]["draft_id"])
 
@@ -1159,3 +1128,99 @@ def test_a_file_in_another_currency_never_clears_an_earlier_lines_flag(tmp_path:
     items = listed(rig, first)["drafts_page"]["items"]
     assert items[0]["status"]["match"] is not None
     assert items[0]["status"]["needs"] == ["category", "review"]
+
+
+# --- fix round 7 (owner, 2026-12-28: "Remove the bulk buttons (Rec.)"; R4-1 to R4-4, V5-2, V5-4) ----------------------
+
+OPENING = T("2026-03-01", "Opening", "", (P(CHK, "1000.00"), P("Equity:Opening", "-1000.00")))
+
+
+def _ofx_from(*lines: str, start: str) -> bytes:
+    return v1(bank(*lines, acct="CHK-0042", start=start, end="20260316", balance=""))
+
+
+# the data-safety red team's run 4: FITIDs numbered again in each download. Download 1 (to 03-10 noon): the grocer
+# (FITID 1), ride A (FITID 2); download 2 (from 03-10): ride A again (FITID 1), ride B, a new ride (FITID 2)
+R4_D1 = _ofx_from(trn("-40.00", "GROCER", "20260309", "1"), trn("-2.90", "METRO", "20260310", "2"), start="20260301")
+R4_D2 = _ofx_from(trn("-2.90", "METRO", "20260310", "1"), trn("-2.90", "METRO", "20260310", "2"), start="20260310")
+
+
+def _rides(drafts: list[dict[str, Any]], source: str) -> dict[str, dict[str, Any]]:
+    return {d["reference"]: d for d in drafts if d["source_id"] == source and d["date"] == "2026-03-10"}
+
+
+def test_r4_1_ids_renumbered_per_download_leave_both_rides_flagged(tmp_path: Path) -> None:
+    # R4-1: ride B (download 2's FITID 2) is labelled identical to download 1's ride A; the label leaves nothing out:
+    # both of download 2's rides wait for the user, each with its candidates
+    rig = SessionRig(tmp_path, [OPENING], ACCOUNTS, META)
+    a = parse(rig, write(tmp_path, R4_D1, "d1.ofx"))
+    b = parse(rig, write(tmp_path, R4_D2, "d2.ofx"), session_id=a["session_id"])
+    sources = [a["source"]["source_id"], b["source"]["source_id"]]
+    rides = _rides(_all(rig, a["session_id"], sources), sources[1])
+    assert all(d["status"]["needs"] == ["category", "review"] for d in rides.values())
+    assert rides["2"]["status"]["match"]["strongest"] == "identical"
+    assert rides["1"]["status"]["match"]["strongest"] == "same_details"
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        T(
+            "2026-03-10",
+            "METRO",
+            "",
+            (P(CHK, "-2.90", meta={"import-key": "v1:ofx:2"}), P("Expenses:Car", "2.90")),
+            id="ride-A",
+        ),
+        T(
+            "2026-03-10",
+            "METRO",
+            "",
+            (P(CHK, "-2.90"), P("Expenses:Car", "2.90")),
+            meta={"external_id": "2", "external_id_type": "OFX", "source_account": CHK},
+            id="ride-A",
+        ),
+    ],
+    ids=["R4-2-saved", "R4-4-legacy"],
+)
+def test_r4_a_saved_ride_sharing_a_fitid_leaves_both_new_rides_flagged(tmp_path: Path, saved: Any) -> None:
+    # R4-2 (ride A saved from download 1 with FITID 2) and R4-4 (a v0.3 entry's legacy OFX id 2)
+    rig = SessionRig(tmp_path, [OPENING, saved], ACCOUNTS, META)
+    b = parse(rig, write(tmp_path, R4_D2, "d2.ofx"))
+    rides = _rides(_all(rig, b["session_id"], [b["source"]["source_id"]]), b["source"]["source_id"])
+    assert all(d["status"]["needs"] == ["category", "review"] for d in rides.values())
+    assert [top(rides[r]) for r in ("1", "2")] == [("same_details", "ride-A", 0), ("identical", "ride-A", 0)]
+
+
+def test_r4_3_a_fitid_made_from_the_content_leaves_the_second_ride_flagged(tmp_path: Path) -> None:
+    fit = "20260310-2.90-METRO"
+    ride_a = T(
+        "2026-03-10",
+        "METRO",
+        "",
+        (P(CHK, "-2.90", meta={"import-key": f"v1:ofx:{fit}"}), P("Expenses:Car", "2.90")),
+        id="ride-A",
+    )
+    rig = SessionRig(tmp_path, [OPENING, ride_a], ACCOUNTS, META)
+    st2 = _ofx_from(trn("-2.90", "METRO", "20260310", fit), trn("-6.00", "BAKERY", "20260312", "B"), start="20260310")
+    (ride_b, bakery) = parse(rig, write(tmp_path, st2, "st2.ofx"))["drafts_page"]["items"]
+    assert (top(ride_b), ride_b["status"]["needs"]) == (("identical", "ride-A", 0), ["category", "review"])
+    assert bakery["status"]["match"] is None
+
+
+def test_look_alikes_in_two_csvs_have_the_same_details_whatever_their_ordinal(tmp_path: Path) -> None:
+    # V5-2 (the verifier's probe at parse): CSV 1 holds two look-alike rides (ordinals 0 and 1), CSV 2 one; CSV 2's
+    # ride lists both with the same details, one by its content key, one by its fields
+    rig = SessionRig(tmp_path, [], ACCOUNTS, META)
+    rig.rule("bank.yaml", CSV_RULE)
+    a = parse(
+        rig, write(tmp_path, "Date,Description,Amount\n10/03/2026,METRO,-2.90\n10/03/2026,METRO,-2.90\n", "bank_1.csv")
+    )
+    b = parse(
+        rig,
+        write(tmp_path, "Date,Description,Amount\n10/03/2026,METRO,-2.90\n", "bank_2.csv"),
+        session_id=a["session_id"],
+    )
+    (ride,) = _all(rig, a["session_id"], [b["source"]["source_id"]])
+    got = sorted((e["evidence"], e["id_source"] or "") for e in ride["status"]["match"]["candidates"])
+    assert got == [("same_details", ""), ("same_details", "content")]
