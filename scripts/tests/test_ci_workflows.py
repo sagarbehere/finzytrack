@@ -216,9 +216,93 @@ class BackendJobsTest(unittest.TestCase):
         self.assertEqual(len(matrix_shards(block)), 2)  # a name given twice is not merged away
 
 
+E2E_COMMAND = re.compile(r"(?m)^        run: pnpm -s e2e(.*)$")
+
+
+def e2e_shard_problems(block: str) -> list[str]:
+    """Why the e2e job's matrix would not run each Playwright test once (S1050): its `matrix.shard` list is exactly
+    1..N, the one e2e command runs `--shard=${{ matrix.shard }}/N` with that N, one shard's failure never cancels the
+    others, and each shard keeps its own failure report under its own artifact name. Playwright splits the tests of
+    every project among N shards by itself, so 1..N with the same N runs each test once."""
+    problems: list[str] = []
+    lists = re.findall(r"(?m)^        shard: \[([^\]\n]*)\]$", block)
+    if len(lists) != 1:
+        return [f"{len(lists)} `shard: [...]` matrix lists (exactly one)"]
+    shards = [s.strip() for s in lists[0].split(",")]
+    numbered = all(re.fullmatch(r"[1-9]\d*", s) for s in shards)
+    if not numbered or [int(s) for s in shards] != list(range(1, len(shards) + 1)):
+        problems.append(f"the shards are not 1..N in order: {shards}")
+    commands = E2E_COMMAND.findall(block)
+    if len(commands) != 1:
+        problems.append(f"{len(commands)} e2e commands (exactly one)")
+    elif commands[0] != f" --shard=${{{{ matrix.shard }}}}/{len(shards)}":
+        problems.append(f"the e2e command does not run shard i of {len(shards)}: {commands[0]!r}")
+    if "      fail-fast: false\n" not in block:
+        problems.append("fail-fast is not false (a failed shard would cancel the others)")
+    if not re.search(r"(?m)^    name: \S.*\$\{\{ matrix\.shard \}\}", block):
+        problems.append("the job's name does not carry its shard")
+    if not re.search(r"(?m)^          name: playwright-failures-\$\{\{ matrix\.shard \}\}$", block):
+        problems.append("the failure report's artifact name does not carry its shard")
+    return problems
+
+
+class PlaywrightShardTest(unittest.TestCase):
+    """S1050: the Playwright flows run in shards on separate runners. On one runner, with 2 workers, they took 35 to
+    46 minutes of the frontend job's 38 to 60 (one run was cut at the 60-minute hang backstop, which is not raised:
+    owner rule, S0034). The frontend job keeps the static checks and the unit tests."""
+
+    def setUp(self) -> None:
+        self.text = (REPO / ".github/workflows/ci.yml").read_text()
+        self.jobs = jobs(self.text)
+
+    def test_the_flows_run_once_each_in_shards(self) -> None:
+        block = self.jobs["frontend-e2e"]
+        self.assertEqual(e2e_shard_problems(block), [])
+        self.assertNotRegex(block, r"(?m)^        shard: \[1\]$")  # more than one runner
+
+    def test_no_other_job_runs_the_flows_whole(self) -> None:
+        # Must not pass: the flows run unsharded beside the shards, on any job of the workflow.
+        self.assertEqual(len(E2E_COMMAND.findall(self.text)), 1)
+        self.assertEqual(len(re.findall(r"playwright test", self.text)), 0)
+
+    def test_the_frontend_job_keeps_its_static_checks_and_unit_tests(self) -> None:
+        block = self.jobs["frontend"]
+        for command in ("pnpm -s typecheck", "pnpm -s lint", "pnpm -s format:check", "pnpm -s test", "pnpm -s knip"):
+            with self.subTest(command=command):
+                self.assertEqual(block.count(f"run: {command}\n"), 1)
+
+    def test_the_parser_refuses_shards_that_lose_or_repeat_a_test(self) -> None:  # @regression-guard
+        # Must not pass: a shard left out or given twice, a total that differs from the list, no total, a shard 0, a
+        # second e2e command, fail-fast on, one artifact name for every shard, a job name without its shard.
+        good = (
+            "    name: frontend-e2e (${{ matrix.shard }})\n    strategy:\n      fail-fast: false\n      matrix:\n"
+            "        shard: [1, 2, 3]\n    steps:\n      - name: flows\n"
+            "        run: pnpm -s e2e --shard=${{ matrix.shard }}/3\n"
+            "      - name: keep\n        with:\n          name: playwright-failures-${{ matrix.shard }}\n"
+        )
+        self.assertEqual(e2e_shard_problems(good), [])
+        cases = {
+            "a shard left out": good.replace("[1, 2, 3]", "[1, 3]"),
+            "a shard twice": good.replace("[1, 2, 3]", "[1, 2, 2, 3]"),
+            "a shard 0": good.replace("[1, 2, 3]", "[0, 1, 2]"),
+            "a total above the list": good.replace("}}/3", "}}/4"),
+            "a total below the list": good.replace("}}/3", "}}/2"),
+            "no shard option": good.replace(" --shard=${{ matrix.shard }}/3", ""),
+            "a fixed shard": good.replace("${{ matrix.shard }}/3", "1/3"),
+            "two e2e commands": good + "        run: pnpm -s e2e\n",
+            "no matrix list": good.replace("        shard: [1, 2, 3]\n", ""),
+            "fail-fast on": good.replace("fail-fast: false", "fail-fast: true"),
+            "one artifact name": good.replace("playwright-failures-${{ matrix.shard }}", "playwright-failures"),
+            "a job name without its shard": good.replace(" (${{ matrix.shard }})", ""),
+        }
+        for label, block in cases.items():
+            with self.subTest(case=label):
+                self.assertNotEqual(e2e_shard_problems(block), [])
+
+
 class PlaywrightCacheTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.block = jobs((REPO / ".github/workflows/ci.yml").read_text())["frontend"]
+        self.block = jobs((REPO / ".github/workflows/ci.yml").read_text())["frontend-e2e"]
 
     def step(self, needle: str) -> str:
         """The step (from its `- ` line to the next) that contains *needle*; exactly one."""

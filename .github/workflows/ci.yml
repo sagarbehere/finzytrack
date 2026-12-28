@@ -323,7 +323,7 @@ jobs:
           .venv\Scripts\python.exe -m pytest -v -rs --durations=25 -p no:cacheprovider ${{ matrix.paths }}
   frontend:
     # The Vue frontend (S0009; ARCHITECTURE.md §3, §10; ADR-0053): types, lint, format, unit tests (incl. the
-    # pinned tsconfig and the lint bans), unused code, and the Playwright flows through the acceptance harness (S0030).
+    # pinned tsconfig and the lint bans) and unused code. The Playwright flows run in `frontend-e2e` (S1050).
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -350,6 +350,34 @@ jobs:
         run: pnpm -s test
       - name: knip
         run: pnpm -s knip
+  frontend-e2e:
+    # The Playwright flows through the acceptance harness (S0030), in shards on separate runners (S1050). On one
+    # runner, with 2 workers, they took 35 to 46 minutes of the frontend job's 38 to 60 (2026-12-28; one run was cut at
+    # the hang backstop). Playwright splits the tests of every project (Chromium and WebKit west of UTC, Chromium in
+    # Kolkata, the gallery's) among the shards by their count, so shards 1 to N of one N run each test once
+    # (`scripts/tests/test_ci_workflows.py` holds the matrix and the command to the same N). Each shard builds the
+    # bundle, starts its own servers and keeps its own failure report. Add a shard when a shard nears 25 minutes.
+    name: frontend-e2e (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.21.0"
+      - name: Install pnpm
+        run: npm install -g pnpm@12.12.0
+      - name: Environment from the lockfile
+        run: pnpm install --frozen-lockfile
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -376,14 +404,14 @@ jobs:
       - name: Playwright system packages (cache hit)
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium webkit
-      - name: acceptance flows through the harness (Chromium and WebKit west of UTC, Chromium in Kolkata)
-        run: pnpm -s e2e
+      - name: acceptance flows through the harness, this shard's share of every project
+        run: pnpm -s e2e --shard=${{ matrix.shard }}/4
       # S1029: the traces, screenshots and videos of failed flows (invented gallery and demo data only), kept a week
       - name: Keep the failed flows' traces for a week
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-failures
+          name: playwright-failures-${{ matrix.shard }}
           path: frontend/test-results/
           retention-days: 7
   shell:
