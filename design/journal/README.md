@@ -8,7 +8,7 @@ Template:
 # S<nnnn>: <title>
 
 ## Brief
-- Policy question (PROCESS.md §3.1; a brief that adds or hardens a mechanism, or reports a write outcome): per mechanism and per outcome ("saved", "already saved", "unchanged"), which real setup needs it and can a policy forbid the rest; an outcome inferred from bounded memory or a guess counts as a mechanism; has it or its family needed two or more fix rounds before (journal IDs)? Or "none" with the reason
+- Policy question (PROCESS.md §3.1; a brief that adds or hardens a mechanism, or reports a write outcome): per mechanism and per outcome ("saved", "already saved", "unchanged"), which real setup needs it and can a policy forbid the rest; an outcome inferred from bounded memory or a guess counts as a mechanism; has it or its family needed two or more fix rounds before (journal IDs)? Each place a rule infers something the data does not state (identity from content, what a browser shows, which line is a copy, which object a place belongs to), and what it acts on instead: stated facts only, the rest flagged for the user; keeping an inference goes to the owner as a policy question (IMP-0148). Or "none" with the reason
 - Goal:
 - Vertical design: <none | design/specs/verticals/<file>, sections this slice builds> (IMP-0102; the fields below stay, written out or pointing to a named section)
 - Implements: ADR-…, spec …
@@ -30,7 +30,8 @@ Template:
 (The verifier reads only the Brief, so this section does not steer its attacks; it is the implementer's own record.)
 - Checks that accept, tag or refuse, each with its must-not-pass test: <check → test>
 - Self-mutation (checks guarding ledger data, finance, real-data privacy or product security; optional on tooling): <survivors → test added, or why equivalent>
-- Population (if the slice claims to cover a whole set): <inventory used, built by behaviour; counts in / out>
+- Population (if the slice claims to cover a whole set): <inventory used, built by behaviour; counts in / out; the oracle written from the spec, never copied from the code (IMP-0148)>
+- New regexes: <each timed at its input cap, by ratio against a plain input, in this slice (IMP-0148)>
 
 ## Verifier
 (Summarise the report; do not transcribe it. One table row per finding; class (a) bytes or a false outcome, (b) a wrong number, (c) a gap in our own checks or tests, (d) docs or wording, (e) other (PROCESS.md §3.5; IMP-0069). A process change is described once, in `IMPROVEMENTS.md`, and the journal points to its IMP entry. ADR-0058. A disposition cell is at most two sentences: what was wrong, and the fix with its test name, or the row or reason; mechanism detail goes in the commit message, the docstring or the spec. Mutant runs: counts and survivors only (IMP-0098).)

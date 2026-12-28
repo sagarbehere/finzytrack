@@ -19,8 +19,9 @@ A slice is the smallest change delivering one verifiable behaviour, at most abou
 **Before any mechanism is designed, the brief's first field answers:**
 1. **Which real setup needs this mechanism, or proves this outcome, and can a policy forbid the rest?** Per mechanism and per reported outcome ("saved", "already saved", "unchanged"); an outcome inferred from bounded memory or a guess is a mechanism too (IMP-0065, EP-30).
 2. **Has this mechanism or its family needed two or more fix rounds before?** Name the journals.
+3. **What does a rule infer that the data does not state?** List each; act on stated facts only, flag the rest (IMP-0148).
 
-When the setup is rare, the outcome inferred, or the family has that history, **the policy goes to the owner at the brief, before coding**, as an options note's first option (§5). At the first class (a) finding in a rare setup, offer the policy before any fix round (IMP-0071).
+When the setup is rare, the outcome inferred, an inference kept, or the family has that history, **the policy goes to the owner at the brief, before coding**, as an options note's first option (§5). At the first class (a) finding in a rare setup, offer the policy before any fix round (IMP-0071).
 
 **Refuse first:** a setup that is neither the OS default nor one the OS promotes is refused before any effect, with a reason saying what to do; an accommodation (best-effort mode, retry, fallback, probe) only when a user asked or the owner names the setup common; built ones stay (IMP-0075). **One cap per input** (IMP-0146): every new input (a file the user picks, text from the window, a call from an AI app) gets one blunt cap in its first slice (a count, a size or a byte budget), refused before anything happens and stated as a limit.
 
@@ -35,14 +36,14 @@ The first section of `design/journal/<slice-id>.md` (template: `design/journal/R
 
 ### 3.3 Tests first
 
-Acceptance and golden tests fail on the base commit (`@characterization`, `@regression-guard` exempt). Behaviour v0.3 has gets characterization tests against the legacy app first (`scripts/oracle/launch_legacy.py`, copies only). Run old code as old code (IMP-0128; the command is in the agent files). Unknown UI shape: spike, then pin it.
+Acceptance and golden tests fail on the base commit (`@characterization`, `@regression-guard` exempt). Behaviour v0.3 has gets characterization tests against the legacy app first (`scripts/oracle/launch_legacy.py`, copies only). Run old code as old code (IMP-0128; command: agent files). Unknown UI shape: spike, then pin it.
 
 ### 3.4 Build
 
 1. Follow `ENGINEERING.md`; record a deviation with its reason.
-2. Write the journal's **Hand-off section** (ADR-0057): each accepting, tagging or refusing check with its must-not-pass test (EP-29); loosening mutants (`scripts/mutants.py`) on each check guarding ledger data, finance, real-data privacy or security (optional on tooling), each survivor a test or an "equivalent" reason, in a fix round only on changed lines (IMP-0096); a population claim's inventory, built by behaviour, with counts in and out.
+2. Write the journal's **Hand-off section** (ADR-0057): each accepting, tagging or refusing check with its must-not-pass test (EP-29); loosening mutants (`scripts/mutants.py`) on each check guarding ledger data, finance, real-data privacy or security (optional on tooling), each survivor a test or an "equivalent" reason, in a fix round only on changed lines (IMP-0096); a population claim's inventory, built by behaviour, with counts in and out; its oracle from the spec, not the code; a new regex timed at its cap by ratio (IMP-0148).
 3. Report gates from the committed, clean HEAD as `<check> green at <sha>` (IMP-0099).
-4. The implementer never starts an agent: its definition and `.claude/hooks/guard_agent.py` refuse it.
+4. The implementer never starts an agent (hook `guard_agent.py` refuses it).
 
 ### 3.5 Verify: the review budget
 
@@ -60,7 +61,7 @@ A Full row gets a fresh round after any product-code fix; a Light one none, but 
 
 1. Classes (IMP-0069): (a) bytes or a false outcome, (b) a wrong number, (c) a gap in our checks, (d) docs or wording, (e) other. The outcome is exact, its cause best effort: a refusal's reason is (d), one generic honest text unless the owner asks more (IMP-0078).
 2. Round 1: fix every High; a Medium is fixed or gets a row; a Low is fixed or dropped with a reason, never a row when (c)/(d); a test- or docs-only fix needs no new round (IMP-0075).
-3. Full fresh round: fix only High and (a)/(b); the rest become rows, but Low (c)/(d) is fixed in tests or docs or dropped with a reason. Simplify before a second fix round (EP-30); a second fix round on one mechanism needs the owner's options note (ADR-0068 D6).
+3. Full fresh round: fix only High and (a)/(b); the rest become rows, but Low (c)/(d) is fixed in tests or docs or dropped with a reason. Simplify before a second fix round (EP-30); a second fix round on one mechanism needs the owner's options note, one option to simplify or remove it (ADR-0068 D6).
 4. Light: a fix round only for a High or a false outcome; on tooling and docs that is a shape the check promises to refuse, a false statement, or a finding in a guard of real data or privacy; other missed shapes are stated limits (IMP-0066). A one-off tool's High is only harm to the owner's files or ledger content leaving the machine (IMP-0079). At the first High outside product code, offer "accept as a stated limit" first.
 5. A slice with parts of several kinds takes each part's row. Structure checks stay strict at every weight (ADR-0072 d5). The safety core never lightens: the verifier on every slice, red teams and fresh rounds on Full rows, mutants on safety checks, the High exceptions of INV-01, INV-22, INV-32. **No write path is built happy-path-first** (IMP-0146): full rigour stays unchanged for anything that writes the ledger or computes money.
 
@@ -112,7 +113,7 @@ Durability only (EP-19). A modelled design goes to code after a simplification p
 What each tier runs, its modes and limits: `GATES.md`.
 1. Install the hooks once per clone (`git config core.hooksPath .githooks`). Never skip or route around a hook or guard: a refusal stops that approach and is reported.
 2. T0 runs on each commit (≤ 30 s) and push; a `Gate: mid-slice` HEAD gets the light set (§3.6).
-3. A check is stopped only by its hang detector: over 8× the median of its last 5 green runs in the clone (at least 60 s); with fewer than 3 green runs it has no limit. Slowness alone never fails.
+3. Only a hang detector stops a check (GATES.md); slowness never does.
 4. CI runs nightly on `next` and each lane with new commits, with deep write-path profiles and mutants (IMP-0137); until it runs (BL-1024), the orchestrator starts `ci.yml` on each landing and integration merge (IMP-0111).
 5. The orchestrator also starts a full run before each lane merge, milestone exit and release, and at once after a landing that changes a workflow, packaging, the shell or sidecar build, a lockfile or OS-specific code, or fixes a CI red. Implementers never start runs.
 6. **A red run is the next session's first item on that branch**, fixed before any other landing there. Only a costly non-safety test failing only on Linux or Windows may become a `fixme` with a row (ADR-0061; WebKit on Linux: IMP-0144, GATES.md). Safety, INV-tagged, integrity-core and write-path tests are never deferred. No merge or milestone exit on red.
@@ -157,4 +158,4 @@ What each tier runs, its modes and limits: `GATES.md`.
 
 ## 11. Limits
 
-Agents checking agents share blind spots; executable checks, the Beancount oracle, seeded defects and the owner's use reduce them. The guard hooks are a safety net, not a sandbox (the OS sandbox is off, IMP-0085): a command built to slip past them meets only INV-24 and `.claude/settings.json`'s deny rules; their gaps are stated in `.claude/hooks/guards.py`. A deliberate parser-crash test may raise a macOS crash dialog; click OK.
+Agents checking agents share blind spots; executable checks, the Beancount oracle, seeded defects and the owner's use reduce them. The guard hooks are a safety net, not a sandbox (the OS sandbox is off, IMP-0085): a command built to slip past them meets only INV-24 and `.claude/settings.json`'s deny rules; their gaps are stated in `.claude/hooks/guards.py`.
