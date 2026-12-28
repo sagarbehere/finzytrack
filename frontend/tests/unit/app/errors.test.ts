@@ -6,6 +6,7 @@ import { defineComponent, h } from 'vue'
 
 import { clientError, decodeError } from '../../../src/api/errors'
 import { createErrorSink, installErrors, NOTICE_HISTORY, presentationOf, useErrors } from '../../../src/app/errors'
+import { outcomeOf } from '../../../src/app/gallery/errorOutcome'
 
 const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
 const serverError = (code: string, klass: string) =>
@@ -21,6 +22,7 @@ const serverError = (code: string, klass: string) =>
       retry_after_ms: null,
       details: null,
       correlation_id: 'r',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
     meta,
   })
@@ -145,6 +147,7 @@ const invalid = (issues: { path: string; message: string }[]) =>
       retry_after_ms: null,
       details: null,
       correlation_id: 'r',
+      outcome: 'not_saved', // S1052: the server's outcome for the code
     },
     meta,
   })

@@ -574,6 +574,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -600,7 +604,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AccountUnknownError",
         "type": "object"
@@ -660,6 +665,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -686,7 +696,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AckRequiredError",
         "type": "object"
@@ -730,6 +741,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -756,7 +772,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AckUnexpectedError",
         "type": "object"
@@ -1118,6 +1135,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1144,7 +1165,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentAccessOffError",
         "type": "object"
@@ -1211,6 +1233,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1237,7 +1264,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentChangeLimitError",
         "type": "object"
@@ -1281,6 +1309,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1307,7 +1339,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyBlockedError",
         "type": "object"
@@ -1402,6 +1435,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1428,7 +1465,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyNameTakenError",
         "type": "object"
@@ -1493,6 +1531,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1519,7 +1561,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyNotRevokedError",
         "type": "object"
@@ -1563,6 +1606,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1589,7 +1636,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyRevokeNotSavedError",
         "type": "object"
@@ -1633,6 +1681,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1659,7 +1711,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyRevokedError",
         "type": "object"
@@ -1703,6 +1756,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1729,7 +1786,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyUnknownError",
         "type": "object"
@@ -1868,6 +1926,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1894,7 +1956,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeysFullError",
         "type": "object"
@@ -1938,6 +2001,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1964,7 +2031,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeysNotSavedError",
         "type": "object"
@@ -2020,6 +2088,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2046,7 +2118,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeysUnavailableError",
         "type": "object"
@@ -2099,6 +2172,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2125,7 +2203,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentNoKeyError",
         "type": "object"
@@ -2188,6 +2267,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2214,7 +2298,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentReadOnlyError",
         "type": "object"
@@ -2258,6 +2343,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2284,7 +2373,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentSwitchNotSavedError",
         "type": "object"
@@ -2509,6 +2599,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2535,7 +2629,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AppConfigInvalidError",
         "type": "object"
@@ -2668,6 +2763,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2694,7 +2793,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AppConfigUnreadableError",
         "type": "object"
@@ -3499,6 +3599,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3525,7 +3629,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "BusyError",
         "type": "object"
@@ -3569,6 +3674,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3595,7 +3704,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "CallerNotAllowedError",
         "type": "object"
@@ -3652,6 +3762,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3678,7 +3792,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeAlreadyUndoneError",
         "type": "object"
@@ -3836,6 +3951,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3862,7 +3981,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeChangedOutsideError",
         "type": "object"
@@ -3906,6 +4026,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3932,7 +4056,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeFollowedByNewerError",
         "type": "object"
@@ -3976,6 +4101,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4002,7 +4131,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeIsAnUndoError",
         "type": "object"
@@ -4046,6 +4176,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4072,7 +4206,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeNotAppliedError",
         "type": "object"
@@ -4116,6 +4251,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "unknown",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4142,7 +4282,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeNotFoundError",
         "type": "object"
@@ -4251,6 +4392,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4277,7 +4423,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeNotSavedError",
         "type": "object"
@@ -4334,6 +4481,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4360,7 +4511,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeNotSettledError",
         "type": "object"
@@ -4404,6 +4556,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "unknown",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4430,7 +4587,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeOutcomeUnknownError",
         "type": "object"
@@ -4695,6 +4853,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4721,7 +4883,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeRecordedByNewerError",
         "type": "object"
@@ -4781,6 +4944,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4807,7 +4974,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeTouchedLaterError",
         "type": "object"
@@ -4850,6 +5018,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4876,7 +5048,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeTouchedLaterUndoneError",
         "type": "object"
@@ -4992,6 +5165,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5018,7 +5195,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "CheckDoesNotAgreeError",
         "type": "object"
@@ -5365,6 +5543,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5391,7 +5573,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ConfirmationChangedError",
         "type": "object"
@@ -5750,6 +5933,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5776,7 +5963,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "CursorMismatchError",
         "type": "object"
@@ -5833,6 +6021,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5859,7 +6051,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "CursorStaleError",
         "type": "object"
@@ -6057,6 +6250,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6083,7 +6280,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftHeldError",
         "type": "object"
@@ -6126,6 +6324,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6152,7 +6354,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftNewerError",
         "type": "object"
@@ -6195,6 +6398,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6221,7 +6428,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftProposedError",
         "type": "object"
@@ -6264,6 +6472,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6290,7 +6502,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftSavedError",
         "type": "object"
@@ -6347,6 +6560,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6373,7 +6590,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftStaleError",
         "type": "object"
@@ -6430,6 +6648,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6456,7 +6678,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftTooLargeError",
         "type": "object"
@@ -6500,6 +6723,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6526,7 +6753,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftUnknownError",
         "type": "object"
@@ -6569,6 +6797,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6595,7 +6827,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftUnreadableError",
         "type": "object"
@@ -6638,6 +6871,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6664,7 +6901,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftUnsettledError",
         "type": "object"
@@ -6743,6 +6981,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6769,7 +7011,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftsFullError",
         "type": "object"
@@ -6888,6 +7131,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6914,7 +7161,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EarlierPadFillsSecurityError",
         "type": "object"
@@ -6958,6 +7206,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6984,7 +7236,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EditSentToAddError",
         "type": "object"
@@ -7048,6 +7301,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7074,7 +7332,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EncryptedFileNotEditableError",
         "type": "object"
@@ -7118,6 +7377,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7144,7 +7408,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EngineQueueFullError",
         "type": "object"
@@ -7269,6 +7534,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7295,7 +7565,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EngineStoppedError",
         "type": "object"
@@ -7401,6 +7672,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7427,7 +7703,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EngineUnavailableError",
         "type": "object"
@@ -9342,6 +9619,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -9368,7 +9649,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "IdentityKeyError",
         "type": "object"
@@ -9442,6 +9724,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "unknown",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -9468,7 +9755,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "InternalError",
         "type": "object"
@@ -9595,6 +9883,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -9621,7 +9914,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "JobCancelledError",
         "type": "object"
@@ -9790,6 +10084,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -9816,7 +10114,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "LedgerChangingError",
         "type": "object"
@@ -9983,6 +10282,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "stale",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10009,7 +10313,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "LedgerExternallyChangedError",
         "type": "object"
@@ -10053,6 +10358,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10079,7 +10388,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "LedgerFileTooLargeError",
         "type": "object"
@@ -10152,6 +10462,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10178,7 +10492,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "LedgerUnavailableError",
         "type": "object"
@@ -11095,6 +11410,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -11121,7 +11440,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "MirrorNotUpdatedError",
         "type": "object"
@@ -11187,6 +11507,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -11213,7 +11538,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "MirrorUnavailableError",
         "type": "object"
@@ -11578,6 +11904,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -11604,7 +11934,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "NewerAppStateError",
         "type": "object"
@@ -11716,6 +12047,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -11742,7 +12077,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "NewerWorkspaceError",
         "type": "object"
@@ -11866,6 +12202,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -11892,7 +12232,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "NothingToChangeError",
         "type": "object"
@@ -12022,6 +12363,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12048,7 +12393,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "OpenUnderWayError",
         "type": "object"
@@ -12092,6 +12438,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12118,7 +12468,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "OperationUnknownError",
         "type": "object"
@@ -12258,6 +12609,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12284,7 +12639,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PadNotOfferedError",
         "type": "object"
@@ -12763,6 +13119,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12789,7 +13149,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PlanAlreadyConfirmedError",
         "type": "object"
@@ -12833,6 +13194,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "stale",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12859,7 +13225,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PlanExpiredError",
         "type": "object"
@@ -12903,6 +13270,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12929,7 +13301,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PlanNotProposedByCallerError",
         "type": "object"
@@ -12973,6 +13346,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "stale",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12999,7 +13377,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PlanUnknownError",
         "type": "object"
@@ -13705,6 +14084,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "stale",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -13731,7 +14115,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PreviewStaleError",
         "type": "object"
@@ -14343,6 +14728,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -14369,7 +14758,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "QueryRefusedError",
         "type": "object"
@@ -15090,6 +15480,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15116,7 +15510,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RecoveryBlockedError",
         "type": "object"
@@ -15363,6 +15758,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15389,7 +15788,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RequestIdReusedError",
         "type": "object"
@@ -15433,6 +15833,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15459,7 +15863,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RequestTooLargeError",
         "type": "object"
@@ -15527,6 +15932,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15553,7 +15962,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RouteNotFoundError",
         "type": "object"
@@ -15725,6 +16135,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15751,7 +16165,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SessionHeldError",
         "type": "object"
@@ -15887,6 +16302,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15913,7 +16332,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SessionUnknownError",
         "type": "object"
@@ -15957,6 +16377,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15983,7 +16407,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SessionUnreadableError",
         "type": "object"
@@ -16556,6 +16981,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -16582,7 +17011,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SwitchBrokenError",
         "type": "object"
@@ -16888,6 +17318,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -16914,7 +17348,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TargetAmbiguousError",
         "type": "object"
@@ -16957,6 +17392,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -16983,7 +17422,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TargetChangedError",
         "type": "object"
@@ -17051,6 +17491,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17077,7 +17521,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TargetNotEditableError",
         "type": "object"
@@ -17266,6 +17711,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17292,7 +17742,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailRecordUnreadableError",
         "type": "object"
@@ -17336,6 +17787,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17362,7 +17817,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailRecordsDamagedError",
         "type": "object"
@@ -17406,6 +17862,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17432,7 +17892,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailSetAsideFailedError",
         "type": "object"
@@ -17476,6 +17937,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17502,7 +17968,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailUnavailableError",
         "type": "object"
@@ -17546,6 +18013,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17572,7 +18043,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailUnreadableError",
         "type": "object"
@@ -18267,6 +18739,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18293,7 +18769,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "UndoOrderUnknownError",
         "type": "object"
@@ -18489,6 +18966,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18515,7 +18997,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "UnpromotedMutatorOnRealLedgerError",
         "type": "object"
@@ -18559,6 +19042,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18585,7 +19073,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ValidationFailedError",
         "type": "object"
@@ -18737,6 +19226,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18763,7 +19257,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WorkspaceNotOpenError",
         "type": "object"
@@ -18855,6 +19350,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18881,7 +19380,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WorkspaceNotOpenedError",
         "type": "object"
@@ -19000,6 +19500,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19026,7 +19531,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WorkspaceNotReadyError",
         "type": "object"
@@ -19144,6 +19650,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19170,7 +19681,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WorkspaceUnknownError",
         "type": "object"
@@ -19241,6 +19753,11 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "const": "not_saved",
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19267,7 +19784,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WriteRefusedCheckFailedError",
         "type": "object"
@@ -19310,6 +19828,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19336,7 +19858,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WriteRefusedUnintendedChangeError",
         "type": "object"
@@ -19404,6 +19927,14 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "enum": [
+              "not_saved",
+              "unknown"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19430,7 +19961,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WritesPausedError",
         "type": "object"
@@ -19553,6 +20085,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19579,7 +20115,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WsConfigInvalidError",
         "type": "object"
@@ -20648,7 +21185,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles.",
+        "summary": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles. A refusal's outcome is not_saved, stale (propose it again) or unknown (it may be saved: do not apply it again).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "ledger"
       }

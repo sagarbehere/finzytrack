@@ -177,6 +177,20 @@ def test_changes_apply_is_served_as_the_one_apply() -> None:
     assert (declared.kind, declared.method, declared.writes, declared.idempotent) == ("apply", "POST", "ledger", True)
 
 
+@pytest.mark.inv("INV-22")
+@pytest.mark.parametrize("code", [ErrorCode.BUSY, ErrorCode.QUERY_REFUSED, ErrorCode.DRAFT_UNKNOWN])
+def test_s1052_an_apply_declaring_a_code_without_an_outcome_is_refused(code: ErrorCode) -> None:
+    """S1052 (BL-1041): every refusal of the one save states what it proves about the save (`ErrorSpec.outcome`);
+    must not pass: a code the registry gives none."""
+    declared = Op("changes.apply", 1, "apply", "ledger", "s", NoInput, Out, (code,), run)
+    assert f"{code} has no outcome in the error registry" in problems(declared)
+
+
+def test_s1052_a_query_may_declare_a_code_without_an_outcome() -> None:
+    """The guard is the apply's: no other kind asks for a save."""
+    assert registry_problems((op(errors=(ErrorCode.BUSY,)),)) == []
+
+
 def test_the_products_registry_has_exactly_one_apply() -> None:
     from app.main import REGISTRY
 

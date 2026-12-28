@@ -13,6 +13,8 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   (its first operation, `changes.set_aside_damaged`);
 - an `apply` that is not `changes.apply` (§2.1: "`apply`: only `changes.apply`"; S0238): the one way a ledger is
   written, so no slice declares a second;
+- an `apply` declaring a code the error registry gives no outcome (S1052, BL-1041: `ErrorSpec.outcome`; INV-22), so
+  every refusal of a save says whether it saved;
 - a `transport` of `post` on a kind that is not a query (propose, stage and apply are always POST);
 - a GET query whose input is not flat (each field a scalar, an enum of scalars, or a list of those, optional or not):
   a structured input does not belong in a query string, and is declared `transport="post"`;
@@ -44,7 +46,7 @@ from typing import Any, Final
 
 from app.ops.fields import REQUEST_ID_PATTERN
 from app.ops.op import Op
-from app.platform.errors import ErrorCode, error
+from app.platform.errors import ErrorCode, error, spec_for
 
 __all__ = ["NAME", "Registry", "RegistryError", "registry_problems"]
 
@@ -106,6 +108,9 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield f"the kind {op.kind!r} is not served"
     if op.kind == "apply" and op.name != APPLY_NAME:
         yield f"only {APPLY_NAME} is an apply (the one way a ledger is written, shared-layer §2.1)"
+    if op.kind == "apply":  # S1052 (BL-1041): each refusal of a save says whether it saved (INV-22)
+        for code in sorted(c for c in op.all_errors() if (s := spec_for(c)) is None or s.outcome is None):
+            yield f"{code} has no outcome in the error registry (ErrorSpec.outcome): a save's refusal must state one"
     if op.transport == "post" and op.kind != "query":
         yield "only a query declares its transport (propose, stage and apply are always POST)"
     if op.method == "GET" and not _flat(op.input.model_json_schema()):

@@ -16,6 +16,7 @@
 import type { InjectionKey } from 'vue'
 
 import { HARNESS_WORKSPACE } from './tableSpecimen'
+import { outcomeOf } from './errorOutcome'
 
 export interface ListRead {
   readonly path: 'transactions.list' | 'transactions.totals' | 'accounts.list'
@@ -223,6 +224,7 @@ function failure(code: 'CURSOR_STALE' | 'CURSOR_MISMATCH' | 'ENGINE_STOPPED', de
       retry_after_ms: null,
       details,
       correlation_id: 'invented-correlation-id',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
   })
 }

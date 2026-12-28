@@ -55,6 +55,7 @@ describe("[CAP-NOTIFY-PANEL] the bell lists the toasts and the dialog's errors",
           retry_after_ms: null,
           details: null,
           correlation_id: 'ref-77',
+          outcome: 'not_saved', // S1052: the server's outcome for the code
         },
       }),
     )

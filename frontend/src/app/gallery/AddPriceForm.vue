@@ -88,6 +88,7 @@ const refusal = () =>
       retry_after_ms: null,
       details: null,
       correlation_id: 'gallery',
+      outcome: 'not_saved', // S1052: the server's outcome for the code
     },
     meta: { request_id: 'gallery', workspace_id: null, ledger_version: null, config_version: null },
   })

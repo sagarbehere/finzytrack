@@ -154,7 +154,7 @@ from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
 from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, JobTicket, WorkResult
-from app.platform.errors import ErrorCode, WritesPausedDetails, error
+from app.platform.errors import ErrorCode, error, outcome_of
 from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITTEN, TRAIL_TRIMMED
 from app.platform.plans import WritePlan
 from app.platform.trail import (
@@ -552,26 +552,19 @@ def no_mark(_key: str) -> CopyMark | None:
     return None
 
 
-UNKNOWN_CODES: Final = frozenset({ErrorCode.CHANGE_OUTCOME_UNKNOWN})
-
-
 def settled_of(value: object) -> tuple[Settled, str | None]:
-    """What a save's value records (the module's docstring): `applied`, `not_applied` with its code, or `unknown`."""
+    """What a save's value records (the module's docstring): `applied`, `not_applied` with its code, or `unknown`.
+    A refusal is `not_applied` only when the error registry says it saved nothing (`outcome_of`: `not_saved` or
+    `stale`; S1052, BL-1041), or for `INTERNAL`, which the save job answers only for a refusal before the engine's
+    gate (`app.platform.engine_jobs.save`: it wrote nothing; the apply's answer still says `unknown`, the code's
+    outcome); every other code, one with no outcome included, is `unknown` (fail closed, INV-22)."""
     match value:
         case Saved():
             return "applied", None
-        case NotDone(error=e) if e.code in UNKNOWN_CODES:
-            return "unknown", None
-        case NotDone(error=e) if e.code == ErrorCode.WRITES_PAUSED and _unfinished(e):
-            return "unknown", None
-        case NotDone(error=e):
+        case NotDone(error=e) if outcome_of(e) in ("not_saved", "stale") or e.code == ErrorCode.INTERNAL:
             return "not_applied", e.code
         case _:
             return "unknown", None
-
-
-def _unfinished(e: DomainError) -> bool:
-    return not (isinstance(e.details, WritesPausedDetails) and e.details.reason == "earlier_unfinished")
 
 
 @dataclass(frozen=True, slots=True)

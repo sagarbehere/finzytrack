@@ -11,7 +11,8 @@ import { resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { AppError } from '../../../../src/api/errors'
+import { AppError, type SaveOutcome } from '../../../../src/api/errors'
+import { serverErrorOutcomes } from '../../../../src/api/generated/errors.gen'
 import type { ActivityRow, ChangeParty, ListedChange, UndoProposal, UndoRefused } from '../../../../src/api/schemas'
 import { decideUndo } from '../../../../src/features/changes/decideSave'
 import { flowWords } from '../../../../src/features/changes/reviewWords'
@@ -40,6 +41,8 @@ const refusal = (code: string, message: string, nextStep: string, details: unkno
     details,
     correlationId: 'corr',
     status: 409,
+    // S1052: the server's outcome for the code (the first it may carry; none for a code no save answers)
+    outcome: (serverErrorOutcomes as Record<string, readonly SaveOutcome[]>)[code]?.[0] ?? null,
   })
 
 describe('[CAP-DATA-UNDO] decideUndo: when an undo acts at once (D5, Q2 (a))', () => {

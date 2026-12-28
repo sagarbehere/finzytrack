@@ -30,7 +30,7 @@ from app.api.envelope import STATE_KEY, Meta, context_of, meta_of
 from app.domain.errors import DomainError, ErrorClass
 from app.domain.errors import Issue as DomainIssue
 from app.platform.engine_jobs.text import Words, envelope_words
-from app.platform.errors import ErrorCode, ErrorSpec, details_fit, spec_for, specs
+from app.platform.errors import ErrorCode, ErrorSpec, details_fit, outcome_of, outcomes_of, spec_for, specs
 from app.platform.observability import bound_context
 from app.platform.observability.events import API_INTERNAL_ERROR
 
@@ -93,6 +93,8 @@ def _error_shape(spec: ErrorSpec) -> type[BaseModel]:
     code: Any = Literal[str(spec.code)]  # one literal per code, from the registry
     error_class: Any = Literal[spec.error_class.value]
     details: Any = spec.details if spec.details is not None else None
+    possible = outcomes_of(spec)
+    outcome: Any = Literal[*possible] if possible else None  # S1052: the code's outcomes, or null (none)
     return create_model(
         name,
         __config__=ConfigDict(frozen=True, populate_by_name=True),
@@ -106,6 +108,7 @@ def _error_shape(spec: ErrorSpec) -> type[BaseModel]:
         retry_after_ms=(int | None, ...),
         details=(details, ...),
         correlation_id=(str, ...),
+        outcome=(outcome, ...),
     )
 
 
@@ -126,6 +129,8 @@ def error_body(spec: ErrorSpec, request_id: str, ctx: RequestContext | None, err
             "retry_after_ms": None,
             "details": dataclasses.asdict(details) if details is not None else None,  # pyright: ignore[reportArgumentType] (a registry dataclass, checked by details_fit)
             "correlation_id": request_id,
+            # S1052 (BL-1041): what the refusal proves about the save the request asked for, the server's word
+            "outcome": outcome_of(err) if err is not None else spec.outcome,
         },
         "meta": meta_of(ctx, request_id).model_dump(mode="json"),
     }

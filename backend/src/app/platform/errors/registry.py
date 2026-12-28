@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import typing
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Final, Literal
 
 from app.domain.errors import (
     Conflict,
@@ -345,6 +346,13 @@ class WritesPausedDetails:
     file: str | None
 
 
+def paused_outcome(reason: str) -> SaveOutcome:
+    """S1052: what a `WRITES_PAUSED` reason states about this save: refused before anything was written
+    (`earlier_unfinished`), or its journal left open, so recovery decides (`unfinished_save`); a reason this build does
+    not know fails closed."""
+    return "not_saved" if reason == "earlier_unfinished" else "unknown"
+
+
 type NotSavedReason = Literal[
     "hard_linked",  # a file has a second name on disk (ADR-0013 amendment of 2026-10-29)
     "locked",  # a file is locked (`uchg`)
@@ -627,6 +635,16 @@ class WorkspaceNotOpenedDetails:
     errno: int | None
 
 
+type SaveOutcome = Literal["not_saved", "stale", "unknown"]
+"""What a refusal proves about the ledger save the request asked for (S1052, BL-1041; G2-broad-review R-16; INV-22):
+`not_saved`, nothing of the change was written; `stale`, nothing was written and the plan no longer holds (a fresh
+preview cures it); `unknown`, it may have been written (check the activity list before saving it again). Only
+`changes.apply` asks for a ledger save, so on any other operation's error `not_saved` is true by itself and `unknown`
+never false."""
+
+SAVE_OUTCOMES: Final[tuple[SaveOutcome, ...]] = ("not_saved", "stale", "unknown")
+
+
 @dataclass(frozen=True, slots=True)
 class ErrorSpec:
     code: str
@@ -640,6 +658,15 @@ class ErrorSpec:
     """S0333 (BL-0625; shared-layer §4.6 item 2): the MCP tool that is the plain remedy, which an AI app's error
     carries as `see` (the window's envelope does not); None: no one tool. A wrong-tool refusal's `next_step` names it
     (`tests/mcp/test_tool_guidance.py`)."""
+    outcome: SaveOutcome | None = None
+    """S1052 (BL-1041): what this code, answered by `changes.apply`, proves about the save it asked for, stated per
+    code (`SaveOutcome`), never read from its words. Every code `changes.apply` declares has one, and only those
+    (`app.ops.registry.registry_problems`, `tests/platform/test_error_outcomes.py`); each `not_saved` or `stale` is
+    raised only where nothing of the change was written, a test per code showing it
+    (`tests/workspaces/test_apply_outcomes.py`). A code whose outcome depends on the moment is `unknown`: it fails
+    closed. `WRITES_PAUSED` is `unknown`, made `not_saved` by its reason (`outcome_of`, `paused_outcome`). Every error
+    the server answers carries it (`outcome`; null for None), the window's envelope and an AI app's tool error
+    alike."""
 
 
 def specs() -> tuple[ErrorSpec, ...]:
@@ -652,6 +679,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,
             next_step="Correct the values shown and try again.",
             details=None,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.ROUTE_NOT_FOUND,
@@ -671,6 +699,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Open a workspace from the workspace list.",
             details=None,
             see="workspaces_current",
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.WORKSPACE_NOT_OPEN,
@@ -681,6 +710,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Switch back to this workspace, or continue in the open one.",
             details=WorkspaceNotOpenDetails,
             see="workspaces_current",
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.WORKSPACE_NOT_READY,
@@ -692,6 +722,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             # PLAN_ALREADY_CONFIRMED; a save goes back to a new preview (one text for reads, the preview and the save)
             next_step="Wait a moment and try again. If you were saving a change, preview it again.",
             details=WorkspaceNotReadyDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.MIRROR_UNAVAILABLE,
@@ -701,6 +732,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # a read: a read-only connection, nothing written anywhere
             next_step="Try again. If it keeps happening, open the workspace again.",
             details=MirrorUnavailableDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.MIRROR_NOT_UPDATED,
@@ -721,6 +753,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,
             next_step="Please try again in a moment.",
             details=None,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.JOB_CANCELLED,
@@ -730,6 +763,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,  # a cancelled save says "unchanged" only after its files are hashed again (§11)
             next_step="Start it again when you need it.",
             details=JobCancelledDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.ENGINE_STOPPED,
@@ -740,6 +774,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             # with no engine left to read its outcome (§4; S0063); past the gate that is CHANGE_OUTCOME_UNKNOWN
             next_step="Try again. If it happens again, copy the diagnostics and report a problem.",
             details=EngineStoppedDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.ENGINE_UNAVAILABLE,
@@ -749,6 +784,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing ran; the UI words each reason (`app.platform.engine_jobs.text.unavailable_text`)
             next_step="Try again in a moment. If it happens again, copy the diagnostics and report a problem.",
             details=EngineUnavailableDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.CHANGE_OUTCOME_UNKNOWN,
@@ -760,6 +796,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,
             next_step="Check your files before you try again: trying again could do it twice.",
             details=None,  # only when no engine could read the outcome from disk (§6.6; S0063)
+            outcome="unknown",
         ),
         ErrorSpec(
             ErrorCode.LEDGER_EXTERNALLY_CHANGED,
@@ -769,6 +806,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing of this change was written; the other change is the other program's
             next_step="Review it again.",
             details=None,
+            outcome="stale",
         ),
         ErrorSpec(
             ErrorCode.LEDGER_CHANGING,
@@ -795,6 +833,7 @@ def specs() -> tuple[ErrorSpec, ...]:
                 "or asks you about a file it was creating."
             ),
             details=WritesPausedDetails,
+            outcome="unknown",
         ),
         ErrorSpec(
             ErrorCode.CHANGE_NOT_SAVED,
@@ -804,6 +843,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,  # "unchanged" is said only after a re-hash (`details.unchanged`, §11)
             next_step="Follow the steps shown, then try again.",
             details=ChangeNotSavedDetails,
+            outcome="not_saved",
         ),
         # S0117 (BL-0106; ARCHITECTURE §6.1): the write contract. Every refusal below happens before the save writes
         # anything, so each says the change was not saved, and none says "unchanged": that is said only after a
@@ -821,6 +861,7 @@ def specs() -> tuple[ErrorSpec, ...]:
                 "Check the new errors and advice listed. To save the change anyway, accept them and save it again."
             ),
             details=AckRequiredDetails,
+            outcome="not_saved",
         ),
         # S0236 (INV-15; shared-layer §2.7): a propose that names an account the ledger does not declare is refused
         # before anything is planned; Finzytrack never creates an account the user has not approved. S0325: a read of
@@ -907,6 +948,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing of this change was written
             next_step="Preview the change again.",
             details=None,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE,
@@ -926,6 +968,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the save: nothing was written
             next_step="Copy the diagnostics and report a problem.",
             details=ContractStepDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
@@ -936,6 +979,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused at the preview, the confirm or the save's step 0, each before any write
             next_step="Make this change with the tools you use for that encrypted file.",
             details=EncryptedFileDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.LEDGER_FILE_TOO_LARGE,
@@ -958,6 +1002,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing
             next_step="Preview the change again.",  # S0117 round 3 (V-R3-5): never confirmed, so nothing saved it
             details=None,  # expired, let go, dropped by a switch, or another workspace's: one answer for all
+            outcome="stale",
         ),
         ErrorSpec(
             ErrorCode.PLAN_UNKNOWN,
@@ -969,6 +1014,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing
             next_step="Check your ledger first: an earlier confirm may have saved this change.",
             details=None,
+            outcome="stale",
         ),
         # S0286 (BL-0476; S0269 verifier F3; INV-13): an AI caller applies only a plan it proposed itself; the window
         # applies any (ADR-0033). Answered before the repeat, the confirm's checks and the claim
@@ -980,6 +1026,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before anything ran: nothing was saved
             next_step="Propose the change yourself, then apply your own plan.",
             details=None,  # never says who proposed it
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.PLAN_ALREADY_CONFIRMED,
@@ -1000,6 +1047,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing of this change was written
             next_step="Preview the change again.",
             details=None,
+            outcome="stale",
         ),
         # S0238 (shared-layer §2.4 item 4, T7, T8): the activity trail's pending record is written before the save; when
         # it cannot be, nothing is saved (every apply has its record, ADR-0073 decision 3)
@@ -1013,6 +1061,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Preview the change again. If it keeps happening, check that your disk has free space, or copy "
             "the diagnostics and report a problem.",
             details=None,
+            outcome="not_saved",
         ),
         # S0238 round 1 (F2): a change id this session did not issue here and this workspace's trail has no record of
         # (another workspace's, an earlier run's whose records are gone, a folder from another machine): "no record"
@@ -1025,6 +1074,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # a read: nothing was written
             next_step="Check the change's id and the workspace it was made in.",
             details=None,
+            outcome="unknown",
         ),
         # S0240 (BL-0409; S0238 round 1's V1 for the list): a trail folder that is there but cannot be opened or
         # listed hides its changes, so the list is refused, never answered empty or shorter
@@ -1071,6 +1121,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the pending record and the save: nothing was written
             next_step="Set aside the damaged change records, then preview the change again.",
             details=None,
+            outcome="not_saved",
         ),
         # S0267 (S-W2 W2c, BL-0452; shared-layer §3.3; S-U2 Part A "Undo"): `changes.propose_undo`'s refusals. Each is
         # answered before anything is planned or written; the texts are S-U2's or the owner's (2026-12-08)
@@ -1181,6 +1232,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the save: nothing was written
             next_step="Make the change in a test copy of your workspace.",
             details=UnpromotedDetails,
+            outcome="not_saved",
         ),
         # S0173: the open's failed phases (ADR-0019), first reported by the boot's `GET /api/boot` as its target's
         # problem; the open's route (BL-0102, BL-0154) raises them with the same details
@@ -1583,6 +1635,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before anything was read or run
             next_step="In Finzytrack, open Settings, AI apps, and connect it again.",
             details=None,
+            outcome="not_saved",
         ),
         # S1008 (BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md` §5, §6): what a key allows. Fixed texts; the
         # key's name, level, limit and minutes are details (S0323 D11: never composed into the words)
@@ -1594,6 +1647,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the operation's input, gate or run
             next_step="To let it make changes, open Finzytrack's Settings, AI apps.",
             details=AgentReadOnlyDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.AGENT_CHANGE_LIMIT,
@@ -1606,6 +1660,7 @@ def specs() -> tuple[ErrorSpec, ...]:
                 "open Finzytrack's Settings, AI apps."
             ),
             details=AgentChangeLimitDetails,
+            outcome="not_saved",
         ),
         # S0248 (BL-0392): the window's "Allow AI agents" could not be saved; agents are off in memory either way
         ErrorSpec(
@@ -1727,6 +1782,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,  # the edge cannot know where it happened (§6.5)
             next_step="Copy the diagnostics and report a problem.",
             details=None,
+            outcome="unknown",
         ),
     )
 
@@ -1772,6 +1828,31 @@ def details_fit(spec: ErrorSpec, details: object | None) -> bool:
     return type(details) is spec.details
 
 
+def outcome_of(err: DomainError) -> SaveOutcome | None:
+    """What `err` proves about the save its request asked for (`ErrorSpec.outcome`): its code's outcome, refined only
+    by `WRITES_PAUSED`'s reason (`paused_outcome`); None for a code with none, a code the registry does
+    not know, or details of another type (a malformed refusal is answered `INTERNAL`, which says `unknown`)."""
+    spec = spec_for(err.code)
+    if spec is None or spec.outcome is None or not details_fit(spec, err.details):
+        return None
+    if isinstance(err.details, WritesPausedDetails) and spec.outcome == "unknown":
+        return paused_outcome(err.details.reason)
+    return spec.outcome
+
+
+def outcomes_of(spec: ErrorSpec) -> tuple[SaveOutcome, ...]:
+    """Every outcome an error of `spec`'s code may carry (the contract's per-code shape, `app.api.errors`): its own,
+    and for `WRITES_PAUSED` each its reasons state; none for a code with none. Sorted."""
+    if spec.outcome is None:
+        return ()
+    if spec.details is WritesPausedDetails and spec.outcome == "unknown":
+        reasons: tuple[str, ...] = typing.get_args(PausedReason.__value__)
+        found: set[SaveOutcome] = {paused_outcome(r) for r in reasons}
+        found.add(spec.outcome)
+        return tuple(o for o in SAVE_OUTCOMES if o in found)
+    return (spec.outcome,)
+
+
 def registry_problems(registry: tuple[ErrorSpec, ...]) -> list[str]:
     """Every way a registry can break §6.1 and §6.5, as messages; empty when it holds."""
     out: list[str] = []
@@ -1790,4 +1871,6 @@ def registry_problems(registry: tuple[ErrorSpec, ...]) -> list[str]:
                 out.append(f"{s.code}: {part} must be a full sentence")
         if s.details is not None and not dataclasses.is_dataclass(s.details):
             out.append(f"{s.code}: details must be a dataclass type or None")
+        if s.outcome is not None and s.outcome not in SAVE_OUTCOMES:
+            out.append(f"{s.code}: outcome {s.outcome!r} is not not_saved, stale or unknown")
     return out

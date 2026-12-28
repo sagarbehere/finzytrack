@@ -44,6 +44,7 @@ const UNDER_WAY = {
     retry_after_ms: null,
     details: null,
     correlation_id: 'c1',
+    outcome: null, // S1052: the server's outcome for the code
   },
 }
 
@@ -55,6 +56,7 @@ const INTERNAL = {
   data_safe: false,
   next_step: 'Try again. If it happens again, report a problem.',
   retryable: false,
+  outcome: 'unknown', // S1052
 }
 
 describe('[CAP-WS-SWITCH] [INV-33] the switcher list', () => {

@@ -92,6 +92,7 @@ describe('[BL-0323] the shell runs the focus check', () => {
             retry_after_ms: null,
             details: null,
             correlation_id: 'c',
+            outcome: null, // S1052: the server's outcome for the code
           },
         },
       ],

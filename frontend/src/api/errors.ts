@@ -5,7 +5,7 @@
 // Stated limit: `details` is checked to be an object or null, not against its code's own schema (the generated
 // decoders, `decode.gen.ts`, check only the 2xx answers' branded fields since S0206; the shapes are BL-0367).
 import type { components } from './generated/openapi'
-import { serverErrorClasses } from './generated/errors.gen'
+import { serverErrorClasses, serverErrorOutcomes } from './generated/errors.gen'
 
 type ServerError = components['schemas']['ErrorEnvelope']['error']
 export type Meta = components['schemas']['Meta']
@@ -51,6 +51,11 @@ const clientErrors = {
 } as const
 
 export type ClientErrorCode = keyof typeof clientErrors
+/** What a refusal proves about the ledger save its request asked for (S1052, BL-1041; the registry's `outcome`):
+ * nothing of it was written (`not_saved`), nothing written and the plan no longer holds (`stale`), or it may have been
+ * written (`unknown`); null: the code never answers a save, or the client's own (it cannot know whether a sent request
+ * ran). The server's word for this error, never read from its code's name. */
+export type SaveOutcome = 'not_saved' | 'stale' | 'unknown'
 export type ErrorCode = ServerErrorCode | ClientErrorCode
 export type ErrorClass = ServerErrorClass | (typeof clientErrors)[ClientErrorCode]['errorClass']
 
@@ -66,6 +71,7 @@ interface AppErrorFields {
   details: unknown
   correlationId: string | null
   status: number | null
+  outcome: SaveOutcome | null
 }
 
 export class AppError extends Error {
@@ -80,6 +86,7 @@ export class AppError extends Error {
   readonly correlationId: string | null
   /** The HTTP status of the answer, or null when there was none. */
   readonly status: number | null
+  readonly outcome: SaveOutcome | null
 
   constructor(fields: AppErrorFields) {
     super(fields.message)
@@ -94,6 +101,7 @@ export class AppError extends Error {
     this.details = fields.details
     this.correlationId = fields.correlationId
     this.status = fields.status
+    this.outcome = fields.outcome
   }
 }
 
@@ -111,6 +119,7 @@ export function clientError(code: ClientErrorCode, status: number | null = null)
     details: null,
     correlationId: null,
     status,
+    outcome: null,
   })
 }
 
@@ -118,6 +127,20 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isText = (v: unknown): v is string => typeof v === 'string'
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string'
 const isIssue = (v: unknown): v is Issue => isRecord(v) && isText(v['path']) && isText(v['message'])
+/** The outcomes an error of a server code may carry (`serverErrorOutcomes`, from the contract): none for a code no
+ * save answers, and for any text that is not a server code. */
+export function serverOutcomes(code: string): readonly SaveOutcome[] {
+  return isServerCode(code) ? serverErrorOutcomes[code] : []
+}
+
+/** The error's `outcome` when it is one its code may carry, null for a code that carries none; `undefined` for
+ * anything else (missing, another word, one of the three its code never carries). */
+function outcomeFor(code: ServerErrorCode, v: unknown): SaveOutcome | null | undefined {
+  const allowed = serverOutcomes(code)
+  if (allowed.length === 0) return v === null ? null : undefined
+  return allowed.find((o) => o === v)
+}
+
 /** A code the server's registry declares (every other code is the client's own). */
 export const isServerCode = (v: unknown): v is ServerErrorCode => isText(v) && Object.hasOwn(serverErrorClasses, v)
 
@@ -142,8 +165,10 @@ export function decodeError(status: number, body: unknown): AppError {
   const retryAfter = e['retry_after_ms']
   const issues = e['issues']
   const details = e['details']
+  const outcome = isServerCode(code) ? outcomeFor(code, e['outcome']) : undefined
   const valid =
     isServerCode(code) &&
+    outcome !== undefined &&
     e['class'] === serverErrorClasses[code] &&
     isText(e['message']) &&
     typeof e['data_safe'] === 'boolean' &&
@@ -168,6 +193,7 @@ export function decodeError(status: number, body: unknown): AppError {
     details,
     correlationId: e['correlation_id'] as string,
     status,
+    outcome,
   })
 }
 

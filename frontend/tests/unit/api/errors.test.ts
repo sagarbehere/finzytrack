@@ -22,6 +22,7 @@ function envelope(overrides: Record<string, unknown> = {}) {
       retry_after_ms: null,
       details: { open_workspace: 'ws-b', switching: false },
       correlation_id: 'req-1',
+      outcome: 'not_saved',
       ...overrides,
     },
     meta,
@@ -43,6 +44,26 @@ describe('[L2-05] the error envelope decodes once into one AppError', () => {
     expect(e.details).toEqual({ open_workspace: 'ws-b', switching: false })
     expect(e.correlationId).toBe('req-1')
     expect(e.status).toBe(409)
+    expect(e.outcome).toBe('not_saved')
+  })
+
+  // S1052 (BL-1041; INV-22): the server's word for what a refusal proves about the save it was asked for, kept only
+  // when it is one its code may carry (errors.gen.ts' `serverErrorOutcomes`)
+  it.each([
+    ['a code with one outcome', { code: 'PREVIEW_STALE', class: 'conflict', details: null, outcome: 'stale' }, 'stale'],
+    [
+      'WRITES_PAUSED for an earlier unfinished save',
+      { code: 'WRITES_PAUSED', class: 'conflict', details: { reason: 'earlier_unfinished' }, outcome: 'not_saved' },
+      'not_saved',
+    ],
+    [
+      'WRITES_PAUSED for its own open journal',
+      { code: 'WRITES_PAUSED', class: 'conflict', details: { reason: 'unfinished_save' }, outcome: 'unknown' },
+      'unknown',
+    ],
+    ['a code no save answers', { code: 'BUSY', class: 'unavailable', details: null, outcome: null }, null],
+  ])('keeps the outcome of %s', (_label, overrides, outcome) => {
+    expect(decodeError(409, envelope(overrides)).outcome).toBe(outcome)
   })
 
   it('keeps located issues and a retry delay', () => {
@@ -81,6 +102,14 @@ describe('[L2-05] the error envelope decodes once into one AppError', () => {
     ['a retry delay that is not a whole number', envelope({ retry_after_ms: 1.5 })],
     ['a missing correlation id', envelope({ correlation_id: undefined })],
     ['details that are not an object', envelope({ details: 'x' })],
+    // S1052 (must-not-pass): an outcome its code never carries is never believed ("Not saved" for a save that ran)
+    ['no outcome', envelope({ outcome: undefined })],
+    ['an outcome of another word', envelope({ outcome: 'saved' })],
+    ['another of the three words than its code carries', envelope({ outcome: 'stale' })],
+    ['unknown where the code says not_saved', envelope({ outcome: 'unknown' })],
+    ['an outcome on a code that has none', envelope({ code: 'BUSY', class: 'unavailable', details: null })],
+    ['an outcome that is not text', envelope({ outcome: 1 })],
+    ['an inherited name as the outcome', envelope({ outcome: 'toString' })],
     ['no error object', { meta }],
     ['an HTML page', '<html><body>Bad gateway</body></html>'],
     ['nothing', undefined],

@@ -941,7 +941,8 @@ APPLY: Final[Op[Any, Any]] = Op(
         "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors "
         "to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the "
         "change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is "
-        "still running: call changes_get until it settles."
+        "still running: call changes_get until it settles. A refusal's outcome is not_saved, stale (propose it again) "
+        "or unknown (it may be saved: do not apply it again)."
     ),
     input=ApplyInput,
     output=Applied,

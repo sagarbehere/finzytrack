@@ -34,6 +34,7 @@
 // changes in front of the list (the ledger moves on); `version()` is the ledger version its answers name now.
 import { isAiApp } from '../../components/app/party'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
+import { outcomeOf } from './errorOutcome'
 
 interface ActivityRead {
   readonly path:
@@ -211,6 +212,7 @@ function failure(code: ActivityErrorCode, details: unknown = null): Response {
       retry_after_ms: null,
       details,
       correlation_id: 'invented-correlation-id',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
   })
 }

@@ -53,7 +53,7 @@ from app.domain.errors import DomainError
 from app.ops.encoding import CHUNK, json_slices, plain
 from app.ops.envelope import Envelope
 from app.platform.engine_jobs.text import Words, envelope_words
-from app.platform.errors import ErrorCode, ErrorSpec, details_fit, error, spec_for
+from app.platform.errors import ErrorCode, ErrorSpec, details_fit, error, outcome_of, spec_for
 
 __all__ = [
     "CELLS_MARK",
@@ -343,6 +343,7 @@ def error_fields(err: DomainError) -> dict[str, Any]:
         "details": details,
         "issues": [dataclasses.asdict(i) for i in err.issues],
         "see": spec.see,  # S0333: the tool that helps, or null (shared-layer §4.6 item 2)
+        "outcome": outcome_of(err),  # S1052 (BL-1041): what it proves about the save asked for, as the window's
     }
 
 
