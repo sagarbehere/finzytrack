@@ -2356,7 +2356,7 @@ legacy_entry = "`helpers/recipe_validation.py`; `composables/useRecipeValidator.
 demo = "no"
 backlog = ["L5-03", "L5-08", "L5-10"]
 adrs = ["ADR-0029"]
-code = ["backend/src/app/recipes/usecases/check.py", "backend/src/app/recipes/usecases/stage4.py", "backend/src/app/recipes/core/references.py", "backend/src/app/recipes/core/scan.py", "backend/src/app/recipes/operations.py"]
+code = ["backend/src/app/recipes/usecases/check.py", "backend/src/app/recipes/usecases/shape.py", "backend/src/app/recipes/format/apart.py", "backend/src/app/recipes/usecases/stage4.py", "backend/src/app/recipes/core/references.py", "backend/src/app/recipes/core/scan.py", "backend/src/app/recipes/operations.py"]
 tests = ["backend/tests/recipes/test_shape.py", "backend/tests/recipes/test_references.py", "backend/tests/recipes/test_parse.py", "backend/tests/recipes/test_validate_op.py", "backend/tests/recipes/test_stage4.py", "backend/tests/recipes/test_scan.py"]
 
 [[capability]]
