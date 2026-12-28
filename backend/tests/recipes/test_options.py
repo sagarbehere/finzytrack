@@ -12,12 +12,15 @@ copied from v0.3's seeds as they are.
 from __future__ import annotations
 
 import json
+import types
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, TypeAliasType, Union, cast, get_args, get_origin
 
 import pytest
+from pydantic import BaseModel
 
-from app.recipes.format.options import COLOUR_PLACES
+from app.recipes.format.options import COLOUR_PLACES, ChartOptions, Colour
 from app.recipes.usecases.check import check_text
 from tests.recipes.support import errors, found, month, text_of
 
@@ -173,8 +176,32 @@ def test_a_theme_token_outside_a_colour_field_is_one_issue() -> None:
     ]
 
 
+COLOUR_CHECK = get_args(Colour)[1]
+"""What makes a text a `Colour`: its validator."""
+
+
+def colour_places(ann: object, at: tuple[str, ...] = ()) -> Iterator[tuple[str, ...]]:
+    """Each place under `ann` whose value the models type `Colour`, a list's items written `*`."""
+    if isinstance(ann, TypeAliasType):
+        yield from colour_places(cast("object", ann.__value__), at)
+    elif get_origin(ann) is list:
+        yield from colour_places(get_args(ann)[0], (*at, "*"))
+    elif get_origin(ann) in (Union, types.UnionType):
+        for member in get_args(ann):
+            yield from colour_places(member, at)
+    elif get_origin(ann) is Annotated:
+        head, *metadata = get_args(ann)
+        yield from [at] if COLOUR_CHECK in metadata else colour_places(head, at)
+    elif isinstance(ann, type) and issubclass(ann, BaseModel):
+        for name, field in ann.model_fields.items():
+            here = (*at, name)
+            yield from [here] if COLOUR_CHECK in field.metadata else colour_places(field.annotation, here)
+
+
 def test_the_colour_places_are_the_models_colour_fields() -> None:
-    """The places stage 3 reads a theme name at, read from the models (never from a key's name)."""
+    """The places stage 3 reads a theme name at are the models' colour fields (derived here, written out there;
+    never read from a key's name)."""
+    assert frozenset(colour_places(ChartOptions)) == COLOUR_PLACES
     shown = {"/".join(place) for place in COLOUR_PLACES}
     assert len(shown) == 37
     assert {

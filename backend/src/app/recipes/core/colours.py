@@ -31,9 +31,9 @@ COLOUR_RULE: Final = (
 )
 _HEX: Final = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 _NUMBER: Final = r"-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)"
-_PLAIN: Final = rf"[ ]*{_NUMBER}[ ]*"
-_PERCENT: Final = rf"[ ]*{_NUMBER}%[ ]*"
-_ALPHA: Final = rf"(?:,[ ]*{_NUMBER}%?[ ]*)?"
+_PLAIN: Final = "[ ]*" + _NUMBER + "[ ]*"
+_PERCENT: Final = "[ ]*" + _NUMBER + "%[ ]*"
+_ALPHA: Final = "(?:,[ ]*" + _NUMBER + "%?[ ]*)?"
 _FUNCTION: Final = re.compile(
     rf"rgba?\((?:{_PLAIN},{_PLAIN},{_PLAIN}|{_PERCENT},{_PERCENT},{_PERCENT}){_ALPHA}\)"
     rf"|hsla?\({_PLAIN},{_PERCENT},{_PERCENT}{_ALPHA}\)"

@@ -27,9 +27,7 @@ hold at most `MAX_ENTRIES` entries (B.1's count limits).
 from __future__ import annotations
 
 import re
-import types
-from collections.abc import Iterator
-from typing import Annotated, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin
+from typing import Annotated, Final, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, WithJsonSchema, field_validator
 
@@ -81,12 +79,11 @@ SYMBOLS: Final = ("circle", "emptyCircle", "rect", "roundRect", "triangle", "dia
 """ECharts' built-in symbols (and `emptyCircle`, its line series' default)."""
 _PATH: Final = re.compile(r"path://[MmZzLlHhVvCcSsQqTtAa0-9eE.,+\- ]+")
 """An SVG path's data, by its letters and numbers: one character class, so the match is linear."""
-SYMBOL_RULE: Final = "a symbol is one of " + ", ".join(SYMBOLS) + ", or path:// and an SVG path"
 
 
 def _symbol(text: str) -> str:
     if text not in SYMBOLS and _PATH.fullmatch(text) is None:
-        raise ValueError(SYMBOL_RULE)
+        raise ValueError("a symbol is one of " + ", ".join(SYMBOLS) + ", or path:// and an SVG path")
     return text
 
 
@@ -462,27 +459,47 @@ def series_type(chart_type: str) -> str:
             return chart_type
 
 
-def _colour_places(ann: object, at: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
-    """Each place under `ann` (a type of this file) whose value may be a `Colour`, a list's items written `*`."""
-    if isinstance(ann, TypeAliasType):
-        yield from _colour_places(cast("object", ann.__value__), at)
-    elif get_origin(ann) is list:
-        yield from _colour_places(get_args(ann)[0], (*at, "*"))
-    elif get_origin(ann) in (Union, types.UnionType):
-        for member in get_args(ann):
-            yield from _colour_places(member, at)
-    elif get_origin(ann) is Annotated:
-        head, *metadata = get_args(ann)
-        yield from (at,) if _is_colour(metadata) else _colour_places(head, at)
-    elif isinstance(ann, type) and issubclass(ann, BaseModel):
-        for name, field in ann.model_fields.items():
-            yield from (((*at, name),) if _is_colour(field.metadata) else _colour_places(field.annotation, (*at, name)))
-
-
-def _is_colour(metadata: list[object]) -> bool:
-    return any(isinstance(m, AfterValidator) and m.func is _colour for m in metadata)
-
-
-COLOUR_PLACES: Final = frozenset(_colour_places(ChartOptions, ()))
-"""The places of a chart's options that hold a colour, as the models state them (a list's items written `*`): stage 3
-judges a theme colour's name only there (`app.recipes.core.references`; S2503 V5)."""
+COLOUR_PLACES: Final = frozenset(
+    {
+        ("calendar", "dayLabel", "color"),
+        ("calendar", "itemStyle", "borderColor"),
+        ("calendar", "itemStyle", "color"),
+        ("calendar", "monthLabel", "color"),
+        ("calendar", "yearLabel", "color"),
+        ("color", "*"),
+        ("graphic", "*", "style", "fill"),
+        ("graphic", "*", "style", "stroke"),
+        ("legend", "textStyle", "color"),
+        ("radar", "axisLine", "lineStyle", "color"),
+        ("radar", "axisName", "color"),
+        ("radar", "splitLine", "lineStyle", "color"),
+        ("series", "*", "areaStyle", "color"),
+        ("series", "*", "axisLabel", "color"),
+        ("series", "*", "axisLine", "lineStyle", "color"),
+        ("series", "*", "axisLine", "lineStyle", "color", "*", "*"),
+        ("series", "*", "detail", "color"),
+        ("series", "*", "emphasis", "itemStyle", "borderColor"),
+        ("series", "*", "emphasis", "itemStyle", "color"),
+        ("series", "*", "emphasis", "label", "color"),
+        ("series", "*", "itemStyle", "borderColor"),
+        ("series", "*", "itemStyle", "color"),
+        ("series", "*", "label", "color"),
+        ("series", "*", "levels", "*", "itemStyle", "borderColor"),
+        ("series", "*", "levels", "*", "itemStyle", "color"),
+        ("series", "*", "levels", "*", "label", "color"),
+        ("series", "*", "lineStyle", "color"),
+        ("series", "*", "splitLine", "lineStyle", "color"),
+        ("title", "subtextStyle", "color"),
+        ("title", "textStyle", "color"),
+        ("visualMap", "inRange", "color", "*"),
+        ("xAxis", "axisLabel", "color"),
+        ("xAxis", "axisLine", "lineStyle", "color"),
+        ("xAxis", "splitLine", "lineStyle", "color"),
+        ("yAxis", "axisLabel", "color"),
+        ("yAxis", "axisLine", "lineStyle", "color"),
+        ("yAxis", "splitLine", "lineStyle", "color"),
+    }
+)
+"""The places of a chart's options that hold a colour, as the models above state them (a list's items written `*`;
+`test_options.py` derives them from the models and holds the two equal): stage 3 judges a theme colour's name only
+there (`app.recipes.core.references`; S2503 V5)."""
