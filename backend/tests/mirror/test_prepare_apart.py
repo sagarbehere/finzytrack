@@ -17,7 +17,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, cast, get_args
+from typing import Any, cast, get_args, override
 
 import pytest
 
@@ -299,13 +299,14 @@ def test_no_more_children_live_at_once_than_the_places(monkeypatch: pytest.Monke
     lock = threading.Lock()
     real = subprocess.Popen
 
-    class Counted(real):  # type: ignore[misc,valid-type]  # pyright: ignore[reportUntypedBaseClass]
+    class Counted(real):  # type: ignore[misc,valid-type]
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             with lock:
                 alive.add(self.pid)
                 peak[0] = max(peak[0], len(alive))
 
+        @override
         def wait(self, timeout: float | None = None) -> int:
             code = super().wait(timeout)
             with lock:
