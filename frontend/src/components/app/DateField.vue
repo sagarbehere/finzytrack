@@ -3,11 +3,11 @@
 // `YYYY-MM-DD`, as the tables show dates, so a date is never ambiguous and never in the computer's format; a calendar
 // button beside it opens a calendar with Today. The field only asks: it reports a typed date when the user leaves the
 // box or presses Enter (`commit`, null for an empty box), or the text when it is not a date (`invalid`); the page keeps
-// the value and the message (PeriodControl's From and To; a form's FormField later). While the box is being edited
-// its text is the user's. Otherwise it shows `value`, and shows it again whenever `value` or `revision` changes: a
-// page bumps `revision` when it applies or chooses anything, so an entry it refused (left in the box, marked, so the
-// user can correct it) never outlives the next change and the box always ends up showing what is in force
-// (S0314 fix round 1, verifier V1).
+// the value and the message (PeriodControl's From and To; a form's FormField). The box owns its text: a new `value`
+// replaces it only while the box shows what it last took from the page (S1051
+// fix round 2), and `revision` always shows `value` again: a page bumps `revision` when it applies or chooses
+// anything, so an entry it refused (left in the box, marked, so the user can correct it) never outlives the next
+// change and the box always ends up showing what is in force (S0314 fix round 1, verifier V1).
 // The calendar is Reka UI's Calendar parts styled here (ADR-0035: our own primitive over Reka; not the vendored
 // shadcn-vue `calendar`, whose default reads the system clock and which brings a second copy, `native-select`). It
 // opens on the value's month, else today's, with focus on that day (Reka's grid keys: arrows, PageUp/PageDown a
@@ -67,7 +67,7 @@ const props = withDefaults(
     invalid?: boolean
     /** The id of the element that says why (the page's message), for `aria-describedby`. */
     describedBy?: string | null
-    /** Bumped by the page whenever it applies or chooses something: the box shows `value` again (unless edited). */
+    /** Bumped by the page whenever it applies or chooses something: the box shows `value` again, whatever it holds. */
     revision?: number
   }>(),
   { inlineLabel: true, invalid: false, describedBy: null, revision: 0 },
@@ -96,55 +96,55 @@ const boxAttrs = computed((): Record<string, unknown> => {
 const locked = computed(() => attrs['disabled'] === true || attrs['readonly'] === true)
 const input = useTemplateRef<HTMLInputElement>('input')
 const text = ref(props.value ?? '')
-/** The user changed the text since it last showed the value (a new value from the page waits until they leave). */
-const editing = ref(false)
-/** The box holds an entry that is not a date: it stays, marked, until the user edits it or the page bumps `revision`
- * (S1051 V2, as MoneyInput), so a new value from the page never wipes it silently. */
-const refused = ref(false)
+// The box owns its text (S1051 fix round 2, as MoneyInput: one rule in place of two flags). `lastShown` is the text it
+// last took from the page or wrote after a good read; the box is dirty while its text differs from it. A new value
+// from the page replaces the text only when the box is clean, so a typed or refused entry is never wiped by it; a
+// `revision` bump always replaces it. `lastRead` is the text last read, so Enter and the `change` a browser may send
+// after it (Chromium does) read one entry once.
+let lastShown = text.value
+let lastRead = text.value
+/** A date the box now shows as settled (the page's, or one read or picked): the text becomes clean. */
+function show(date: CivilDate | null): void {
+  text.value = date ?? ''
+  lastShown = text.value
+  lastRead = text.value
+}
 watch(
   () => props.value,
   (v) => {
-    if (!editing.value && !refused.value) text.value = v ?? ''
+    if (text.value === lastShown) show(v)
   },
 )
 watch(
   () => props.revision,
   () => {
-    refused.value = false
-    if (!editing.value) text.value = props.value ?? ''
+    show(props.value)
   },
 )
 
-/** Reads the box: an empty box is null, an ISO date is that date; anything else is said to the page. Once per entry:
- * Enter and the `change` that a browser may send after it (Chromium does) report it once. */
-function commit(): void {
-  if (!editing.value) return
-  editing.value = false
+/** Reads the box: an empty box is null, an ISO date is that date; anything else is said to the page and kept. */
+function read(): void {
+  lastRead = text.value
   const typed = text.value.trim()
   if (typed === '') {
+    show(null)
     emit('commit', null)
     return
   }
   const date = parseCivilDate(typed)
   if (date === null) {
-    refused.value = true
     emit('invalid', typed)
     return
   }
-  text.value = date
+  show(date)
   emit('commit', date)
 }
-function onInput(): void {
-  editing.value = true
-  refused.value = false
-  emit('edit', text.value)
+/** The browser's `change` (on leaving the box with a changed text): read it, unless Enter already read this text. */
+function onChange(): void {
+  if (text.value !== lastRead) read()
 }
-/** Leaving the box ends the edit whatever its text (S1051 V1): a `change` already read it; without one (an edit undone
- * before leaving, so the text is what it was) nothing is reported and the box shows the page's value again. */
-function onBlur(): void {
-  if (!editing.value) return
-  editing.value = false
-  if (!refused.value) text.value = props.value ?? ''
+function onInput(): void {
+  emit('edit', text.value)
 }
 function onKey(e: KeyboardEvent): void {
   // eslint-disable-next-line ft/keys-through-registry -- native: a combobox's popup opens on Alt+↓ (WAI-ARIA combobox)
@@ -160,8 +160,7 @@ function onKey(e: KeyboardEvent): void {
   // in a form the form's own Enter submits it after this (F9a); alone, the field takes the key
   if (input.value?.form === null) e.preventDefault()
   // Enter reports the box even when it was not edited (the page then sees the date in force: nothing changes)
-  editing.value = true
-  commit()
+  read()
 }
 
 // --- The calendar ----------------------------------------------------------------------------------------------------
@@ -194,9 +193,7 @@ const calendarValue = computed((): DateValue | null => {
 const placeholder = computed((): DateValue => calendarValue.value ?? parseDate(props.today))
 function pick(date: CivilDate): void {
   open.value = false
-  editing.value = false
-  refused.value = false
-  text.value = date
+  show(date)
   emit('commit', date)
   // the popover gives focus back to its button as it closes; the box is where the user goes on
   requestAnimationFrame(() => input.value?.focus())
@@ -236,8 +233,7 @@ function onPick(value: DateValue | DateValue[] | undefined): void {
         class="placeholder:text-muted-foreground w-[10.5ch] bg-transparent tabular-nums outline-none disabled:cursor-not-allowed"
         :class="!props.inlineLabel && 'flex-1'"
         @input="onInput"
-        @change="commit"
-        @blur="onBlur"
+        @change="onChange"
         @keydown="onKey"
       />
     </component>
@@ -247,6 +243,7 @@ function onPick(value: DateValue | DateValue[] | undefined): void {
           size="icon-sm"
           :label="`Choose a date for ${props.label}`"
           :disabled="locked"
+          keeps-focus
           class="mr-0.5 size-6.5"
         >
           <CalendarDays aria-hidden="true" />

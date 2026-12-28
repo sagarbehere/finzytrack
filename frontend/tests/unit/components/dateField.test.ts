@@ -1,6 +1,6 @@
 // [CAP-UI-DATE-PRESETS] [INV-07] DateField (BL-0360's date half, S0314; visual-language §9 F4c; ADR-0023): ISO text
 // only, reported when the user leaves the box or presses Enter; an empty box is null; text that is not a date is
-// reported as such; a new value from the page shows unless the box is being edited; the calendar opens on the value's
+// reported as such; a new value from the page shows unless the box holds the user's own text; the calendar opens on the value's
 // month, else on the page's today (never the system clock), and its Today and a pick fill the box.
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -94,7 +94,7 @@ describe('[CAP-UI-DATE-PRESETS] the text', () => {
     expect(invalids).toHaveLength(7)
   })
 
-  it('a new value from the page shows; while the box is being edited the user’s text stays', async () => {
+  it('a new value from the page shows; while the box holds the user’s text it stays', async () => {
     const m = mountField(civil('2026-01-01'))
     m.value.value = civil('2026-03-01')
     await settle()
@@ -311,5 +311,61 @@ describe('[CAP-UI-PICKERS] [INV-33] leaving the box, refused entries and the cal
     expect(footer.indexOf('arrows · Enter')).toBeGreaterThan(footer.indexOf('Today'))
     const help = dialog?.getAttribute('aria-describedby') ?? ''
     expect(document.getElementById(help)?.textContent).toContain('Alt+↓')
+  })
+})
+
+// S1051 fix round 2 (verifier M1, L1): the box owns its text; the page replaces it only when the box is clean.
+describe('[CAP-UI-PICKERS] a refused entry edited and put back (fix round 2)', () => {
+  it('must not pass (M1): a refused entry edited and put back before leaving (no change) is kept', async () => {
+    const m = mountField(civil('2026-01-01'))
+    await input(m.w).setValue('2026-02-30')
+    await input(m.w).trigger('change')
+    ;(input(m.w).element as HTMLInputElement).value = '2026-02-301'
+    await input(m.w).trigger('input')
+    ;(input(m.w).element as HTMLInputElement).value = '2026-02-30'
+    await input(m.w).trigger('input')
+    await input(m.w).trigger('blur')
+    m.value.value = civil('2026-04-04')
+    await settle()
+    expect((input(m.w).element as HTMLInputElement).value).toBe('2026-02-30')
+    expect(m.invalids).toEqual(['2026-02-30'])
+  })
+
+  it('a pick replaces a refused entry and is clean: the next value from the page shows', async () => {
+    const m = mountField(civil('2026-03-14'))
+    await input(m.w).setValue('nope')
+    await input(m.w).trigger('change')
+    await m.w.get('button[aria-label="Choose a date for From"]').trigger('click')
+    await settle()
+    const day = [...document.querySelectorAll<HTMLElement>('[role="dialog"] [data-reka-calendar-cell-trigger]')].find(
+      (d) => d.textContent.trim() === '20' && !d.hasAttribute('data-outside-view'),
+    )
+    day?.click()
+    await settle()
+    expect(m.commits).toEqual(['2026-03-20'])
+    m.value.value = civil('2026-06-06')
+    await settle()
+    expect((input(m.w).element as HTMLInputElement).value).toBe('2026-06-06')
+  })
+})
+
+// S1051 round 3 (verifier V3-1, V3-5): an emptied box is clean; Enter on a clean box reports the date in force.
+describe('[CAP-UI-PICKERS] round 3', () => {
+  it('must not pass (V3-1, D3): an emptied box read as null is clean; a later value from the page shows', async () => {
+    const m = mountField(civil('2031-01-01'))
+    await input(m.w).setValue('')
+    await input(m.w).trigger('change')
+    expect(m.commits).toEqual([null])
+    m.value.value = null
+    await settle()
+    m.value.value = civil('2031-02-02')
+    await settle()
+    expect((input(m.w).element as HTMLInputElement).value).toBe('2031-02-02')
+  })
+
+  it('must not pass (V3-5): Enter on a clean box reports the date in force', async () => {
+    const m = mountField(civil('2026-05-05'))
+    await input(m.w).trigger('keydown', { key: 'Enter' })
+    expect(m.commits).toEqual(['2026-05-05'])
   })
 })

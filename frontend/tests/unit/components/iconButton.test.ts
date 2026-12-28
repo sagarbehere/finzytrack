@@ -27,8 +27,13 @@ const attach = (render: () => VNodeChild): VueWrapper => {
   return wrapper
 }
 
-const iconButton = (props: { label: string; size?: 'icon' | 'icon-sm'; class?: string; outOfTabOrder?: boolean }) =>
-  h(IconButton, props, () => h('svg', { 'aria-hidden': 'true' }))
+const iconButton = (props: {
+  label: string
+  size?: 'icon' | 'icon-sm'
+  class?: string
+  outOfTabOrder?: boolean
+  keepsFocus?: boolean
+}) => h(IconButton, props, () => h('svg', { 'aria-hidden': 'true' }))
 const button = (name: string): HTMLElement => {
   const found = document.querySelector<HTMLElement>(`button[aria-label="${name}"]`)
   if (!found) throw new Error(`no button ${name}`)
@@ -151,5 +156,41 @@ describe('[INV-33] S0233: a Tab stop unless told otherwise', () => {
     // must not pass: an absent boolean prop reads false in Vue, which once took every IconButton out of the Tab order
     expect(button('Go back').hasAttribute('tabindex')).toBe(false)
     expect(button('Actions for this row').getAttribute('tabindex')).toBe('-1')
+  })
+})
+
+describe('[L9-05] keepsFocus (S1051 fix round 2, M2)', () => {
+  it('a press does not move focus with keepsFocus, and does without it; the click still runs', () => {
+    let clicks = 0
+    attach(() =>
+      h(TooltipProvider, null, () => [
+        h(IconButton, { label: 'Keeps', keepsFocus: true, onClick: () => (clicks += 1) }, () => 'K'),
+        h(IconButton, { label: 'Moves' }, () => 'M'),
+      ]),
+    )
+    const press = (name: string) => {
+      const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      button(name).dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    expect(press('Keeps')).toBe(true)
+    expect(press('Moves')).toBe(false)
+    button('Keeps').click()
+    expect(clicks).toBe(1)
+  })
+})
+
+describe('[L9-05] keepsFocus keeps the caller’s own mousedown listener (S1051 round 3, V3-4)', () => {
+  it('must not pass: the caller’s listener runs, and the press still keeps focus', () => {
+    let downs = 0
+    attach(() =>
+      h(TooltipProvider, null, () =>
+        h(IconButton, { label: 'Keeps', keepsFocus: true, onMousedown: () => (downs += 1) }, () => 'K'),
+      ),
+    )
+    const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    button('Keeps').dispatchEvent(e)
+    expect(downs).toBe(1)
+    expect(e.defaultPrevented).toBe(true)
   })
 })

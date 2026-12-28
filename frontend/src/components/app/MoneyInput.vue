@@ -5,10 +5,10 @@
 // Enter the text is read by the one parser (`parseTypedAmount`: `.` is the decimal mark, a comma only a separator in
 // well-formed groups, a pasted grouped number accepted) and reported once: `commit` with the exact Money (a decimal
 // string, never a float; null for an empty box), then the box shows it grouped; or `invalid` with the text, which stays
-// in the box so the user can correct it. When the box is not being edited it shows `value` through the one formatter,
+// in the box so the user can correct it. When the box holds no text of the user's it shows `value` through the one formatter,
 // grouped by `currency` (lakh and crore for INR, NPR, PKR, BDT, LKR, thousands for the rest; a quantity by its
 // `priceCurrency` when given), with no grouping while no currency is chosen; the digits after the point as written. A
-// new value, currency or `revision` from the page shows unless the box is being edited (as DateField, S0314 V1).
+// new value or currency from the page shows unless the box holds the user's own text; `revision` always shows it.
 // The page keeps the value and the message. In a `FormField` bind the slot's `attrs`: the id, description, invalid and
 // required marks, `readonly` and `disabled` go to the box, its look class merged over the box's own. No `maxlength`: a browser cuts
 // a pasted text silently, and a cut number is another number; the parser's cap refuses a long text instead. Stated
@@ -36,7 +36,7 @@ const props = withDefaults(
     invalid?: boolean
     /** The id of the element that says why (the page's message), for `aria-describedby`. */
     describedBy?: string | null
-    /** Bumped by the page whenever it applies or chooses something: the box shows `value` again (unless edited). */
+    /** Bumped by the page whenever it applies or chooses something: the box shows `value` again, whatever it holds. */
     revision?: number
   }>(),
   { label: null, priceCurrency: null, invalid: false, describedBy: null, revision: 0 },
@@ -52,20 +52,31 @@ function shown(value: Money | null): string {
   return formatAmount(value, grouping)
 }
 
+// The box owns its text (S1051 fix round 2: one rule in place of two flags). `lastShown` is the text it last took from
+// the page or wrote after a good read; the box is dirty while its text differs from it. A new value or currency from
+// the page replaces the text only when the box is clean, so a typed or refused entry is never wiped by it; a
+// `revision` bump always replaces it. `lastRead` is the text last read, so Enter and the `change` a browser may send
+// after it read one entry once.
 const text = ref(shown(props.value))
-/** The user changed the text since it last showed the value (a new value from the page waits until they leave). */
-const editing = ref(false)
-/** The box holds an entry the parser refused: it stays, marked, until the user edits it or the page bumps `revision`
- * (S1051 V2), so a new value or currency from the page never wipes it silently. */
-const refused = ref(false)
+let lastShown = text.value
+let lastRead = text.value
+/** The value `lastShown` shows: what Enter on a clean box reports, exactly (S1051 round 3: never the shown text read
+ * again, which would drop a written `-0.00` sign or refuse a value longer than the cap). */
+let lastValue = props.value
+/** A value settled in the box (the page's, or one read): its text becomes clean. */
+function show(value: Money | null): void {
+  text.value = shown(value)
+  lastShown = text.value
+  lastRead = text.value
+  lastValue = value
+}
 watch([() => props.value, () => props.currency, () => props.priceCurrency], () => {
-  if (!editing.value && !refused.value) text.value = shown(props.value)
+  if (text.value === lastShown) show(props.value)
 })
 watch(
   () => props.revision,
   () => {
-    refused.value = false
-    if (!editing.value) text.value = shown(props.value)
+    show(props.value)
   },
 )
 
@@ -84,35 +95,35 @@ const boxAttrs = computed((): Record<string, unknown> => {
 })
 
 function onInput(): void {
-  editing.value = true
-  refused.value = false
   emit('edit', text.value)
 }
 
-/** Leaving the box ends the edit whatever its text (S1051 V1): a `change` already read it; without one (an edit undone
- * before leaving, so the text is what it was) nothing is reported and the box shows the page's value again. */
-function onBlur(): void {
-  if (!editing.value) return
-  editing.value = false
-  if (!refused.value) text.value = shown(props.value)
-}
-
-/** Reads the box once per entry: Enter and the `change` a browser may send after it (Chromium does) report it once. */
-function commit(): void {
-  if (!editing.value) return
-  editing.value = false
+/** Reads the box: an empty box is null, else the parser's Money (the text then shows it, clean), or the text is
+ * refused and kept as typed (dirty, so the page does not replace it). */
+function read(): void {
+  if (text.value === lastShown) {
+    // a clean box: the value it shows, as it was given
+    lastRead = text.value
+    emit('commit', lastValue)
+    return
+  }
+  lastRead = text.value
   if (text.value.trim() === '') {
+    show(null)
     emit('commit', null)
     return
   }
   const amount = parseTypedAmount(text.value)
   if (amount === null) {
-    refused.value = true
     emit('invalid', text.value)
     return
   }
-  text.value = shown(amount)
+  show(amount)
   emit('commit', amount)
+}
+/** The browser's `change` (on leaving the box with a changed text): read it, unless Enter already read this text. */
+function onChange(): void {
+  if (text.value !== lastRead) read()
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -120,7 +131,7 @@ function onKey(e: KeyboardEvent): void {
   if (e.key !== 'Enter' || e.isComposing) return
   // in a form the form's own Enter submits it after this (F9a); alone, the field takes the key
   if (box.value?.form === null) e.preventDefault()
-  commit()
+  read()
 }
 </script>
 
@@ -143,8 +154,7 @@ function onKey(e: KeyboardEvent): void {
       )
     "
     @input="onInput"
-    @change="commit"
-    @blur="onBlur"
+    @change="onChange"
     @keydown="onKey"
   />
 </template>

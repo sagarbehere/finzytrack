@@ -243,6 +243,27 @@ test.describe('[CAP-UI-PICKERS] [INV-06] fix round 1: an undone edit and the ope
   })
 })
 
+// S1051 fix round 2 (verifier M2): in WebKit (the macOS window's engine) a press on a button does not focus it; the
+// calendar button keeps focus in the field, so the Date error does not flash. Runs in both engines.
+test.describe('[CAP-UI-PICKERS] fix round 2: the calendar opened by its button', () => {
+  test('must not pass (M2): pressing the calendar button does not leave the field; the error waits', async ({
+    page,
+  }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    const date = panel.getByRole('textbox', { name: 'Date', exact: true })
+    await date.fill('2026-12-09')
+    await panel.getByRole('button', { name: 'Choose a date for Date' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(panel.getByText('A price cannot be dated after today.')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(panel.getByText('A price cannot be dated after today.')).toHaveCount(0)
+    await panel.getByRole('textbox', { name: 'Price', exact: true }).focus()
+    await expect(panel.getByText('A price cannot be dated after today.')).toBeVisible()
+  })
+})
+
 test.describe('[L9-07] [INV-33] tabs by keyboard (F11a)', () => {
   test('the arrow keys, Home and End open tabs at once; Tab leaves the list for the panel', async ({ page }) => {
     const section = await openGallery(page)

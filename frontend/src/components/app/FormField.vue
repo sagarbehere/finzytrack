@@ -12,7 +12,10 @@
 // presses Save. `leave` is emitted when focus leaves the field (the F2 check, `useFieldErrors.leave`). The id comes
 // from the form (`useFieldErrors.id(name)`). The control is also named by the label's text alone (`aria-labelledby`,
 // S1051): a control with a button inside (DateField's calendar button) would otherwise take that button's name into
-// its own ("Date Choose a date for Date"), since the label holds the whole control.
+// its own ("Date Choose a date for Date"), since the label holds the whole control. Focus moving into the control's
+// own popup (an element with the id `<control id>-popup`, drawn elsewhere: DateField's calendar) does not leave the
+// field (S1051 V4). Stated limit: when that popup is closed by a press elsewhere, focus leaves from the popup, outside
+// this element, so no `leave` is emitted for that move; the field is checked at Save (F2).
 import { computed } from 'vue'
 
 const props = defineProps<{

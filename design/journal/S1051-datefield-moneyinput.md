@@ -59,6 +59,7 @@
 ## Golden changes
 - `e2e/gallery/forms.spec.ts` "an error shows when the user leaves a field with content…": one more Tab (the first lands on the calendar button, still inside the Date field, and shows no error yet). Why the old expectation is wrong now: Date is the real DateField, whose calendar button is a Tab stop inside the field (visual-language §9 F4c, board 3); the leave rule (F2) is unchanged.
 - `e2e/gallery/forms.spec.ts` "a failed Save moves focus…" and "the dialog opened from a holding…": the Tab order gains the calendar button after Date (same reason).
+- `tests/unit/components/moneyInput.test.ts` "the shown text reads back to the same value…" (fix round 2): read through Enter instead of an `input` and `change` with the text unchanged. Why: a browser sends no `change` for a text left as it was, and under the box-owns-its-text rule such a `change` reads nothing; the property checked (the shown text reads back to the same value) is unchanged.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
@@ -99,3 +100,53 @@
 - **Fail on the round-1 head cc950400** (a `git archive` tree with the four changed unit files copied in, node_modules linked): 12 failed, 160 passed: every new V1-V5 and V3 case; the neighbour "a blur after the change reports nothing more" passes there, as it should. The e2e cases were not run on that tree (its dev server refuses a linked `node_modules`); V1's e2e is the verifier's probe V1b, which failed on cc950400.
 - **Self-mutation on the changed lines** (plan `mutants-r1.toml` in the session scratchpad): 7 tried, 7 killed (`thousands-head-zero`, `lakh-head-zero`, `money-blur-keeps-editing`, `money-refused-wiped`, `date-blur-keeps-editing`, `date-refused-wiped`, `field-popup-ignored`).
 - **Changed regex** (`TYPED`, heads `[1-9]`): timed again at its cap against `1234.50` (33 ns): worst 6.1x (222 ns, 63 digits and a letter), others at or under 2.3x.
+
+## Verifier, second round
+- Round 2, head af3b67de: PASS WITH FINDINGS (0 High, 2 Medium, 2 Low). Probes in the session scratchpad (`s1051-verify2/`).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| M1 | Medium | e | A refused entry edited and put back before leaving was wiped (`onInput` cleared `refused`, no `change`, `onBlur` wrote the value over it), in both fields. Fixed by the simplified rule below; "must not pass (M1)…" in both unit files. |
+| M2 | Medium | e | In WebKit a press on the calendar button does not focus it, so focus left the field and the Date error flashed. The button keeps focus where it is (`IconButton`'s `keepsFocus`); e2e "must not pass (M2)…" in both engines, `iconButton.test.ts` "keepsFocus". |
+| L1 | Low | c | The mutant dropping `refused = false` from DateField's `onInput` survived: moot, the flag is gone. |
+| L2 | Low | d | The press-elsewhere limit was only in the journal: now in FormField's comment and visual-language §9 F2. |
+
+Options note: (A) patch the flags again [Cheapest]; (B) simplify, the box owns its text and the page replaces it only when clean or on revision [Cleanest, Recommended: one rule replaces two flags that took two rounds]; chosen B by the orchestrator, 2026-12-28.
+
+## Decisions, fix round 2
+- (orchestrator's choice B, 2026-12-28) **The box owns its text.** It keeps `lastShown`, the text it last took from the page (or wrote after a good read or a pick); it is dirty while its text differs from it. A new value or currency from the page replaces the text only when the box is clean; a `revision` bump always replaces it. Enter reads the box; the browser's `change` reads it unless Enter already read that text (`lastRead`). A good read shows the value (clean); a refused one keeps the text (dirty) and is reported. Leaving without a change does nothing. The `editing` and `refused` flags and `onBlur` are gone, in MoneyInput and DateField alike.
+- (agent) **`revision` now replaces the text even while the user is typing in the box.** S0314's brief let the typed text win until the user left; with one rule, a page that bumps `revision` (PeriodControl on a period change from elsewhere, a form filled again) shows its value at once. The user cannot type in one box while choosing elsewhere, so the case is Back or a link arriving mid-edit, where the page's period winning is right.
+- (agent) **Enter on a clean MoneyInput reads it too** (as DateField's Enter did): it reports the value shown, which changes nothing for the page.
+- (agent, M2) **`IconButton` gains `keepsFocus`**: a press (mousedown) keeps focus where it is; the click still runs, keyboard use is unchanged. DateField's calendar button sets it, so focus goes from the box straight into the calendar in both engines. It is passed through IconButton's existing attribute object to the vendored `Button`, as `outOfTabOrder` is; the template type gate refuses a `mousedown` listener written on `PopoverTrigger` or `Button` directly.
+
+## Hand-off, fix round 2
+- **Checks changed, each with its must-not-pass test:** the clean-only replacement → "must not pass (M1)…" in `moneyInput.test.ts` and `dateField.test.ts`, with every V1 and V2 test kept and passing; one read per entry → "Enter, then the change a browser sends after it, read a refused entry once" and the existing "reports … on Enter … once"; `keepsFocus` → `iconButton.test.ts` "keepsFocus" and e2e "must not pass (M2)…" (Chromium and WebKit).
+- **Fail on the round-2 head af3b67de** (a `git archive` tree with the three changed unit files copied in): 4 failed, 54 passed: both M1 cases, `keepsFocus`, and "the shown text reads back…" (now through Enter on a clean box, which af3b67de did not read). The M2 e2e was not run on that tree (its dev server refuses a linked `node_modules`); the verifier's probe E2b showed the flash there.
+- **Self-mutation on the changed lines** (plan `mutants-r2.toml` in the session scratchpad; the unit files and PeriodControl's): 7 tried, 7 killed (`money-dirty-ignored`, `money-read-twice`, `money-revision-waits-when-dirty`, `date-dirty-ignored`, `date-read-twice`, `date-revision-waits-when-dirty`, `keeps-focus-off`).
+
+## Verifier, third round
+- Round 3 (confirming), head 4442ab60: PASS WITH FINDINGS (0 High, 1 Medium, 5 Low). Probes in the session scratchpad (`s1051-verify3/`).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-1 | Medium | e | A MoneyInput the user emptied stayed dirty, so later page values did not show; the empty read now calls `show(null)`, as DateField's; "must not pass (V3-1, P11)", "(V3-1, P11b)", DateField's "(V3-1, D3)" (kills m3). |
+| V3-2 | Low | b | Enter on a clean box re-read the shown text, so `-0.00` came back as `0.00`; it now reports the value it shows exactly; "must not pass (V3-2)". |
+| V3-3 | Low | e | The same re-read refused a value over the cap (V6) as invalid; "must not pass (V3-3)". |
+| V3-4 | Low | e | `keepsFocus` replaced a caller's own `mousedown` listener; it now runs it after keeping focus; `iconButton.test.ts` "keepsFocus keeps the caller's own mousedown listener". |
+| V3-5 | Low | c | Mutants m6 (a price-currency change not watched) and m7 (DateField's Enter only when dirty) survived; "must not pass (V3-5)" in both unit files. |
+| V3-6 | Low | d | Stale "(unless edited)" `revision` docs and old-rule test names and headers; rewritten to the box-owns-its-text rule. |
+
+Options note (round 3): the round-2 simplification held; round 3 fixes omissions inside it. (A) Fix the omissions: MoneyInput's empty read calls show(null) like DateField; Enter on a clean box reports props.value unchanged instead of re-parsing the shown text [Cheapest, Recommended]. (B) Simplify further: Enter on a clean box reports nothing [Cleanest for the field, but DateField's form Enter already relies on a report]. Chosen A by the orchestrator, 2026-12-28.
+
+## Decisions, fix round 3
+- (orchestrator's choice A) **An emptied box is clean** (`show(null)` on the empty read, in MoneyInput as in DateField). **Enter on a clean box reports the value the box shows, exactly**, never its shown text read again: MoneyInput keeps that value beside `lastShown` (`lastValue`: the page's, or the one it last read), so a written `-0.00` stays `-0.00`, a value over the cap is reported, and a read the page did not adopt is reported as shown. DateField's clean Enter reads its text, which is the date itself (one written form), unchanged.
+- (agent, V3-4) **`keepsFocus` runs the caller's own `mousedown` listener** after keeping focus (one listener or a list, as Vue passes them).
+
+## Hand-off, fix round 3
+- **Checks changed, each with its must-not-pass test:** the empty read → "(V3-1, P11)", "(V3-1, P11b)" and DateField's "(V3-1, D3)"; clean Enter → "(V3-2)", "(V3-3)" and "Enter on a clean box after a read the page did not adopt…"; the listener chain → `iconButton.test.ts` round-3 case; the survivors → "(V3-5)" in both unit files.
+- **Fail on the round-3 head 4442ab60** (a `git archive` tree with the three changed unit files copied in): 5 failed, 62 passed: P11, P11b, V3-2, V3-3 and the listener chain. The V3-5 and D3 cases pass there, as mutant-killers on unchanged code should.
+- **Self-mutation** (plan `mutants-r3.toml` in the session scratchpad): 6 tried, 6 killed (the verifier's m3, m6, m7, and `money-empty-read-no-show`, `money-clean-enter-reparses`, `keeps-focus-drops-caller`).
+
+## Retro
+- Build 150 min, fix 165 min, 3 verifier rounds, findings 1H/6M/11L. Cheaper gate: a unit test for "an edit undone before leaving" (no `change` event) would have caught V1 at the build; the field tests now carry one per field. Process checks: forms e2e 1 catch / 0 false positive (the label naming), mutants 1 catch / 0 false positive (the three-digit lakh head), verifier 3 catch / 0 false positive (rounds 1 to 3), check_fix_rounds 0 catch / 0 false positive.
+- For the owner's batch: the two fields' edit state needed two fix rounds; it is now one rule (the box owns its text; the page replaces it only when clean or on revision), the simplify option of the round-2 note; round 3 fixed omissions inside that rule.

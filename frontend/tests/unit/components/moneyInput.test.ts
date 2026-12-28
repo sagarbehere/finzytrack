@@ -1,9 +1,10 @@
 // [CAP-UI-PICKERS] [CAP-UI-MONEY-FORMAT] [INV-06] MoneyInput (BL-0360's money half, S1051; visual-language §9 F5c;
 // ADR-0023 and its amendment of 2026-12-01). While the user edits, the box shows exactly what was typed; on leaving
 // it or on Enter it reports the exact Money the one parser reads (`parseTypedAmount`), null for an empty box, or the
-// text as invalid; when it is not being edited it shows the value through the one formatter, grouped by its currency
+// text as invalid; when it holds no text of the user's it shows the value through the one formatter, grouped by its currency
 // (lakh and crore for INR, NPR, PKR, BDT and LKR, thousands for the rest, a quantity by its price currency), with no
-// grouping before a currency is chosen. A new value from the page shows unless the box is being edited. A FormField's
+// grouping before a currency is chosen. A new value from the page shows unless the box holds the user's own text (it
+// owns its text; `revision` always shows the value). A FormField's
 // attributes reach the box.
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -127,7 +128,7 @@ describe('[INV-06] [CAP-UI-PICKERS] what the box reports', () => {
   })
 })
 
-describe('[CAP-UI-MONEY-FORMAT] [INV-06] what the box shows when it is not being edited', () => {
+describe('[CAP-UI-MONEY-FORMAT] [INV-06] what the box shows when it holds no text of the user’s', () => {
   it.each([
     ['USD', undefined, '1234567.50', '1,234,567.50'],
     ['EUR', undefined, '-1234.5', `${MINUS}1,234.5`],
@@ -151,15 +152,15 @@ describe('[CAP-UI-MONEY-FORMAT] [INV-06] what the box shows when it is not being
     expect(shown(m.w)).toBe('12,34,567.500')
   })
 
-  it('the shown text reads back to the same value when the user leaves it again', async () => {
+  it('Enter on the box as shown reports its value (the shown text reads back: money.test.ts’s property)', async () => {
     const m = mountField(money('-1234567.5'), 'INR')
     expect(shown(m.w)).toBe(`${MINUS}12,34,567.5`)
-    await box(m.w).trigger('input')
-    await box(m.w).trigger('change')
+    // Enter reads the box as it is (a browser sends no change for a text left as it was)
+    await box(m.w).trigger('keydown', { key: 'Enter' })
     expect(m.commits).toEqual(['-1234567.5'])
   })
 
-  it('regroups when the currency is chosen; while the box is edited the user’s text stays', async () => {
+  it('regroups when the currency is chosen; while the box holds the user’s text it stays', async () => {
     const m = mountField(money('1234567'), null)
     expect(shown(m.w)).toBe('1234567')
     m.currency.value = 'INR'
@@ -171,7 +172,7 @@ describe('[CAP-UI-MONEY-FORMAT] [INV-06] what the box shows when it is not being
     expect(shown(m.w)).toBe('99999')
   })
 
-  it('a new value from the page shows; while the box is edited the user’s text stays until it is left', async () => {
+  it('a new value from the page shows; while the box holds the user’s text it stays', async () => {
     const m = mountField(money('1'))
     m.value.value = money('2000')
     await settle()
@@ -313,5 +314,92 @@ describe('[INV-06] [CAP-UI-PICKERS] leaving the box and refused entries (fix rou
     m.value.value = money('3000')
     await settle()
     expect(shown(m.w)).toBe('3,000')
+  })
+})
+
+// S1051 fix round 2 (verifier M1): the box owns its text; the page replaces it only when the box is clean.
+describe('[INV-06] [CAP-UI-PICKERS] a refused entry edited and put back (fix round 2)', () => {
+  it('must not pass (M1): a refused entry edited and put back before leaving (no change) is kept', async () => {
+    const m = mountField(null)
+    await type(m.w, '1,5')
+    await box(m.w).trigger('change')
+    await box(m.w).trigger('blur')
+    await type(m.w, '1,55')
+    await type(m.w, '1,5')
+    await box(m.w).trigger('blur')
+    expect(shown(m.w)).toBe('1,5')
+    m.value.value = money('7')
+    await settle()
+    expect(shown(m.w)).toBe('1,5')
+    expect(m.invalids).toEqual(['1,5'])
+  })
+
+  it('Enter, then the change a browser sends after it, read a refused entry once', async () => {
+    const m = mountField(null)
+    await type(m.w, '1,5')
+    await box(m.w).trigger('keydown', { key: 'Enter' })
+    await box(m.w).trigger('change')
+    expect(m.invalids).toEqual(['1,5'])
+  })
+})
+
+// S1051 round 3 (verifier V3-1, V3-2, V3-3, V3-5): an emptied box is clean; Enter on a clean box reports the value it
+// shows exactly; a price-currency change regroups a quantity.
+describe('[INV-06] [CAP-UI-PICKERS] round 3', () => {
+  it('must not pass (V3-1, P11): an emptied box read as null is clean; a later value from the page shows', async () => {
+    const m = mountField(money('5'))
+    await type(m.w, '')
+    await box(m.w).trigger('change')
+    expect(m.commits).toEqual([null])
+    m.value.value = null
+    await settle()
+    m.value.value = money('7')
+    await settle()
+    expect(shown(m.w)).toBe('7')
+  })
+
+  it('must not pass (V3-1, P11b): emptied by Enter, then a value and a currency from the page show', async () => {
+    const m = mountField(money('5'))
+    await type(m.w, '')
+    await box(m.w).trigger('keydown', { key: 'Enter' })
+    m.value.value = money('1234')
+    m.currency.value = 'INR'
+    await settle()
+    expect(shown(m.w)).toBe('1,234')
+  })
+
+  it('must not pass (V3-2): Enter on a clean box reports the page value exactly, -0.00 kept', async () => {
+    const m = mountField(money('-0.00'))
+    expect(shown(m.w)).toBe('0.00')
+    await box(m.w).trigger('keydown', { key: 'Enter' })
+    expect(m.commits).toEqual(['-0.00'])
+  })
+
+  it('must not pass (V3-3): Enter on a clean box showing a value over the cap reports it, never as invalid', async () => {
+    const big = money(`${'1'.repeat(50)}.25`)
+    const m = mountField(big)
+    expect(shown(m.w).length).toBeGreaterThan(64)
+    await box(m.w).trigger('keydown', { key: 'Enter' })
+    expect(m.invalids).toEqual([])
+    expect(m.commits).toEqual([big])
+  })
+
+  it('Enter on a clean box after a read the page did not adopt reports the read value the box shows', async () => {
+    const m = mountField(money('5'))
+    await type(m.w, '6')
+    await box(m.w).trigger('change')
+    await box(m.w).trigger('keydown', { key: 'Enter' })
+    expect(m.commits).toEqual(['6', '6'])
+  })
+
+  it('must not pass (V3-5): a change of the price currency regroups a quantity in a clean box', async () => {
+    const price = ref<string | null>('USD')
+    const w = attach(() =>
+      h(MoneyInput, { value: money('1234567'), currency: 'NIFTYBEES', priceCurrency: price.value, label: 'Units' }),
+    )
+    expect(shown(w)).toBe('1,234,567')
+    price.value = 'INR'
+    await settle()
+    expect(shown(w)).toBe('12,34,567')
   })
 })
