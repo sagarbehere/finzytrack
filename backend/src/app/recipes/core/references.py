@@ -19,10 +19,11 @@ shape error in one widget never hides a reference error in another ("each stage 
 - **A visualization's texts** (S2502, BC2; B.1 "Templates", B-boards B.8 item 22), by where they stand: a link's query
   and `select` values may also hold `{{row.x}}`, `{{column.key}}`, `{{column.from}}`, `{{column.to}}` and `{{value}}`;
   `noteTexts` and a read-out link's `label` also `{{row.x}}`; `emptyText` the params and period tokens only; a colour
-  setting (`iconColor`, `colors`, and a colour field of a chart's options) is one whole `{{theme.…}}` token or none,
-  its grammar stage 2's (`app.recipes.core.colours`), and a theme colour it names is one the catalog knows
-  (`UNKNOWN_NAME` with its near-miss); every other text of a visualization none (a field's name, a column's label, a
-  kpi's or a series' menu label: B.1 names none for them, S2502 V6; an option's, stage 2's `OptionText`).
+  setting (`iconColor`, `colors`, and a colour place of a chart's options, as the allow-list states them) is one
+  whole `{{theme.…}}` token or none, its grammar stage 2's (`app.recipes.core.colours`), and a theme colour it names
+  is one the catalog knows (`UNKNOWN_NAME` with its near-miss); every other text of a visualization none (a field's
+  name, a column's label, a kpi's or a series' menu label: B.1 names none for them, S2502 V6; an option's, stage 2's
+  `OptionText`, its one issue).
 
 - **`select` links** (S2502; S2500 V1-F9): each parameter a `{select: {param: value}}` link sets is one in scope.
 - **The grid**: `area` is `row-start / col-start / row-end / col-end`, each a positive integer or `span n`, inside
@@ -44,19 +45,16 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, cast
 
-from app.recipes.core.colours import theme_name
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.limits import MAX_TOKENS
 from app.recipes.core.links import LINK_KEYS, MENU_KEYS
 from app.recipes.core.nearmiss import near_miss
+from app.recipes.core.tokens import TOKEN, inner, theme_name
 from app.recipes.core.walk import texts
 
 __all__ = ["AUTO", "MAX_CYCLE_NAMES", "Area", "parse_area", "references"]
 
 STEP_KINDS: Final = frozenset({"sql", "bql", "ledger", "fn"})
-TOKEN: Final = re.compile(r"\{\{([^{}]*)\}\}")
-"""A token: `{{`, text without a brace, `}}`. No brace inside keeps the scan linear: each place that starts `{{` is
-tried in constant steps (a lazy `.*?` tried every later place, quadratic on `{{{{…` with no `}}`; S2500 V1-F1)."""
 _PARAM_TOKEN: Final = re.compile(r"^params\.([^:]+)(?::.+)?$")
 _PERIOD_TOKENS: Final = frozenset({"period.from", "period.to"})
 
@@ -168,10 +166,17 @@ COLOUR_KEYS: Final = frozenset({"iconColor"})
 
 
 class _Checker:
-    def __init__(self, doc: Mapping[str, Json], add: Add, theme_tokens: frozenset[str] = frozenset()) -> None:
+    def __init__(
+        self,
+        doc: Mapping[str, Json],
+        add: Add,
+        theme_tokens: frozenset[str] = frozenset(),
+        colour_places: frozenset[tuple[str, ...]] = frozenset(),
+    ) -> None:
         self.doc = doc
         self.sink = add
         self.theme_tokens = theme_tokens
+        self.colour_places = colour_places
 
     def add(self, found: Issue, *, widget: str | None = None, step: str | None = None) -> None:
         self.sink(
@@ -264,8 +269,8 @@ class _Checker:
                     self.add(issue(Code.BAD_VALUE, (*at, i, key), rule=rule), widget=widget, step=sid)
             for key in ("args", "ledger"):
                 start: Parts = (*at, i, key)
-                for inner, text, _ in texts(step.get(key)):
-                    self.tokens(text, _place(start, inner), scope, widget, sid, allowed=frozenset(), args=True)
+                for sub, text, _ in texts(step.get(key)):
+                    self.tokens(text, _place(start, sub), scope, widget, sid, allowed=frozenset(), args=True)
         ring = _cycle(graph)
         if ring is not None:
             first = min(ring, key=lambda s: where[s])
@@ -304,7 +309,7 @@ class _Checker:
         at: Parts | None = None
         seen: set[str | tuple[str]] = set()  # by the recipe's own name, never its cut echo (V3-F3)
         for match in TOKEN.finditer(text):
-            rule = _token_rule(match.group(1).strip(), scope, allowed, args=args)
+            rule = _token_rule(inner(match.group()), scope, allowed, args=args)
             if rule is None or rule in seen:
                 continue
             seen.add(rule)
@@ -391,10 +396,10 @@ class _Checker:
 
     def plain(self, value: Json, at: Parts, widget: str | None) -> None:
         """Every text in `value` holds no token (a field's name, a label shown as written)."""
-        for inner, text, _ in texts(value):
+        for sub, text, _ in texts(value):
             if "{{" in text and TOKEN.search(text):
                 rule = "this text is shown as written and holds no {{…}} token"
-                self.add(issue(Code.BAD_VALUE, (*at, *inner), rule=rule), widget=widget)
+                self.add(issue(Code.BAD_VALUE, (*at, *sub), rule=rule), widget=widget)
 
     def colour(self, value: Json, at: Parts, widget: str | None) -> None:
         """A colour's theme token, by name: its grammar (one whole token, or a colour) is stage 2's (S2503)."""
@@ -407,11 +412,12 @@ class _Checker:
             self.add(found, widget=widget)
 
     def options(self, value: Json, at: Parts, widget: str | None) -> None:
-        """A chart's options: each theme token by name, wherever the allow-list lets a colour stand (stage 2 refuses a
-        token elsewhere; the first series' type is stage 4's)."""
-        for inner, text, _ in texts(_obj(value)):
-            if "{{" in text:
-                self.colour(text, (*at, *inner), widget)
+        """A chart's options: each theme token by name at a colour place the allow-list states (`colour_places`, a
+        list index written `*`); a token anywhere else is stage 2's one issue (S2503 V5); the first series' type is
+        stage 4's."""
+        for sub, text, _ in texts(_obj(value)):
+            if "{{" in text and tuple("*" if isinstance(p, int) else p for p in sub) in self.colour_places:
+                self.colour(text, (*at, *sub), widget)
 
     # -- the grid ------------------------------------------------------------------------------------------------------
 
@@ -522,10 +528,17 @@ def _place(start: Parts, inner: Sequence[str | int]) -> Callable[[], Parts]:
     return lambda: (*start, *inner)
 
 
-def references(doc: Mapping[str, Json], add: Add, *, theme_tokens: frozenset[str]) -> None:
+def references(
+    doc: Mapping[str, Json],
+    add: Add,
+    *,
+    theme_tokens: frozenset[str],
+    colour_places: frozenset[tuple[str, ...]],
+) -> None:
     """Stage 3's issues for a parsed version 3 document within the count limits, each given to `add` (the module's
-    docstring); `theme_tokens` are the catalog's theme colour names."""
-    check = _Checker(doc, add, theme_tokens)
+    docstring); `theme_tokens` are the catalog's theme colour names, `colour_places` the places of a chart's options
+    that hold a colour, as the allow-list states them (`app.recipes.format.options.COLOUR_PLACES`)."""
+    check = _Checker(doc, add, theme_tokens, colour_places)
     dash_params = check.param_names(doc.get("params"), ("params",), None)
     dash_period = check.check_period(doc.get("period"), ("period",), _Scope(frozenset(), dash_params, False), None)
     shared = check.step_ids(doc.get("steps"), ("steps",), frozenset(), None)

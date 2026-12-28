@@ -49,6 +49,7 @@ from app.recipes.core.references import references
 from app.recipes.core.scan import scan
 from app.recipes.core.walk import texts
 from app.recipes.format import v3
+from app.recipes.format.options import COLOUR_PLACES
 from app.recipes.usecases.shape import Reader, lower
 from app.recipes.usecases.stage4 import stage4
 
@@ -231,7 +232,8 @@ def _check(value: object, text: str | None) -> Checked:
         return _done(listing, doc, text, None)
     shaped = _shape(doc, listing.add)
     cat = catalog()
-    references(doc, listing.add, theme_tokens=frozenset(e.name for e in cat.section("theme_tokens")))
+    theme_tokens = frozenset(e.name for e in cat.section("theme_tokens"))
+    references(doc, listing.add, theme_tokens=theme_tokens, colour_places=COLOUR_PLACES)
     stage4(doc, listing.add, cat)
     scan(doc, listing.add)
     return _done(listing, doc, text, doc if shaped else None)

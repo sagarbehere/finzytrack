@@ -229,10 +229,83 @@ def _long_key(n: int) -> str:
     return '{"schemaVersion": 3, "' + "k" * n + '": 1}'
 
 
+def _filled(put: Callable[[dict[str, Any], str], None], head: str, unit: str, n: int) -> str:
+    """`month()` with one text, put by `put`, of `head` and as many `unit`s as keep the recipe within `n` bytes."""
+    doc = month()
+    put(doc, head)
+    room = n - len(text_of(doc).encode()) - 64
+    doc = month()
+    put(doc, head + unit * (room // (len(json.dumps(unit, ensure_ascii=False).encode()) - 2)))
+    return text_of(doc)
+
+
+def _icon(doc: dict[str, Any], text: str) -> None:
+    doc["widgets"][0]["visualization"]["iconColor"] = text
+
+
+def _option_colour(doc: dict[str, Any], text: str) -> None:
+    doc["widgets"][0]["visualization"] = {"type": "chart", "chartType": "bar", "options": {"color": [text]}}
+
+
+def _title(doc: dict[str, Any], text: str) -> None:
+    doc["widgets"][0]["title"] = text
+
+
+def _near_theme_token(n: int) -> str:
+    """S2503 V1: a lazy theme name before optional spaces took about 328 s here."""
+    return _filled(_icon, "{{theme.a", " ", n)
+
+
+def _near_theme_token_in_options(n: int) -> str:
+    return _filled(_option_colour, "{{theme.a", " \t", n)
+
+
+def _long_colour_number(n: int) -> str:
+    return _filled(_icon, "rgb(1,", "1", n)
+
+
+def _spaced_colour(n: int) -> str:
+    return _filled(_option_colour, "rgb(1,", " ", n)
+
+
+def _references(n: int) -> str:
+    return _filled(_title, "", "&a", n)
+
+
+def _numeric_references(n: int) -> str:
+    return _filled(_title, "", "&#1", n)
+
+
+def _tags(n: int) -> str:
+    return _filled(_title, "", "a<", n)
+
+
 @pytest.mark.parametrize(
     "hostile",
-    [_braces, _open_tokens, _long_key],
-    ids=["braces in a title", "open tokens in a widget title", "a long unknown key"],
+    [
+        _braces,
+        _open_tokens,
+        _long_key,
+        _near_theme_token,
+        _near_theme_token_in_options,
+        _long_colour_number,
+        _spaced_colour,
+        _references,
+        _numeric_references,
+        _tags,
+    ],
+    ids=[
+        "braces in a title",
+        "open tokens in a widget title",
+        "a long unknown key",
+        "a near theme token in a colour setting",
+        "a near theme token in an option's colour",
+        "a colour function's long number",
+        "a colour function's spaces",
+        "many ampersands in a title",
+        "many numeric references unfinished",
+        "many < in a title",
+    ],
 )
 def test_V1_F1_a_hostile_text_at_the_cap_takes_about_as_long_as_a_plain_one(hostile: Callable[[int], str]) -> None:
     """Linear scans (V1-F1): a text at the size cap built to make a scan quadratic takes at most 20 times as long as a
@@ -500,7 +573,7 @@ def test_V3_F2_the_walks_hold_one_place_not_one_per_value() -> None:
         assert check._surrogate_at(doc) is None  # pyright: ignore[reportPrivateUsage] - the walk under test
         walked = tracemalloc.get_traced_memory()[1]
         tracemalloc.reset_peak()
-        references(doc, found.append, theme_tokens=frozenset({"series.income"}))
+        references(doc, found.append, theme_tokens=frozenset({"series.income"}), colour_places=frozenset())
         staged = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()

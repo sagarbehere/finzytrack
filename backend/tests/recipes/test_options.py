@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from app.recipes.format.options import COLOUR_PLACES
 from app.recipes.usecases.check import check_text
 from tests.recipes.support import errors, found, month, text_of
 
@@ -48,6 +49,31 @@ def test_a_sankey_links_colour_may_be_its_source_target_or_gradient() -> None:
         assert errors(chart({"series": [{"type": "sankey", "lineStyle": {"color": word}}]}, "sankey")) == []
     bad = chart({"series": [{"type": "sankey", "lineStyle": {"color": "gradients"}}]}, "sankey")
     assert errors(bad) == [("BAD_VALUE", f"{OPTIONS}/series/0/lineStyle/color")]
+
+
+@pytest.mark.parametrize("word", ["source", "target", "gradient"])
+def test_the_sankey_words_are_a_sankey_series_links_only(word: str) -> None:
+    """V3, V4: nowhere else, not in another colour field, not on another series' or an axis' line."""
+    assert errors(chart({"series": [{"type": "bar", "itemStyle": {"color": word}}]})) == [
+        ("BAD_VALUE", f"{OPTIONS}/series/0/itemStyle/color")
+    ]
+    assert errors(chart({"color": [word]})) == [("BAD_VALUE", f"{OPTIONS}/color/0")]
+    assert errors(chart({"xAxis": {"axisLine": {"lineStyle": {"color": word}}}})) == [
+        ("BAD_VALUE", f"{OPTIONS}/xAxis/axisLine/lineStyle/color")
+    ]
+    assert errors(chart({"series": [{"type": "line", "lineStyle": {"color": word}}]}, "line")) == [
+        ("BAD_VALUE", f"{OPTIONS}/series/0/lineStyle")
+    ]
+    assert errors(chart({"series": [{"lineStyle": {"color": word}}]})) == [
+        ("BAD_VALUE", f"{OPTIONS}/series/0/lineStyle")
+    ]
+
+
+def test_a_series_of_an_unknown_type_is_one_issue_whatever_its_line_holds() -> None:
+    options: dict[str, Any] = {
+        "series": [{"type": "pi", "lineStyle": {"color": "gradient"}, "axisLine": {"lineStyle": {"color": []}}}]
+    }
+    assert errors(chart(options)) == [("BAD_VALUE", f"{OPTIONS}/series/0/type")]
 
 
 LEFT_OUT: list[tuple[dict[str, Any], str, str]] = [
@@ -137,12 +163,57 @@ def test_echarts_own_placeholders_are_text() -> None:
     assert errors(chart(options, "pie")) == []
 
 
+def test_a_theme_token_outside_a_colour_field_is_one_issue() -> None:
+    """V5: stage 2's, with its rule; stage 3 judges a theme name only at a colour place."""
+    options = {"series": [{"type": "bar", "name": "{{theme.brnad}}", "stack": "{{theme.brand}}"}]}
+    checked = check_text(text_of(chart(options)))
+    assert [(i.code.value, i.path) for i in checked.issues] == [
+        ("BAD_VALUE", f"{OPTIONS}/series/0/name"),
+        ("BAD_VALUE", f"{OPTIONS}/series/0/stack"),
+    ]
+
+
+def test_the_colour_places_are_the_models_colour_fields() -> None:
+    """The places stage 3 reads a theme name at, read from the models (never from a key's name)."""
+    shown = {"/".join(place) for place in COLOUR_PLACES}
+    assert len(shown) == 37
+    assert {
+        "color/*",
+        "series/*/itemStyle/color",
+        "series/*/lineStyle/color",
+        "series/*/axisLine/lineStyle/color",
+        "series/*/axisLine/lineStyle/color/*/*",
+        "visualMap/inRange/color/*",
+        "graphic/*/style/fill",
+        "graphic/*/style/stroke",
+        "series/*/levels/*/itemStyle/borderColor",
+    } <= shown
+    assert not {"series/*/name", "series/*/symbol", "title/text", "legend/data/*"} & shown
+
+
 def test_an_unknown_theme_colour_in_options_is_an_unknown_name() -> None:
     options = {"series": [{"type": "bar", "itemStyle": {"color": "{{theme.brnad}}"}}]}
     checked = check_text(text_of(chart(options)))
     assert [(i.code.value, i.path, i.suggestion) for i in checked.issues] == [
         ("UNKNOWN_NAME", f"{OPTIONS}/series/0/itemStyle/color", "brand")
     ]
+
+
+@pytest.mark.parametrize(
+    ("options", "at"),
+    [
+        ({"color": ["red", "{{theme.brnad}}"]}, "color/1"),
+        ({"visualMap": {"inRange": {"color": ["{{theme.brnad}}"]}}}, "visualMap/inRange/color/0"),
+        ({"series": [{"type": "gauge", "axisLine": {"lineStyle": {"color": [[1, "{{theme.brnad}}"]]}}}]},
+         "series/0/axisLine/lineStyle/color/0/1"),
+        ({"series": [{"type": "sankey", "lineStyle": {"color": "{{theme.brnad}}"}}]}, "series/0/lineStyle/color"),
+        ({"graphic": [{"type": "rect", "style": {"stroke": "{{theme.brnad}}"}}]}, "graphic/0/style/stroke"),
+    ],
+)  # fmt: skip
+def test_a_theme_colours_name_is_judged_at_every_colour_place(options: dict[str, Any], at: str) -> None:
+    chart_type = options["series"][0]["type"] if "series" in options else "bar"
+    checked = check_text(text_of(chart(options, chart_type)))
+    assert [(i.code.value, i.path) for i in checked.issues] == [("UNKNOWN_NAME", f"{OPTIONS}/{at}")]
 
 
 def test_a_colour_in_options_meets_the_grammar() -> None:
@@ -156,6 +227,58 @@ def test_a_gauges_colour_bands_are_colour_stops() -> None:
     assert errors(chart(options, "gauge")) == []
     bad = {"series": [{"type": "gauge", "axisLine": {"lineStyle": {"color": [[0.3, "url(x)"]]}}}]}
     assert errors(chart(bad, "gauge")) != []
+
+
+def test_colour_bands_are_a_gauge_series_axis_lines_only() -> None:
+    """V4: not on another series' axis line, an axis' line, a split line or a series' line."""
+    stops = [[1, "red"]]
+    assert errors(chart({"series": [{"type": "bar", "axisLine": {"lineStyle": {"color": stops}}}]})) == [
+        ("BAD_VALUE", f"{OPTIONS}/series/0/axisLine")
+    ]
+    for place in ({"xAxis": {"axisLine": {"lineStyle": {"color": stops}}}},
+                  {"radar": {"splitLine": {"lineStyle": {"color": stops}}}}):  # fmt: skip
+        assert errors(chart(place)) != []
+    assert errors(chart({"series": [{"type": "line", "lineStyle": {"color": stops}}]}, "line")) == [
+        ("BAD_VALUE", f"{OPTIONS}/series/0/lineStyle/color")
+    ]
+    assert errors(chart({"series": [{"type": "gauge", "axisLine": {"lineStyle": {"color": "red"}}}]}, "gauge")) == []
+
+
+# -- closed values -----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("weight", ["normal", "bold", "bolder", "lighter", 600, 1, 1000])
+def test_a_font_weight_is_a_word_or_a_number(weight: object) -> None:
+    assert errors(chart({"title": {"textStyle": {"fontWeight": weight}}})) == []
+
+
+@pytest.mark.parametrize(
+    "weight", ["bold;mask-image:image-set('x' 1x)", "Bold", "600", "", 0, 1001, 600.5, "bold ", "var(--w)"]
+)
+def test_a_font_weight_is_nothing_else(weight: object) -> None:
+    """V6: a font weight reaches CSS; free text there was a way to style outside the chart."""
+    for options, at in (
+        ({"title": {"textStyle": {"fontWeight": weight}}}, "title/textStyle/fontWeight"),
+        ({"series": [{"type": "bar", "label": {"fontWeight": weight}}]}, "series/0/label/fontWeight"),
+        ({"graphic": [{"type": "text", "style": {"fontWeight": weight}}]}, "graphic/0/style/fontWeight"),
+    ):
+        assert errors(chart(options)) == [("BAD_VALUE", f"{OPTIONS}/{at}")]
+
+
+@pytest.mark.parametrize(
+    "symbol",
+    ["circle", "emptyCircle", "rect", "roundRect", "triangle", "diamond", "pin", "arrow", "none", "path://M0 0L1 1Z"],
+)
+def test_a_symbol_is_echarts_own_or_a_path(symbol: str) -> None:
+    assert errors(chart({"series": [{"type": "line", "symbol": symbol}]}, "line")) == []
+
+
+@pytest.mark.parametrize("symbol", ["image://x.png", "Circle", "star", "", "path://", "path://M0 0 url(x)", "emoji"])
+def test_a_symbol_is_nothing_else(symbol: str) -> None:
+    """RT L2: an allow-list of shapes, never a blocklist of `image://`."""
+    assert ("BAD_VALUE", f"{OPTIONS}/series/0/symbol") in errors(
+        chart({"series": [{"type": "line", "symbol": symbol}]}, "line")
+    )
 
 
 # -- counted -----------------------------------------------------------------------------------------------------------

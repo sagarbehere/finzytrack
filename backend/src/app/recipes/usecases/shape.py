@@ -25,6 +25,7 @@ from pydantic_core import ErrorDetails
 
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.nearmiss import near_miss
+from app.recipes.core.tokens import TOKEN_PATTERN
 
 __all__ = ["Reader", "lower"]
 
@@ -249,7 +250,7 @@ def _rule(error: ErrorDetails, parts: Sequence[Part]) -> str:
     if kind == "string_pattern_mismatch":
         if last in ("gap", "rowHeight"):
             return "a length is a number with px, rem or em, such as 1.5rem"
-        if str(ctx.get("pattern", "")).startswith("^\\{\\{"):
+        if ctx.get("pattern") == f"^{TOKEN_PATTERN}$":
             return "it should be a value of its type, or one {{…}} token and nothing else"
         if str(ctx.get("pattern", "")).startswith("^[0-9]{4}"):
             return "a date is written YYYY-MM-DD"

@@ -25,14 +25,15 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, JsonValue
 
 from app.recipes.core.limits import MAX_ENTRIES
+from app.recipes.core.tokens import TOKEN_PATTERN
 
 __all__ = ["function_args", "generator_args", "page_query"]
 
-Tok = Annotated[str, Field(pattern=r"^\{\{[^{}]*\}\}$")]
+Tok = Annotated[str, Field(pattern=f"^{TOKEN_PATTERN}$")]
 """One `{{…}}` token, the whole value."""
 Text = Annotated[str, Field(min_length=1)]
 Fields = Annotated[list[Text], Field(max_length=MAX_ENTRIES)]
-Built = Annotated[str, Field(pattern=r"\{\{[^{}]*\}\}")]
+Built = Annotated[str, Field(pattern=TOKEN_PATTERN)]
 """Text holding at least one `{{…}}` token: a text argument built by substitution, its form checked after it."""
 Date = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] | Built
 Scalar = str | int | float | bool  # not money: a recipe's value as written (its JSON numbers are floats, S2500)

@@ -605,10 +605,18 @@
         "fontWeight": {
           "anyOf": [
             {
-              "type": "integer"
+              "enum": [
+                "normal",
+                "bold",
+                "bolder",
+                "lighter"
+              ],
+              "type": "string"
             },
             {
-              "type": "string"
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"
@@ -1201,10 +1209,18 @@
         "fontWeight": {
           "anyOf": [
             {
-              "type": "integer"
+              "enum": [
+                "normal",
+                "bold",
+                "bolder",
+                "lighter"
+              ],
+              "type": "string"
             },
             {
-              "type": "string"
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"
@@ -1434,6 +1450,131 @@
         "fn"
       ],
       "title": "FnStep",
+      "type": "object"
+    },
+    "GaugeLine": {
+      "additionalProperties": false,
+      "properties": {
+        "show": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Show"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Size"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lineStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GaugeLineStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "GaugeLine",
+      "type": "object"
+    },
+    "GaugeLineStyle": {
+      "additionalProperties": false,
+      "description": "A gauge's axis line: a colour, or its bands (only a series whose `type` is `gauge`: `Series`).",
+      "properties": {
+        "width": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type"
+        },
+        "opacity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "curveness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Number"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
+        }
+      },
+      "title": "GaugeLineStyle",
       "type": "object"
     },
     "Gen": {
@@ -1756,10 +1897,18 @@
         "fontWeight": {
           "anyOf": [
             {
-              "type": "integer"
+              "enum": [
+                "normal",
+                "bold",
+                "bolder",
+                "lighter"
+              ],
+              "type": "string"
             },
             {
-              "type": "string"
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"
@@ -2228,10 +2377,18 @@
         "fontWeight": {
           "anyOf": [
             {
-              "type": "integer"
+              "enum": [
+                "normal",
+                "bold",
+                "bolder",
+                "lighter"
+              ],
+              "type": "string"
             },
             {
-              "type": "string"
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"
@@ -2736,45 +2893,6 @@
     "LineStyle": {
       "additionalProperties": false,
       "properties": {
-        "color": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "enum": [
-                "source",
-                "target",
-                "gradient"
-              ],
-              "type": "string"
-            },
-            {
-              "items": {
-                "items": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/$defs/Number"
-                    },
-                    {
-                      "type": "string"
-                    }
-                  ]
-                },
-                "maxItems": 2,
-                "minItems": 2,
-                "type": "array"
-              },
-              "maxItems": 200,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Color"
-        },
         "width": {
           "anyOf": [
             {
@@ -2819,6 +2937,18 @@
             }
           ],
           "default": null
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
         }
       },
       "title": "LineStyle",
@@ -3655,10 +3785,18 @@
         "fontWeight": {
           "anyOf": [
             {
-              "type": "integer"
+              "enum": [
+                "normal",
+                "bold",
+                "bolder",
+                "lighter"
+              ],
+              "type": "string"
             },
             {
-              "type": "string"
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"
@@ -3857,6 +3995,20 @@
         "symbol": {
           "anyOf": [
             {
+              "enum": [
+                "circle",
+                "emptyCircle",
+                "rect",
+                "roundRect",
+                "triangle",
+                "diamond",
+                "pin",
+                "arrow",
+                "none"
+              ]
+            },
+            {
+              "pattern": "^path://[MmZzLlHhVvCcSsQqTtAa0-9eE.,+\\- ]+$",
               "type": "string"
             },
             {
@@ -3932,7 +4084,7 @@
         "lineStyle": {
           "anyOf": [
             {
-              "$ref": "#/$defs/LineStyle"
+              "$ref": "#/$defs/SeriesLineStyle"
             },
             {
               "type": "null"
@@ -4193,7 +4345,7 @@
         "axisLine": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Line"
+              "$ref": "#/$defs/GaugeLine"
             },
             {
               "type": "null"
@@ -4249,6 +4401,79 @@
         }
       },
       "title": "Series",
+      "type": "object"
+    },
+    "SeriesLineStyle": {
+      "additionalProperties": false,
+      "description": "A series' line, or a sankey series' links, which also take ECharts' `source`, `target` or `gradient` (only a\nseries whose `type` is `sankey`: `Series`).",
+      "properties": {
+        "width": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type"
+        },
+        "opacity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "curveness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "enum": [
+                "source",
+                "target",
+                "gradient"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
+        }
+      },
+      "title": "SeriesLineStyle",
       "type": "object"
     },
     "SeriesMenu": {
@@ -4678,10 +4903,18 @@
         "fontWeight": {
           "anyOf": [
             {
-              "type": "integer"
+              "enum": [
+                "normal",
+                "bold",
+                "bolder",
+                "lighter"
+              ],
+              "type": "string"
             },
             {
-              "type": "string"
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
             },
             {
               "type": "null"

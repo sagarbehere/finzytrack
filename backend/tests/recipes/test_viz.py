@@ -251,5 +251,4 @@ def test_the_chart_options_are_the_allow_list() -> None:
     doc = with_viz({"type": "chart", "chartType": "pie", "options": {"anything": {"deep": [1, "{{theme.nope}}"]}}})
     assert found(doc) == [
         ("UNKNOWN_KEY", "/widgets/0/visualization/options/anything"),
-        ("UNKNOWN_NAME", "/widgets/0/visualization/options/anything/deep/1"),  # stage 3 judges every theme token
-    ]
+    ]  # a theme token's name is judged at a colour place only (S2503 V5): an unknown key is one issue

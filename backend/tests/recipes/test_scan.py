@@ -131,6 +131,33 @@ def test_only_a_steps_own_sql_and_bql_are_code() -> None:
     ]
 
 
+def test_the_words_sql_and_bql_deeper_in_an_open_map_are_text() -> None:
+    """V2: only a step's own place is code; a `ledger` spec, an `fn` step's or a generator's arguments may hold the
+    same words at any depth (`steps/<j>/sql` among them), and they are scanned."""
+    doc = month()
+    doc["widgets"][0]["steps"].append(
+        {
+            "id": "l",
+            "kind": "ledger",
+            "ledger": {"steps": [{"sql": "<b>"}, {"bql": "<i>"}], "x": {"steps": {"0": {"sql": "<s>"}}}},
+        }
+    )
+    doc["widgets"][0]["steps"].append(
+        {"id": "f", "kind": "fn", "fn": "limit", "inputs": ["main"], "args": {"n": 5, "steps": [{"sql": "<b>"}]}}
+    )
+    doc["params"][0]["default"] = {"$gen": "civil_date", "steps": [{"bql": "<b>"}]}
+    doc["widgets"][0]["visualization"]["noteTexts"] = {"steps": "<b>"}
+    found = sorted(codes(doc))
+    assert found == [
+        ("MARKUP", "/params/0/default/steps/0/bql"),
+        ("MARKUP", "/widgets/0/steps/1/ledger/steps/0/sql"),
+        ("MARKUP", "/widgets/0/steps/1/ledger/steps/1/bql"),
+        ("MARKUP", "/widgets/0/steps/1/ledger/x/steps/0/sql"),
+        ("MARKUP", "/widgets/0/steps/2/args/steps/0/sql"),
+        ("MARKUP", "/widgets/0/visualization/noteTexts/steps"),
+    ]
+
+
 def test_sql_and_bql_are_code_and_never_scanned() -> None:
     doc = month()
     doc["widgets"][0]["steps"][0]["sql"] = "SELECT currency, amount FROM postings WHERE amount <a AND x</b"

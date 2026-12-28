@@ -27,16 +27,25 @@ hold at most `MAX_ENTRIES` entries (B.1's count limits).
 from __future__ import annotations
 
 import re
-from typing import Annotated, Final, Literal
+import types
+from collections.abc import Iterator
+from typing import Annotated, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, WithJsonSchema, field_validator
 
 from app.recipes.core.colours import colour_rule
 from app.recipes.core.limits import MAX_ENTRIES
+from app.recipes.core.tokens import TOKEN
 
-__all__ = ["ChartOptions", "Colour", "OptionText", "SeriesType", "series_type"]
+__all__ = [
+    "COLOUR_PLACES",
+    "ChartOptions",
+    "Colour",
+    "OptionText",
+    "SeriesType",
+    "series_type",
+]
 
-_TOKEN: Final = re.compile(r"\{\{[^{}]*\}\}")
 OPTION_TEXT_RULE: Final = "a chart setting holds no {{…}} token (a colour may be one {{theme.…}} token)"
 
 
@@ -51,7 +60,7 @@ Colour = Annotated[str, AfterValidator(_colour)]
 
 
 def _no_token(text: str) -> str:
-    if _TOKEN.search(text):
+    if TOKEN.search(text):
         raise ValueError(OPTION_TEXT_RULE)
     return text
 
@@ -66,6 +75,28 @@ type Texts = Annotated[list[OptionText], Field(max_length=MAX_ENTRIES)]
 type Colours = Annotated[list[Colour], Field(max_length=MAX_ENTRIES)]
 ColourStop = Annotated[list[Number | Colour], Field(min_length=2, max_length=2)]
 """A gauge's band: `[up to, colour]`."""
+FontWeight = Literal["normal", "bold", "bolder", "lighter"] | Annotated[int, Field(ge=1, le=1000)]
+"""A font weight: CSS's four words or a number from 1 to 1000, nothing else (S2503 V6: a free text reached CSS)."""
+SYMBOLS: Final = ("circle", "emptyCircle", "rect", "roundRect", "triangle", "diamond", "pin", "arrow", "none")
+"""ECharts' built-in symbols (and `emptyCircle`, its line series' default)."""
+_PATH: Final = re.compile(r"path://[MmZzLlHhVvCcSsQqTtAa0-9eE.,+\- ]+")
+"""An SVG path's data, by its letters and numbers: one character class, so the match is linear."""
+SYMBOL_RULE: Final = "a symbol is one of " + ", ".join(SYMBOLS) + ", or path:// and an SVG path"
+
+
+def _symbol(text: str) -> str:
+    if text not in SYMBOLS and _PATH.fullmatch(text) is None:
+        raise ValueError(SYMBOL_RULE)
+    return text
+
+
+Symbol = Annotated[
+    str,
+    AfterValidator(_symbol),
+    WithJsonSchema({"anyOf": [{"enum": list(SYMBOLS)}, {"type": "string", "pattern": f"^{_PATH.pattern}$"}]}),
+]
+"""A series' symbol: an allow-list of ECharts' own shapes and `path://` drawings (S2503 RT L2; `image://` is never
+one)."""
 
 
 class _Closed(BaseModel, extra="forbid", strict=True, frozen=True):
@@ -82,21 +113,40 @@ class _Place(_Closed, frozen=True):
 class TextStyle(_Closed, frozen=True):
     color: Colour | None = None
     fontSize: Number | None = None
-    fontWeight: int | OptionText | None = None
+    fontWeight: FontWeight | None = None
 
 
-class LineStyle(_Closed, frozen=True):
-    color: (
-        Colour
-        | Literal["source", "target", "gradient"]
-        | Annotated[list[ColourStop], Field(max_length=MAX_ENTRIES)]
-        | None
-    ) = None
-    """A colour; a gauge's bands; or, for a sankey's links, ECharts' `source`, `target` or `gradient`."""
+class _Stroke(_Closed, frozen=True):
+    """A line's settings but its colour."""
+
     width: Number | None = None
     type: OptionText | None = None
     opacity: Number | None = None
     curveness: Number | None = None
+
+
+class LineStyle(_Stroke, frozen=True):
+    color: Colour | None = None
+
+
+SankeyColour = Literal["source", "target", "gradient"]
+SANKEY_RULE: Final = 'the colours "source", "target" and "gradient" are a sankey series\' only'
+
+
+class SeriesLineStyle(_Stroke, frozen=True):
+    """A series' line, or a sankey series' links, which also take ECharts' `source`, `target` or `gradient` (only a
+    series whose `type` is `sankey`: `Series`)."""
+
+    color: Colour | SankeyColour | None = None
+
+
+class GaugeLineStyle(_Stroke, frozen=True):
+    """A gauge's axis line: a colour, or its bands (only a series whose `type` is `gauge`: `Series`)."""
+
+    color: Colour | Annotated[list[ColourStop], Field(max_length=MAX_ENTRIES)] | None = None
+
+
+GAUGE_RULE: Final = "colour bands are a gauge series' only"
 
 
 class ItemStyle(_Closed, frozen=True):
@@ -132,6 +182,12 @@ class Line(_Closed, frozen=True):
     show: bool | None = None
     length: Size | None = None
     lineStyle: LineStyle | None = None
+
+
+class GaugeLine(_Closed, frozen=True):
+    show: bool | None = None
+    length: Size | None = None
+    lineStyle: GaugeLineStyle | None = None
 
 
 class Shown(_Closed, frozen=True):
@@ -196,13 +252,13 @@ class Series(_Place, frozen=True):
     stack: OptionText | None = None
     smooth: bool | Number | None = None
     showSymbol: bool | None = None
-    symbol: OptionText | None = None
+    symbol: Symbol | None = None
     symbolSize: Number | Annotated[list[Number], Field(max_length=2)] | None = None
     barGap: Size | None = None
     barWidth: Size | None = None
     barMaxWidth: Size | None = None
     itemStyle: ItemStyle | None = None
-    lineStyle: LineStyle | None = None
+    lineStyle: SeriesLineStyle | None = None
     areaStyle: AreaStyle | None = None
     label: Label | None = None
     labelLine: LabelLine | None = None
@@ -224,11 +280,28 @@ class Series(_Place, frozen=True):
     detail: Detail | None = None
     title: Shown | None = None
     axisLabel: Label | None = None
-    axisLine: Line | None = None
+    axisLine: GaugeLine | None = None
     axisTick: Shown | None = None
     splitLine: Line | None = None
     coordinateSystem: OptionText | None = None
     nodeAlign: OptionText | None = None
+
+    # A series' `type` is read first (its fields' order), so these see it; when the `type` is wrong it is its own one
+    # issue and these say nothing.
+    @field_validator("lineStyle")
+    @classmethod
+    def _sankey_words(cls, value: SeriesLineStyle | None, info: ValidationInfo) -> SeriesLineStyle | None:
+        if value is not None and value.color in get_args(SankeyColour) and info.data.get("type", "sankey") != "sankey":
+            raise ValueError(SANKEY_RULE)
+        return value
+
+    @field_validator("axisLine")
+    @classmethod
+    def _gauge_bands(cls, value: GaugeLine | None, info: ValidationInfo) -> GaugeLine | None:
+        bands = value is not None and value.lineStyle is not None and isinstance(value.lineStyle.color, list)
+        if bands and info.data.get("type", "gauge") != "gauge":
+            raise ValueError(GAUGE_RULE)
+        return value
 
 
 class Axis(_Closed, frozen=True):
@@ -332,7 +405,7 @@ class GraphicStyle(_Closed, frozen=True):
     stroke: Colour | None = None
     lineWidth: Number | None = None
     fontSize: Number | None = None
-    fontWeight: int | OptionText | None = None
+    fontWeight: FontWeight | None = None
 
 
 class GraphicShape(_Closed, frozen=True):
@@ -387,3 +460,29 @@ def series_type(chart_type: str) -> str:
             return "heatmap"
         case _:
             return chart_type
+
+
+def _colour_places(ann: object, at: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
+    """Each place under `ann` (a type of this file) whose value may be a `Colour`, a list's items written `*`."""
+    if isinstance(ann, TypeAliasType):
+        yield from _colour_places(cast("object", ann.__value__), at)
+    elif get_origin(ann) is list:
+        yield from _colour_places(get_args(ann)[0], (*at, "*"))
+    elif get_origin(ann) in (Union, types.UnionType):
+        for member in get_args(ann):
+            yield from _colour_places(member, at)
+    elif get_origin(ann) is Annotated:
+        head, *metadata = get_args(ann)
+        yield from (at,) if _is_colour(metadata) else _colour_places(head, at)
+    elif isinstance(ann, type) and issubclass(ann, BaseModel):
+        for name, field in ann.model_fields.items():
+            yield from (((*at, name),) if _is_colour(field.metadata) else _colour_places(field.annotation, (*at, name)))
+
+
+def _is_colour(metadata: list[object]) -> bool:
+    return any(isinstance(m, AfterValidator) and m.func is _colour for m in metadata)
+
+
+COLOUR_PLACES: Final = frozenset(_colour_places(ChartOptions, ()))
+"""The places of a chart's options that hold a colour, as the models state them (a list's items written `*`): stage 3
+judges a theme colour's name only there (`app.recipes.core.references`; S2503 V5)."""

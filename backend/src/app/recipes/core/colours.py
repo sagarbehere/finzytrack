@@ -1,13 +1,15 @@
 """A colour setting's grammar (B-core B.1 "Colours"; B.6: "CSS-bound strings pass only their strict grammars, never a
 blocklist"; **[TR-T29]**; S2503, BC5).
 
-A colour is one of, as B.1 writes them: `#rgb`, `#rrggbb` or `#rrggbbaa`; `rgb()`, `rgba()`, `hsl()` or `hsla()` of
-three or four numbers separated by commas, each number optionally followed by `%` (`hsl()` needs it for its two
-percentages; S2503's reading of "numbers only"); a CSS named colour (CSS Color 4's list, and `transparent`), in lower
-case as the list writes them; or one whole `{{theme.…}}` token, whose name stage 3 checks against the catalog
-(`app.recipes.core.references`). Nothing else: no `var()`, no `url()`, no gradient, no space-separated form, no other
-letter case. Nothing is guessed or converted: v0.3's own colour words (`amber`, B.2 M16) are refused here and mapped
-by the upgrader (BC3a, T8).
+A colour is one of, as B.1 writes them: `#rgb`, `#rrggbb` or `#rrggbbaa`; `rgb()` or `rgba()` of three numbers, all
+plain or all percentages, and an optional alpha; `hsl()` or `hsla()` of a plain hue, two percentages and an optional
+alpha; an alpha is a number or a percentage; arguments are separated by commas, with spaces around them allowed
+(CSS Color 4's legacy comma form, S2503's reading of B.1's "numbers only", V7); a CSS named colour (CSS Color 4's
+list, and `transparent`), in lower case as the list writes them; or one whole `{{theme.<name>}}` token
+(`app.recipes.core.tokens`), whose name stage 3 checks against the catalog (`app.recipes.core.references`). Nothing
+else: no unit (`deg`, `px`), no `var()`, no `url()`, no gradient, no space-separated form, no other letter case.
+Nothing is guessed or converted: v0.3's own colour words (`amber`, B.2 M16) are refused here and mapped by the upgrader
+(BC3a, T8). Every pattern is linear: no two adjacent parts can match the same character.
 
 The format's colour settings (`iconColor`, a status colour) and every colour field of a chart's options are typed
 `app.recipes.format.options.Colour`, which reads them by this grammar, so stage 2 refuses a value outside it at its
@@ -19,16 +21,23 @@ from __future__ import annotations
 import re
 from typing import Final
 
-__all__ = ["COLOUR_RULE", "NAMED", "colour_rule", "theme_name"]
+from app.recipes.core.tokens import theme_name
+
+__all__ = ["COLOUR_RULE", "NAMED", "colour_rule"]
 
 COLOUR_RULE: Final = (
-    "a colour is #rgb, #rrggbb, #rrggbbaa, rgb(), rgba(), hsl() or hsla() of numbers, a CSS colour name in lower case,"
-    " or one {{theme.…}} token"
+    "a colour is #rgb, #rrggbb, #rrggbbaa, rgb() or rgba() of numbers or of percentages, hsl() or hsla() of a hue"
+    " and two percentages, a CSS colour name in lower case, or one {{theme.…}} token"
 )
 _HEX: Final = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
-_NUMBER: Final = r"[ ]*-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)%?[ ]*"
-_FUNCTION: Final = re.compile(rf"(?:rgb|hsl)a?\({_NUMBER}(?:,{_NUMBER}){{2,3}}\)")
-_THEME: Final = re.compile(r"\{\{\s*theme\.([^{}]+?)\s*\}\}")
+_NUMBER: Final = r"-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)"
+_PLAIN: Final = rf"[ ]*{_NUMBER}[ ]*"
+_PERCENT: Final = rf"[ ]*{_NUMBER}%[ ]*"
+_ALPHA: Final = rf"(?:,[ ]*{_NUMBER}%?[ ]*)?"
+_FUNCTION: Final = re.compile(
+    rf"rgba?\((?:{_PLAIN},{_PLAIN},{_PLAIN}|{_PERCENT},{_PERCENT},{_PERCENT}){_ALPHA}\)"
+    rf"|hsla?\({_PLAIN},{_PERCENT},{_PERCENT}{_ALPHA}\)"
+)
 NAMED: Final = frozenset(
     {
         "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond",
@@ -57,12 +66,6 @@ NAMED: Final = frozenset(
 
 def colour_rule(text: str) -> str | None:
     """None when `text` is a colour by the grammar (the module's docstring), else the rule it breaks."""
-    if text in NAMED or _HEX.fullmatch(text) or _FUNCTION.fullmatch(text) or _THEME.fullmatch(text):
+    if text in NAMED or _HEX.fullmatch(text) or _FUNCTION.fullmatch(text) or theme_name(text) is not None:
         return None
     return COLOUR_RULE
-
-
-def theme_name(text: str) -> str | None:
-    """The theme colour's name when `text` is one whole `{{theme.…}}` token, else None."""
-    match = _THEME.fullmatch(text)
-    return None if match is None else match.group(1)

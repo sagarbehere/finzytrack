@@ -1,8 +1,9 @@
 """INV-09's scan of a recipe's texts: data is never markup (B-core B.6, B.3 stage 6; S2503, BC5).
 
 Every text a recipe holds, each string value and each object key, is read once (`app.recipes.core.walk.texts`), but the
-`sql` and `bql` text of a step, which is code, never shown, and where `<` is a comparison. Each text gets at most one
-issue of each code, at its place (a key's place is its object's place and the key):
+`sql` and `bql` text of a step, which is code, never shown, and where `<` is a comparison: only at a step's own place,
+`steps/<j>/sql` or `widgets/<i>/steps/<j>/sql` (and `bql`), never the same words deeper in an open map. Each text gets
+at most one issue of each code, at its place (a key's place is its object's place and the key):
 
 - **`MARKUP`**, B.6's three rules as written, nothing more: `<` followed by an ASCII letter, `/` or `!`; a character
   reference, `&#` and digits and `;`, `&#x` and hex digits and `;`, or `&name;` where `name;` is one of the HTML
@@ -61,8 +62,14 @@ def _url(text: str, in_options: bool) -> int | None:
 
 
 def _code(place: Sequence[Part]) -> bool:
-    """Whether the text at `place` is a step's SQL or BQL (`…/steps/<i>/sql`)."""
-    return len(place) >= 3 and place[-1] in ("sql", "bql") and place[-3] == "steps"
+    """Whether the text at `place` is a step's own SQL or BQL: exactly `steps/<j>/sql` (or `bql`), a shared step's, or
+    `widgets/<i>/steps/<j>/sql`, a widget step's, `i` and `j` list indexes. The same words deeper (in a `ledger` spec,
+    an `fn` step's or a generator's arguments, a note text) are text like any other (S2503 V2)."""
+    match place:
+        case ["steps", int(), "sql" | "bql"] | ["widgets", int(), "steps", int(), "sql" | "bql"]:
+            return True
+        case _:
+            return False
 
 
 def _in_options(place: Sequence[Part]) -> bool:
