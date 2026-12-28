@@ -45,7 +45,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { readQuery, useApi } from '../../api/client'
 import type { ActivityRow, ListedChange } from '../../api/schemas'
-import { partyName } from '../../components/app/party'
+import { isAiApp, partyName } from '../../components/app/party'
 import { requestUndo, requestUndoChain, tellUndoBlocked, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
 import { queryLimitsOf } from '../../api/limits'
 import { newRequestId } from '../../api/requestId'
@@ -223,7 +223,7 @@ function undoRow(v: RowView | null): void {
  * chain follows the key; a change recorded before keys has none, so it offers Undo of itself only). */
 function chainItem(c: ListedChange): RowMenuItem | null {
   const key = c.proposer.key
-  if (c.proposer.kind !== 'agent' || key === null || key === '') return null
+  if (!isAiApp(c.proposer) || key === null || key === '') return null
   const label = partyName(c.proposer)
   const why = stale.value ? STALE_TEXT : undoRunning.value ? UNDO_RUNNING : null
   return {

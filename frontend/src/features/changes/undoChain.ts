@@ -10,6 +10,7 @@
 //   it, never skipping a change it cannot judge, and its question says so before it starts (S0280 fix round 1, F5:
 //   the count is of the changes it will try).
 import type { ActivityRow, ListedChange, UndoRefused } from '../../api/schemas'
+import { isAiApp } from '../../components/app/party'
 
 /** One change the chain undoes. */
 export interface ChainItem {
@@ -39,7 +40,7 @@ export function chainOf(
   const steps: ChainItem[] = []
   for (const r of rows.slice(0, at + 1)) {
     const c = r.change
-    if (c === null || c.proposer.kind !== 'agent' || c.proposer.key !== key) continue
+    if (c === null || !isAiApp(c.proposer) || c.proposer.key !== key) continue
     if (SKIP.has(c.undo_refused)) continue
     if (c.undo_refused !== null)
       return {

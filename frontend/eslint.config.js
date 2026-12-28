@@ -335,9 +335,25 @@ const restrictedImports = (apiAllowed, cacheAllowed, dialogsAllowed = false) => 
     ],
   },
 ]
+// BL-1138 (S1048; the dependency review's T11): whether a party is an outside AI app over MCP (`kind: 'agent'`: its
+// name as claimed, its key, its Undo chain) is `isAiApp` in components/app/party.ts; elsewhere a comparison or a
+// `case` with the text 'agent' is refused, in script and template, so the built-in assistant is never read as one by
+// a new check, nor an AI app missed. Stated limits (left to review): the text held in a variable, a list of kinds
+// (`['agent'].includes(k)`), and a lookup keyed by kind.
+const callerKind = 'BL-1138: an outside AI app is isAiApp (components/app/party.ts); compare no kind with agent'
+const oneCallerKind = [
+  { selector: "BinaryExpression[operator=/^[!=]==?$/] > Literal[value='agent']", message: callerKind },
+  {
+    selector:
+      "BinaryExpression[operator=/^[!=]==?$/] > TemplateLiteral[expressions.length=0][quasis.0.value.cooked='agent']",
+    message: callerKind,
+  },
+  { selector: "SwitchCase > Literal.test[value='agent']", message: callerKind },
+]
 // The INV-06/INV-07/EP-23 bans inside Vue templates, where display formatting happens.
 const templateBans = [
   ...systemTime,
+  ...oneCallerKind,
   {
     selector: "CallExpression[callee.property.name='toFixed']",
     message: 'INV-06: format money through src/domain',
@@ -413,6 +429,7 @@ const appSyntax = [
   ...appClock,
   ...kernelConcepts,
   ...oneWaySyntax,
+  ...oneCallerKind,
   ...unboundedCache,
   ...networkSyntax,
   ...nativeDialogSyntax,
@@ -512,6 +529,11 @@ export default tseslint.config(
       'no-restricted-syntax': ['error', ...appSyntax],
       '@typescript-eslint/no-restricted-imports': restrictedImports(false, false, true),
     },
+  },
+  {
+    // BL-1138 (S1048): party.ts is the one reader of the kind 'agent' (`isAiApp`); the other bans stay.
+    files: ['src/components/app/party.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...appSyntax.filter((ban) => !oneCallerKind.includes(ban))] },
   },
   {
     // L2-06 (S0166): src/api may talk HTTP; the INV-06/INV-07 bans above are repeated (later config replaces options).

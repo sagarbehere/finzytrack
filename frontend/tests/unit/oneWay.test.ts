@@ -133,6 +133,47 @@ describe('must not pass: a copy outside the one clipboard route (S1041 verifier 
   })
 })
 
+describe("must not pass: a caller’s kind compared with 'agent' outside party.ts (S1048, BL-1138)", () => {
+  const ONE_KIND = /^(vue\/)?no-restricted-syntax: BL-1138: an outside AI app is isAiApp/
+  it.each([
+    ['=== agent', "export const f = (p: { kind: string }) => p.kind === 'agent'\n"],
+    ['!== agent', "export const f = (p: { kind: string }) => p.kind !== 'agent'\n"],
+    ['reversed', "export const f = (p: { kind: string }) => 'agent' === p.kind\n"],
+    ['loose ==', "export const f = (p: { kind: string }) => p.kind == 'agent'\n"],
+    [
+      'a switch case',
+      "export const f = (k: string) => {\n  switch (k) {\n    case 'agent':\n      return 1\n  }\n  return 0\n}\n",
+    ],
+    ['a template literal', 'export const f = (p: { kind: string }) => p.kind === `agent`\n'],
+  ])('refuses %s in a page', async (_label, code) => {
+    expect(await messages(code, 'src/features/activity/view.ts')).toEqual(
+      expect.arrayContaining([expect.stringMatching(ONE_KIND)]),
+    )
+  })
+
+  it('refuses it in a component and in the gallery', async () => {
+    const code = "export const f = (p: { kind: string }) => p.kind === 'agent'\n"
+    for (const file of ['src/components/app/roving.ts', 'src/app/gallery/activityServer.ts'])
+      expect(await messages(code, file)).toEqual(expect.arrayContaining([expect.stringMatching(ONE_KIND)]))
+  })
+
+  it('refuses it in a template', async () => {
+    const code =
+      '<script setup lang="ts">\ndefineProps<{ p: { kind: string } }>()\n</script>\n<template>\n  <p v-if="p.kind === \'agent\'">x</p>\n</template>\n'
+    expect(await messages(code, 'src/features/activity/ActivityPage.vue')).toEqual(
+      expect.arrayContaining([expect.stringMatching(ONE_KIND)]),
+    )
+  })
+
+  it('passes it in party.ts, the kind’s one reader, and passes the other kinds and the predicate', async () => {
+    const own = "export const isAiApp = (p: { kind: string }) => p.kind === 'agent'\n"
+    expect((await messages(own, 'src/components/app/party.ts')).filter((m) => ONE_KIND.test(m))).toEqual([])
+    const others =
+      "import { isAiApp } from '../../components/app/party'\nexport const f = (p: { kind: 'window' | 'agent' | 'assistant' }) => p.kind === 'window' || isAiApp(p)\n"
+    expect((await messages(others, 'src/features/activity/view.ts')).filter((m) => ONE_KIND.test(m))).toEqual([])
+  })
+})
+
 describe('one zone and one clipboard: the platform’s are imported by app/ports.ts only', () => {
   const files = (dir: string): string[] =>
     readdirSync(dir).flatMap((name) => {

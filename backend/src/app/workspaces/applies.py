@@ -148,7 +148,7 @@ from typing import Final, Literal
 
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
-from app.platform.callers import Caller
+from app.platform.callers import Caller, is_ai_app, is_ai_caller
 from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
@@ -542,9 +542,9 @@ def may_apply(proposer: Caller, applier: Caller) -> bool:
     """The proposer rule (the module's docstring, step 0): the window applies any plan; an AI caller only one it
     proposed itself: the same kind, key and conversation (`Caller.same`; S1006, never the name). An AI app without
     a key never applies (every dispatched one has a key: fail closed)."""
-    if applier.kind == "window":
+    if not is_ai_caller(applier):
         return True
-    return applier.same(proposer) and (applier.kind != "agent" or applier.key is not None)
+    return applier.same(proposer) and (not is_ai_app(applier) or applier.key is not None)
 
 
 def no_mark(_key: str) -> CopyMark | None:
@@ -655,8 +655,8 @@ class WorkspaceApplies:
             if self.memory.refused_at_submit(key, change_id, ticket.error.code):
                 services.plans.unclaim(key, plan_id, change_id)
             return ticket.error
-        out = ticket.wait(None if applier.kind == "window" else self.agent_wait)
-        if out is None and applier.kind != "window":
+        out = ticket.wait(self.agent_wait if is_ai_caller(applier) else None)
+        if out is None and is_ai_caller(applier):
             # `MCP_WAIT` passed (S0253): the save goes on; the answer is the change's status now, by the one rule
             self._finish_later(key, plan_id, change_id, ticket)
             return self._answer(key, change_id)
@@ -829,7 +829,7 @@ class WorkspaceApplies:
         """Step 2a: an AI app's change reserved against its key's changes per hour (None: the window and the built-in
         assistant, which have no key and no limit). An AI app without a key never applies (`may_apply` refused it
         already; fail closed)."""
-        if applier.kind != "agent":
+        if not is_ai_app(applier):
             return None
         if applier.key is None:
             return error(ErrorCode.AGENT_NO_KEY)
@@ -1027,7 +1027,7 @@ def _settle(
 def _window_of(pending: PendingRecord | Newer | Unreadable | None) -> bool | None:
     """Whether the window applied the change, as its pending record tells (`ChangeStatus.window`)."""
     if isinstance(pending, PendingRecord):
-        return pending.applier.kind == "window"
+        return not is_ai_caller(pending.applier)
     return False if isinstance(pending, Newer) else None
 
 

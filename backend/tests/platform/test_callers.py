@@ -12,7 +12,17 @@ from typing import Any, get_args
 
 import pytest
 
-from app.platform.callers import KINDS, WINDOW, BadCaller, Caller, CallerKind, caller_json, caller_of
+from app.platform.callers import (
+    KINDS,
+    WINDOW,
+    BadCaller,
+    Caller,
+    CallerKind,
+    caller_json,
+    caller_of,
+    is_ai_app,
+    is_ai_caller,
+)
 
 pytestmark = [pytest.mark.inv("INV-22")]
 
@@ -23,6 +33,29 @@ AGENT = Caller("agent", "Claude Desktop", "conv-1", KEY)
 def test_the_kinds_are_the_literals_values() -> None:
     assert frozenset(get_args(CallerKind)) == KINDS == {"window", "agent", "assistant"}
     assert Caller("window") == WINDOW
+
+
+@pytest.mark.parametrize(
+    ("caller", "ai", "app"),
+    [
+        (WINDOW, False, False),
+        (Caller("window", "a name", "c", None), False, False),
+        (AGENT, True, True),
+        (Caller("agent"), True, True),
+        (Caller("assistant", None, "chat-7"), True, False),
+    ],
+)
+def test_an_ai_caller_is_anything_but_the_window_and_an_ai_app_is_an_agent(caller: Caller, ai: bool, app: bool) -> None:
+    """S1048 (BL-1138): `is_ai_caller` takes the built-in assistant with the outside AI apps (the AI side of a rule);
+    `is_ai_app` only an outside AI app over MCP (keys, the "Allow AI apps" switch, the key's limit and level)."""
+    assert is_ai_caller(caller) is ai
+    assert is_ai_app(caller) is app
+
+
+def test_every_kind_has_its_reading() -> None:
+    """A kind added to `CallerKind` is an AI caller unless it is the window (the restricted side, INV-22)."""
+    assert {k for k in KINDS if not is_ai_caller(Caller(k))} == {"window"}  # pyright: ignore[reportArgumentType]
+    assert {k for k in KINDS if is_ai_app(Caller(k))} == {"agent"}  # pyright: ignore[reportArgumentType]
 
 
 @pytest.mark.parametrize(

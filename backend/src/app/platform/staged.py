@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from app.platform.callers import Caller
+from app.platform.callers import Caller, is_ai_caller
 
 __all__ = [
     "BOUNDS",
@@ -69,7 +69,7 @@ def bound_for(family: str, owner: Caller) -> int | None:
     """The most open sessions of `family` that `owner` may hold; None when no count bounds it."""
     for b in BOUNDS:
         if b.family == family:
-            return b.window if owner.kind == "window" else b.per_ai_client
+            return b.per_ai_client if is_ai_caller(owner) else b.window
     msg = f"no bound is declared for the stage family {family!r}"
     raise LookupError(msg)
 
@@ -86,7 +86,7 @@ def bytes_bound(family: str) -> int | None:
 def count_key(owner: Caller) -> tuple[str, str | None]:
     """Whose count a session falls in: the window's, or an AI caller's kind and key id (S1006: an AI app is its key,
     whatever its name; the assistant and an owner written before keys have none, and share one count of their kind)."""
-    return ("window", None) if owner.kind == "window" else (owner.kind, owner.key)
+    return (owner.kind, owner.key) if is_ai_caller(owner) else ("window", None)
 
 
 @dataclass(frozen=True, slots=True)

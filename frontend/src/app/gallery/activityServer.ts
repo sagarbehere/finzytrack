@@ -32,6 +32,7 @@
 // new error (as `app.ops.proposal` keys it), and every error it answers is the registry's words and the contract's
 // class (`tests/unit/app/activityServer.test.ts` holds them to the backend's registry and the generated classes). `addChanges(n)` puts `n` new
 // changes in front of the list (the ledger moves on); `version()` is the ledger version its answers name now.
+import { isAiApp } from '../../components/app/party'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface ActivityRead {
@@ -343,7 +344,7 @@ const party = (kind: 'window' | 'agent' | 'assistant', client: string | null, ke
   kind,
   client,
   conversation: null,
-  key: kind === 'agent' && !keyless ? agentKey(client ?? '') : null,
+  key: isAiApp({ kind }) && !keyless ? agentKey(client ?? '') : null,
 })
 const two = (n: number) => String(n).padStart(2, '0')
 

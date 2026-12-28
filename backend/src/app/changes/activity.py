@@ -83,7 +83,7 @@ from datetime import datetime
 
 from app.changes.undone import Undone, undone_of
 from app.domain.accounts import KINDS, AccountKind
-from app.platform.callers import CallerKind
+from app.platform.callers import CallerKind, is_ai_caller
 from app.workspaces.applies import Listed, Summary
 
 __all__ = [
@@ -237,7 +237,7 @@ def reviewed_from(window_saved: bool | None, marker: bool | None) -> bool | None
 def reviewed_by_rule(c: Listed) -> bool:
     """Whether the change is reviewed whatever its marker: the window applied it (the person pressed Save; D1). A
     change recorded by a newer Finzytrack is not (its applier is not read; S0256)."""
-    return isinstance(c.summary, Summary) and c.summary.applier.kind == "window"
+    return isinstance(c.summary, Summary) and not is_ai_caller(c.summary.applier)
 
 
 def flagged_of(c: Listed, *, undone: bool | None, by_person: bool) -> bool:

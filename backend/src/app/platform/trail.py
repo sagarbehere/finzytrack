@@ -100,7 +100,7 @@ from typing import Final, Literal, Protocol, cast
 from app.domain.accounts import KINDS as ACCOUNT_KINDS
 from app.domain.accounts import AccountKind
 from app.domain.money import PLAIN_NOTATION
-from app.platform.callers import BadCaller, Caller, caller_json, caller_of
+from app.platform.callers import BadCaller, Caller, caller_json, caller_of, is_ai_caller
 from app.platform.engine import OLD_FIELDS as ENGINE_OLD_FIELDS
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
 from app.platform.plans import BrokenBalance, SourceFile
@@ -511,9 +511,9 @@ def trim_facts(c: ScannedChange) -> TrimFacts:
     if whole and isinstance(c.pending, PendingRecord):
         p = c.pending
         saved = c.outcome is None or (isinstance(c.outcome, OutcomeRecord) and c.outcome.status != "not_applied")
-        look = p.applier.kind != "window" and c.reviewed is False and bool(p.breaks_reconciled) and saved
+        look = is_ai_caller(p.applier) and c.reviewed is False and bool(p.breaks_reconciled) and saved
         applied = isinstance(c.outcome, OutcomeRecord) and c.outcome.status == "applied"
-        clears = (p.undoes or ()) if p.applier.kind == "window" and applied else ()
+        clears = (p.undoes or ()) if not is_ai_caller(p.applier) and applied else ()
         return TrimFacts(c.change_id, p.seq, c.size, True, p.journal_tag, is_newer(c), look, clears)
     if whole and isinstance(c.pending, Newer):
         return TrimFacts(c.change_id, c.pending.seq, c.size, True, None, True)

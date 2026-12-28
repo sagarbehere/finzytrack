@@ -980,8 +980,12 @@ read from `app.env` on a worker thread before the run, never on the event loop (
    would be one caller under `Caller.same`), as it refuses an agent without a key.
 2. **Window-only fields and kind branches** (T31): the kernel does not strip window-only fields by itself; each
    operation decides by `caller.kind` (`changes/operations.py:553`, `importing/core/buckets.py:12`,
-   `platform/sessions.py:347`, `plans.py:576`, `applies.py:544`), some testing `kind == "agent"`. AS1a lists every such
-   branch and makes each test "an AI caller" (`kind != "window"`), with a test per branch for the assistant.
+   `platform/sessions.py:347`, `plans.py:576`, `applies.py:544`). A caller's kind is read only in
+   `app.platform.callers` (S1048, BL-1138; `tests/architecture/test_caller_kind_reads.py`): **`is_ai_caller`** (every
+   kind but the window's, so the assistant already) and **`is_ai_app`** (an outside AI app over MCP: its key, the "Allow
+   AI apps" switch, the key's changes per hour and level, which the assistant is outside of). AS1a reviews each
+   `is_ai_app` use and keeps it an outside-app rule unless the branch is about AI callers, then moves it to
+   `is_ai_caller`, with a test per branch for the assistant.
 3. **The audience:** `Op.assistant: bool | None = None` (None: as `agents`). Set apart: `assistant.files.read`
    (assistant only); `changes.mark_reviewed`, `secrets.*`, `settings.app.get`, `settings.app.set`, `ai.provider.*`, the
    window's AI reads (`fill_from_ai`, `suggest_*`, `reconcile.statement.fill_from_ai`) and their stops,

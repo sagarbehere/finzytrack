@@ -136,7 +136,7 @@ from app.ops.op import Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.ops.proposal import FileDiff
 from app.platform.agent_keys import KEY_ID_PATTERN
-from app.platform.callers import CallerKind
+from app.platform.callers import CallerKind, is_ai_caller
 from app.platform.engine import PreviewPosting
 from app.platform.errors import ErrorCode, error, spec_for
 from app.platform.trail import CHANGE_ID_PATTERN, OLD_FIELDS, OldValues, PendingRecord, RecordedDiff, TrailEntry
@@ -552,7 +552,7 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
         state = False if none_named else None
         an_undo = known.record is not None and bool(known.record.undoes)
         undone = Undone(state, None, refused_of(known.status, newer=known.newer, an_undo=an_undo, state=state))
-    return answer_of(known, inp.entry_offset, capped=ctx.caller.kind != "window", undone=undone)
+    return answer_of(known, inp.entry_offset, capped=is_ai_caller(ctx.caller), undone=undone)
 
 
 # -- changes.list (S0240) ----------------------------------------------------------------------------------------------
