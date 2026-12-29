@@ -10,7 +10,11 @@
 //   the compiler refuses one, and an inventory test refuses a field the contract gains until it is classified. Each
 //   field is copied in by name, never spread from the booked block. Where Beancount fills something in (units left
 //   out, the units of a posting booked as several lines, the commodity of a line whose units are left out, the
-//   transaction's balance, a plugin's lines) the view lists it in `unstated`: "worked out when you save".
+//   transaction's balance, a plugin's lines) the view lists it in `unstated`: "worked out when you save". Always:
+//   any line's units or commodity that is not written (null) is unstated, whatever made it so (left out, a split,
+//   cleared by a step, an added line without one). Stated limit inherited from the mirror (design/specs/mirror
+//   README, "As-written columns", stated limits): a currency left out of a written amount is not recorded, so the
+//   list's commodity there is the one Beancount filled in, and an edited row shows it as written (BL-1163).
 // - **The steps do what `app.transactions.fold` (TS6) does** with them on the server (I7), in the draft's order:
 //   `set` a field; `append` to the payee or narration as it is then (a payee that is none takes the text alone); `tags`
 //   and `links` added and removed as sets; `posting` sets and clears the parts of the written posting at its place
@@ -90,6 +94,10 @@ export const WRITTEN_POSTING_FIELDS = [
   'price_commodity',
   'memo',
 ] as const
+/** The parts of a written cost and a written price (held to the contract's `CostWritten` and `PriceWritten`), copied
+ * into an edited line by name. */
+export const WRITTEN_COST_FIELDS = ['form', 'per', 'total', 'commodity', 'date', 'label'] as const
+export const WRITTEN_PRICE_FIELDS = ['form', 'amount'] as const
 export const BOOKED_POSTING_FIELDS = [
   'amount',
   'account_kind',
@@ -258,11 +266,22 @@ function placeOf(index: number, lines: readonly TransactionPosting[]): Place {
     units: auto ? null : lines.length === 1 ? first.amount : UNSTATED,
     auto,
     commodity: auto ? UNSTATED : first.commodity,
-    cost: first.cost_written,
-    price: first.price_written,
+    cost: costCopy(first.cost_written),
+    price: priceCopy(first.price_written),
     priceCurrency: first.price_written === null ? null : first.price_commodity,
     memo: first.memo,
   }
+}
+
+/** The cost as written, copied field by field by name (`WRITTEN_COST_FIELDS`): nothing else the list may add. */
+function costCopy(c: CostWritten | null): CostWritten | null {
+  if (c === null) return null
+  return { form: c.form, per: c.per, total: c.total, commodity: c.commodity, date: c.date, label: c.label }
+}
+
+/** The price as written, copied field by field by name (`WRITTEN_PRICE_FIELDS`). */
+function priceCopy(p: PriceWritten): PriceWritten {
+  return p === null ? null : { form: p.form, amount: p.amount }
 }
 
 function priceOf(place: Place): unknown {
@@ -383,8 +402,8 @@ function lineOf(place: Place): EditedLine {
     units: place.units === UNSTATED ? null : place.units,
     auto: place.auto,
     commodity: place.commodity === UNSTATED ? null : place.commodity,
-    cost_written: place.cost,
-    price_written: place.price,
+    cost_written: costCopy(place.cost),
+    price_written: priceCopy(place.price),
     price_commodity: place.priceCurrency,
     memo: place.memo,
   }
@@ -501,16 +520,15 @@ export function viewOf(
   const unstated = new Set<string>(['unbalanced'])
   if (plugin) unstated.add('posting:plugin')
   const lines: EditedLine[] = []
-  for (const place of [...places.values()].sort((x, y) => x.index - y.index)) {
-    if (place.removed) continue
-    if (place.auto || place.units === UNSTATED) unstated.add(`posting:${String(place.index)}:units`)
-    if (place.commodity === UNSTATED) unstated.add(`posting:${String(place.index)}:commodity`)
-    lines.push(lineOf(place))
+  // For every line, written or added: units or a commodity not stated as written are Beancount's to fill in.
+  const shown = (path: string, line: EditedLine): void => {
+    if (line.units === null) unstated.add(`${path}:units`)
+    if (line.commodity === null) unstated.add(`${path}:commodity`)
+    lines.push(line)
   }
-  for (const [n, p] of w.added.entries()) {
-    if (p.units == null) unstated.add(`posting:+${String(n)}:units`)
-    lines.push(addedLine(p))
-  }
+  for (const place of [...places.values()].sort((x, y) => x.index - y.index))
+    if (!place.removed) shown(`posting:${String(place.index)}`, lineOf(place))
+  for (const [n, p] of w.added.entries()) shown(`posting:+${String(n)}`, addedLine(p))
   const f = w.fields
   const row: EditedRow = {
     id: block.id,

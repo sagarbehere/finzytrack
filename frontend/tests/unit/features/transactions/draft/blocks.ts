@@ -1,7 +1,7 @@
 // Invented transactions for the draft model's tests (INV-23): blocks as `transactions.list` answers them.
 import type { HeldTarget, TransactionItem, TransactionPosting } from '../../../../../src/api/schemas'
 import type { Draft, DraftStep } from '../../../../../src/features/transactions/draft/draft'
-import type { TxnView } from '../../../../../src/features/transactions/draft/view'
+import { BOOKED_POSTING_FIELDS, type TxnView } from '../../../../../src/features/transactions/draft/view'
 
 export function line(over: Partial<Record<keyof TransactionPosting, unknown>> = {}): TransactionPosting {
   return {
@@ -79,17 +79,7 @@ export function shown(v: TxnView): TransactionItem {
 /** The booked fields an edited line carries: none, by its type (the owner's "Build from written"); this reads the
  * object, so a booked field added at runtime is seen too. */
 export function bookedOn(l: object | undefined): string[] {
-  const booked = [
-    'amount',
-    'account_kind',
-    'balance_after',
-    'cost_amount',
-    'cost_commodity',
-    'cost_date',
-    'cost_label',
-    'price_amount',
-  ]
-  return l === undefined ? ['(no line)'] : booked.filter((k) => k in l)
+  return l === undefined ? ['(no line)'] : BOOKED_POSTING_FIELDS.filter((k) => k in l)
 }
 
 let counting = false
