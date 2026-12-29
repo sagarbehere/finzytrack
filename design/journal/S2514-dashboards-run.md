@@ -75,7 +75,7 @@ Part 3 of `S2512-dashboards-run.md`'s Brief. That Brief settles the split, the p
 |---|---|---|---|
 | RT-H1 | High | e | A money cell `1E+9000000000` was written out in full (8.7 GB, then 500). An amount is judged on its text, at most 128 characters: `test_an_exponent_is_never_written_out`. |
 | RT-H2 | High | e | The column names of an empty frame were not counted (720 MB answered). `_Answer` counts every part of the answer: `test_no_answer_is_larger_than_the_limit`. |
-| RT-H3 | High | e | One step of SQLite could take 2 s and many could stand between two looks at the clock (a run of 106 s). `RECIPE_LIMITS` bounds the time between two looks: `test_no_statement_keeps_the_clock_from_being_looked_at`, `test_a_workspace_that_closed_stops_the_run_in_a_query_too`. |
+| RT-H3 | High | e | One step of SQLite could take 2 s and many could stand between two looks at the clock (a run of 106 s). `recipe_limits` bounds the time between two looks: `test_no_statement_keeps_the_clock_from_being_looked_at`, `test_a_workspace_that_closed_stops_the_run_in_a_query_too`. |
 | RT-M1, F1 | Medium | a | `check_only` said `empty` of what it had not read. It says `not_judged`, or the error when no row fits: `test_check_only_never_says_empty_of_what_it_did_not_read`, `test_check_only_with_no_room_for_a_row_is_an_error`. |
 | F2 | Medium | b | An untyped extra column unlocked a figure with two candidates. `test_a_column_of_no_type_unlocks_no_choice`. |
 | RT-L1 | Low | e | Parameters were read out of the deadline's sight (24.7 s). It is asked before each card: `test_the_parameters_of_each_card_are_read_within_the_time`. |
@@ -107,6 +107,6 @@ Part 3 of `S2512-dashboards-run.md`'s Brief. That Brief settles the split, the p
 - **`check_only` never says `ok`** (agent): the later rows and the memory of the whole run are not judged, so `not_judged` is a fourth status, for `check_only` alone.
 
 ## Hand-off, fix round 1
-- Tests first, against b0fb3d6f's code (`app.__file__` in an export of it): in `test_frames.py`, `test_run.py` and `test_run_operation.py` 42 failed, 108 passed; `test_run_bounds.py` fails at import (`RECIPE_LIMITS`), and RT-H2's and RT-H3's failures there are the red team's own repros, run again: 720 MB is now a refusal, 106 s is 62 s. `test_stack.py`'s two tests of the longest `LIKE` and `GLOB` pattern hold what was right; they are for CI's Windows.
+- Tests first, against b0fb3d6f's code (`app.__file__` in an export of it): in `test_frames.py`, `test_run.py` and `test_run_operation.py` 42 failed, 108 passed; `test_run_bounds.py` fails at import (`recipe_limits`), and RT-H2's and RT-H3's failures there are the red team's own repros, run again: 720 MB is now a refusal, 106 s is 62 s. `test_stack.py`'s two tests of the longest `LIKE` and `GLOB` pattern hold what was right; they are for CI's Windows.
 - Mutants on the changed guards: 29. 22 killed at first; 6 of the 7 survivors (the text and pattern limits, their place in `confine` and in the run, the clock before a card's parameters, the parameters in the count) got tests and are killed; the seventh was a line that did nothing (a second look right after a stopped query), removed.
 - Contracts: `dashboards.run`'s `status` gains `not_judged`; words of `help`, `issues` and the card.

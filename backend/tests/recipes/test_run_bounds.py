@@ -20,7 +20,7 @@ import pytest
 
 from app.mirror.listing import Choices
 from app.mirror.prepare_apart import prepare_apart
-from app.mirror.query import RECIPE_LIMITS, SLOT, QueryLimits, QueryRefused, QueryRunner, UserSql
+from app.mirror.query import SLOT, QueryLimits, QueryRefused, QueryRunner, UserSql, recipe_limits
 from app.mirror.reader import Reader
 from app.mirror.schema_only import Passed, Unchecked
 from app.recipes.core import functions
@@ -228,7 +228,7 @@ def test_no_statement_keeps_the_clock_from_being_looked_at(path: Path, shape: st
         looks.append(time.monotonic())
         return looks[-1] > looks[0] + 1
 
-    got = QueryRunner(str(path), RECIPE_LIMITS).run_user_sql(UserSql(heavy(calls)), stopped=look)
+    got = QueryRunner(str(path), recipe_limits()).run_user_sql(UserSql(heavy(calls)), stopped=look)
     assert isinstance(got, QueryRefused)
     assert (got.reason, len(looks) > 1) == ("timed_out", True)
     assert max(b - a for a, b in pairwise(looks)) < 40

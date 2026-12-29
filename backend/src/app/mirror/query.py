@@ -49,7 +49,6 @@ from typing import Final, Literal, NewType
 from app.mirror.files import OUT_OF_MEMORY, MirrorUnavailable, absolute, open_mirror, unavailable
 
 __all__ = [
-    "RECIPE_LIMITS",
     "THREAD_STACK",
     "Guard",
     "QueryLimits",
@@ -61,6 +60,7 @@ __all__ = [
     "SqlValue",
     "UserSql",
     "confine",
+    "recipe_limits",
     "row_bound",
 ]
 
@@ -132,7 +132,7 @@ class QueryLimits:
     - one step: SQLite asks for the time only between steps, and one `LIKE` of a long pattern, or one `trim`, `unhex` or
       `instr` of long texts, costs its two lengths multiplied: seconds at the defaults (S2514 RT-H3). `max_value_bytes`,
       `max_like_pattern` and `max_program_steps` (the steps of the compiled statement, all of which may stand between
-      two looks) bound it together; `RECIPE_LIMITS` sets them low;
+      two looks) bound it together; `recipe_limits` sets them low;
     - the query's text: `max_sql_bytes` (UTF-8), which also bounds the column names SQLite makes from it.
     A query therefore holds at most `max_sqlite_heap_bytes` in SQLite plus twice `max_result_bytes` in Python.
     """
@@ -173,14 +173,14 @@ class QueryLimits:
             raise ValueError(msg)
 
 
-RECIPE_LIMITS: Final = QueryLimits(
-    max_value_bytes=8192, max_like_pattern=100, max_program_steps=4096, progress_steps=1000
-)
-"""The limits of a recipe's SQL, in its check and in its run (S2514 RT-H3): the clock and the workspace's close are
-looked at within a few seconds whatever the statement does. The worst found is one row of 374 `unhex(x, y)`: 5.2 s
-between two looks (Linux x86-64; `trim(x, y)` 4.0 s; 8 million rows sorted in memory 1.7 s); it was over 38 s. The 53
-queries 0.3 shipped give the same answers over 54,000 postings, in the same time; their largest compiles to 777 steps.
-SQLite doubles a program's room as it grows, so a statement is refused somewhere between 2,048 and 4,096 steps."""
+def recipe_limits() -> QueryLimits:
+    """The limits of a recipe's SQL, in its check and in its run (S2514 RT-H3): the clock and the workspace's close are
+    looked at within a few seconds whatever the statement does. The worst found is one row of 374 `unhex(x, y)`: 5.2 s
+    between two looks (Linux x86-64; `trim(x, y)` 4.0 s; 8 million rows sorted in memory 1.7 s); it was over 38 s. The
+    53 queries 0.3 shipped give the same answers over 54,000 postings, in the same time; their largest compiles to 777
+    steps. SQLite doubles a program's room as it grows, so a statement is refused somewhere between 2,048 and 4,096
+    steps."""
+    return QueryLimits(max_value_bytes=8192, max_like_pattern=100, max_program_steps=4096, progress_steps=1000)
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,7 +346,7 @@ class QueryRunner:
         self._monotonic = monotonic
 
     def limited(self, limits: QueryLimits) -> QueryRunner:
-        """A runner of the same mirror file under `limits` (S2514: `RECIPE_LIMITS`)."""
+        """A runner of the same mirror file under `limits` (S2514: `recipe_limits`)."""
         return QueryRunner(self._path, limits, self._monotonic)
 
     def run_user_sql(

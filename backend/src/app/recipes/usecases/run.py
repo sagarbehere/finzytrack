@@ -18,7 +18,7 @@ answer at all); the rows of a query; the memory of all the frames the run keeps,
 of the whole answer (`_Answer`), a frame counted for each card that draws it: past either the rows are cut, and with
 room for none the step or card is an error. A stated limit: SQLite looks at the clock between its steps, so a run may
 pass its deadline, or its workspace's close, by one prepare (2 s for one that passed the gate) or by the longest time
-between two looks (`app.mirror.query.RECIPE_LIMITS`: 5.2 s is the most found).
+between two looks (`app.mirror.query.recipe_limits`: 5.2 s is the most found).
 
 `check_only` (F19) runs the same steps with one row for each query and gives issues without frames: a card is an error,
 `empty` (its queries ran to their end and gave none) or `not_judged`.
@@ -36,7 +36,7 @@ from itertools import accumulate
 from typing import Any, Final, Literal, cast
 
 from app.mirror.files import MirrorUnavailable
-from app.mirror.query import RECIPE_LIMITS, SLOT, QueryRefused, QueryRows, QueryRunner
+from app.mirror.query import SLOT, QueryRefused, QueryRows, QueryRunner, recipe_limits
 from app.mirror.schema_only import Passed
 from app.recipes.core import functions, plan
 from app.recipes.core.drawn import can_draw
@@ -304,7 +304,7 @@ class _Steps:
         self.doc = doc
         self.shared = shared
         self.checked = checked
-        self.runner = runner.limited(RECIPE_LIMITS)
+        self.runner = runner.limited(recipe_limits())
         self.limits = limits
         self.deadline = deadline
         self.monotonic = monotonic
