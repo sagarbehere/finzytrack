@@ -574,7 +574,7 @@ def _sql_wide_joins_of_views() -> str:
 def _sql_wide_joins_with_conditions() -> str:
     """The same with a condition between each two: SQLite's planner weighs the whole join, and nothing stops it midway
     (S2512: a statement is prepared whole)."""
-    where = " AND ".join(f"a{i}.account=a{i + 1}.account" for i in range(63))
+    where = " AND ".join(f"a{i}.year=a{i + 1}.year" for i in range(63))
     sql = "SELECT 1 FROM " + ",".join(f"r_postings a{i}" for i in range(64)) + " WHERE " + where  # noqa: S608 (a test's text)
     return _sql_steps(sql)
 
