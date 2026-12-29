@@ -33,11 +33,11 @@ import { blockId } from '../view'
 export type RowKey = string
 
 /** The rows a `drop_mine` or `rebase` names; a rebase gives each row's new key digest. */
-export interface DropMine {
+interface DropMine {
   readonly kind: 'drop_mine'
   readonly targets: readonly HeldTarget[]
 }
-export interface Rebase {
+interface Rebase {
   readonly kind: 'rebase'
   readonly targets: readonly HeldTarget[]
 }
@@ -80,7 +80,7 @@ export function rowKey(t: { readonly id: string; readonly content_hash: string }
   return blockId(t as TransactionItem)
 }
 
-export function baseKey(t: HeldTarget): string {
+function baseKey(t: HeldTarget): string {
   return `${rowKey(t)}\u0000${t.key_digest}`
 }
 

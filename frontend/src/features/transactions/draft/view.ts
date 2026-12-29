@@ -40,7 +40,7 @@ export const RENAME = 'A metadata key cannot be renamed yet.'
 export const NO_FROM = 'The step names no account to replace.'
 export const COMPOUND = 'This cost is written with a per-unit number and a total; give both.'
 
-export interface ViewProblem {
+interface ViewProblem {
   readonly stepId: string
   readonly why: string
 }
