@@ -55,7 +55,7 @@ from app.mirror.query import QueryLimits, UserSql
 from app.mirror.schema_only import Mistake, Passed, Prepared, Refused, SchemaOnly, Unchecked
 from app.platform.observability.events import SQL_CHECK_CHILD_FAILED, EventSink
 
-__all__ = ["DEFAULT_CHILDREN", "PrepareBudget", "SqlChildren", "Statement", "prepare_apart"]
+__all__ = ["CHILD_STACK", "DEFAULT_CHILDREN", "PrepareBudget", "SqlChildren", "Statement", "prepare_apart"]
 
 type Statement = tuple[UserSql, Sequence[str]]
 """A step's SQL and the steps its `inputs` list."""
@@ -76,6 +76,10 @@ and about 25 MiB of Python; AI apps send at most 4 calls at once."""
 
 type ChildFailure = Literal["start_failed", "not_ready", "ended", "out_of_step"]
 JOIN_S: Final = 5.0
+CHILD_STACK: Final = 4 * 1024 * 1024
+"""The stack the child prepares on (S2514): half of the thread's that will run the statement
+(`app.mirror.query.THREAD_STACK`), so a statement that would use up that one ends the child first and is `not_checked`,
+never a pass."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,7 +310,15 @@ def child_argv(heap_bytes: int, life_s: float) -> list[str]:
 
 
 def child() -> None:
-    """The child's side (run by `BOOT`): `sys.argv` is the heap limit and the child's life in seconds."""
+    """The child's side (run by `BOOT`), on a thread of `CHILD_STACK` whatever this OS gives a main thread."""
+    threading.stack_size(CHILD_STACK)
+    work = threading.Thread(target=_child_work)
+    work.start()
+    work.join()
+
+
+def _child_work() -> None:
+    """`sys.argv` is the heap limit and the child's life in seconds."""
     heap, life = int(sys.argv[1]), float(sys.argv[2])  # not money: the child's life in seconds
     timer = threading.Timer(life, os._exit, (3,))  # ends this process even mid-prepare
     timer.daemon = True

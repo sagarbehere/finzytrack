@@ -90,6 +90,7 @@ import secrets
 import signal
 import socket
 import sys
+import threading
 from collections.abc import Generator, MutableMapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -123,6 +124,7 @@ from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.metadata import operations as metadata
 from app.mirror.prepare_apart import SqlChildren
+from app.mirror.query import THREAD_STACK
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -165,6 +167,7 @@ from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_RE
 from app.platform.plans import PlanStore
 from app.query import operations as query
 from app.recipes import operations as dashboards
+from app.recipes import run_operation as dashboard_runs
 from app.status import operations as status
 from app.transactions import draft_operations as drafts
 from app.transactions import operations as transactions
@@ -264,6 +267,7 @@ REGISTRY = Registry(
     + guide.OPERATIONS
     + agents.OPERATIONS
     + dashboards.OPERATIONS
+    + dashboard_runs.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
@@ -939,6 +943,7 @@ def server_config(app: FastAPI, sock: socket.socket, policy: ServePolicy | None 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    threading.stack_size(THREAD_STACK)  # S2514: before any thread starts (Windows' own is too small for a query)
     # S0236: one session id for the log and the saves' records (`WriteServices.session`, engine-jobs §6.5)
     args = replace(args, session_id=args.session_id or new_session_id())
     # S0194 (BL-0115): first, before anything is written: without the token every request would be refused

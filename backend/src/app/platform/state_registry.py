@@ -142,6 +142,15 @@ REGISTRY: tuple[StateEntry, ...] = (
         "the whole goes with its WorkspaceContainer at the close",
     ),
     StateEntry(
+        "app.workspaces.run_places",
+        "RunPlaces",
+        "WorkspaceContainer",  # S2514 (B-core B.7, BC6a): dashboards.run
+        "one semaphore of MAX_RUNS (2) places, each held by one run of a dashboard (at most 64 MiB of rows, 64 MiB of "
+        "answer and one query's share of SQLite's heap, for at most 60 s and one prepare)",
+        "a place is given back when its run ends, whatever ended it; nothing else is kept; the whole goes with its "
+        "WorkspaceContainer at the close",
+    ),
+    StateEntry(
         "app.workspaces.queues",
         "SessionQueues",
         "UserContainer",  # S0307 (A-import B.2 "Concurrency", JB-3); fix round 1 (RT-2): given to every open

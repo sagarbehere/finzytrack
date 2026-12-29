@@ -168,6 +168,12 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "NOT_SHIPPED": ErrorClass.NOT_FOUND,  # S2505: dashboards.get {source: shipped}
         "TOO_MANY_DASHBOARDS": ErrorClass.CONFLICT,  # S2505: the folder's state, not the request's
         "TOO_MANY_THEMES": ErrorClass.CONFLICT,  # S2513: the same, of the themes' folder
+        # S2514 (B-core B.11): dashboards.run's refusals; a run past its time is the request's, as a slow query's is
+        "RECIPE_INVALID": ErrorClass.INVALID,
+        "WIDGET_UNKNOWN": ErrorClass.NOT_FOUND,
+        "PARAM_UNKNOWN": ErrorClass.NOT_FOUND,
+        "RUN_DEADLINE": ErrorClass.INVALID,
+        "RUN_BUSY": ErrorClass.UNAVAILABLE,
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,
@@ -281,6 +287,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "SESSION_HELD",  # S0307: once the save's outcome is known
         "DRAFT_STALE",  # S1012: after reading the draft again
         "DRAFT_HELD",  # S1013: once the save running now has ended
+        "RUN_BUSY",  # S2514: once one of the two dashboard runs under way has ended
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
     }
     assert {s.code for s in specs() if s.retryable} == retryable

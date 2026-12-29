@@ -49,6 +49,7 @@ from typing import Final, Literal, NewType
 from app.mirror.files import OUT_OF_MEMORY, MirrorUnavailable, absolute, open_mirror, unavailable
 
 __all__ = [
+    "THREAD_STACK",
     "Guard",
     "QueryLimits",
     "QueryRefused",
@@ -87,6 +88,11 @@ NO_MEMORY = "The query needs more memory than queries may use now (the queries r
 # The mirror's own objects are read from the file itself, not from a list here, so a new table is readable at once.
 OBJECTS_SQL = "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view')"
 INT64: Final = (-(2**63), 2**63 - 1)  # what SQLite can bind
+THREAD_STACK: Final = 8 * 1024 * 1024
+"""The stack of a thread that runs a query (S2514): `app.main` gives it to every thread of the sidecar. SQLite's parser
+and planner recurse, and a stack used up ends the process: a statement of 96 KB, under every limit here, needs 3.1 MB
+(Linux x86-64, SQLite 3.53.1; measured), more than the 2 MB a Windows thread has by default. Twice the stack a
+recipe's SQL is checked on (`app.mirror.prepare_apart.CHILD_STACK`)."""
 
 # The most memory Python's objects take for one value and one row, from `sys.getsizeof` on CPython 3.13: a str is at
 # most 4 bytes a character (one character past U+FFFF makes every character 4 bytes) plus its header, under 64
@@ -325,11 +331,14 @@ class QueryRunner:
         *,
         max_rows: int | None = None,
         max_result_bytes: int | None = None,
+        timeout_s: float | None = None,
     ) -> QueryRows | QueryRefused | MirrorUnavailable:
-        """Run one SELECT with named parameters (`:name`). `max_rows` and `max_result_bytes` may lower the configured
-        caps, never raise them (S0232: an AI caller's smaller answer). A parameter that is not an int, a str or None
-        (a float above all, INV-06) is a caller error (`TypeError`)."""
-        for name, value in (("max_rows", max_rows), ("max_result_bytes", max_result_bytes)):
+        """Run one SELECT with named parameters (`:name`). `max_rows`, `max_result_bytes` and `timeout_s` may lower the
+        configured caps, never raise them (S0232: an AI caller's smaller answer; S2514: what a dashboard's run has
+        left). A parameter that is not an int, a str or None (a float above all, INV-06) is a caller error
+        (`TypeError`)."""
+        caps = (("max_rows", max_rows), ("max_result_bytes", max_result_bytes), ("timeout_s", timeout_s))
+        for name, value in caps:
             if value is not None and value <= 0:
                 msg = f"{name} must be positive, not {value}"
                 raise ValueError(msg)
@@ -349,7 +358,7 @@ class QueryRunner:
                 guard = confine(con, limits, objects, resolver)
             except MemoryError:  # the shared heap was used up before the query ran: not the query's fault
                 return MirrorUnavailable("out_of_memory", OUT_OF_MEMORY)
-            deadline = self._monotonic() + limits.timeout_s
+            deadline = self._monotonic() + (limits.timeout_s if timeout_s is None else min(timeout_s, limits.timeout_s))
             con.set_progress_handler(lambda: self._monotonic() >= deadline, limits.progress_steps)
             try:
                 cursor = con.execute(sql, bound)

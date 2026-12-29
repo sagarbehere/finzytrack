@@ -41,13 +41,14 @@ import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Annotated, Any, Final, cast
 
 from pydantic import BaseModel, Field
 
 from app.mirror.prepare_apart import SqlChildren
+from app.mirror.schema_only import Passed, Prepared
 from app.recipes.catalog.registry import catalog
 from app.recipes.core.dashboard_links import Target, dashboard_links
 from app.recipes.core.issues import SEVERITIES, Code, Issue, Parts, cut, issue
@@ -75,6 +76,7 @@ __all__ = [
     "check_text",
     "check_theme",
     "check_value",
+    "named",
 ]
 
 MAX_RECIPE_BYTES: Final = 512 * 1024
@@ -116,6 +118,15 @@ class Checked:
     param_deps: Mapping[str, tuple[str, ...] | None] | None = None
     """The dashboard's parameters each card reads, by the card's id (`app.recipes.core.plan`, S2513), None for a card
     nobody can say it of; None as a whole without a `document`."""
+    gate: Mapping[Parts, Prepared] = field(default_factory=dict[Parts, Prepared])
+    """What the SQL gate said of each `sql` step's statement, by the step's place (S2514): the run executes only a
+    `Passed`, and a changed parameter of a stored dashboard checks nothing again."""
+
+    @property
+    def errors(self) -> tuple[Issue, ...] | None:
+        """Every error of the recipe, or None when the issues list fewer than it has."""
+        listed = tuple(one for one in self.issues if one.severity == "error")
+        return listed if len(listed) == self.counts[0] else None
 
 
 def check_text(text: str, children: SqlChildren | None = None, links: Mapping[str, Target] | None = None) -> Checked:
@@ -293,8 +304,11 @@ def _check(
     if links is not None:
         dashboard_links(doc, listing.add, links)
     scan(doc, listing.add)
-    asked = stage6(doc, listing.add, children)
-    return _done(listing, doc, text, doc if shaped else None, param_deps(doc, asked) if shaped else None)
+    gate = stage6(doc, listing.add, children)
+    if not shaped:
+        return _done(listing, doc, text, None)
+    asked = {at: judged.params if isinstance(judged, Passed) else None for at, judged in gate.items()}
+    return replace(_done(listing, doc, text, doc, param_deps(doc, asked)), gate=gate)
 
 
 class _Listing:
@@ -335,7 +349,7 @@ def _done(
 ) -> Checked:
     """The answer: the first issues within `MAX_ISSUES` and `MAX_ISSUE_BYTES`, each with its widget and step named
     (cut), and, for text, its line and column, found in one pass for the listed ones only (RT-H1)."""
-    listed = [_named(one, doc) for one in listing.first()]
+    listed = [named(one, doc) for one in listing.first()]
     if text is not None:
         where = places(text, (one.at for one in listed))
         listed = [_placed_in(one, where) for one in listed]
@@ -501,7 +515,7 @@ def _placed(found: Issue, *, line: int | None, column: int | None) -> Issue:
     )
 
 
-def _named(found: Issue, doc: object) -> Issue:
+def named(found: Issue, doc: object) -> Issue:
     """The issue with its widget's title and its step's id from its place, when stage 3 did not name them; every
     echoed text cut (`issues.cut`, RT-H2)."""
     widget, step = found.widget, found.step

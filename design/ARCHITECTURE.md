@@ -231,7 +231,8 @@ backend/src/app/
     prepare_apart.py stage 6's statements prepared on schema_only.py in a short-lived child process
                  (this interpreter, `-I -B`) with its own SQLite heap and a time per statement and per
                  check: SQLite bounds no prepare, and its heap limit is process-wide (S2504 fix round 1);
-                 SqlChildren, the user container's: at most 4 children at once, failures logged
+                 SqlChildren, the user container's: at most 4 children at once, failures logged;
+                 on a thread of half the stack the sidecar's own threads have (S2514)
     ddl_gen.py   GENERATED from contracts/mirror-ddl.sql: the DDL schema_only.py builds from
   workspaces/    KERNEL. The workspace format and the open/switch machinery (ADR-0017 to ADR-0021, ADR-0063).
     format/      manifest models, per-file markers, assess_workspace, assess_portability,
@@ -637,6 +638,7 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | The boot's state (`app.boot.sequence.Boot`, S0173) | `UserContainer` | one published state (`Recovering`, then one `Ended`) and one boot thread, which ends once the boot's recover-all has answered and the target is probed | replaced once at the boot's end; registered in `platform/state_registry.py` |
 | "Copy to workspace…" item carried across a switch | `UserContainer` | at most one item (a dashboard, rule or theme file's text) | ADR-0063, ADR-0021 amendment; dropped when the user cancels or after the target adds it or declines. **Cut** with CAP-WS-COPY-ITEM (owner, 2026-12-17, L-Workspaces Q6: "Cut both (Recommended)"; S1026): never built |
 | Recipe checks (`RecipeCache`) | `WorkspaceContainer` (S2505, `app.workspaces.recipe_cache`) | at most 512 checks and 8 MiB of the recipe bytes they were read from, LRU | `dashboards.list` and `get`'s checks of the workspace's and the pack's dashboard files, keyed by (file sha256, catalog version); a check that depends on the machine's load is never kept; dropped with its container at a switch (B-core B.3); registered in `platform/state_registry.py` |
+| Dashboard run places (`RunPlaces`) | `WorkspaceContainer` (S2514, `app.workspaces.run_places`) | 2 runs at once | `dashboards.run`: a place is given back when its run ends, whatever ended it; a third run is refused `RUN_BUSY`, never queued; dropped with its container at a switch; registered in `platform/state_registry.py` |
 | Recipe memo | `WorkspaceContainer` | configurable bytes, LRU | Keyed per node on the generation (for nodes that read the ledger), the node's spec hash, the resolved values of the parameters it depends on, today, the Profile and catalog versions and its input frames' content hashes; single-flight; dropped with its generation (ADR-0029; B-core B.7) |
 | Categorizer model handle | `WorkspaceContainer`; persisted per `ledger_version` in the cache dir | 1 per ws | L4-13 |
 | Import sessions (and Reconcile's, `reconcile-sessions/`) | disk, `local/<key>/import-sessions/`, read per call, never held (S0307, `app.platform.sessions`) | per caller and family, declared once in `app.platform.staged` (the window one import, an AI client four); never evicted, never deleted by age (A-import D9); the ending answers of the last 256 ended sessions of a family (`.ended/`, a few hundred bytes each) | ADR-0027; ends only at commit or discard |

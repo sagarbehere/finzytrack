@@ -3745,6 +3745,74 @@
         "title": "CallerNotAllowedError",
         "type": "object"
       },
+      "CardOut": {
+        "description": "One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.",
+        "properties": {
+          "frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrameOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "help": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HelpOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/RunParam"
+            },
+            "title": "Params",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "empty",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "frame",
+          "issues",
+          "issues_total",
+          "params",
+          "help"
+        ],
+        "title": "CardOut",
+        "type": "object"
+      },
       "CardParams": {
         "description": "The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose\nSQL did not pass the check): run that card again on every change.",
         "properties": {
@@ -5712,9 +5780,25 @@
           "PARAM_UNSET",
           "BAD_ARG",
           "NOT_BUILT_YET",
-          "LOW_CONTRAST"
+          "LOW_CONTRAST",
+          "SHAPE",
+          "RUN_TIMEOUT",
+          "ROWS_CAPPED"
         ],
         "title": "Code",
+        "type": "string"
+      },
+      "ColumnType": {
+        "enum": [
+          "money",
+          "units",
+          "number",
+          "percent",
+          "text",
+          "date",
+          "bool",
+          "account"
+        ],
         "type": "string"
       },
       "CommodityBalance": {
@@ -8942,6 +9026,22 @@
         "title": "Envelope[QuitData]",
         "type": "object"
       },
+      "Envelope_RunOutput_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RunOutput"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[RunOutput]",
+        "type": "object"
+      },
       "Envelope_SessionInfo_": {
         "properties": {
           "data": {
@@ -9244,17 +9344,21 @@
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PAD_NOT_OFFERED": "#/components/schemas/PadNotOfferedError",
+                "PARAM_UNKNOWN": "#/components/schemas/ParamUnknownError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_NOT_PROPOSED_BY_CALLER": "#/components/schemas/PlanNotProposedByCallerError",
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
                 "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
+                "RECIPE_INVALID": "#/components/schemas/RecipeInvalidError",
                 "RECIPE_TOO_LARGE": "#/components/schemas/RecipeTooLargeError",
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
                 "REQUEST_ID_REUSED": "#/components/schemas/RequestIdReusedError",
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
+                "RUN_BUSY": "#/components/schemas/RunBusyError",
+                "RUN_DEADLINE": "#/components/schemas/RunDeadlineError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
@@ -9272,6 +9376,7 @@
                 "UNDO_ORDER_UNKNOWN": "#/components/schemas/UndoOrderUnknownError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
                 "VALIDATION_FAILED": "#/components/schemas/ValidationFailedError",
+                "WIDGET_UNKNOWN": "#/components/schemas/WidgetUnknownError",
                 "WORKSPACE_NOT_OPEN": "#/components/schemas/WorkspaceNotOpenError",
                 "WORKSPACE_NOT_OPENED": "#/components/schemas/WorkspaceNotOpenedError",
                 "WORKSPACE_NOT_READY": "#/components/schemas/WorkspaceNotReadyError",
@@ -9493,6 +9598,21 @@
               },
               {
                 "$ref": "#/components/schemas/TooManyThemesError"
+              },
+              {
+                "$ref": "#/components/schemas/RecipeInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/WidgetUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/ParamUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/RunDeadlineError"
+              },
+              {
+                "$ref": "#/components/schemas/RunBusyError"
               },
               {
                 "$ref": "#/components/schemas/SessionUnknownError"
@@ -10172,6 +10292,117 @@
         "title": "FormatNewerError",
         "type": "object"
       },
+      "FrameColumn": {
+        "properties": {
+          "currency_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Column"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColumnType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "currency_column"
+        ],
+        "title": "FrameColumn",
+        "type": "object"
+      },
+      "FrameOut": {
+        "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/FrameColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array",
+            "x-ft-untrusted-cells": true
+          },
+          "shape": {
+            "enum": [
+              "rows",
+              "row",
+              "scalar"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shape",
+          "columns",
+          "rows",
+          "truncated"
+        ],
+        "title": "FrameOut",
+        "type": "object"
+      },
+      "Generated": {
+        "description": "Where a value came from when nobody gave it: the generator, and what it means in words.",
+        "properties": {
+          "gen": {
+            "title": "Gen",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gen",
+          "label"
+        ],
+        "title": "Generated",
+        "type": "object"
+      },
       "GetOutput": {
         "description": "The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the\nright shape).",
         "properties": {
@@ -10384,6 +10615,20 @@
           "key_digest"
         ],
         "title": "HeldTargetAnswer",
+        "type": "object"
+      },
+      "HelpOut": {
+        "properties": {
+          "template": {
+            "title": "Template",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "title": "HelpOut",
         "type": "object"
       },
       "IdentityKeyError": {
@@ -10889,6 +11134,28 @@
       },
       "KeyName": {
         "type": "string"
+      },
+      "KindRoots": {
+        "description": "A canonical kind's top accounts, by the ledger's own names; none when the ledger has none.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
+          }
+        },
+        "required": [
+          "kind",
+          "accounts"
+        ],
+        "title": "KindRoots",
+        "type": "object"
       },
       "LastPad": {
         "description": "The account's newest `pad`: its date and the account it padded from.",
@@ -13691,6 +13958,54 @@
         "title": "OperationUnknownError",
         "type": "object"
       },
+      "OptionList": {
+        "properties": {
+          "cut": {
+            "title": "Cut",
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "options",
+          "cut"
+        ],
+        "title": "OptionList",
+        "type": "object"
+      },
+      "OptionOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Value",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "OptionOut",
+        "type": "object"
+      },
       "OriginOut": {
         "description": "The shipped dashboard a file was made from (B.1 `origin`).",
         "properties": {
@@ -14243,6 +14558,81 @@
           "total"
         ],
         "title": "Page[TransactionBlock]",
+        "type": "object"
+      },
+      "ParamUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PARAM_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ParamUnknownError",
         "type": "object"
       },
       "Party": {
@@ -16186,6 +16576,102 @@
         "title": "QuitData",
         "type": "object"
       },
+      "RecipeInvalidDetails": {
+        "description": "Why the dashboard cannot run as a whole (S2514, `dashboards.run`): its issues, errors first, at most 1,000 and\n256 KiB of them, and how many it has.",
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeProblem"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "issues",
+          "issues_total"
+        ],
+        "title": "RecipeInvalidDetails",
+        "type": "object"
+      },
+      "RecipeInvalidError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RECIPE_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RecipeInvalidDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RecipeInvalidError",
+        "type": "object"
+      },
       "RecipeIssue": {
         "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
         "properties": {
@@ -16314,6 +16800,115 @@
           "job"
         ],
         "title": "RecipeLine",
+        "type": "object"
+      },
+      "RecipeProblem": {
+        "description": "One issue of a dashboard that cannot run (S2514), in the fields of `dashboards.validate`'s issues: the words are\n`template` with `args` in its holes, never a sentence composed with the recipe's text (B-core B.3, [RR-F14]).",
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Args",
+            "type": "object"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "note"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "template": {
+            "title": "Template",
+            "type": "string"
+          },
+          "widget": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widget"
+          }
+        },
+        "required": [
+          "severity",
+          "code",
+          "template",
+          "args",
+          "path",
+          "widget",
+          "step",
+          "line",
+          "column",
+          "suggestion"
+        ],
+        "title": "RecipeProblem",
         "type": "object"
       },
       "RecipeTooLargeError": {
@@ -17425,6 +18020,387 @@
           "outcome"
         ],
         "title": "RouteNotFoundError",
+        "type": "object"
+      },
+      "RunBusyError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RUN_BUSY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RunBusyError",
+        "type": "object"
+      },
+      "RunDeadlineError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RUN_DEADLINE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RunDeadlineError",
+        "type": "object"
+      },
+      "RunInput": {
+        "additionalProperties": false,
+        "description": "The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run\n(`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own\n(`widget_params`, by the card's id); `check_only` for the issues alone.",
+        "properties": {
+          "check_only": {
+            "default": false,
+            "title": "Check Only",
+            "type": "boolean"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "maximum": 9.223372036854776e+18,
+                  "minimum": -9.223372036854776e+18,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxProperties": 100,
+            "propertyNames": {
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "widget_params": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "maximum": 9.223372036854776e+18,
+                    "minimum": -9.223372036854776e+18,
+                    "type": "integer"
+                  }
+                ]
+              },
+              "maxProperties": 100,
+              "propertyNames": {
+                "maxLength": 64,
+                "minLength": 1
+              },
+              "type": "object"
+            },
+            "maxProperties": 200,
+            "propertyNames": {
+              "maxLength": 1000,
+              "minLength": 1
+            },
+            "title": "Widget Params",
+            "type": "object"
+          },
+          "widgets": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgets"
+          }
+        },
+        "title": "RunInput",
+        "type": "object"
+      },
+      "RunOutput": {
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindRoots"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "option_lists": {
+            "items": {
+              "$ref": "#/components/schemas/OptionList"
+            },
+            "title": "Option Lists",
+            "type": "array"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/RunParam"
+            },
+            "title": "Params",
+            "type": "array"
+          },
+          "today": {
+            "title": "Today",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "widgets": {
+            "items": {
+              "$ref": "#/components/schemas/CardOut"
+            },
+            "title": "Widgets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "today",
+          "kinds",
+          "option_lists",
+          "params",
+          "widgets",
+          "issues"
+        ],
+        "title": "RunOutput",
+        "type": "object"
+      },
+      "RunParam": {
+        "description": "A parameter's value in this run: null when it has none (the cards that read it say so); a number with a fraction\nis decimal text.",
+        "properties": {
+          "generated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Generated"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "options",
+          "generated",
+          "rejected"
+        ],
+        "title": "RunParam",
         "type": "object"
       },
       "SchemaColumn": {
@@ -21062,6 +22038,81 @@
         "title": "Vocabulary",
         "type": "object"
       },
+      "WidgetUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "WIDGET_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "WidgetUnknownError",
+        "type": "object"
+      },
       "WorkspaceEntry": {
         "description": "A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`\nto show, `pinned` the user's pin, `status` and its words `status_text`.",
         "properties": {
@@ -23847,6 +24898,57 @@
         },
         "summary": "Every dashboard of the workspace: the shipped ones, edited copies of them and the workspace's own, each with its title, where it comes from, whether it has mistakes, and a newer shipped version when there is one. Reads no ledger.",
         "x-ft-scope": "config",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/dashboards.run": {
+      "post": {
+        "operationId": "dashboards_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunOutput_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone.",
+        "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
     },

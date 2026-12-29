@@ -43,6 +43,7 @@ from app.recipes.core.issues import Code, Issue, Parts, issue
 __all__ = [
     "ALL",
     "MAX_SENT",
+    "MAX_TEXT",
     "SOURCES",
     "Ledger",
     "Option",
@@ -63,6 +64,8 @@ ALL: Final = "*"
 """The value of "All" (`allowAll`)."""
 MAX_SENT: Final = 10_000
 """The most options of one list an answer carries (`Resolved.sent`); a value is judged against the whole list."""
+MAX_TEXT: Final = 1000
+"""The characters of a text value (S2514): each `{{params.…}}` of a card's texts and arguments repeats it."""
 INT64: Final = (-(2**63), 2**63 - 1)
 MAX_EXACT_DIGITS: Final = 15
 """The digits, and the places, of a number with a fraction: what a recipe's JSON number holds exactly."""
@@ -183,13 +186,20 @@ def resolve(
     ledger: Ledger,
     at: Parts = ("params",),
     inherited: Mapping[str, Resolved] | None = None,
+    lists: dict[str, tuple[Option, ...]] | None = None,
+    wrong: Mapping[str, Issue] | None = None,
 ) -> dict[str, Resolved]:
-    """The values of `params` (the dashboard's, or a card's with the dashboard's as `inherited`), declared at `at`."""
-    lists: dict[str, tuple[Option, ...]] = {}
+    """The values of `params` (the dashboard's, or a card's with the dashboard's as `inherited`), declared at `at`.
+    `lists` holds the options made so far, for a run to make each list once (S2514); `wrong`, the checker's error of
+    each parameter that has one: it is not read, and has no value for that reason."""
+    lists = {} if lists is None else lists
     out: dict[str, Resolved] = {}
     for i, declared in enumerate(params):
         param = cast("dict[str, Json]", declared)
         name = cast("str", param["name"])
+        if wrong is not None and name in wrong:
+            out[name] = Resolved(name, None, problem=wrong[name])
+            continue
         out[name] = _one(param, name, given.get(name), today, ledger, (*at, i), inherited or {}, lists)
     return out
 
@@ -257,6 +267,8 @@ def _read(
             return {"true": True, "false": False}.get(raw) if isinstance(raw, str) else None
         case _:
             value = raw if isinstance(raw, str) else _number(raw)
+            if isinstance(value, str) and len(value) > MAX_TEXT:
+                return None
             if value is None or options is None:
                 return value
             if any(type(o.value) is type(value) and o.value == value for o in options):
@@ -271,6 +283,8 @@ def _rule(param: Mapping[str, Json]) -> str:
             return "a date is a day of the calendar written YYYY-MM-DD"
         case "boolean":
             return "a yes/no value is true or false"
+        case "select":
+            return "a value is a text of at most 1,000 characters, or a number of at most 15 digits with its fraction"
         case _:
             return "a number is whole, or has at most 15 digits with its fraction"
 
@@ -310,18 +324,21 @@ def _options(
     param: Mapping[str, Json], today: date, ledger: Ledger, lists: dict[str, tuple[Option, ...]]
 ) -> tuple[Option, ...] | None:
     source, stated = param.get("optionsFrom"), param.get("options")
-    if isinstance(source, str):
-        if source not in lists:  # one list per source, whatever the parameters that name it
-            lists[source] = option_list(source, ledger, today)
-        options = lists[source]
-    elif isinstance(stated, dict):
-        options = _generated_options(cast("dict[str, Json]", stated), today, ledger)
-    elif isinstance(stated, list):
-        options = tuple(_stated(cast("dict[str, Json]", o)) for o in cast("list[Json]", stated))
-    else:
-        options = None
     offers_all = param.get("allowAll") is True and param.get("type") == "select"
-    return (Option(ALL, "All"), *(options or ())) if offers_all else options
+    if isinstance(stated, list) and not isinstance(source, str):
+        options = tuple(_stated(cast("dict[str, Json]", o)) for o in cast("list[Json]", stated))
+        return (Option(ALL, "All"), *options) if offers_all else options
+    if not isinstance(source, str) and not isinstance(stated, dict):
+        return (Option(ALL, "All"),) if offers_all else None
+    # one list per source or generator, whatever the parameters that name it
+    key = json.dumps([source if isinstance(source, str) else stated, offers_all], sort_keys=True)
+    if key not in lists:
+        if isinstance(source, str):
+            options = option_list(source, ledger, today)
+        else:
+            options = _generated_options(cast("dict[str, Json]", stated), today, ledger)
+        lists[key] = (Option(ALL, "All"), *options) if offers_all else options
+    return lists[key]
 
 
 def _stated(option: Mapping[str, Json]) -> Option:

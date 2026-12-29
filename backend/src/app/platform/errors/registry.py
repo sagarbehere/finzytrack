@@ -150,6 +150,11 @@ class ErrorCode(StrEnum):
     NOT_SHIPPED = "NOT_SHIPPED"
     TOO_MANY_DASHBOARDS = "TOO_MANY_DASHBOARDS"
     TOO_MANY_THEMES = "TOO_MANY_THEMES"
+    RECIPE_INVALID = "RECIPE_INVALID"
+    WIDGET_UNKNOWN = "WIDGET_UNKNOWN"
+    PARAM_UNKNOWN = "PARAM_UNKNOWN"
+    RUN_DEADLINE = "RUN_DEADLINE"
+    RUN_BUSY = "RUN_BUSY"
     INTERNAL = "INTERNAL"
 
 
@@ -288,6 +293,32 @@ class TargetsDetails:
     which one (a stated limit, `app.transactions.propose`)."""
 
     targets: tuple[TargetRef, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeProblem:
+    """One issue of a dashboard that cannot run (S2514), in the fields of `dashboards.validate`'s issues: the words are
+    `template` with `args` in its holes, never a sentence composed with the recipe's text (B-core B.3, [RR-F14])."""
+
+    severity: Literal["error", "warning", "note"]
+    code: str
+    template: str
+    args: dict[str, str | int]
+    path: str
+    widget: str | None
+    step: str | None
+    line: int | None
+    column: int | None
+    suggestion: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeInvalidDetails:
+    """Why the dashboard cannot run as a whole (S2514, `dashboards.run`): its issues, errors first, at most 1,000 and
+    256 KiB of them, and how many it has."""
+
+    issues: tuple[RecipeProblem, ...]
+    issues_total: int
 
 
 type QueryRefusedReason = Literal["not_allowed", "timed_out", "too_large", "invalid"]
@@ -1452,6 +1483,52 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="The workspace's dashboard-themes folder holds more than 256 files, more than Finzytrack reads.",
             data_safe=True,  # refused before any file was read: nothing is written
             next_step="Move some files out of the workspace's folder .finzytrack/dashboard-themes, then try again.",
+            details=None,
+        ),
+        # S2514 (B-core B.7, B.11, BC6a): `dashboards.run`, a read (no outcome of a save, S1052)
+        ErrorSpec(
+            ErrorCode.RECIPE_INVALID,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard cannot run: its recipe has a mistake.",
+            data_safe=True,  # refused before any query ran
+            next_step="Correct the mistakes in the details, then run it again.",
+            details=RecipeInvalidDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.WIDGET_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This dashboard has no card with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Read the dashboard to see its cards' ids.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.PARAM_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This dashboard, or the card named, has no parameter of that name.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Read the dashboard to see its parameters.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.RUN_DEADLINE,
+            ErrorClass.INVALID,  # as a query past its time (QUERY_REFUSED): the same run would meet it again
+            retryable=False,
+            message="This dashboard took longer than 60 seconds in all and was stopped.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Ask for a shorter period, or show fewer charts.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.RUN_BUSY,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # once one of the runs under way has ended
+            message="Finzytrack is already running two dashboards.",
+            data_safe=True,  # refused before anything started
+            next_step="Wait a moment, then try again.",
             details=None,
         ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,

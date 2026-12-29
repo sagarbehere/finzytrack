@@ -344,6 +344,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
+        "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",  # S0333
         "import.sessions.discard",

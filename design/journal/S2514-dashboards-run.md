@@ -27,7 +27,7 @@ Part 3 of `S2512-dashboards-run.md`'s Brief. That Brief settles the split, the p
 - **Caps**: S2512's table. Made exact here:
   - *memory for rows*: 64 MiB counts every frame a run keeps, a function's own rows too (10,200 steps may each keep 10,000);
   - *bytes of the answer* (new; a shared step may be drawn by 200 cards): 64 MiB of frames as JSON, counted per card; past it the rows are cut as above;
-  - *option lists* (S2513's note): the answer holds each list once and a parameter names it by its place; `yearRange` gives at most 200 (B.1's options limit);
+  - *option lists* (S2513's note): the answer holds each list once and a parameter names it by its place; `yearRange` gives at most 200 (B.1's options limit); all lists together 200,000 options, as sent (one recipe can name 6,000 different ranges: 870 MB of memory before this cap);
   - *a parameter's text*: 1,000 characters, for a recipe's default as for the caller's (a help text repeats it);
   - *a card's issues*: 20 listed, all counted.
 - **The thread's stack** (the red team's note): a statement of 96 KB that passes needs 3.1 MB of stack, in the check and in the run alike. A Windows thread has its program's default, about 2 MB, so such a statement would end the sidecar there. Handled by one stated size for the process's threads, and a smaller one for the child's: what fits in the child fits in the run.

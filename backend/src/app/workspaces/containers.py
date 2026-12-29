@@ -36,10 +36,12 @@ import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from functools import partial
 from pathlib import Path
 from typing import Final, Protocol, cast
 
+from app.domain.dates import civil_date
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable, generation_name, generation_number, mirror_dir, pin
 from app.mirror.query import QueryRunner
@@ -71,6 +73,7 @@ from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, Undo
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
 from app.workspaces.recipe_cache import RecipeCache
+from app.workspaces.run_places import RunPlaces
 from app.workspaces.writes import Advise, Guard, Kinds, Previewed, Summary
 
 LOCAL: Final = "local"
@@ -282,6 +285,14 @@ class WorkspaceContainer:
     recipe_cache: RecipeCache = field(default_factory=RecipeCache)
     """This open's checks of its dashboard files (S2505, B-core B.3; `app.workspaces.recipe_cache`): a new open, a
     new cache."""
+    runs: RunPlaces = field(default_factory=RunPlaces)
+    """The places of this open's dashboard runs (S2514, B-core B.7; `app.workspaces.run_places`)."""
+
+    def civil_today(self) -> date:
+        """The civil date now, in the zone the app runs in (INV-07), by the user container's clock."""
+        if self.checks is None:
+            raise NoOpenedLedger(self.key)
+        return civil_date(self.checks.clock.now())
 
     async def in_turn[T](self, keys: Iterable[str], work: Callable[[], Awaitable[T]]) -> T:
         """`work` run in its turn on each of `keys` in this workspace (`app.workspaces.queues`)."""

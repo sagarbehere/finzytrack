@@ -639,6 +639,8 @@ def _sample(hint: object, mark: str) -> object:
         return get_args(hint)[0]
     if get_origin(hint) in (Union, UnionType):
         return _sample(next(a for a in get_args(hint) if a is not type(None)), mark)
+    if get_origin(hint) is dict:  # S2514: an issue's values by their names
+        return {"name": _sample(get_args(hint)[1], mark)}
     if get_origin(hint) is tuple:
         return (_sample(get_args(hint)[0], mark),)
     if dataclasses.is_dataclass(hint) and isinstance(hint, type):  # S1013: a details field of our records
@@ -679,7 +681,9 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # AGENT_READ_ONLY and AGENT_CHANGE_LIMIT (the user's text, wrapped as every free text is); S1012: the draft id of
     # DRAFT_UNREADABLE and DRAFT_NEWER (ours, passed back); S1013: DRAFT_HELD's draft id (ours), and the targets of
     # TARGET_CHANGED, TARGET_AMBIGUOUS and TARGET_NOT_EDITABLE (ledger text, wrapped)
-    assert seen == 44  # S1013 round 1: DRAFT_SAVED's draft id (ours); round 2: DRAFT_UNSETTLED's, DRAFT_PROPOSED's
+    # S2514: RECIPE_INVALID's issues; S1013 round 1: DRAFT_SAVED's draft id (ours); round 2: DRAFT_UNSETTLED's,
+    # DRAFT_PROPOSED's
+    assert seen == 45
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:

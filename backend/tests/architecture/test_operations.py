@@ -124,6 +124,7 @@ OPERATIONS = [
     "dashboards.catalog",  # S2502
     "dashboards.get",  # S2505
     "dashboards.list",  # S2505
+    "dashboards.run",  # S2514
     "dashboards.validate",  # S2500
     "guide.get",
     "import.sessions.discard",
@@ -186,6 +187,7 @@ def test_the_lists_are_the_registrys() -> None:
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
+        "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
         "import.sessions.discard",
@@ -254,6 +256,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
+        "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
         "import.sessions.discard",
