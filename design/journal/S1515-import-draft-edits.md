@@ -1,0 +1,156 @@
+# S1515: editing an import's drafts (A-import I6, with BL-1503): the brief and its split
+
+## Brief
+This job writes the brief only: no product code. I6 is too large for one slice, so it is split into eight parts (P1-P8, "Parts"). Each part takes its own slice ID from the orchestrator; its journal points here and adds only what it learns.
+
+- **Policy question** (PROCESS.md §3.1):
+  1. **Which real setup needs each mechanism, and can a policy forbid the rest?**
+
+     | Mechanism | The setup that needs it | What policy forbids |
+     |---|---|---|
+     | `drafts.update`, one line | Every import: the statement gives one side, the user gives the category | A statement line's date, amount, currency and account are never edited (`DRAFT_FIELD_READ_ONLY`): the way out is to leave the line out and add one by hand |
+     | `drafts.update`, `scope` | "Put the remaining 40 in…", fill down, replace account (B-J11, J-D4) | A scope sets a category, texts, tags, links or a flag. It has no place for a decision, an amount or a date |
+     | A decision (`keep`, `leave_out`, back to undecided) | Every overlapping statement | One line per call, in the input's shape (owner: "Every flagged line is decided by you one by one") |
+     | `add_blank`, a line by hand | A row the reader could not read; a cash entry | The operation fills in nothing the caller did not state |
+     | `stage_rows` | A PDF or screenshot an AI app read (IC7) | Text the caller did not normalise is listed, never interpreted (E5, E6). One statement, sent once, with the last batch (E4) |
+     | `drafts.totals`, the `needs` filter | The footer and the chips; the counts are the session's, not the page's (B-J17) | No running total across two files (E13) |
+     | Read again and Remove for a source | Not in I6, and in no slice's row of B.7 (Gaps, G1) | – |
+
+     **Outcomes reported.** "Changed N lines": counted from the lines the call wrote. "Unchanged" is not reported: a call that sets the value already there is applied like any other. "Left out", "kept": only what a caller decided, never a default (BL-1542 (3)). "Already applied": only a repeated `request_id`, answered by its stored answer (S0307). Nothing here says "saved".
+  2. **The family's history.** The session store: S0307 took 3 fix rounds, 3 High in round 1, all in what a crash or a failed write leaves behind and in the fold. S1500 took 4 (the statement check, the port's edges). S1509 took 3 (memory per row). S1510 took 7: each round repaired a guess that two alike lines are the same line, until the owner removed the pairing and then the bulk buttons. **What this brief does differently:**
+     - The store's change is one part, first and alone (P1), with no operation on it. Every later part only calls it.
+     - A decision is stored with the exact candidates it was made against. "Decided" is then a comparison of two stored facts, not a flag that every other writer must remember to clear (E9).
+     - What the owner forbade is absent from the input's shape, so no check has to refuse it: decisions have their own field for one line.
+     - Every inference is in the table below, with its must-not-pass test, before the first line of code.
+     - A second fix round on one mechanism stops for the owner's options note, remove or simplify first.
+  3. **What a rule could infer that nobody stated** (IMP-0148; the owner: "Whenever we try to do something clever or make a guess about the data, edge cases come back to bite us"):
+
+     | # | The guess | The stated fact acted on instead | Part |
+     |---|---|---|---|
+     | E1 | **The sign an AI app read is right because the balances add up.** They always do: `sign` covers the rows, the opening and the closing (JA-9), and turning all three round leaves opening + rows = closing true. A card's 100.00 + 42.50 = 142.50 holds under `as_ledger` and under `flip`, and under the wrong one a purchase is written as money in | The sum check proves only that rows and balances count the same way; it is described as that and no more. What the closing means ("you owe" or "held for you") must come from the statement: **question Q1**. With no balance: "nothing checks the sign", said in the answer | P5 |
+     | E2 | The account's kind tells the sign (a card's closing is owed) | Never used: a card can be in credit, a bank account overdrawn | P5 |
+     | E3 | The rows are the wrong way round, so turn them | Never turned. `SIGN_CONTRADICTS_BALANCE`, nothing staged, when opening − rows = closing holds and opening + rows = closing does not. When neither holds: a warning with the difference (D1) | P5 |
+     | E4 | Which batch is the last (a half-sent statement can match the opposite sign by chance) | The caller sends `statement` with the last batch only. It is checked over all the source's rows, and the source then takes no more rows (`SOURCE_COMPLETE`) | P5 |
+     | E5 | What `1,234` or `500 Dr` means in a row an AI app sends | `amount` is a plain number (`-?digits[.digits]`); anything else lists the row with its reason. More decimals than the stated currency has: listed (`amount_minor_unit`), never rounded | P5 |
+     | E6 | A date's order, its century, a missing date | `date_order` is required; four-digit years only; a missing, unreadable or impossible date lists the row. Never today, never the row above's | P5 |
+     | E7 | The currency | `stage_rows`: required, refused when the account's `open` does not allow it. `add_blank`: `currency?` added to the input; else the account's one `open` currency, as `parse_file` (S1509); else `CURRENCY_NEEDED`. Never the ledger's operating currency, never another file's. An added posting states its own | P5, P6 |
+     | E8 | A row's `reference` is a bank ID. `line_keys` writes any `Line.reference` as `v1:ofx:` (`matching.py:85`), which would label two rows an AI app read "Same bank ID" | A staged row's reference is shown and never keyed: its one key is `h:`. An AI app's word for an ID is not the bank's ("Bank IDs only") | P5 |
+     | E9 | A line decided once stays decided | The decision keeps a digest of the line's match as listed. Another match (a later file, a ledger change) and the line is undecided again (BL-1542 (4)). An unchanged match keeps it | P3 |
+     | E10 | Which line is a copy | No rule says. Candidates are evidence; two rows of one source are never each other's candidate, so a page an AI app sends twice is two sets of lines. What limits it: `expected_revision` is required on every append, so a resend after a lost answer is refused or answered, and the answer states the rows held. Stated limit: a batch knowingly sent again is added | P5 |
+     | E11 | Which posting "the category" is | The only posting besides the statement's own. A line with several: `SEVERAL_CATEGORIES {draft_ids}`, nothing changed, the caller names the index. In a scope the whole call is refused, never "39 of 40 done" | P2 |
+     | E12 | Which posting an index means after an earlier edit | The positions at `expected_revision`, for the whole call. An index named twice, or one that is not there, is refused. `add` states its place (`at`) or goes last | P6 |
+     | E13 | Balances: two files of one account follow each other; a posting's missing amount is "the rest"; a changed amount changes the other side | Opening and closing are per source, as its statement states them. No operation works out, mirrors or balances an amount. Whether a transaction balances is Beancount's to say, at propose (I8) | P3, P6 |
+     | E14 | Undoing "Keep" means "Leave out". A-transactions' step table says so (line 684, "the opposite decision"): ⌘Z on a Keep would leave out a line nobody decided to leave out | The inverse of a decision is the value before it, so `undecided` is a value the call takes | P3 |
+     | E15 | The payee the user typed is the payee the bank wrote. `earlier_line` reads the edited payee, so renaming a payee would change the evidence (`same_details`) at the next file | The first edit of a statement line's payee or narration keeps the text as read beside it (`as_read`); matching reads that | P2 |
+     | E16 | What a rejected row "nearly" said. A row of the wrong width reads another column's number as its amount | Pre-filled: only a cell that parsed by the rule in a row of exactly `column_count` cells. None from a width, line-break or open-quote rejection. What did not parse stays empty | P8 |
+     | E17 | Who read a line | The caller the kernel admitted (`is_ai_caller`, `is_ai_app`; BL-1138), never an input field. It marks staged rows and lines an AI caller adds by hand | P5, P6 |
+
+     No inference is kept, so none needs an owner's exception. E1 is a hole in the agreed design and goes to the owner (Q1).
+- **Goal:** the operations to finish an import before it is saved: give categories, decide flagged lines, add lines by hand, hand over lines an AI app read, and count what is left.
+- **Vertical design:** `design/specs/verticals/A-import.md`: B.7 I6; B.2 (`import.drafts.update`, `add_blank`, `stage_rows`, `drafts.totals`, `drafts.list`, "The Draft", "The session", "The statement check", the As built texts of S0307, S1500, S1509, S1510); B.3; B.4; IC7, D15, T3, T6, T13, T15; J-D1, J-D3, J-D4; JA-9; B-J11, B-J14, B-J17; A-J23, A-J26, A-J29. A-transactions B.2.3's step table. A-email-import B.2 "The session" and B.3 items 1, 3, 8, 11.
+- **Implements:** ADR-0027, ADR-0026 (keys), ADR-0033 (untrusted text), ADR-0076 (an AI caller's import is finished by it; `agent_read` is a flag), ADR-0077; BL-1503, BL-0498 part 3, BL-1543, the operation half of BL-1542 (2) and (4), the first half of I4c.
+- **Owner's words this brief rests on:** "One writer (Recommended)" (J-D1); "Same steps, same ⌘Z (Recommended)" (J-D4); "1. A" (flag everything, decide nothing, 2026-12-27); "Show, don't pair (Rec.)"; "Bank IDs only (Rec.)"; "Remove the bulk buttons (Rec.)", with "Every flagged line is decided by you one by one" (2026-12-28); "Same 64 MiB cap (Rec.)"; "Cap now, page later (Rec.)" (BL-1528); "Keep the API guard (Recommended)"; "For AI changes, let's go with B." (ADR-0076).
+- **Capabilities:** CAP-IMP-REVIEW, CAP-IMP-BLANK, CAP-IMP-AI-PARSE, CAP-IMP-SESSION-PERSIST, CAP-IMP-DEDUPE and CAP-IMP-BUCKETS (each in part); L4-09.
+- **Invariants touched:** INV-06, INV-07, INV-09, INV-10, INV-14, INV-15, INV-21, INV-22, INV-23.
+
+### Parts: weight and build order
+B.7 calls the row Light with `stage_rows` Full. Against PROCESS.md §3.5 that is too low for five other parts: a decision settles which lines are written (BL-1542 is Full), a hand line's amount is a new money input, `drafts.totals` computes money, the store holds the user's review work (owner, T5: "Full review (Recommended)"), and a window-only field decides which file text leaves for an AI app. Full never merges with Light (§3.7).
+
+| # | Part | Weight and reviews | Needs | Days |
+|---|---|---|---|---|
+| P1 | **The store.** Append segments for a source; a fold when the 64 MiB is reached instead of a refusal; the fold in streamed form (BL-1543); the fold's trigger counts whole lines; hand lines read back; session format 3 | Full: verifier, data-safety red team, mutants | – | 1.5-2 |
+| P2 | **Texts and categories.** `drafts.update` with `edits` or `scope`: category account, payee, narration, tags, links, flag; `as_read`; `SESSION_STALE` | Light: verifier | P1 | 1.5-2 |
+| P3 | **Decisions and totals.** `drafts.update` with `decide`; the match digest; `restatus` corrected; `drafts.totals` | Full: verifier, data-safety and finance red teams, mutants | P2; Q2 | 2 |
+| P4 | **The `needs` filter** (BL-1503) | Light: verifier | P3 | 0.5 |
+| P5 | **`stage_rows`**, with `read_by` and the statement check `agent` | Full: verifier, finance and security red teams, mutants | P1; Q1 | 2 |
+| P6 | **Lines by hand and posting edits.** `add_blank` without `from_rejected`; a hand line's date, amount, account, currency and its removal; posting `set`, `add`, `remove` by index; hand lines matched like any line (A-J26) | Full: verifier, data-safety and finance red teams, mutants | P1-P3 | 2 |
+| P7 | **Window-only fields** (BL-0498 part 3) in the kernel; `RULE_NONE_FITS.first_line` and `COLUMNS_NOT_CONFIRMED.titles` moved onto it | Full: verifier, security red team, mutants | – | 0.75-1 |
+| P8 | **The row file.** Every row that is no line kept beside its source and listed by a paged query, `raw_line` to the window only; `from_rejected` | Full: verifier, data-safety and security red teams, mutants | P1, P6, P7 | 2 |
+
+**Order:** P1, P2, P3, P4, P5, P6, P7, P8. P1 and P2 wait for no answer. P5 may come before P3 if the AI path is wanted first. After P5 an AI app can stage a PDF it read; after P6 the table can be edited by hand.
+
+**Sum: 12.25-13.5 agent days**, against B.7's 3-4. About 3 of them are moved, not new: append segments and the row file are I4c's (3-4 d). B.7 has a circle: I4c waits for I6, while I6's `stage_rows` and the raw rows need I4c's segments and row file. P1 and P8 break it; I4c keeps the email folder, the `email_row` target, AI-read drafts and the email-key index. The rest is work B.7's row did not count. P7 and P8 can follow U3's other slices if I10 shows the raw rows later.
+
+### What the kernel still lacks, confirmed in the code
+Read at c3c65ee4. Items marked * were also run against that source with a throwaway script, `app.__file__` checked.
+- **BL-0498:** parts 1, 2 and 4 are built. **Part 3 is not:** nothing in `backend/src` or `contracts/` carries `x-ft-window-only`; `first_line` and `titles` are blanked by hand in `importing/operations.py`. Both are in an error's details, not in an output, so P7's rule covers details too.
+- **No append.*** `SessionStore._apply` refuses a source id the session holds (`BadCall`, `sessions.py:976`).
+- **A full import is stuck.*** The fold runs only after an applied call and only when the counted edits outgrow the drafts (`_maybe_fold`, `sessions.py:1196`). At the byte bound a call is refused before that, so an import whose drafts exceed half the bound reaches it unfolded, and then every edit, however small, is `IMPORT_TOO_LARGE`: the review could not be finished. Until now only a parse sends edits, so nobody met it. P1: at the bound, fold, then judge the call.
+- **The trigger undercounts.*** `unfolded` counts an edit's operations, not its line, which also holds the answer: a line of over 5,000 bytes counted 20. P1 counts lines; P2's answers are small.
+- **Hand lines are written and never read.*** `page` and `drafts` walk the sources only, and `View` counts only their drafts. The fold keeps them (S0307 RT-7).
+- **`restatus` and a decision.*** With unchanged candidates it flags a decided line again at every parse; with changed ones it keeps the old decision beside the new flag. Both are wrong once decisions exist; E9 replaces them.
+- **`Step.plan_id` keeps the held plan by default.*** An edit of a `proposed` import must pass `plan_id=None` (T3), or I8 could apply a plan whose preview no longer matches.
+- **`fold_draft` knows only `set`**, and `set` replaces a whole field: tag and posting edits need their own operations.
+- **A draft must have an amount and a date** (`AnchorPosting.amount`, `Draft.date`): a blank line has neither, so both become nullable, before any screen reads them.
+
+### Shapes decided here (agent; each part records its own changes in A-import B.2)
+- **`import.drafts.update`** `{request_id, session_id, expected_revision}` and exactly one of `edits: [{draft_id, set?, tags?, links?, postings?, remove?}]`, `scope: {all | draft_ids, except?, set}`, `decide: {draft_id, decision: keep | leave_out | undecided}`. All or nothing.
+- **Its answer** is `{session_revision, changed: [{draft_id, needs}]}`, for a scope the count: the store keeps each answer twice, so whole drafts would fill the import. A departure from B.2 ("the changed drafts"); the window has what it sent and reads the rest by `drafts.list`.
+- **A category** must be a declared account (`ACCOUNT_UNKNOWN`; J-D3, INV-15). Whether it is open on the date is Beancount's at propose, and JB-10's (BL-1529).
+- **`needs`** gains `details` (a hand line without a date, amount, account or currency). A line left out needs nothing. The filter: `review` = flagged and undecided; `category` = a posting without an account; `duplicate` = has candidates, decided or not; `left_out`. A cursor names a place in the import, not in the filtered list, so a line that stops matching between two pages makes no other line skipped.
+- **Totals:** per source, In, Out and Net over every line of the source, left-out ones included, because that is the figure the statement check adds up (A-J29); beside it the same three for the lines to save. Hand lines are a group of their own. Counts: to decide, left out, to save, each line in exactly one (A-J23).
+- **A line by hand** is kept as edits on a draft id no source holds (S0307's constraint) and listed after the sources, in the order added; a removed one keeps its place, unlisted, so no page moves, and its id is never used again. All hand lines count as one file for the matcher. One that gets or changes its account, currency, date or amount is matched in the same call; until all four are there it has no candidates.
+- **`stage_rows`** has source kind `rows`, no file name, and takes `expected_revision` whenever it names a session. Row numbers and the `h:` ordinal continue over the batches.
+
+### Caps: one per input, refused before anything happens
+| Input | Cap |
+|---|---|
+| A `drafts.update` or `add_blank` call | The API's 1 MiB request guard; an account at most 1,024 characters, as `parse_file`. No count of edits: a larger change is one `scope` |
+| A `stage_rows` batch | The same 1 MiB; any number of batches (owner, T6). A text over 1,024 characters lists its row (`field_long`), as in a file |
+| The whole import | 64 MiB, `IMPORT_TOO_LARGE` (owner), after P1's fold. A scope over many lines counts as it is written |
+| A source's segments | No cap (owner, T6: batches, no limit): the fold joins them, so one-row batches never leave a call thousands of files to check. P1 states when, linear over the source, with a cost test |
+| `needs`, `drafts.totals`, the paged rows | Queries: the page limit; totals read the import once |
+| A row's `raw_line` | The reader's 128 Ki characters; the row file counts in the 64 MiB, a page of it holds at most 1 MiB |
+
+### Acceptance tests (each fails on c3c65ee4), with what must not pass
+- **P1:** a source in segments pages, folds and restores as if written once (property). A crash at each write leaves the batch whole or absent. A full import takes a small edit after folding. A format 2 session opens; a format 3 one is "not there" to the older reader. *Must not pass:* a segment no snapshot names shown as lines; a batch applied twice for one `request_id`; a fold that drops a hand line; a half-written segment counted.
+- **P2:** each field, tags and links add and remove, a scope with `except`. *Must not pass:* a statement line's date or amount changed; a scope reaching an excepted line; a stale revision applied; a split line's category guessed; an unknown account; one bad edit of ten leaving nine applied; a payee edit that changes a line's evidence; another caller's import.
+- **P3:** keep, leave out, back to undecided, each one revision. *Must not pass:* two decisions in one call, in any shape; a decision in a `scope` or in `edits`; a decision that survives a new candidate; a decision lost to a file that brings none; ⌘Z of Keep giving "left out"; an evidence label deciding a line; totals that differ from the statement check's sum; one line in two counts.
+- **P4:** each filter against a brute-force list. *Must not pass:* a line skipped or listed twice when another is decided between two pages.
+- **P5:** a card statement in three batches, both signs, with and without balances. *Must not pass:* opposite rows accepted; a refusal because the first batch alone fits the opposite sign; a wrong declared sign reported as "checked"; a date filled in; `1,234` read as a number; a staged reference giving `identical`; a batch after `statement`; a batch sent again under a new id with the old revision; rows in the window's import; `read_by` taken from the input.
+- **P6:** blank to complete line; split and un-split. *Must not pass:* a date, currency or amount nobody stated; the statement's own posting (index 0) edited or removed; an index read after an earlier removal in the same call; the other side changed with the amount; `remove` on a statement line; a hand line equal to a saved one not flagged.
+- **P7:** an architecture test over every registered operation. *Must not pass:* a marked field in an AI caller's answer, in its error details, in a stored answer repeated to it, or in the MCP `outputSchema`.
+- **P8:** rows = lines + listed rows on every reader, past 1,000 (BL-1528's cap goes). *Must not pass:* `raw_line` to an AI caller; an amount pre-filled from a row of another width; a cell edit that rewrites the row file.
+- Every stage: the repeated `request_id` case (`tests/architecture/test_stage_request_id.py`), a held import refused (`SESSION_HELD`), a proposed one back to `reviewing` with no plan.
+
+### Neighbours (PROCESS.md §3.2)
+1. **Ways in:** the window's queue of edits; an AI app's own import; `parse_file` adding a file to an import with decisions; BL-1529's revalidation and I9's fill, which will write through the same edits; I4c's fetch, which will write segments. A test for each that exists.
+2. **Shared:** the session's one queue (a scope over a large import holds only that import's turn); the worker pool; the mirror's one generation per call; the fold, which now also runs inside a call at the bound: a stop during it applies nothing. The window's discard of an AI's import while a batch waits: the batch answers `SESSION_UNKNOWN`.
+3. **Silent:** no toast or notice for an AI app's staging; a repeated request changes nothing and says nothing new; a file that changes no candidates flags nothing.
+4. **After an internal error:** the call's line was not written, so nothing of it is there; a segment without its line is removed by the next fold.
+
+- **Kind and weight:** product code (shipped); per part, above.
+- **Write path:** no ledger byte. The bytes protected are the user's review work in `local/<key>/import-sessions/` (B.3): an applied call is never lost, halved or applied twice.
+- **Dependencies added:** none.
+- **Boards:** none: no screen. I10 draws from these operations.
+- **Expected doc impact:** A-import B.2 (the rows named above, an As built text per part) and B.7 (I6 in parts, I4c reduced); A-email-import B.3 item 1; A-transactions' step table lines 684-685 (E14; a hand line's inverse is `remove`), on `next`; shared-layer §2.1 and §2.8 (P7, format 3); A-accounts' `statement` shape if Q1 is answered B; `capabilities.toml`; `mcp/jobs.py` and the guide (a job per new tool); the backlog rows named here. No user docs until I10.
+
+### Hot files (orchestrator A is told before each changes)
+- `backend/src/app/platform/errors/registry.py`: P2 (`SESSION_STALE`, `DRAFT_FIELD_READ_ONLY`, `SEVERAL_CATEGORIES`, `IMPORT_LINE_UNKNOWN`: today's `DRAFT_UNKNOWN` speaks of a draft of changes), P5 (`SIGN_CONTRADICTS_BALANCE`, `SOURCE_COMPLETE`), P6 (a posting index that is not there), P7 (the marks on two details).
+- `contracts/openapi.json`, `contracts/operations.json` and the generated frontend client: every part but P1.
+- `backend/src/app/ops/registry.py`: P7 only, with `ops/fields.py`, `ops/dispatcher.py`, `ops/encoding.py`, `mcp/encoding.py`.
+- `backend/src/app/api/container.py`: none expected (the store comes from `WorkspaceContainer.session_store`; the operations are already in Import's tuple).
+- Shared though not on the list: `platform/sessions.py`, `platform/staged.py` (P1, P8; the Transactions draft and Reconcile use the same store), `mcp/jobs.py` (each new tool).
+
+### Gaps found, for the orchestrator (no row filed by this job)
+- **G1:** `import.sources.remove` and `import.sources.reread` are in B.2's table and in no slice of B.7. Until they exist, one wrong batch or file means discarding the import.
+- **G2:** "Leave these out" for a file's unreadable rows (board 2b, the owner's one button) has no operation, and I8's save waits on it. It decides rows that were never lines, so it is not one of the removed bulk buttons. Suggested with P8, whose row file holds those rows.
+- **G3:** A-transactions' step table, E14, before TS37 builds it.
+
+### Open questions (the owner's; the orchestrator takes them)
+**Q1, blocks P5: how does Finzytrack notice that an AI app declared the wrong sign?** Example: a card statement prints a purchase of 42.50, previous balance 100.00, new balance 142.50, meaning you owe 142.50. If the AI app declares the wrong sign, 100.00 + 42.50 = 142.50 still adds up, and the purchase would be saved as money you received. The design's check (T13, then JA-9; A-import line 196 and the `stage_rows` row, line 256) promises to catch this and cannot, since JA-9 turns the balances round together with the rows. No quoted answer covers it: JA-9 was accepted in a bulk list ("Apply all (Recommended)") with nothing said of this effect.
+- **A (Cheapest):** say it in words. The answer reads "closing balance +142.50 (in credit)", and the AI app is told to compare that with the statement. Nothing is refused.
+- **B (Cleanest, Recommended):** a closing balance must come with what the statement says it is: "you owe this" or "this is yours". If the declared sign gives the other one, nothing is staged. It compares two stated facts and guesses nothing. Cost: one more field, in Reconcile's shape too, which is not built yet. A statement with no balance stays unchecked, and the answer says so.
+- **C:** judge by the account ("a card's balance is owed"). Rejected here: a guess, and wrong for a card in credit.
+
+**Q2, blocks P3 for AI callers: may an AI app decide a flagged line in its own import?** The design lets it (A-import line 191, "decides possible duplicates"), and ADR-0076 has AI apps finish their work ("For AI changes, let's go with B."). The later answer says "Every flagged line is decided by you one by one"; it was about the window's buttons and does not mention AI apps. An AI app that leaves out every "Same bank ID" line is the removed button again, one call at a time.
+- **A (Cheapest, Recommended; keeps ADR-0076):** it may, one line per call. The tool tells it to ask you about each flagged line first, and the change records which lines the AI app left out or kept, so Activity shows them and Undo works. Finzytrack cannot verify that it asked.
+- **B:** as A, but only Keep. A line is left out only in the window. The user cannot open an AI app's import (J-D1), so an overlapping statement would be saved twice or not at all.
+- **C (Cleanest reading of "by you"):** it may not decide. Its import with a flagged line cannot be saved, and the user imports the file in the window. Amends ADR-0076 and cuts AI imports of any overlapping statement.
+
+## Decisions
+- I6 is eight parts, six of them Full; B.7's "Light" is corrected against PROCESS.md §3.5 (agent).
+- Append segments and the row file come forward from I4c, which waited for I6 while I6 needed them (agent). Rejected: one store source per batch, grouped by a mark. It needs no store change, but the email fetch needs segments anyway, and two ways of appending would stay.
+- Hand lines stay edits, as S0307 decided, not a source of their own (agent): one appended line is their commit, and Read again never touches them.
+- `decide` is a field of its own (agent): the owner's rule is then held by the shape.
+- `stage_rows` takes plain numbers only (agent): the shared amount parser needs a decimal mark, which nobody states in this call.
