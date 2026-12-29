@@ -201,7 +201,7 @@ Built: `NewSource.append`, the fold at the bound and its trigger, the streamed f
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
 | V2-1 | Medium | a | RT2-1, below. |
-| V2-2 | Low | – | Its text did not reach this round; the orchestrator adds it. The verifier's probe of a create whose last sync fails is RT2-2, below. |
+| V2-2 | Low | a | A create whose folder sync fails answers done, and a power loss removes it: RT2-2, a stated limit. |
 | V2-3 | Low | c | The power model did not cover `earlier`, nor a create whose syncs fail. Added: `test_what_a_new_process_answers_after_a_crash_survives_a_power_loss` (`earlier`) and `test_a_create_whose_sync_failed_survives_a_power_loss_once_the_next_call_is_answered`. |
 | V2-4 | Low | e | A create raises `IndexError` instead of the disk's error. BL-1552: this round changes no line there. |
 
@@ -224,9 +224,9 @@ Built: `NewSource.append`, the fold at the bound and its trigger, the streamed f
 | RT2-2 | High | a | A create whose folder sync the disk refuses still answers done. A stated limit by the owner's answer (shared-layer §2.8); the next answered change ends the risk (`test_a_create_whose_sync_failed_…`). |
 | RT2-3 | High | a | A call's answer file with an unsynced name was followed by the next call's line, and after a power loss the repeat added the batch again. Fixed: a call syncs the answers folder before it adds its line (`test_a_line_is_followed_or_folded_only_when_its_answer_file_survives_a_power_loss`). |
 | RT2-4 | High | a | A line's sync and its cut back's sync both refused, then a power loss: the import is unreadable. A stated limit by the owner's answer (shared-layer §2.8). |
-| RT2-5 | Low | – | Its text did not reach this round; the orchestrator adds it. |
+| RT2-5 | Low | a | An answered discard's repeat can answer `Unknown` after a crash and a power loss: an ending record already in place is not synced again. BL-1552; the import is discarded either way. |
 | RT2-6 | Low | e | V2-4: BL-1552. |
-| RT2-7 | Low | – | As RT2-5. |
+| RT2-7 | Low | a | A line over 4 KB, never synced, with a zeroed middle page makes the session unreadable. Made by hand; no file system was shown doing it. Dropped: such a line was never answered. |
 
 Fix round 1 had only the numbers and classes of RT-3 to RT-5, so it read what they are from the red team's scripts (`a8_confirm.py`, `a2_misc.py`, `a3_cap.py`); the red team's second run confirms or corrects that. The same scripts show a decimal number in an edit read as text after a fold: a stated limit (shared-layer §2.8).
 
@@ -269,3 +269,14 @@ Options note: asked on 2026-12-29, before this round, about the shortcut that an
 - **Mutants:** 6 on the changed lines, all killed.
 - **For `next`** (read at 4cccbb72, format 2): from round 1, RT-1, RT-2, RT-3, the create's folder name and the fold's sync of the answers folder; from this round, RT2-3's sync in `_repair` and the two limits. RT2-1 is not there: `next` has no `earlier`.
 - **New regexes:** none. **Population:** none claimed.
+
+## Focused review, fix round 2
+- Head 04d8e749: PASS WITH FINDINGS (0 High, 1 Medium, 1 Low), 20 min. Attacks: 5 (the red team's repros; its own power model, 6 seeds of 2,000 steps for each family with no failed sync: nothing lost, doubled or changed, where 5 of 6 seeds failed at the base; false refusals; failed syncs singly and in pairs; discards). 8 of 8 mutants of the two syncs killed. Cost: one more folder sync per change.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-1 | Medium | d | One disk error is enough for RT2-4 when the app dies before the line taken back is synced. The limit's text corrected (shared-layer §2.8, A-import B.2). |
+| V3-2 | Low | d | After the two errors an edit told as failed can come back applied. Added to the same limit. |
+
+## Retro, P1
+- 3 rounds of review (verifier 2, red team 2, one focused), 2 fix rounds, findings of the first round 1H/2M. Cheaper gate: the power model belongs to the store's first slice (S0307); each High was in code older than P1.

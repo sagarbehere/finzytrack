@@ -492,4 +492,5 @@ def test_learning_and_suggesting_grow_with_their_input() -> None:
     for one_payee in (False, True):
         small = min(cost(lambda p=one_payee: run(300, one_payee=p), span, time.thread_time) for _ in range(3))
         large = min(cost(lambda p=one_payee: run(3000, one_payee=p), span, time.thread_time) for _ in range(3))
-        assert large < 30 * small, (one_payee, small, large)
+        # 11 times here; a busy Windows runner took 34, on 2 ms, so the bound leaves room (a quadratic step: about 100)
+        assert large < 60 * small, (one_payee, small, large)
