@@ -410,6 +410,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                     "all_lines": money,
                     "to_save": money,
                     "opening": None,
+                    "opening_known": True,
                     "closing": "1.00",
                 }
             ],
