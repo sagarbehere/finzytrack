@@ -47,4 +47,18 @@
 5. S0338's frozen heap is not needed in a fresh process (S1031 did not measure the two together).
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
-PENDING
+- Checks that accept, tag or refuse, each with its must-not-pass test:
+  - A stage declares `REQUEST_ID_REUSED` unless it is an app stage or declared outside the book → `test_every_stage_declares_that_a_reused_request_id_is_refused`, `test_s1038_a_config_scope_stage_declares_request_id_reused_too`, `test_only_a_window_only_stage_of_its_own_is_kept_out_of_the_answer_book`.
+  - T15: a refused file's first line and titles go to the window only → `test_s1513_the_assistant_gets_no_text_of_a_refused_file` (the assistant), `test_no_rule_fits_and_the_window_alone_gets_the_first_line` and `test_a_rule_without_a_column_count_answers_its_proposal` (an AI app).
+  - The import's owner checks (BL-1007) on the one `Caller` → `tests/importing/test_caller_rename.py`, `tests/architecture/test_caller_identity.py`.
+  - The session formats at Import's reads → the two `test_s1513_…` store tests.
+- Self-mutation: 8 tried, 8 killed, at 91f503f5 (T15's two sites by `kind != "agent"`; the registry's rule without `answer_book`, without the app scope, and never asked; `earlier` with no owner check; `_room` by `!=`; `secrets.set` declaring no write).
+- Population: conflicted files, git's unmerged list: 42 (15 backend sources, `.importlinter` among them; 11 backend tests; 2 scripts; 6 generated; 8 design documents). Files both sides changed that git merged alone were read by hand where they are code (`sessions.py`, `errors/registry.py`, `minor_units.py`, `jobs.py`, `api/callers.py`). Backlog rows: 713 on `next`, 653 on the lane, 760 in the union, all kept. Window-only writes with no plan in the registry: 13 (`agents.*` 5, `ai.provider.*` 6, `secrets.*` 2), all `config`.
+- New regexes: none.
+- This machine: the suites run under `umask 022` (about 50 tests assume it) and, once it was set up, with their temp folder on an ext4 RAM disk. Known failures of the kernel's creation times (two folders made at once get one time) are S2508's, not fixed here.
+
+## Verifier
+(pending)
+
+## Retro
+- Build about 85 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: a stage that writes a file but declares no write passes every gate of `next`; S1038's rule met the lane's eight only by reading. Process checks: privacy scan 0 catch / 1 false positive, ruff 4 catch / 0 false positive.
