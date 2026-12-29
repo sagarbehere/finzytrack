@@ -3,16 +3,18 @@ F-E18: one bad email never loses another, and its failure is its own reason; IMP
 caps are a Light row, held here by ratio, never by seconds).
 
 Every email is answered, an `EmailDoc` or `Unreadable`, never an exception; four times an input costs about four times
-the time (a ratio against a linear reference pass, as `tests/importing/test_ofx_hostile.py` measures it, S0304 and
-S0338: best of three, retried, the collector frozen). The cost of the worst shapes at the cap is measured in the
-journal (S1512, Hand-off), not asserted."""
+the time: a ratio of CPU times against a linear reference pass, each shape in a process of its own, as
+`tests/importing/test_ofx_hostile.py` measures it, that process keeping the memory it frees, so the allocator's own
+steps are not taken for the reader's (S1513; `tests/importing/email/linear_time.py`). The cost of the worst shapes at
+the cap is measured in the journal (S1512, Hand-off), not asserted."""
 
 from __future__ import annotations
 
-import gc
-import re
-import time
-from collections.abc import Callable
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -20,6 +22,7 @@ from hypothesis import strategies as st
 
 from app.importing.email.core.html_text import html_to_text
 from app.importing.email.core.mime import MAX_EMAIL_BYTES, EmailDoc, Unreadable, Why, read_email
+from tests.importing.email.linear_time import SHAPES, html, part_bomb, size
 from tests.importing.email.messages import (
     CRLF,
     alert_alternative,
@@ -32,6 +35,8 @@ from tests.importing.email.messages import (
 
 pytestmark = [pytest.mark.cap("CAP-IMP-EMAIL"), pytest.mark.filterwarnings("error")]
 
+BACKEND = Path(__file__).resolve().parents[3]
+
 
 def answered(data: bytes) -> EmailDoc | Unreadable:
     got = read_email(data)
@@ -40,105 +45,6 @@ def answered(data: bytes) -> EmailDoc | Unreadable:
 
 
 # --- the shapes of B.6's hostile set, each answered ------------------------------------------------------------------
-
-
-def header_bomb(n: int) -> bytes:
-    return message([(b"From", b"a@example.test"), *[(b"X-H", b"y")] * n], b"INR 1.00")
-
-
-def encoded_words(n: int) -> bytes:
-    return message([(b"From", b"a@example.test"), (b"Subject", b"=?utf-8?q?a?= " * n)], b"INR 1.00")
-
-
-def folded_subject(n: int) -> bytes:
-    return message([(b"From", b"a@example.test"), (b"Subject", b"a" + b"\r\n b" * n)], b"INR 1.00")
-
-
-def from_list(n: int) -> bytes:
-    return message([(b"From", b"a@example.test, " * n)], b"INR 1.00")
-
-
-def from_comments(n: int) -> bytes:
-    return message([(b"From", b"(a " * n + b"<a@example.test>")], b"INR 1.00")
-
-
-def type_parameters(n: int) -> bytes:
-    return message([(b"From", b"a@example.test"), (b"Content-Type", b"text/plain; " + b"a=b; " * n)], b"INR 1.00")
-
-
-def boundary_parameters(n: int) -> bytes:
-    ctype = b"multipart/mixed; " + b"a=b; " * n + b"boundary=z"
-    body = b"--z\r\n\r\nINR 1.00\r\n--z--\r\n"
-    return message([(b"From", b"a@example.test"), (b"Content-Type", ctype)], body)
-
-
-def part_bomb(n: int) -> bytes:
-    body = b"--z\r\n\r\nx\r\n" * n + b"--z--\r\n"
-    return message([(b"Content-Type", b"multipart/mixed; boundary=z")], body)
-
-
-def html(n: int, unit: bytes) -> bytes:
-    return message([(b"Content-Type", b"text/html; charset=utf-8")], b"INR 1.00 " + unit * n)
-
-
-def flowed_lines(n: int) -> bytes:
-    ctype = b"text/plain; charset=utf-8; format=flowed; delsp=yes"
-    return message([(b"From", b"a@example.test"), (b"Content-Type", ctype)], b"INR 1.00 " + b"a \r\n" * n)
-
-
-def mixed_parts(n: int) -> bytes:
-    """99 inline text parts (the cap), each `n / 99` long: every one is read."""
-    parts = [b"--z\r\nContent-Type: text/plain\r\n\r\n" + b"a" * (n // 99) + b"\r\n"] * 99
-    return message([(b"Content-Type", b"multipart/mixed; boundary=z")], b"".join(parts) + b"--z--\r\n")
-
-
-SHAPES: dict[str, Callable[[int], bytes]] = {
-    "header-bomb": header_bomb,
-    "encoded-words": encoded_words,
-    "folded-subject": folded_subject,
-    "from-list": from_list,
-    "from-comments": from_comments,
-    "type-parameters": type_parameters,
-    "boundary-parameters": boundary_parameters,
-    "part-bomb": part_bomb,
-    "html-one-line": lambda n: html(n, b"a"),
-    "html-nested-divs": lambda n: html(n, b"<div>"),
-    "html-nested-hidden": lambda n: html(n, b"<div hidden>"),
-    "html-unopened-end-tags": lambda n: html(n, b"</span>"),
-    "html-open-then-close": lambda n: html(n // 2, b"<b>") + b"</i>" * (n // 2),
-    "html-lt": lambda n: html(n, b"<"),
-    "html-attributes": lambda n: html(1, b"<a ") + b"b=c " * n,
-    "html-styles": lambda n: html(n, b'<i style="a:b;a:b;a:b">'),
-    "html-entities": lambda n: html(n, b"&amp;"),
-    "html-comment-open": lambda n: html(1, b"<!--") + b"a" * n,
-    "html-cells": lambda n: html(n, b"<td>a"),
-    "html-script-escapes": lambda n: html(1, b"<script>") + b"<!--><!-- --><script " * n,
-    "html-script-double-escapes": lambda n: html(1, b"<script><!--") + b"<script></script>" * n + b"-->",
-    "html-script-unended": lambda n: html(1, b"<script>") + b"<!--<script>-->" * n,
-    "html-nested-templates": lambda n: html(n // 2, b"<template><div>") + b"</div></template>" * (n // 2),
-    "html-template-outer-ends": lambda n: html(1, b"<div><template>") + b"</div>" * n,
-    "html-self-closed-raw-text": lambda n: html(n, b"<title/>a</title>"),
-    "html-ignored-end-tags": lambda n: html(1, b"<span><div>") + b"</span>" * n,
-    "html-deep-then-ignored": lambda n: html(1, b"<span><div>") + b"<i>" * (n // 2) + b"</span>" * (n // 2),
-    "html-lingering": lambda n: html(n, b"<div><b hidden></div>"),
-    "html-foreign": lambda n: html(n, b"<svg><g></g></svg>a"),
-    "html-foreign-nested": lambda n: html(1, b"<svg>" * n + b"<![CDATA[x]]>" + b"</svg>" * n + b"a"),
-    "html-style-display-colons": lambda n: html(1, b'<i style="') + b"display:" * n + b'">a</i>',
-    "html-style-display-spaces": lambda n: html(1, b'<i style="') + b"display " * n + b'">a</i>',
-    "html-style-many-declarations": lambda n: html(1, b'<i style="') + b"display:block;" * n + b'">a</i>',
-    "html-style-escapes": lambda n: html(1, b'<i style="') + b"\\64 " * n + b'">a</i>',
-    "flowed-lines": flowed_lines,
-    "mixed-parts": mixed_parts,
-    "html-style-sheet": lambda n: html(1, b"<style>") + b".a{color:red;padding:0}" * n + b"</style>x",
-    "html-inline-styles": lambda n: html(n, b"<b style=color:#333>a</b>"),
-    "html-table-rows": lambda n: html(1, b"<table>") + b"<tr><td>a</td></tr>" * n + b"</table>",
-    "html-unknown-element-late": lambda n: html(n, b"<p>a</p>") + b"<bdo>x</bdo>",
-    "direction-controls": lambda n: message(
-        [(b"Content-Type", b"text/plain; charset=utf-8")], "\u200fab ".encode() * n
-    ),
-    "split-words": lambda n: message([(b"From", b"a@example.test"), (b"Subject", b"=?utf-8?b?4oK5?= " * n)], b"x"),
-}
-"""Each shape at its size `n` (repeated units, under the cap at four times the size)."""
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))
@@ -226,47 +132,42 @@ def test_any_html_is_read_as_text(text: str) -> None:
 # --- linear time (Light row, IMP-0146) -------------------------------------------------------------------------------
 
 
-def _cost(read: Callable[[bytes], object], data: bytes) -> float:
-    calls, started = 0, time.perf_counter()
-    while (elapsed := time.perf_counter() - started) < 0.1 or calls == 0:
-        read(data)
-        calls += 1
-    return elapsed / calls
-
-
-_LINES = re.compile(rb"[^\r\n]*")
-
-
-def _reference(data: bytes) -> None:
-    """A pass linear by construction that shares no code with the reader: every line and every byte value counted."""
-    [(m.start(), m.group().count(b"<")) for m in _LINES.finditer(data)]
-    data.decode("latin-1").split()
-
-
-def _measure(make: Callable[[int], bytes], n: int) -> None:
-    small, large = make(n), make(4 * n)
-    assert len(large) <= MAX_EMAIL_BYTES
-    tries: list[tuple[float, float]] = []
-    for _ in range(6):
-        costs = dict.fromkeys(("small", "large", "ref_small", "ref_large"), float("inf"))
-        for _ in range(3):
-            costs["small"] = min(costs["small"], _cost(read_email, small))
-            costs["ref_small"] = min(costs["ref_small"], _cost(_reference, small))
-            costs["large"] = min(costs["large"], _cost(read_email, large))
-            costs["ref_large"] = min(costs["ref_large"], _cost(_reference, large))
-        ratio = costs["large"] / costs["small"]
-        allowed = 8 * max(1.0, costs["ref_large"] / costs["ref_small"] / 4)
-        tries.append((round(ratio, 2), round(allowed, 2)))
-        if ratio < allowed:
-            return
-    pytest.fail(f"four times the input cost more than the bound on every try (ratio, bound): {tries}")
+def _measured(shape: str, reader: str = "read") -> dict[str, Any]:
+    """`tests.importing.email.linear_time`'s rule for `shape`, timed in a process of its own, never in this one: its
+    allocator is set for the timing, and what an allocator does depends on what its process did before."""
+    done = subprocess.run(  # noqa: S603 (this interpreter, our own module, a shape from SHAPES)
+        [sys.executable, "-m", "tests.importing.email.linear_time", shape, "--reader", reader],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))
 def test_every_shape_costs_linear_time(shape: str) -> None:
-    gc.collect()
-    gc.freeze()
-    try:
-        _measure(SHAPES[shape], 20_000)
-    finally:
-        gc.unfreeze()
+    out = _measured(shape)
+    if not out["linear"]:
+        pytest.fail(
+            f"size {out['size']}: four times the input cost more than the bound on every try "
+            f"(ratio, the reference's ratio, bound): {out['seen']}"
+        )
+
+
+def test_the_linear_time_guard_fails_a_quadratic_reader() -> None:
+    """The must-not-pass (S1513, V-1), on the shape V-1 failed: a pass that looks back over the whole input
+    is failed by the rule in at least two of up to three processes (the odds and the owner's answer:
+    `test_ofx_hostile.py::test_the_linear_time_guard_fails_a_quadratic_pass`)."""
+    outs: list[dict[str, Any]] = []
+    while len(outs) < 3 and sum(not out["linear"] for out in outs) < 2:
+        outs.append(_measured("html-attributes", "quadratic"))
+    assert sum(not out["linear"] for out in outs) >= 2, json.dumps(outs)
+
+
+def test_each_shapes_size_is_the_stated_one() -> None:
+    """The rule's growth and bound are pinned by `test_ofx_hostile.py`, the sizes here: a size too small times what a
+    call costs whatever its input, and passes a quadratic reader."""
+    larger = {shape: size(shape) for shape in SHAPES if size(shape) != 20_000}
+    assert larger == {"mixed-parts": 400_000}

@@ -126,39 +126,48 @@ GROWTH = 4  # each shape's large input is this many times its small one
 BOUND = 8  # and must cost under this many times its time, widened by the reference (module docstring)
 
 
+def compare(
+    read: Callable[[bytes], object], reference: Callable[[bytes], object], small: bytes, large: bytes, span: float
+) -> tuple[bool, list[tuple[float, float, float]]]:
+    """The rule (module docstring) for one pair of inputs, `large` being `GROWTH` times `small`, each cost taken over
+    `span` seconds of CPU time: whether `read` is linear, and every try (ratio, the reference's own ratio, bound). The
+    email reader's guard asks it too (`tests.importing.email.linear_time`, S1513)."""
+    calls = {
+        "small": partial(read, small),
+        "ref_small": partial(reference, small),
+        "large": partial(read, large),
+        "ref_large": partial(reference, large),
+    }
+    seen: list[tuple[float, float, float]] = []
+    for _ in range(6):
+        costs = dict.fromkeys(calls, float("inf"))
+        for _ in range(3):
+            for key, call in calls.items():
+                costs[key] = min(costs[key], cpu_time.cost(call, span))
+        ratio, grown = costs["large"] / costs["small"], costs["ref_large"] / costs["ref_small"]
+        allowed = BOUND * max(1.0, grown / GROWTH)
+        seen.append((round(ratio, 2), round(grown, 2), round(allowed, 2)))
+        if ratio < allowed:
+            return True, seen
+    return False, seen
+
+
 def measure(shape: str, reader: str = "read") -> dict[str, object]:
     """The rule (module docstring) for `shape`'s sizes, judged by `reader`; stops at the first size that fails.
     `tries` holds the tries (ratio, bound) of the last size measured, `seen` every try of every size."""
     make, sizes = SHAPES[shape]
-    read = READERS[reader]
     tick = cpu_time.tick()
     span = cpu_time.window(tick)
-    clock = {"tick": tick, "window": span}
+    out: dict[str, object] = {}
     seen: list[tuple[int, float, float, float]] = []  # (size, ratio, the reference's own ratio, bound), every try
-    tries: list[tuple[float, float]] = []
     for n in sizes:
-        small_data, large_data = make(n), make(GROWTH * n)
-        calls = {
-            "small": partial(read, small_data),
-            "ref_small": partial(_reference, small_data),
-            "large": partial(read, large_data),
-            "ref_large": partial(_reference, large_data),
-        }
-        tries = []
-        for _ in range(6):
-            costs = dict.fromkeys(calls, float("inf"))
-            for _ in range(3):
-                for key, call in calls.items():
-                    costs[key] = min(costs[key], cpu_time.cost(call, span))
-            ratio = costs["large"] / costs["small"]
-            allowed = BOUND * max(1.0, costs["ref_large"] / costs["ref_small"] / GROWTH)
-            tries.append((round(ratio, 2), round(allowed, 2)))
-            seen.append((n, round(ratio, 2), round(costs["ref_large"] / costs["ref_small"], 2), round(allowed, 2)))
-            if ratio < allowed:
-                break
-        else:
-            return {"shape": shape, "size": n, "tries": tries, "linear": False, "seen": seen, **clock}
-    return {"shape": shape, "size": sizes[-1], "tries": tries, "linear": True, "seen": seen, **clock}
+        linear, tries = compare(READERS[reader], _reference, make(n), make(GROWTH * n), span)
+        seen += [(n, *row) for row in tries]
+        pairs = [(ratio, bound) for ratio, _, bound in tries]
+        out = {"shape": shape, "size": n, "tries": pairs, "linear": linear, "seen": seen, "tick": tick, "window": span}
+        if not linear:
+            break
+    return out
 
 
 def main(argv: list[str]) -> int:
