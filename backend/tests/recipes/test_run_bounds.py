@@ -12,8 +12,9 @@ from typing import Any
 import pytest
 
 from app.mirror.listing import Choices
-from app.mirror.query import QueryRefused, QueryRunner
+from app.mirror.query import QueryLimits, QueryRefused, QueryRunner, UserSql
 from app.mirror.reader import Reader
+from app.recipes.core import functions
 from app.recipes.usecases.check import check_value
 from app.recipes.usecases.run import Asked, Ran, RecipeInvalid, RunDeadline, RunLimits, Stopped, run
 from tests.recipes.run_support import GEN1, Rig, board, card, fn, make, sql
@@ -100,6 +101,23 @@ def test_many_fast_steps_stop_at_the_deadline(path: Path, monkeypatch: pytest.Mo
     assert seen[-1] == 1.0  # what is left of the run
 
 
+def test_functions_alone_stop_at_the_deadline(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock()
+    real = functions.apply
+    calls: list[str] = []
+
+    def slow(fn_: str, *args: Any) -> Any:
+        calls.append(fn_)
+        clock.at += 1
+        return real(fn_, *args)
+
+    monkeypatch.setattr(functions, "apply", slow)
+    steps = [sql("s0", "SELECT 1 AS x"), *(fn(f"s{i}", "firstRow", f"s{i - 1}") for i in range(1, 50))]
+    with pytest.raises(RunDeadline):
+        ran(path, board(card("c", *steps)), RunLimits(run_s=5), clock)
+    assert len(calls) == 5
+
+
 def test_a_slow_query_is_its_cards_and_the_runs_end_is_the_runs(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def times_out(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
         return QueryRefused("timed_out", "The query took too long and was stopped.")
@@ -152,6 +170,20 @@ def test_all_frames_share_one_memory(path: Path) -> None:
     steps = [sql("s0", text), *(fn(f"s{i}", "sortBy", f"s{i - 1}", field="x") for i in range(1, 40))]
     (chain,) = ran(path, board(card("c", *steps)), limits).cards
     assert (chain.status, [i.code.value for i in chain.issues]) == ("error", ["BAD_ARG"])
+
+
+def test_each_query_is_given_the_memory_that_is_left(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[int] = []
+    real = QueryRunner.run_user_sql
+
+    def spy(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
+        given.append(kwargs["max_result_bytes"])
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(QueryRunner, "run_user_sql", spy)
+    ran(path, board(*(card(f"c{i}", sql(f"s{i}", rows(100))) for i in range(3))))
+    assert given[0] == RunLimits().frames_bytes
+    assert given[0] > given[1] > given[2] > 0
 
 
 def test_the_answers_bytes_are_counted_for_each_card(path: Path) -> None:
@@ -240,4 +272,20 @@ def test_the_mirrors_memory_used_up_is_the_runs_and_never_a_cards(
 def test_limits_can_only_be_lowered_for_one_query(path: Path) -> None:
     runner = QueryRunner(str(path))
     with pytest.raises(ValueError, match="timeout_s"):
-        runner.run_user_sql("SELECT 1", timeout_s=0)  # pyright: ignore[reportArgumentType]
+        runner.run_user_sql(UserSql("SELECT 1"), timeout_s=0)
+
+    def looks(own: float, asked: float | None) -> int:
+        """How often the clock, a second further at each look, is read before the query is stopped."""
+        seen: list[int] = []
+
+        def clock() -> float:
+            seen.append(1)
+            return len(seen)
+
+        limits = QueryLimits(timeout_s=own, progress_steps=100)
+        got = QueryRunner(str(path), limits, clock).run_user_sql(UserSql(rows(10**9, "count(*)")), timeout_s=asked)
+        assert isinstance(got, QueryRefused)
+        return len(seen)
+
+    assert looks(20, 5) == looks(5, None) < looks(20, None)
+    assert looks(5, 20) == looks(5, None)

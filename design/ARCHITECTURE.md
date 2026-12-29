@@ -344,7 +344,10 @@ backend/src/app/
                  generated `content/shipped_gen.py`), `core/dashboard_links.py` (the warnings of a link to
                  another dashboard), `usecases/store.py` (the store's reads over the folder port),
                  `adapters/folder.py` (`.finzytrack/dashboards/`'s regular files), `dashboards.list` and
-                 `dashboards.get` (scope `config`), the checks cached in `workspaces/recipe_cache.py`. Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
+                 `dashboards.get` (scope `config`), the checks cached in `workspaces/recipe_cache.py`. Built
+                 (S2514, BC6a): `usecases/run.py` (one run: only a statement the gate passed reaches the
+                 QueryRunner), `core/frames.py` (a query's typed columns), `core/drawn.py` (stage 5) and
+                 `run_operation.py` (`dashboards.run`, the window's alone until BC6c). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
                  dashboards, Budgets and Investments; `PriceIndex`, the budget resolver and the balance fold
@@ -1143,6 +1146,8 @@ The investment "one upload, one confirm" sync is the same pipeline, run with the
    - compute functions and transforms (registries, pure);
    - `bql` (one transient load per run, an engine job (ADR-0064); statements allowlisted).
 3. The viz-input adapters shape the result in decimal. The response returns frames with column metadata (ADR-0029). The run checks for cancellation between steps.
+
+Built so far (S2514): steps 1 and 3 for the window with `sql` steps and the functions that sum nothing, one step at a time, bounded in time, rows, memory and bytes (B-core B.7 "As built, the run in the window"); no memo (BC9), no `steps` schema (BC16).
 
 ### 9.5 AI proposal
 **Superseded in part (S1026; `verticals/L-assistant.md` §B.3, T33):** since ADR-0076 and its amendment of 2026-12-19, the built-in assistant's change is applied directly, after Finzytrack's own "Looks right?" question (`data-question`, Save · Don't save) and only on the user's press, and the run emits `data-change` from the trail; steps 3-4 below (the `data-proposal` card and `plans/{id}:confirm`) describe the earlier design and are replaced by L-assistant §B.3 items 6-11. Steps 1-2 stand (the tool set is the registry's operations whose audience includes the assistant, shared-layer §2.1).

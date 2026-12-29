@@ -370,6 +370,7 @@ def test_a_card_that_cannot_draw_its_frame_says_which_setting(rig: Rig, viz: dic
     [
         ("SELECT 1 AS n", {"type": "kpi"}),
         ("SELECT 'a' AS t, '5' AS n, 'INR' AS c, 3 AS k", {"type": "kpi"}),  # the one money column
+        ("SELECT 'a' AS n", {"type": "kpi", "valueField": "n"}),
         ("SELECT NULL AS n", {"type": "kpi"}),  # nothing says what it holds
         ("SELECT 1 AS n, 2 AS m", {"type": "kpi", "valueField": "m"}),
         ("SELECT 1 AS n, 2 AS m", CHART),
@@ -379,6 +380,22 @@ def test_a_card_that_can_draw_its_frame_does(rig: Rig, text: str, viz: dict[str,
     columns = {"columns": {"n": "money:c"}} if "'INR'" in text else {}
     (got,) = rig.run(board(card("c", sql("a", text, **columns), visualization=viz)))["widgets"]
     assert (got["status"], got["issues"]) == ("ok", [])
+
+
+def test_a_figure_with_two_amounts_is_the_authors_to_choose(rig: Rig) -> None:
+    step = sql("a", "SELECT '1' AS n, '2' AS m, 'INR' AS c", columns={"n": "money:c", "m": "money:c"})
+    (got,) = rig.run(board(card("c", step, visualization={"type": "kpi"})))["widgets"]
+    assert (got["status"], codes(got)) == ("error", ["SHAPE"])
+
+
+def test_a_shared_step_the_checker_has_an_error_on_never_runs(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    def never(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError
+
+    monkeypatch.setattr(QueryRunner, "run_user_sql", never)
+    shared = [sql("s", "SELECT 1 AS x", columns={"x": "cash"})]
+    (got,) = rig.run(board(card("c", output="s"), steps=shared))["widgets"]
+    assert (got["status"], codes(got)) == ("error", ["BAD_VALUE"])
 
 
 def test_a_type_of_no_word_is_the_checkers(rig: Rig) -> None:
