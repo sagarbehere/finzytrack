@@ -4945,6 +4945,81 @@
         "title": "ChangeRecordedByNewerError",
         "type": "object"
       },
+      "ChangeTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CHANGE_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ChangeTooLargeError",
+        "type": "object"
+      },
       "ChangeTouchedLaterDetails": {
         "description": "The later changes that edited the entries an undo would put back or remove, in the trail's order (S0267; the\nengine's `touched_later`, `PreviewAnswer.later`).",
         "properties": {
@@ -8677,6 +8752,7 @@
                 "CHANGE_NOT_SETTLED": "#/components/schemas/ChangeNotSettledError",
                 "CHANGE_OUTCOME_UNKNOWN": "#/components/schemas/ChangeOutcomeUnknownError",
                 "CHANGE_RECORDED_BY_NEWER": "#/components/schemas/ChangeRecordedByNewerError",
+                "CHANGE_TOO_LARGE": "#/components/schemas/ChangeTooLargeError",
                 "CHANGE_TOUCHED_LATER": "#/components/schemas/ChangeTouchedLaterError",
                 "CHANGE_TOUCHED_LATER_UNDONE": "#/components/schemas/ChangeTouchedLaterUndoneError",
                 "CHECK_DOES_NOT_AGREE": "#/components/schemas/CheckDoesNotAgreeError",
@@ -8831,6 +8907,9 @@
               },
               {
                 "$ref": "#/components/schemas/LedgerFileTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/ChangeTooLargeError"
               },
               {
                 "$ref": "#/components/schemas/PlanExpiredError"

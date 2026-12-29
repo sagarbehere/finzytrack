@@ -11,13 +11,21 @@ two-posting transactions fit (9.48 MiB, measured on the 54k demo ledger: 10,000 
 list; S0268 round 2); 10,000 of 20 postings in Japanese do not, and are saved with no list ("This change does not
 list its transactions. See the file diff.").
 
-The measure is the real encoder over the record the apply would write, with every new error acknowledged (the apply
-records those the user saves anyway, ADR-0067) and the proposer as the applier. What the apply alone sets is within
-`APPLY_ROOM`: the change id and the time (fixed width), the journal tag and the place (short), and the applier's
-claimed name and thread when someone else applies (the caller's own text). A stated limit: an applier whose claimed
-name and thread together pass about 1 MiB can still make a record over the bound, whose apply is refused as before
-(`TRAIL_UNAVAILABLE`, nothing saved). A plan whose splices do not make hunks (a bug of ours) keeps no list; its apply
+The measure is the real encoder over the record the apply would write (`stand_in`), with every new error acknowledged
+(the apply records those the user saves anyway, ADR-0067) and the proposer as the applier. What the apply alone sets is
+within `APPLY_ROOM` (S1060, derived from the code's bounds; `tests/workspaces/test_records.py`): the change id (a
+uuid7, fixed width), the time (the same clock; at most 7 bytes more, its microseconds), the journal tag (a session id
+of at most 64 characters, `-`, a 32-hex job), the place (measured at its widest), the acknowledgements (exactly the
+listed keys, or none) and the applier: the window, or the proposing AI caller itself (`applies.may_apply`: the same
+kind, key and conversation), whose shown name, its key's of at most 40 characters, may have changed since. Together
+under 1 KiB, so 1 MiB is a wide margin. A plan whose splices do not make hunks (a bug of ours) keeps no list; its apply
 is refused as before.
+
+**A change too large for one record** (S1060, BL-1137; ADR-0072 amendment of 2026-12-27, T6, D1: the 32 MiB record
+stays the cap until hardening): after its list is dropped, a plan whose record still passes the same budget is
+`too_large`, and the propose refuses it (`CHANGE_TOO_LARGE`, nothing kept), so a change is never shown for review only
+to be refused at Save. A plan that cannot be measured is never called too large (a false reason); the apply's own
+refusal (`TRAIL_UNAVAILABLE`, before any byte) stays for it and for any record that passes the bound at the apply.
 """
 
 from __future__ import annotations
@@ -40,7 +48,7 @@ from app.platform.trail import (
 )
 from app.workspaces.diff import hunks
 
-__all__ = ["APPLY_ROOM", "keeps_list", "measured", "pending_record"]
+__all__ = ["APPLY_ROOM", "keeps_list", "measured", "pending_record", "stand_in", "too_large"]
 
 APPLY_ROOM: Final = 1024 * 1024
 """The bytes the apply may still add to the record measured at the propose (the module's docstring): 1 MiB."""
@@ -99,10 +107,10 @@ def pending_record(
     )
 
 
-def measured(plan: WritePlan, lineage: str) -> int:
-    """The bytes of the record the apply would write for `plan` (the module's docstring: every new error acknowledged,
-    the proposer as the applier). `ValueError` as `pending_record`."""
-    record = pending_record(
+def stand_in(plan: WritePlan, lineage: str) -> PendingRecord:
+    """The record the apply would write for `plan`, the apply's own fields stood in (the module's docstring: every new
+    error acknowledged, the proposer as the applier, the place at its widest). `ValueError` as `pending_record`."""
+    return pending_record(
         plan,
         change_id=_SOME_CHANGE,
         workspace=plan.workspace,
@@ -113,7 +121,11 @@ def measured(plan: WritePlan, lineage: str) -> int:
         journal_tag="",
         seq=MAX_SEQ - 1,
     )
-    return len(encode_pending(record))
+
+
+def measured(plan: WritePlan, lineage: str) -> int:
+    """The bytes the trail's encoder gives `stand_in`'s record, never an estimate. `ValueError` as `pending_record`."""
+    return len(encode_pending(stand_in(plan, lineage)))
 
 
 def keeps_list(plan: WritePlan, lineage: str) -> bool:
@@ -122,5 +134,15 @@ def keeps_list(plan: WritePlan, lineage: str) -> bool:
         return True
     try:
         return measured(plan, lineage) <= MAX_RECORD_BYTES - APPLY_ROOM
+    except ValueError:
+        return False
+
+
+def too_large(plan: WritePlan, lineage: str) -> bool:
+    """Whether the record the apply would write for `plan`, as it stands (its list kept or not), passes
+    `MAX_RECORD_BYTES` less `APPLY_ROOM` (the module's docstring, S1060). False when it cannot be measured: a bug of
+    ours, never a large change."""
+    try:
+        return measured(plan, lineage) > MAX_RECORD_BYTES - APPLY_ROOM
     except ValueError:
         return False

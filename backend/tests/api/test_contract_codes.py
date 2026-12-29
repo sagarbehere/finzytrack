@@ -115,6 +115,9 @@ class Scenarios:
     def too_large(self) -> object:  # S0120: the engine refused an answer over the protocol's guard
         return self._preview_error(EngineRefusal(key="engine.result_too_large", message="x"))
 
+    def record_too_large(self) -> object:  # S1060: the test lowers the record's bound first
+        return self._preview_error(self.rig.answer())
+
     def unpromoted(self) -> object:
         real = dataclasses.replace(self.rig.target, copy=None)
         p = self.rig.preview(target=real)
@@ -200,6 +203,27 @@ def test_a_file_too_large_to_edit_is_refused_at_422_and_says_so(scenarios: Scena
     assert "include" in error["next_step"]
 
 
+@pytest.mark.error_code("CHANGE_TOO_LARGE")
+def test_s1060_a_change_too_large_for_one_record_is_refused_at_422_and_says_so(
+    scenarios: Scenarios, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6): the change's activity-list record would pass its bound
+    (lowered here); refused at the preview, nothing written, and the words say it is too large and to save it in
+    parts. It is not a save's refusal, so it carries no outcome (S1052: only `changes.apply`'s codes do)."""
+    from app.workspaces import records
+
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", records.APPLY_ROOM + 10)
+    status, error = answer(scenarios, "record_too_large")
+    assert status == 422
+    assert (error["code"], error["class"]) == ("CHANGE_TOO_LARGE", "contract_refused")
+    assert error["details"] is None
+    assert error["data_safe"] is True
+    assert error["retryable"] is False
+    assert error["message"] == "Too large to save as one change."
+    assert error["next_step"] == "Save it in parts: make several smaller changes."
+    assert error["outcome"] is None
+
+
 @pytest.mark.error_code("PLAN_EXPIRED")
 def test_a_plan_that_is_gone_is_plan_expired_at_404(scenarios: Scenarios) -> None:
     status, error = answer(scenarios, "plan_expired")
@@ -273,6 +297,7 @@ def test_contract_refused_has_two_statuses_by_code_and_every_other_class_one() -
         "WRITE_REFUSED_CHECK_FAILED": 422,
         "ENCRYPTED_FILE_NOT_EDITABLE": 422,
         "LEDGER_FILE_TOO_LARGE": 422,  # S0120
+        "CHANGE_TOO_LARGE": 422,  # S1060 (BL-1137): refused at the preview, no plan kept
         "ACCOUNT_UNKNOWN": 422,  # S0236 (INV-15): refused before any plan
         "PAD_NOT_OFFERED": 422,  # S2000 (BL-0645): refused before any plan
         "EARLIER_PAD_FILLS_SECURITY": 422,  # S2000 round 3: refused before any plan is kept

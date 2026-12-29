@@ -69,6 +69,7 @@ class ErrorCode(StrEnum):
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
     ENCRYPTED_FILE_NOT_EDITABLE = "ENCRYPTED_FILE_NOT_EDITABLE"
     LEDGER_FILE_TOO_LARGE = "LEDGER_FILE_TOO_LARGE"
+    CHANGE_TOO_LARGE = "CHANGE_TOO_LARGE"
     PLAN_EXPIRED = "PLAN_EXPIRED"
     PLAN_ALREADY_CONFIRMED = "PLAN_ALREADY_CONFIRMED"
     PLAN_UNKNOWN = "PLAN_UNKNOWN"
@@ -991,6 +992,18 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused at the preview: nothing was written
             next_step="Split the file into smaller files with Beancount's include directive, then try again.",
             details=None,  # the engine's refusal names no file
+        ),
+        ErrorSpec(
+            ErrorCode.CHANGE_TOO_LARGE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same change is as large the next time
+            # S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6, D1): the change's activity-list record, without its
+            # list, would pass the record's bound less the apply's room; refused at the preview, no plan kept. No
+            # outcome: only `changes.apply`'s codes carry one (S1052), and the apply's backstop is TRAIL_UNAVAILABLE
+            message="Too large to save as one change.",
+            data_safe=True,  # refused at the preview: nothing was written
+            next_step="Save it in parts: make several smaller changes.",
+            details=None,
         ),
         ErrorSpec(
             ErrorCode.PLAN_EXPIRED,

@@ -5065,6 +5065,7 @@
         "CHANGE_NOT_FOUND",
         "CHANGE_NOT_SETTLED",
         "CHANGE_RECORDED_BY_NEWER",
+        "CHANGE_TOO_LARGE",
         "CHANGE_TOUCHED_LATER",
         "CHANGE_TOUCHED_LATER_UNDONE",
         "ENCRYPTED_FILE_NOT_EDITABLE",
@@ -7011,6 +7012,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "CHECK_DOES_NOT_AGREE",
         "EARLIER_PAD_FILLS_SECURITY",
         "ENCRYPTED_FILE_NOT_EDITABLE",
@@ -8190,6 +8192,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "EDIT_SENT_TO_ADD",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
@@ -14580,6 +14583,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "DRAFT_HELD",
         "DRAFT_NEWER",
         "DRAFT_SAVED",
@@ -15370,6 +15374,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
         "ENGINE_STOPPED",
@@ -16838,6 +16843,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
         "ENGINE_STOPPED",

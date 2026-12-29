@@ -383,6 +383,75 @@ def test_a_list_the_changes_record_could_not_hold_is_neither_kept_nor_shown_nor_
     assert rig.preview(answer).entries is not None
 
 
+def _refused_preview(rig: Rig, answer: dict[str, object]) -> object:
+    rig.engine.scripted["preview"].append(answer)
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []})
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    return out.value
+
+
+@pytest.mark.inv("INV-13")
+@pytest.mark.inv("INV-22")
+def test_s1060_a_change_whose_record_without_its_list_passes_the_budget_is_refused_at_the_preview(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6, D1): the list is dropped first (S0268); a record that
+    still passes `MAX_RECORD_BYTES` less `APPLY_ROOM` without it is refused here, `CHANGE_TOO_LARGE`, with no plan
+    kept, so no review ends in a refusal at Save. At the budget exactly, the plan is kept with no list. Must not pass:
+    a plan kept a byte over; one refused at the budget; a plan whose list alone made it too large refused."""
+    from app.workspaces import records
+
+    entry = {
+        "change": "removed",
+        "key_digest": "d" * 64,
+        "content_hash": "c" * 64,
+        "date": "2026-01-02",
+        "flag": "*",
+        "payee": "P",
+        "narration": "N",
+        "tags": [],
+        "links": [],
+        "postings": [{"account": "Assets:Cash", "amount": "1", "commodity": "USD"}],
+        "old": None,
+    }
+    answer = {**rig.answer(), "entries": [entry]}
+    kept = rig.preview(answer)
+    stored = rig.plans.find(W1, kept.plan_id)
+    assert isinstance(stored, WritePlan)
+    bare = records.measured(
+        dataclasses.replace(stored, binding=dataclasses.replace(stored.binding, entries=None)), "lin1"
+    )
+    held = len(rig.plans)
+
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", bare + records.APPLY_ROOM - 1)
+    out = _refused_preview(rig, answer)
+    assert isinstance(out, NotPrepared), out
+    assert out.error.code == ErrorCode.CHANGE_TOO_LARGE
+    assert len(rig.plans) == held  # no plan kept: nothing can be applied from it
+    assert rig.saves() == 0
+
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", bare + records.APPLY_ROOM)
+    at_the_budget = rig.preview(answer)
+    assert at_the_budget.entries is None  # the list dropped, the change kept
+    assert len(rig.plans) == held + 1
+
+
+def test_s1060_a_change_with_no_list_is_measured_too(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plan the engine gave no list (`entries` null) is measured as well: never kept unmeasured."""
+    from app.workspaces import records
+
+    kept = rig.preview()
+    stored = rig.plans.find(W1, kept.plan_id)
+    assert isinstance(stored, WritePlan)
+    assert stored.binding.entries is None
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", records.measured(stored, "lin1") + records.APPLY_ROOM - 1)
+    out = _refused_preview(rig, rig.answer())
+    assert isinstance(out, NotPrepared), out
+    assert out.error.code == ErrorCode.CHANGE_TOO_LARGE
+
+
 def test_new_errors_acknowledged_exactly_are_saved_anyway(rig: Rig) -> None:
     """ADR-0067: an accounting error never blocks; the user's Save anyway covers exactly the listed keys."""
     p = rig.preview(rig.answer(new_errors=(KEY_A, KEY_B)))

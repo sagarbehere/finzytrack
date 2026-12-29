@@ -12,6 +12,7 @@ engine published.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -320,6 +321,43 @@ def test_s1021_a_transaction_past_the_old_caps_is_proposed_on_the_real_engine(
     assert (entry.payee, entry.narration, len(entry.postings)) == ("p" * 1500, "n" * 1500, 150)
     assert {(d.account, d.delta) for d in data.net_effect} == {(spend, "44.70"), (pay, "-44.70")}
     assert_diff_is_the_plans(user, key, data, before)
+
+
+@pytest.mark.op("transactions.add")
+@pytest.mark.inv("INV-13")
+@pytest.mark.inv("INV-22")
+def test_s1060_a_change_too_large_for_one_record_is_refused_at_its_propose_on_the_real_engine(
+    user: main.UserContainer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6): with the activity-list record's bound lowered below the
+    dinner's record (measured without its list), `transactions.add` on the real engine, through a strict dispatcher
+    (an undeclared code raises), answers `CHANGE_TOO_LARGE`; no plan is kept and no ledger byte changes."""
+    from app.workspaces import records
+
+    key = user.current_workspace().key
+    assert key is not None
+    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared]
+    spend = next(n for n in names if n.startswith("Expenses:"))
+    pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
+    dinner: dict[str, Any] = {
+        "date": "2026-11-20",
+        "payee": "Corner Bistro",
+        "narration": "Dinner",
+        "postings": [{"account": spend, "amount": "45.00", "commodity": "USD"}, {"account": pay}],
+    }
+    first = call(user, "transactions.add", key, dinner).envelope.data
+    plan = user.plans.find(key, first.plan_id)
+    assert plan is not None
+    bare = records.measured(dataclasses.replace(plan, binding=dataclasses.replace(plan.binding, entries=None)), LINEAGE)
+    assert bare > 1000
+    held = len(user.plans)
+    before = ledger_bytes(tmp_path / "Demo")
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", records.APPLY_ROOM + bare - 200)  # 200: the time's and id's width
+    with pytest.raises(DomainError) as e:
+        call(user, "transactions.add", key, dinner)
+    assert e.value.code == ErrorCode.CHANGE_TOO_LARGE
+    assert len(user.plans) == held
+    assert ledger_bytes(tmp_path / "Demo") == before
 
 
 def assert_diff_is_the_plans(user: main.UserContainer, key: str, data: Any, before: dict[str, bytes]) -> None:

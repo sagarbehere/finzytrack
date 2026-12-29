@@ -393,6 +393,32 @@ def test_the_acknowledged_keys_are_recorded(rig: ApplyRig) -> None:
     assert rig.trail.pending[out.change_id].acknowledged == (KEY_A,)
 
 
+@pytest.mark.parametrize(
+    "applier", [WINDOW, dataclasses.replace(AGENT, client="Renamed since")], ids=["window", "proposer-renamed"]
+)
+def test_s1060_the_apply_s_record_differs_from_the_propose_s_measure_only_in_the_apply_s_own_fields(
+    rig: ApplyRig, applier: Caller
+) -> None:
+    """S1060 (BL-1137; the brief's I2): the record the apply writes is the record the propose measured
+    (`records.stand_in`) but for the fields the apply alone knows, and it is larger by no more than `APPLY_ROOM`.
+    Must not pass: the apply writing a field the measure stood in otherwise (a new field of its own, or a plan field
+    changed on the way), which the room was not derived for."""
+    from app.workspaces import records
+
+    p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)))
+    plan = rig.plans.find(W1, p.plan_id)
+    assert plan is not None
+    measured = records.stand_in(plan, rig.target.lineage)
+    rig.script_saved()
+    out = rig.apply(p, applier=applier, acks=frozenset({KEY_A}))
+    assert isinstance(out, Applied), out
+    written = rig.trail.pending[out.change_id]
+    differ = {f.name for f in dataclasses.fields(written) if getattr(written, f.name) != getattr(measured, f.name)}
+    assert differ <= {"change_id", "at", "applier", "journal_tag", "seq"}, differ
+    assert {"change_id", "journal_tag", "seq"} <= differ  # the stand-ins are never the apply's own values
+    assert len(encode_pending(written)) - len(encode_pending(measured)) <= records.APPLY_ROOM
+
+
 # -- the pending record guards the save -------------------------------------------------------------------------------
 
 

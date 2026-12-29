@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from datetime import UTC, datetime
+from typing import Final
 
 import pytest
 
@@ -196,3 +198,118 @@ def test_the_measure_counts_the_undoes_the_apply_writes() -> None:
     )
     assert records.measured(undo, "lin-1") == len(encode_pending(measured_record))
     assert measured_record.undoes == (UNDONE,)
+
+
+# -- S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6, D1): a change too large for one record, refused at propose
+
+
+def listless(over: int) -> WritePlan:
+    """A plan with no list whose measured record is `BUDGET + over` bytes: its reason padded with ASCII to the byte
+    (one byte each as the record writes it)."""
+    bare = plan(None)
+    base = records.measured(bare, "lin-1")
+    pad = BUDGET + over - base
+    p = dataclasses.replace(
+        bare, binding=dataclasses.replace(bare.binding, reason="a" * (pad + 2))
+    )  # null (4 bytes) -> "a…" (2 + n)
+    assert records.measured(p, "lin-1") == BUDGET + over
+    return p
+
+
+def test_a_record_without_its_list_is_too_large_one_byte_over_the_budget_and_never_at_it() -> None:
+    """The threshold is the list's own (`MAX_RECORD_BYTES` less `APPLY_ROOM`), on the record's actual bytes. Must not
+    pass: a record at the budget refused; one a byte over kept."""
+    assert not records.too_large(listless(0), "lin-1")
+    assert records.too_large(listless(1), "lin-1")
+
+
+def test_too_large_reads_the_bound_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bound is read at each measure (a test lowers it), as the list's rule reads it."""
+    p = plan(None)
+    size = records.measured(p, "lin-1")
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", size + records.APPLY_ROOM)
+    assert not records.too_large(p, "lin-1")
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", size + records.APPLY_ROOM - 1)
+    assert records.too_large(p, "lin-1")
+
+
+def test_a_plan_that_cannot_be_measured_is_never_called_too_large() -> None:
+    """A plan whose splices make no hunks is a bug of ours, not a large change: "too large" would be a false reason
+    (the brief's I3); its apply refuses as before."""
+    p = plan(None)
+    broken = dataclasses.replace(
+        p, files=(dataclasses.replace(p.files[0], splices=(PreviewSplice(0, 0, "", "zz", 0),)),)
+    )
+    assert not records.too_large(broken, "lin-1")
+
+
+def test_the_measure_is_the_stand_in_record_s_encoded_bytes() -> None:
+    """The measure is the bytes the trail's own encoder gives the record the apply builds, with the apply's own
+    fields stood in (never an estimate from counts)."""
+    p = plan((entry("lunch"),), (PreviewError("e" * 64, "BalanceError", "m", PATH, 1, None, None, None),))
+    stand_in = records.stand_in(p, "lin-1")
+    assert records.measured(p, "lin-1") == len(encode_pending(stand_in))
+    assert (stand_in.change_id, stand_in.journal_tag, stand_in.seq, stand_in.at) == (
+        "00000000-0000-7000-8000-000000000000",
+        "",
+        MAX_SEQ - 1,
+        p.made_at,
+    )
+    assert stand_in.applier == p.binding.proposer
+    assert stand_in.acknowledged == tuple(sorted(p.new_error_keys))
+
+
+APPLY_FIELDS: Final = frozenset(
+    {"change_id", "workspace", "lineage", "applier", "acknowledged", "at", "journal_tag", "seq"}
+)
+"""The fields the apply gives the record and the propose cannot know (the brief's I2): `pending_record`'s keyword
+parameters. `workspace` and `lineage` are the plan's own at both (the same open workspace)."""
+
+
+def test_the_apply_gives_the_record_only_the_fields_the_room_was_derived_for() -> None:
+    """Inventory (the brief's I2): a field the apply starts to set must be bounded here before it is added."""
+    import inspect
+
+    params = inspect.signature(records.pending_record).parameters
+    assert {n for n, q in params.items() if q.kind is inspect.Parameter.KEYWORD_ONLY} == APPLY_FIELDS
+
+
+def _widest_session() -> int:
+    from app.platform.observability.log import SESSION_ID
+
+    m = re.fullmatch(r".*\{\d+,(\d+)\}", SESSION_ID.pattern)
+    assert m is not None, SESSION_ID.pattern
+    return int(m.group(1))
+
+
+@pytest.mark.parametrize("who", ["window", "the-proposing-app-renamed"])
+def test_the_apply_s_own_additions_stay_within_the_room(who: str) -> None:
+    """`APPLY_ROOM` holds the widest the apply's own fields can be, derived from the code's bounds: a uuid7's 36
+    characters for the change id; the clock's microseconds (7 bytes) for the time; `<session>-<job>` for the journal
+    tag (a session id at most `SESSION_ID`'s width, a job 32 hex: `new_job_name`); the place at its widest; every
+    listed error acknowledged (never more); and the applier: the window, or the proposing AI app itself (the
+    proposer rule, `may_apply`: the same kind, key and conversation), whose shown name (its key's, at most
+    `NAME_MOST` characters) may have changed since, each character at most 12 bytes as the record escapes it (one
+    outside the BMP: two `\\uXXXX`). Must not pass: any of these bounds grown past the room."""
+    from app.platform.agent_keys import NAME_MOST
+    from app.platform.engine_jobs.save import new_job_name, new_session_id
+
+    proposer = Caller("agent", None, "thread-1", "k" * 11)
+    p = dataclasses.replace(plan(None), binding=dataclasses.replace(plan(None).binding, proposer=proposer))
+    p = dataclasses.replace(p, made_at=datetime(2026, 12, 9, 10, 0, tzinfo=UTC))  # no microseconds: the narrowest
+    applier = Caller("window") if who == "window" else Caller("agent", "😀" * NAME_MOST, "thread-1", "k" * 11)
+    tag = "s" * _widest_session() + "-" + new_job_name()
+    assert len(new_session_id()) <= _widest_session()
+    written = records.pending_record(
+        p,
+        change_id=CID,
+        workspace=p.workspace,
+        lineage="lin-1",
+        applier=applier,
+        acknowledged=frozenset(p.new_error_keys),
+        at=datetime(2026, 12, 9, 10, 0, 0, 999999, tzinfo=UTC),
+        journal_tag=tag,
+        seq=MAX_SEQ - 1,
+    )
+    grown = len(encode_pending(written)) - records.measured(p, "lin-1")
+    assert 0 < grown <= records.APPLY_ROOM
