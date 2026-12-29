@@ -41,6 +41,7 @@ from ledger_engine.ledger.fingerprint import observe as observe_set
 from ledger_engine.ledger.policy import DesktopPolicy
 from ledger_engine.ledger.writer import BadPlanError, Change, NotSaved, Reason, sha256
 from ledger_engine.mirror import publish as pb
+from tests.clock_tick import wait_past_a_tick
 from tests.fs.real_volume import app_identity
 from tests.ledger.worlds import with_folders
 from tests.mirror.publish_support import CUR, current_in, publish_job
@@ -838,6 +839,7 @@ def test_another_saves_name_does_not_take_this_one(led: Ledger) -> None:
 
 def _replace_folder(ald: Path) -> None:
     shutil.rmtree(ald)
+    wait_past_a_tick()
     ald.mkdir()
 
 
@@ -965,6 +967,7 @@ def test_the_real_folder_moved_into_the_copys_place_is_refused(led: Ledger) -> N
 def test_the_copys_folder_deleted_and_made_again_is_refused(led: Ledger) -> None:
     plan = plan_for(led, confine=recorded(led.root))
     shutil.rmtree(led.root)
+    wait_past_a_tick()
     led.root.mkdir()
     (led.root / "main.bean").write_bytes(MAIN)
     (led.root / "inc.bean").write_bytes(INC)

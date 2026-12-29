@@ -43,6 +43,7 @@ from app.platform.engine_jobs.queue import (
 )
 from app.platform.engine_jobs.text import unavailable_text
 from app.platform.errors import EngineUnavailableDetails
+from tests.clock_tick import wait_past_a_tick
 from tests.platform.test_engine_queue import W1, run, submit, switch_job
 from tests.windows_pending import POSIX_SUPERVISION
 
@@ -59,6 +60,7 @@ pytestmark = pytest.mark.skipif(
 def replace_folder(path: Path) -> None:
     """Another program removes the folder and puts an empty one in its place (S0100 round 2 red team `test_g`)."""
     shutil.rmtree(path)
+    wait_past_a_tick()
     path.mkdir()
 
 

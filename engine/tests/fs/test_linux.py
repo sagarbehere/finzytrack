@@ -29,6 +29,7 @@ import pytest
 from ledger_engine.fs.port import Caps, FileSystem, FoldRule, Kind, Right
 from ledger_engine.fs.this_os import for_this_os, legacy_locks_for_this_os
 from ledger_engine.ledger.writer import Change, Landed, NotSaved, Reason, Step, durable_commit, sha256
+from tests.clock_tick import wait_past_a_tick
 from tests.fs.real_volume import Died, DyingFS, commit, real_volume_run, settled_mkdir
 
 LINUX_ONLY = "the Linux adapter's own tests (macOS: tests/fs/test_darwin.py)"
@@ -438,20 +439,22 @@ def test_a_folder_made_again_at_the_same_path_is_another_folder_even_with_the_sa
     fs: FileSystem, tmp_path: Path
 ) -> None:
     """BL-0262: ext4 gives a folder removed and made again at once the freed inode number (the Linux CI run of
-    2026-11-13); its creation time tells the two apart."""
+    2026-11-13); its creation time tells the two apart once the kernel's clock has moved on (`port.FolderId`'s
+    limit; S2508)."""
     seen: set[tuple[int, int | None]] = set()
     for _ in range(5):
         (tmp_path / "x").mkdir()
         with fs.open_dir(str(tmp_path / "x")) as d:
             seen.add((d.identity()[1], d.mark().born))
         (tmp_path / "x").rmdir()
+        wait_past_a_tick()
     assert len(seen) == 5
 
 
 def test_the_app_folders_identity_carries_its_creation_time_and_tells_a_folder_made_again_apart(tmp_path: Path) -> None:
     """BL-0262: `this_os.folder_identity` is `(st_dev, st_ino, birth time)` on Linux, the birth time `mark` reads (and
-    coreutils' `stat %W` to the second); a folder removed and made again at once is another identity even where ext4
-    gives it the same inode number."""
+    coreutils' `stat %W` to the second); a folder removed and made again is another identity even where ext4 gives
+    it the same inode number, once the kernel's clock has moved on (`port.FolderId`'s limit; S2508)."""
     from ledger_engine.fs.port import FolderId, same_identity
     from ledger_engine.fs.this_os import folder_identity
 
@@ -471,6 +474,7 @@ def test_the_app_folders_identity_carries_its_creation_time_and_tells_a_folder_m
         assert not any(same_identity(ident, before) for before in seen)
         seen.append(ident)
         (tmp_path / "app").rmdir()
+        wait_past_a_tick()
 
 
 def test_the_path_guard_compares_bytes_on_linux(fs: FileSystem) -> None:
