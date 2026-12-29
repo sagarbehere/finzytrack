@@ -37,7 +37,8 @@ config_at_start="$(python3 scripts/check_push.py --config-digest)"
 # lists, the owner's denylist), read before any check; the last step records it after that pass passed.
 if ! scan_key="$(python3 scripts/check_push.py --scan-key)"; then scan_key="none"; fi
 # S0105 (BL-0078): each test runner writes a JUnit report here; after the last runner, check_invariants.py --ran proves
-# that every test file an enforced invariant names ran at least one test and skipped none.
+# that every test file an enforced invariant names ran at least one test and skipped none (but the tests its
+# ONE_SYSTEM_TESTS lists for another system; IMP-0149).
 reports="$(mktemp -d)"
 
 fail=0

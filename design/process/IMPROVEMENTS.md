@@ -1337,3 +1337,12 @@ Format:
 - Expected effect: fewer fix rounds on matchers, readers and classifiers. Metrics: fix rounds per slice whose findings trace to an inference (target: none past round 1); inferences kept against the brief's list (each with the owner's words); push refusals by a gate missing from the implementer's report (target 0).
 - Status: new.
 - Owner approval: tightenings, agent-approved (PROCESS.md §9.4); the owner's lesson quoted above, and the rule of item (2) given by the owner on 2026-12-27.
+
+## IMP-0149: an enforcement test that needs one system may be skipped on the others, by exact name (S2511, 2026-12-29)
+- Trigger: the first full push from Linux (the mini PC, lane/dashboards at b3573d6b): every suite green, refused by "enforcement tests ran", since three tests of macOS's firmlink spellings (`scripts/tests/test_oracle_copies.py` two, `scripts/tests/test_dev_launch.py` one; INV-24's area) skip off macOS. No full push from Linux could pass.
+- What changed: gate (a loosening, the owner's). The rule: "An enforcement test may be skipped at a push only if it is listed by its exact name with the one system it needs, and the push runs on another system. Every other skipped enforcement test fails the push." `scripts/check_invariants.py` holds the list (`ONE_SYSTEM_TESTS`), three tests, all macOS's; on macOS they must run as before. Only the owner adds a line.
+- PROCESS.md section: none; GATES.md, the full mode.
+- Why: the three spellings exist on macOS only, so a skip elsewhere loses nothing, and the Mac's full pushes of `next` run them on all this work.
+- Expected effect: full pushes from Linux pass on their own checks. Metric: enforcement tests skipped on every system that pushes (target 0).
+- Status: new.
+- Owner approval: 2026-12-29, in session. Asked: "Do you approve option A, with that wording, for the project's push check?" (A. Allow these three by name, recommended; B. Push these branches from the Mac), the wording being the rule above. Answer: "approved, allow those three tests by name with that wording".
