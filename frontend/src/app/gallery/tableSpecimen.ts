@@ -5,12 +5,18 @@
 // Payee and Amount sort (the server's keys, shared-layer §5 SQ5); Date, Payee, Narration, Account and Amount are
 // edited with the plain text editor in cell mode.
 // S1055 (A-transactions TS15): `CELL_COLUMNS`, the same columns with the typed cell editors, for the cell mode.
+// S1058 (TS16): Amount draws a posting's cost and price as written and "auto" (`PostingAmount`); in cell mode it opens
+// the posting editor (Enter, ⌘E); `makeBlocks(n, true)` puts four invented investment transactions first (a sale with a
+// cost, its date and `@@`; a buy with a cost total; a card payment abroad with `@`; a sale booked against two lots).
 import { h, type FunctionalComponent } from 'vue'
 
-import MoneyText from '../../components/app/MoneyText.vue'
+import type { BookedPosting, CostSpec, PostingChange } from '../../components/app/editors/postingForm'
+import { readPosting } from '../../components/app/editors/postingForm'
+import PostingAmount from '../../components/app/PostingAmount.vue'
 import type { CellEdit, CellProps, TableBlock, TableColumn } from '../../components/app/table/types'
-import { parseCivilDate } from '../../domain/brands'
+import { parseCivilDate, type CivilDate } from '../../domain/brands'
 import { parseMoney, type Money } from '../../domain/money'
+import { postingText, type WrittenCost, type WrittenPrice } from '../../domain/written'
 
 /** The shell harness's workspace key (S0233), invented. */
 export const HARNESS_WORKSPACE = '0123456789abcdef'
@@ -29,6 +35,16 @@ export interface Posting {
   account: string
   amount: Money
   currency: string
+  /** S1058: how the posting was written (TS1's facts), each absent when not written. */
+  cost?: WrittenCost
+  price?: WrittenPrice
+  /** The amount was left out, and Beancount filled it in. */
+  auto?: boolean
+  /** Beancount's booked cost of one unit (for a cost with no number written). */
+  bookedCost?: Money
+  /** The written posting's place in its transaction (default: the line's own index); two lines with one place are one
+   * written posting booked as two lots. */
+  source?: number
 }
 
 const money = (wire: string): Money => {
@@ -40,10 +56,93 @@ const PAYEES = ['Market Hall', 'City Power', 'Corner Bakery', 'Metro Transit', '
 const NARRATIONS = ['Weekly shop', 'Electricity, November', 'Birthday cake', '', 'Mobile plan, November', 'Paint']
 const ACCOUNTS = ['Expenses:Food:Groceries', 'Expenses:Utilities', 'Expenses:Food:Bakery', 'Expenses:Transport']
 
+const date = (text: string): CivilDate => {
+  const value = parseCivilDate(text)
+  if (value === null) throw new TypeError(`specimen ${text} is not a date`)
+  return value
+}
+const cost = (c: Partial<WrittenCost> & Pick<WrittenCost, 'form'>): WrittenCost => ({
+  per: null,
+  total: null,
+  commodity: null,
+  date: null,
+  label: null,
+  ...c,
+})
+const txn = (n: number, day: string, payee: string, narration: string): Txn => ({
+  n,
+  date: `2026-11-${day}`,
+  flag: '*',
+  payee,
+  narration,
+  memo: '',
+  tags: '',
+})
+/** S1058: four invented investment and currency transactions (board 3's #3 among them). */
+function investments(): TableBlock<Txn, Posting>[] {
+  const gains: Posting = { account: 'Income:Investments:Gains', amount: money('-200.00'), currency: 'USD', auto: true }
+  return [
+    {
+      id: 'v0',
+      block: txn(1, '05', 'Broker', 'Sell 10 VTI'),
+      lines: [
+        {
+          account: 'Assets:Broker:VTI',
+          amount: money('-10'),
+          currency: 'VTI',
+          cost: cost({ form: '{}', per: money('210.00'), commodity: 'USD', date: date('2024-01-03') }),
+          price: { form: '@@', amount: money('2300.00'), commodity: 'USD' },
+          bookedCost: money('210.00'),
+        },
+        { account: 'Assets:Broker:Cash', amount: money('2300.00'), currency: 'USD' },
+        gains,
+      ],
+    },
+    {
+      id: 'v1',
+      block: txn(2, '04', 'Broker', 'Buy 5 VTI'),
+      lines: [
+        {
+          account: 'Assets:Broker:VTI',
+          amount: money('5'),
+          currency: 'VTI',
+          cost: cost({ form: '{{}}', total: money('1050.00'), commodity: 'USD' }),
+          bookedCost: money('210.00'),
+        },
+        { account: 'Assets:Broker:Cash', amount: money('-1050.00'), currency: 'USD', auto: true },
+      ],
+    },
+    {
+      id: 'v2',
+      block: txn(3, '03', 'Hotel Lisboa', 'Two nights'),
+      lines: [
+        {
+          account: 'Expenses:Travel',
+          amount: money('100.00'),
+          currency: 'EUR',
+          price: { form: '@', amount: money('1.08'), commodity: 'USD' },
+        },
+        { account: 'Liabilities:Card', amount: money('-108.00'), currency: 'USD' },
+      ],
+    },
+    {
+      id: 'v3',
+      block: txn(4, '02', 'Broker', 'Sell 10 VTI from two lots'),
+      lines: [
+        { account: 'Assets:Broker:VTI', amount: money('-4'), currency: 'VTI', cost: cost({ form: '{}' }), source: 0 },
+        { account: 'Assets:Broker:VTI', amount: money('-6'), currency: 'VTI', cost: cost({ form: '{}' }), source: 0 },
+        { account: 'Assets:Broker:Cash', amount: money('2300.00'), currency: 'USD', source: 1 },
+      ],
+    },
+  ]
+}
+
 /** Invented transactions, newest first; every seventh has three postings and every eleventh a long narration that
- * wraps (a measured height). Every call makes new objects, as a refetch would. */
-export function makeBlocks(count: number): TableBlock<Txn, Posting>[] {
-  const out: TableBlock<Txn, Posting>[] = []
+ * wraps (a measured height). Every call makes new objects, as a refetch would. S1058: `invest` puts the four
+ * investment transactions first (#1-#4), the others after them. */
+export function makeBlocks(count: number, invest = false): TableBlock<Txn, Posting>[] {
+  const out: TableBlock<Txn, Posting>[] = invest ? investments() : []
+  const shift = out.length
   for (let i = 0; i < count; i++) {
     const cents = 100 + ((i * 7919) % 99000)
     const whole = String(Math.floor(cents / 100))
@@ -62,7 +161,7 @@ export function makeBlocks(count: number): TableBlock<Txn, Posting>[] {
     out.push({
       id: `t${String(i)}`,
       block: {
-        n: i + 1,
+        n: shift + i + 1,
         date: `2026-11-${day}`,
         flag: i % 9 === 4 ? '!' : '*',
         payee: PAYEES[i % PAYEES.length] ?? '',
@@ -86,8 +185,40 @@ const text = (get: (props: CellProps<Txn, Posting>) => string): Cell => {
 const AmountCell: Cell = (props) =>
   props.line === undefined
     ? null
-    : h(MoneyText, { amount: props.line.amount, commodity: props.line.currency, hideCommodity: true })
+    : h(PostingAmount, {
+        amount: props.line.amount,
+        commodity: props.line.currency,
+        auto: props.line.auto === true,
+        cost: props.line.cost ?? null,
+        price: props.line.price ?? null,
+      })
 AmountCell.props = CELL_PROPS
+
+/** S1058: a block's lines as the booked rows `transactions.list` answers (the posting editor reads them). */
+function booked(lines: readonly Posting[]): BookedPosting[] {
+  return lines.map((l, i) => ({
+    account: l.account,
+    amount: l.amount,
+    commodity: l.currency,
+    auto: l.auto === true,
+    source_index: l.source ?? i,
+    cost_written: l.cost ?? null,
+    price_written: l.price === undefined ? null : { form: l.price.form, amount: l.price.amount },
+    price_commodity: l.price?.commodity ?? null,
+    cost_amount: l.bookedCost ?? null,
+    cost_commodity: l.cost?.commodity ?? null,
+  }))
+}
+/** S1058: the Amount cell's value for the posting editor: the line's amount part as it reads. */
+function postingValue(l: Posting | undefined): string {
+  if (l === undefined) return ''
+  return postingText({
+    units: l.auto === true ? null : l.amount,
+    commodity: l.auto === true ? null : l.currency,
+    cost: l.cost ?? null,
+    price: l.price ?? null,
+  })
+}
 
 export const COLUMNS: TableColumn<Txn, Posting>[] = [
   {
@@ -189,6 +320,13 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   },
 ]
 
+/** S1058: the posting editor on Amount, reading the block's lines as booked rows. */
+const POSTING: TableColumn<Txn, Posting>['editor'] = {
+  kind: 'posting',
+  ws: HARNESS_WORKSPACE,
+  value: (_b, l) => postingValue(l),
+  posting: (_b, lines, line) => readPosting(booked(lines), line),
+}
 /** S1055 (A-transactions TS15): the same columns with the typed cell editors, for the gallery's cell mode: Flag (one
  * of Beancount's flags), "Tags and links" after Memo (hidden until shown, as on the Transactions page; chips), Account
  * (the account picker over the invented server's accounts open on the row's date) and Currency (the commodity picker
@@ -202,6 +340,7 @@ const TYPED: Partial<Record<string, TableColumn<Txn, Posting>['editor']>> = {
     openOn: (b) => parseCivilDate(b.date) ?? undefined,
   },
   currency: { kind: 'commodity', ws: HARNESS_WORKSPACE, value: (_b, l) => l?.currency ?? '' },
+  amount: POSTING,
 }
 const TAGS: TableColumn<Txn, Posting> = {
   id: 'tags',
@@ -229,11 +368,41 @@ export function editedBlock(b: TableBlock<Txn, Posting>, edit: CellEdit): TableB
     return { ...b, block: { ...b.block, [field]: edit.value } }
   }
   const amount: Money | null = edit.columnId === 'amount' ? parseMoney(edit.value) : null
+  const change = edit.posting
   const lines = b.lines.map((l, i) => {
     if (i !== edit.line) return l
+    if (change !== undefined) return withChange(l, change)
     if (edit.columnId === 'account') return { ...l, account: edit.value }
     if (edit.columnId === 'currency') return { ...l, currency: edit.value }
     return amount === null ? l : { ...l, amount }
   })
   return { ...b, lines }
+}
+
+const specCost = (c: CostSpec): WrittenCost => ({
+  form: c.form,
+  per: c.per === null ? null : money(c.per),
+  total: c.total === null ? null : money(c.total),
+  commodity: c.currency,
+  date: c.date === null ? null : date(c.date),
+  label: c.label,
+})
+/** S1058: a posting with the editor's change, as the draft will show it (the gallery's own stand-in, TS17): the
+ * amount Beancount would fill in for cleared units is not computed here, the old figure stays, marked "auto". */
+function withChange(l: Posting, change: PostingChange): Posting {
+  const { units, commodity, cost, price } = change.set
+  const out: Posting = { ...l }
+  if (units !== undefined) Object.assign(out, { amount: money(units), auto: false })
+  if (commodity !== undefined) out.currency = commodity
+  if (cost !== undefined) {
+    out.cost = specCost(cost)
+    delete out.bookedCost
+  }
+  if (price !== undefined) out.price = { form: price.form, amount: money(price.number), commodity: price.currency }
+  for (const part of change.clear) {
+    if (part === 'units') out.auto = true
+    if (part === 'cost') delete out.cost
+    if (part === 'price') delete out.price
+  }
+  return out
 }

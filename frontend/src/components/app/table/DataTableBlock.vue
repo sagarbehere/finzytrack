@@ -25,6 +25,7 @@ import { ChevronRight, Ellipsis } from '@lucide/vue'
 import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPublicInstance } from 'vue'
 
 import IconButton from '../IconButton.vue'
+import type { PostingChange } from '../editors/postingForm'
 import CellEditorHost from './CellEditorHost.vue'
 import type { EditorExit } from './gridKeys'
 import { RENDER_PROBE, SELECT_COLUMN } from './probe'
@@ -71,7 +72,7 @@ const props = defineProps<{
   /** The cell being edited in this block, if any (cell mode). */
   editing: { line: number; columnId: string; start: string; selectAll: boolean } | null
   /** The editor's end: the table keeps or cancels the edit and moves. */
-  editDone: (how: EditorExit | 'blur', value: string) => void
+  editDone: (how: EditorExit | 'blur', value: string, posting?: PostingChange) => void
   /** S0249: this block starts a run of its group: the header's shown text ("Added · 3"), else null. */
   groupText: string | null
   /** The header's text for a screen reader ("Added, 3 transactions"). */
@@ -307,6 +308,8 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
             :editor="layout.column.editor"
             :block="props.entry.block"
             :line="layout.column.scope === 'line' ? props.entry.lines[li] : undefined"
+            :lines="props.entry.lines"
+            :line-index="li"
             :start="props.editing.start"
             :select-all="props.editing.selectAll"
             :label="layout.column.header"

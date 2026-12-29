@@ -510,3 +510,25 @@ describe('S1055: ⌘-keys in an open cell (R2-D1)', () => {
     expect(editorKey(press('f'), true)).toBeNull()
   })
 })
+
+// --- S1058 (A-transactions TS16): ⌘E opens the posting editor (conventions §5, JA-37)
+
+describe('S1058: ⌘E opens the line’s posting editor', () => {
+  // the same columns, Amount (4) the posting editor's
+  const POSTING_COLS = COLS.map((c, i) => (i === 4 ? { ...c, posting: true } : c))
+  const on = (active: number, line: number, col: number) =>
+    at(active, { cell: { line, col, columns: POSTING_COLS, lines: linesOf }, sortable: SORTABLE })
+  it('from any cell of a line: the posting column on that line; from a transaction’s own cell, its first line', () => {
+    expect(row(press('e', { metaKey: true }), on(1, 2, 3))).toEqual({ kind: 'posting', line: 2, col: 4 })
+    expect(row(press('e', { metaKey: true }), on(1, 1, 5))).toEqual({ kind: 'posting', line: 1, col: 4 })
+    expect(row(press('e', { metaKey: true }), on(2, 0, 2))).toEqual({ kind: 'posting', line: 0, col: 4 })
+    expect(row(press('e', { ctrlKey: true }), on(2, 1, 4), false)).toEqual({ kind: 'posting', line: 1, col: 4 })
+  })
+  it('must not pass: in row mode, with no posting column, while typing in a field, or a plain e (it types)', () => {
+    expect(row(press('e', { metaKey: true }), at(2))).toBeNull()
+    expect(row(press('e', { metaKey: true }), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('e', { metaKey: true, inField: true }), on(2, 0, 3))).toBeNull()
+    expect(row(press('e'), on(2, 0, 4))).toEqual({ kind: 'edit', text: 'e' })
+    expect(row(press('e', { ctrlKey: true }), on(2, 0, 4))).toBeNull()
+  })
+})

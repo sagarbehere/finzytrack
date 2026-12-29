@@ -8,6 +8,7 @@
 import type { Component, Ref } from 'vue'
 
 import type { CivilDate } from '../../../domain/brands'
+import type { PostingChange, PostingRead } from '../editors/postingForm'
 import type { KeyChord } from '../keyGroups'
 import type { QueryKind } from '../useQueryState'
 import type { Selection } from './selection'
@@ -93,7 +94,8 @@ export interface TableColumn<B, L> {
 /** A cell's editor (S0237; S1055, A-transactions B.2.3 "Editors in cells"): each edits the text `value` gives and gives
  * text back through `onCommit`, never parsed here. `text`: the plain text editor; `flag`: one character of Beancount's
  * flags; `chips`: tags and links as the ledger writes them (`#trip ^inv-12`); `account`: a declared account open on
- * `openOn` (INV-15); `commodity`: a commodity the ledger has (`commodities.list`). */
+ * `openOn` (INV-15); `commodity`: a commodity the ledger has (`commodities.list`). S1058 (TS16): `posting`, the posting
+ * editor of an amount cell (units, commodity, cost and price), which also gives the change (`CellEdit.posting`). */
 export type CellEditor<B, L> =
   | EditorOf<'text' | 'flag' | 'chips', B, L>
   | (EditorOf<'account', B, L> & {
@@ -105,6 +107,13 @@ export type CellEditor<B, L> =
   | (EditorOf<'commodity', B, L> & {
       /** The workspace whose commodities are offered. */
       readonly ws: string
+    })
+  | (EditorOf<'posting', B, L> & {
+      /** The workspace whose commodities are offered. */
+      readonly ws: string
+      /** What the block's booked rows (`lines`) state about the written posting of row `line` (`postingForm.readPosting`).
+       * `value` is the posting's amount part as it reads, so a refetch that changed it ends the edit. */
+      posting(block: B, lines: readonly L[], line: number): PostingRead
     })
 
 interface EditorOf<K extends string, B, L> {
@@ -119,6 +128,8 @@ export interface CellEdit {
   readonly line: number | null
   readonly columnId: string
   readonly value: string
+  /** S1058: the posting editor's change, the propose step's shape (only the parts the user changed). */
+  readonly posting?: PostingChange
 }
 
 /** The table's sort (S0237; the server's: shared-layer §5 SQ5). */

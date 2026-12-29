@@ -1,4 +1,5 @@
-// The edit (cell mode, S0237; B.1.5 "In an editor"), split from `DataTable.vue` by S1049 (BL-1046). S1055 (TS15):
+// The edit (cell mode, S0237; B.1.5 "In an editor"), split from `DataTable.vue` by S1049 (BL-1046). S1058 (TS16): the
+// posting editor gives its change beside the text (`CellEdit.posting`), kept whenever it gives one. S1055 (TS15):
 // the column's editor may be typed (`CellEditorHost`: text, flag, chips, account, commodity), each giving back text;
 // Tab from the last column moves by `editorMove` (R2-D39); ⌘F keeps the edit and goes to the filter bar (R2-D1); a
 // picker's pick by pointer keeps the edit with focus back on the cell. Enter,
@@ -11,6 +12,7 @@
 // always drawn (`useTableVirtual`), and an edit redraws only its block (P3).
 import { watch } from 'vue'
 
+import type { PostingChange } from '../editors/postingForm'
 import { editorMove, type EditorExit, type RowState } from './gridKeys'
 import type { TableProps } from './props'
 import type { TableBlock, TableColumn } from './types'
@@ -36,8 +38,8 @@ export function editStale<B, L>(
 export interface CellEditing {
   /** Starts editing the active cell: with `text` (a typed character) in place of its text, or its text selected. */
   readonly startEdit: (text: string | null) => void
-  /** The editor ended (a stable function: every block takes it, P3). */
-  readonly editDone: (how: EditorExit | 'blur', value: string) => void
+  /** The editor ended (a stable function: every block takes it, P3); the posting editor also gives its change. */
+  readonly editDone: (how: EditorExit | 'blur', value: string, posting?: PostingChange) => void
 }
 
 export function useCellEdit<B, L>(
@@ -77,7 +79,7 @@ export function useCellEdit<B, L>(
   }
   /** The move is made first, so a page whose `onCommit` throws still finds the table moved on; the error goes on to
    * Vue's handler. */
-  function editDone(how: EditorExit | 'blur', value: string): void {
+  function editDone(how: EditorExit | 'blur', value: string, posting?: PostingChange): void {
     const e = editing.value
     if (e === null) return
     editing.value = null
@@ -91,8 +93,11 @@ export function useCellEdit<B, L>(
       if (effect?.kind === 'cell') void focus.activateCell(effect.to, effect.line, effect.col)
       else void focus.focusSoon(e.blockId)
     }
-    if (how !== 'cancel' && value !== e.original)
-      props.onCommit?.({ blockId: e.blockId, line: e.scope === 'line' ? e.line : null, columnId: e.columnId, value })
+    if (how === 'cancel') return
+    const line = e.scope === 'line' ? e.line : null
+    // S1058: the posting editor's change is kept whenever it gives one (it gives none for an unchanged posting)
+    if (posting !== undefined) props.onCommit?.({ blockId: e.blockId, line, columnId: e.columnId, value, posting })
+    else if (value !== e.original) props.onCommit?.({ blockId: e.blockId, line, columnId: e.columnId, value })
   }
   return { startEdit, editDone }
 }

@@ -97,6 +97,8 @@ export const KEYS = {
     edit: act('table.edit', 'Edit the cell', 'table', 'table', [plain('F2')]),
     /** S1055 (A-transactions R2-D27; owner: "⌫ clears, ⌘⌫ removes (Recommended)"): cell mode, an editable cell. */
     clear_cell: act('table.clear_cell', 'Clear the cell and edit it', 'table', 'table', [plain('Backspace')]),
+    /** S1058 (A-transactions TS16, conventions §5 JA-37): cell mode, a table with a posting editor (the Amount cell). */
+    posting: act('table.posting', 'Edit the line’s amount, cost and price', 'table', 'table', [mod('e')]),
     select: act('table.select', 'Select or clear the row', 'table', 'table', [plain(' ')]),
     extend_up: act('table.extend_up', 'Extend the selection up', 'table', 'table', [shift('ArrowUp')]),
     extend_down: act('table.extend_down', 'Extend the selection down', 'table', 'table', [shift('ArrowDown')]),

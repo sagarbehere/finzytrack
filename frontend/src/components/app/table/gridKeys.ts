@@ -27,6 +27,8 @@
 // cells across its postings, so the next row is the next posting line (its first editable posting cell) and, after the
 // last line, the next transaction (its first editable cell), as v0.3's browser order went (8.11); on the last loaded
 // row the edit is kept and the cell stays.
+// S1058 (A-transactions TS16): ⌘E in cell mode opens the posting editor (the column whose editor is `posting`) on the
+// active line, from any cell of it; nothing in row mode or in a table without one.
 // S0295 (ADR-0075): the keys are the key registry's table and editor actions (`KEYS.table`, `KEYS.editor`): `gridKey`
 // asks the registry which action a press is (or which character it types) and `gridEffect` says what that action does
 // at the table's position; no key is compared here.
@@ -57,6 +59,8 @@ export interface GridKeyFacts {
 interface CellColumn {
   readonly scope: 'block' | 'line'
   readonly editable: boolean
+  /** S1058: the column's editor is the posting editor (⌘E opens it on the active line). */
+  readonly posting?: boolean
 }
 
 /** Where the active cell is in cell mode (S0237). */
@@ -119,6 +123,7 @@ export type RowEffect =
   | { kind: 'sort' }
   | { kind: 'cell'; to: number; line: number; col: number }
   | { kind: 'edit'; text: string | null }
+  | { kind: 'posting'; line: number; col: number }
   | { kind: 'expand' }
   | { kind: 'collapse' }
   | { kind: 'expandSiblings' }
@@ -334,6 +339,11 @@ function cellEffect(
       return editable(cell) ? { kind: 'edit', text: null } : null
     case T.clear_cell:
       return editable(cell) ? { kind: 'edit', text: '' } : null
+    case T.posting: {
+      // S1058 (TS16): ⌘E opens the line's posting editor, from any cell of the line (a block column: its first line)
+      const col = cell.columns.findIndex((c) => c.posting === true)
+      return col < 0 ? null : { kind: 'posting', line: lineCol ? cell.line : 0, col }
+    }
     default:
       return undefined
   }

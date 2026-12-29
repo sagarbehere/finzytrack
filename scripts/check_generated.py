@@ -83,6 +83,13 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_balances_vectors.py", "--stdout"],
         ["scripts/oracle/gen_balances_vectors.py", "corpora/vectors/balances/", "engine/uv.lock"],
     ),
+    # The per-unit oracle (S1058; A-transactions R2-T12, S1010 RF-4; INV-02): Beancount's own per-unit price under
+    # `@@` and cost under a cost total, which the window's display must equal
+    # (frontend/tests/unit/domain/perUnit.oracle.test.ts).
+    "corpora/vectors/per_unit/per_unit.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_per_unit_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_per_unit_vectors.py", "engine/uv.lock"],
+    ),
     "design/generated/statecharts/engine-supervision.md": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_statecharts.py", "--stdout"],
         ["backend/src/app/platform/engine_supervision.py", "backend/scripts/gen_statecharts.py"],

@@ -12,12 +12,17 @@
 //   so a memo an import wrote on the transaction is seen on its postings.
 // - **#** numbers the loaded transactions in the list's order, from 1. Stated limit: past the page bound (10 pages)
 //   the pages that leave at the top take their numbers with them, so # counts from the first held row.
-// Not here yet: cost and price under the amount and as own columns (TS16), Balance (TS33).
+// - **Amount, Cost and Price** (S1058, TS16; Part A "A posting with a cost or a price shows it under its amount in
+//   Beancount's terms, as written"; D9; board 3): the amount, muted and marked "auto" when Beancount filled it in, with
+//   the cost and price as written under it (`PostingAmount`); Cost and Price are also own columns, in the column menu.
+//   ⌘C copies the plain amount, and the cost and price as written.
+// Not here yet: Balance (TS33); editing (TS19).
 import { h, type FunctionalComponent } from 'vue'
 
 import type { TransactionItem, TransactionPosting } from '../../api/schemas'
-import MoneyText from '../../components/app/MoneyText.vue'
+import PostingAmount from '../../components/app/PostingAmount.vue'
 import type { CellProps, TableColumn } from '../../components/app/table/types'
+import { costText, priceText, type WrittenPrice } from '../../domain/written'
 import StatusCell from './StatusCell.vue'
 import { statusText } from './status'
 
@@ -38,10 +43,27 @@ function text(get: (props: CellProps<TxnRow, TxnLine>) => string): Cell {
   cell.props = CELL_PROPS
   return cell
 }
+/** A posting's price as written: its form and number, and the currency Beancount booked it in (TS1 keeps no written
+ * price currency; booking never changes a written one). */
+function priceOf(l: TxnLine): WrittenPrice | null {
+  const p = l.price_written
+  return p === null ? null : { form: p.form, amount: p.amount, commodity: l.price_commodity }
+}
+const costOf = (l: TxnLine | undefined): string => (l?.cost_written == null ? '' : costText(l.cost_written))
+const priceTextOf = (l: TxnLine | undefined): string => {
+  const p = l === undefined ? null : priceOf(l)
+  return p === null ? '' : priceText(p)
+}
 const AmountCell: Cell = (props) => {
   const l = props.line
   if (l?.amount == null) return null
-  return h(MoneyText, { amount: l.amount, commodity: l.commodity ?? '', hideCommodity: true })
+  return h(PostingAmount, {
+    amount: l.amount,
+    commodity: l.commodity ?? '',
+    auto: l.auto === true,
+    cost: l.cost_written,
+    price: priceOf(l),
+  })
 }
 AmountCell.props = CELL_PROPS
 
@@ -172,5 +194,25 @@ export const TRANSACTION_COLUMNS: readonly TableColumn<TxnRow, TxnLine>[] = [
     width: { initial: 90, min: 70 },
     cell: text((p) => p.line?.commodity ?? ''),
     copyText: (_b, l) => l?.commodity ?? '',
+  },
+  {
+    id: 'cost',
+    header: 'Cost',
+    kind: 'text',
+    scope: 'line',
+    hidden: true,
+    width: { initial: 200, min: 80 },
+    cell: text((p) => costOf(p.line)),
+    copyText: (_b, l) => costOf(l),
+  },
+  {
+    id: 'price',
+    header: 'Price',
+    kind: 'text',
+    scope: 'line',
+    hidden: true,
+    width: { initial: 150, min: 80 },
+    cell: text((p) => priceTextOf(p.line)),
+    copyText: (_b, l) => priceTextOf(l),
   },
 ]
