@@ -24,6 +24,7 @@ import pytest
 
 from ledger_engine.ledger.writer import Change, Commit, Landed, durable_commit
 from ledger_engine.protocol.server import Engine
+from tests.clock_tick import wait_past_a_tick
 from tests.fs.real_volume import app_identity, app_identity_text
 from tests.windows_pending import FLOCK_HOLDER
 
@@ -493,6 +494,7 @@ def test_S0102_r1_a_replaced_folder_whose_identity_cannot_be_read_is_refused(tmp
     start = app_identity(ald)
     rig = Rig(held(ald))
     shutil.rmtree(ald)
+    wait_past_a_tick()
     jd = ald / "local" / "k1" / "journal"
     jd.mkdir(parents=True)
     (jd / "s9-j1.part").write_bytes(b"x")

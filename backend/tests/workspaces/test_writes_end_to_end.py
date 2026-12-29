@@ -57,6 +57,7 @@ from app.platform.errors import ChangeNotSavedDetails, ErrorCode, WorkspaceNotRe
 from app.platform.plans import PlannedFile, PlanStore, WritePlan, new_plan
 from app.workspaces import writes
 from app.workspaces.writes import CopyMark, Previewed, WriteServices, WriteTarget, mirror_generation
+from tests.clock_tick import wait_past_a_tick
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
@@ -596,6 +597,7 @@ def test_a_folder_made_again_at_the_copys_path_writes_nothing(rig: Rig, tmp_path
     release = _hold_the_engine(rig)
     ticket = _queued_confirm(rig, p)
     shutil.rmtree(rig.folder)
+    wait_past_a_tick()
     rig.folder.mkdir()
     rig.main.write_bytes(BEFORE)
     before = snapshot(rig.folder)
