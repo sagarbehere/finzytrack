@@ -39,6 +39,9 @@
 - **The lint also refuses `resetQueries`** (agent, a tightening beyond BL-1043's two names) in features, components and the catalog; `src/app` (the tracker, the switch's, quit's and settings' own reads) and `src/api` keep them.
 - Base failure (PROCESS.md §3.3), base 12f47d57 code with the new tests, backend run as this tree's code (`PYTHONPATH=<tree>/backend/src:<tree>/engine/src:<tree>/backend`, `app.__file__` in this tree): `test_trail_scope.py` 10 failed (4 passed as regression guards: a query and a propose declaring trail is refused by the old config rule's words; the apply declares ledger; the log reads already checked the disk as `ledger`), and the dispatcher's trail test failed (DID NOT RAISE). Frontend: `afterWrite.test.ts` (no module), `afterWriteCallers.test.ts` (6 of 8), `clientVersions` (trail tracked), `keys.test.ts` (trail generated), `ledgerVersions.test.ts` (2 new and 9 first-page tests on the `trail` key), `activityPage.test.ts` (the band after set-aside), and the three lint bans in `gates.test.ts` failed; 20 + 3 failed in all.
 
+## Golden changes
+- `backend/tests/changes/test_mark_reviewed_operation.py::test_the_declaration_is_a_stage_the_agents_are_not_offered`: `writes` `"none"` → `"trail"`. The old expectation pinned the declaration this slice corrects (the mark writes the change log; owner, 2026-12-29: "Mark and set-aside declare the log"); found by the full suite at 9545e1a8. Verifier verdict: to come.
+
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:
   - `declare("app", writes="trail")` refused → `test_trail_scope.py::test_declare_refuses_a_trail_write_or_read_from_the_app_scope`.

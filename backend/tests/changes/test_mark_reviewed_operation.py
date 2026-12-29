@@ -248,7 +248,9 @@ def test_no_ai_caller_reaches_it_through_the_dispatcher(rig: ListRig, kind: str)
 
 def test_the_declaration_is_a_stage_the_agents_are_not_offered() -> None:
     op = REGISTRY.get(NAME)
-    assert (op.kind, op.scope, op.agents, op.method, op.writes) == ("stage", "ledger", False, "POST", "none")
+    # S1057 (BL-1043): it changes the change log, and says so (`x-ft-writes: trail`), so the window's afterWrite reads
+    # the log again
+    assert (op.kind, op.scope, op.agents, op.method, op.writes) == ("stage", "ledger", False, "POST", "trail")
 
 
 # -- end to end over the real trail files -----------------------------------------------------------------------------
