@@ -72,3 +72,37 @@ Parts 2 and 4 of `S2512-dashboards-run.md`'s Brief, one Light batch. That Brief 
 - Self-mutation: not run. Nothing here guards ledger data, privacy or security (Light); colours and texts go through S2503's `colour_rule` and scan, unchanged.
 - Population: `NOT_BUILT` equals the catalog minus what runs (`test_not_built_is_the_catalog_minus_what_runs`); the seven sources and the 14 generators each have a test; the three 0.3 themes are read and shipped byte for byte.
 - New regexes: `colours._OPAQUE` (a fixed length, matched whole). `tokens._PARAM` is stage 3's own, moved to the tokens' one home.
+
+## Verifier
+- Round 1, head c894e6ef: PASS WITH FINDINGS (0 High, 3 Medium, 7 Low). Attacks: inheritance, tokens joined by values, cells against their types, amplified and error-dense input over HTTP and MCP, and mutants (7 survivors listed). `test_store.py`'s F1 test and its `gc.collect()` found sound; the CI run red from that flake is `gh run view 52515980320`.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | b | A card that inherits and cannot take the dashboard's value used its own default (dashboard INR, card USD). It now has no value and asks, for every parameter type: `test_a_card_that_cannot_take_the_dashboards_value_asks_and_never_uses_its_own_default`. |
+| F2 | Medium | e | `param_deps` repeated names of any length for each card (422 KB answered in 40.9 MB). A parameter's name is at most 64 characters: `test_a_parameters_name_is_at_most_64_characters`. |
+| F3 | Medium | e | Each `dashboard_themes.list` checks every file (28.7 s for 256 files of 64 KiB). A theme file is at most 16 KiB: `test_a_theme_file_is_at_most_16_kib`; what is left is stated below. |
+| F4 | Low | a | Two values that join into a `{{…}}` passed as a token. The argument is searched after substitution: `test_values_that_make_a_token_together_never_stand_in_an_argument`. |
+| F5 | Low | d | B.1 allowed `:format` in `args`, the checker was silent and the run refused it. B.1 is corrected and the checker refuses it: `test_a_text_argument_built_from_tokens_is_read_and_its_form_waits_for_the_run`. |
+| F6 | Low | a | `where` on a date column took any text and found nothing. A text that is no date is `BAD_ARG`: `test_a_date_column_is_compared_with_dates_only`. |
+| F7 | Low | d | `currencyOptions.currencies` took a token nothing resolves. The checker refuses it: `test_a_generators_argument_takes_no_token`. |
+| F8 | Low | c | Tests added for the surviving mutants: a card's own and the dashboard's period, `where` with several conditions, what an inherited value says of itself. The one about one option listed twice showed a wrong refusal, fixed: `test_one_option_listed_twice_is_still_that_option`. |
+| F9 | Low | d | That `where` applies every condition was in the code only. The catalog, B.1 and BC3a's row state it, with v0.3's order (`in`, `notEquals`, `equals`); `test_where_applies_every_condition_given`. |
+| F10 | Low | e | "All" was offered for a date, a number and a yes/no, which refuse it. Only a `select` offers it: `test_all_is_offered_only_where_it_can_be_chosen`. |
+
+- The verifier's question (a `bool` cell of SQLite's 1 never equals `true` in `where`) is S2514's: written into its notes in S2512's journal.
+
+## Decisions, fix round 1
+- **F1 holds for every type** (agent): B.8 item 21 makes no difference between types and names one exception, the dashboard's `"*"` (joint read L11), which is kept. A dashboard parameter with no value is the same case: the card has none either, whatever default it states. Item 15's rule for a value outside the options (the default stands in, `rejected`) is about a value given in the address and is kept.
+- **One result to look at** (agent; for the owner): B-boards A1 says a default currency with no income or expenses stays, and "the cards then say they are empty". That currency is not in the Currency list when it has none in any year, so a card with its own Currency that inherits it now asks instead. A1 says so.
+- **F2, 64 characters** (agent): 0.3's longest name has 12. A cap on the name, not a list of names referred to by place: no new answer shape.
+- **F3, the file and not the folder** (agent): 0.3's largest theme has 1,767 bytes. Measured at the new cap (256 files full of mistakes, load 6): 9.1 s and 4.3 MB; full of texts to escape 1.1 s and 7.5 MB. Only a folder filled with broken themes on purpose costs this; no second cap and no cache.
+- **F4 searches for a whole token**, `{{…}}` (agent), which is what the arguments' models take for one; a lone `{{` in a payee's name stays a text.
+- **`test_store.py`'s F1 test reads new bytes for each file** (agent), as a disk gives: its folder handed out one shared object, so a store that kept the bytes passed it. Its bounds and `gc.collect()` are unchanged.
+
+## Hand-off, fix round 1
+- Tests first, at c894e6ef: 19 failed (F1 8, F10 3, one each for F2, F4, F5, F6 and F7, two for F3, one for the option listed twice). F8's and F9's tests pass there: they hold what was right.
+- Mutants on the changed lines and the listed survivors: 16, 16 killed.
+- Contracts: `recipe.v3.schema.json` (`maxLength` 64 on a parameter's name), `dashboard-catalog.json` (`where`'s words and the catalog's version). No operation or error changed.
+
+## Retro
+- Build about 55 min, fix about 40 min, 1 verifier round, findings 0H/3M/7L. Cheaper gate: each input a slice bounds gets one test filled to its cap with the densest mistakes, and each answer that repeats a text of the recipe one with the longest text. Process checks: none fired.

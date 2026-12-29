@@ -82,6 +82,23 @@ def test_where_compares_by_the_columns_type() -> None:
     assert run("where", field="code").rows == ROWS
 
 
+def test_where_applies_every_condition_given() -> None:
+    """S2513 F9. Must not pass: v0.3's one of them (`in`, else `notEquals`, else `equals`)."""
+    assert run("where", field="currency", equals="USD", among=["EUR"]).rows == ()
+    assert run("where", field="currency", equals="USD", notEquals="USD").rows == ()
+    assert run("where", field="currency", notEquals="USD", among=["USD"]).rows == ()
+
+
+def test_a_date_column_is_compared_with_dates_only() -> None:
+    """S2513 F6. Must not pass: `01/02/2026` read as "no such day", an empty card."""
+    days = Frame("rows", (Column("d", "date"),), (("2026-01-02",), (None,)))
+    assert run("where", days, field="d", equals="2026-01-02").rows == (("2026-01-02",),)
+    for args in ({"equals": "01/02/2026"}, {"notEquals": "2026-02-30"}, {"in": ["2026-01-02", "2026-1-2"]}):
+        issues: list[Issue] = []
+        assert apply("where", days, {"field": "d", **args}, ("steps", 0), issues.append) is None
+        assert [i.code.value for i in issues] == ["BAD_ARG"]
+
+
 @pytest.mark.parametrize(
     ("args", "place"),
     [

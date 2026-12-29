@@ -84,6 +84,36 @@ def test_the_parameters_the_period_names() -> None:
     assert deps(doc) == ("year",)
 
 
+def test_a_cards_own_period_is_its_own_and_a_shared_step_keeps_the_dashboards() -> None:
+    dated = sql("base", "SELECT 1 AS x WHERE '2026' > :period_from")
+    doc = board(dated, period={"year": "month"})
+    doc["period"] = {"year": "year"}
+    assert deps(doc) == ("month",)
+    doc = board(shared=[dated], output="base", period={"year": "month"})
+    doc["period"] = {"year": "year"}
+    assert deps(doc) == ("year",)
+
+
+def test_a_parameters_name_is_at_most_64_characters() -> None:
+    """S2513 F2: `param_deps` repeats the names for each card. Must not pass: a 422 KB recipe answered in 40.9 MB."""
+
+    def named(name: str) -> dict[str, Any]:
+        base = sql("base", "SELECT account FROM postings")
+        doc = board(shared=[base, fn("f", "where", "base", field="account", equals="{{params." + name + "}}")])
+        doc["params"] = [{"name": name, "type": "number"}]
+        doc["widgets"] = [{**doc["widgets"][0], "id": f"w{n}", "output": "f"} for n in range(200)]
+        return doc
+
+    checked = check_text(text_of(named("n" * 64)))
+    assert checked.param_deps is not None
+    assert set(checked.param_deps.values()) == {("n" * 64,)}
+    checked = check_text(text_of(named("n" * 65)))
+    assert [(i.code.value, i.path, i.args["rule"]) for i in checked.issues if i.severity == "error"] == [
+        ("BAD_VALUE", "/params/0/name", "it holds at most 64 characters")
+    ]
+    assert checked.param_deps is None
+
+
 def test_a_card_with_sql_the_gate_did_not_pass_has_no_known_list() -> None:
     assert deps(board(sql("main", "PRAGMA x"))) is None
     over = sql("over", "SELECT * FROM steps.main WHERE :year", inputs=["main"])

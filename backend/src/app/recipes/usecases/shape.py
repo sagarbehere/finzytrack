@@ -403,6 +403,8 @@ def _rule(error: ErrorDetails, parts: Sequence[Part], value: object) -> str:
         return f"it holds at most {ctx['max_length']} entries"
     if kind == "string_too_short":
         return "it cannot be empty"
+    if kind == "string_too_long":
+        return f"it holds at most {ctx.get('max_length')} characters"
     if kind in ("greater_than_equal",):
         return f"it should be at least {ctx.get('ge')}"
     if kind == "literal_error":

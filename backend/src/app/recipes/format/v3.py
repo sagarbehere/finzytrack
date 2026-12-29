@@ -31,6 +31,7 @@ from app.recipes.core.limits import (
     MAX_COLUMNS,
     MAX_INPUTS,
     MAX_KEYS,
+    MAX_NAME,
     MAX_OPTIONS,
     MAX_PARAMS,
     MAX_SHARED_STEPS,
@@ -105,7 +106,7 @@ Options = Annotated[
 class Param(BaseModel, extra="forbid", strict=True, frozen=True):
     """A dashboard parameter (B.1 "Parameter"): `name` is the SQL `:name`."""
 
-    name: Text
+    name: Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
     label: str | None = None
     type: Literal["date", "select", "number", "boolean"]
     default: Default | None = None

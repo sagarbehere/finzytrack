@@ -8,7 +8,8 @@ after substitution (`app.recipes.usecases.arguments`); what those cannot know, t
   is written, so a text column sorts `10` before `9`. A column nobody typed cannot be compared (`BAD_ARG`), unless it
   is empty;
 - an empty cell sorts first (last with `desc`), as in SQLite; equal rows keep their order;
-- `where` keeps the rows that meet every condition given; `notEquals` keeps an empty cell, as v0.3 did;
+- `where` keeps the rows that meet every condition given (v0.3 used one: `in`, else `notEquals`, else `equals`);
+  `notEquals` keeps an empty cell, as v0.3 did;
 - an amount taken out of its row (`firstValue`, `pluck`) keeps its currency column beside it.
 
 Pure.
@@ -22,6 +23,7 @@ from typing import Final, cast
 
 from app.recipes.core.frames import NUMERIC, Cell, Column, Frame
 from app.recipes.core.issues import Code, Issue, Parts, issue
+from app.recipes.core.params import is_date
 
 __all__ = ["RUNS", "apply"]
 
@@ -111,8 +113,11 @@ def _as_cell(column: Column, value: object, key: Parts) -> _Key:
             number = None
         if number is not None and number.is_finite():
             return True, number
-    elif isinstance(value, bool) if column.type == "bool" else isinstance(value, str):
-        return True, str(value)
+    elif column.type == "bool":
+        if isinstance(value, bool):
+            return True, str(value)
+    elif isinstance(value, str) and (column.type != "date" or is_date(value)):
+        return True, value
     raise _BadArg(key, f'"{column.name}" holds {column.type} values, and this is not one')
 
 

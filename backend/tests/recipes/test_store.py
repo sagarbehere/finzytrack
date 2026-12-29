@@ -76,7 +76,8 @@ class Memory:
 
     def read(self, name: str) -> bytes | Unreadable:
         self.reads.append(name)
-        return self.files[name]
+        found = self.files[name]
+        return found if isinstance(found, str) else bytes(bytearray(found))  # new bytes, as a disk gives
 
 
 def store(*files: File, cache: RecipeCache | None = None, the_pack: Pack | None = None) -> Store:

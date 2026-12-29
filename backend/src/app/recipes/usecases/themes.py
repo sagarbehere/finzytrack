@@ -35,12 +35,12 @@ __all__ = ["FALLBACK", "MAX_THEME_BYTES", "MAX_THEME_ISSUES", "THEMES", "ThemeEn
 
 THEMES: Final = (".finzytrack", "dashboard-themes")
 """The workspace's themes folder, inside the workspace folder (B.10)."""
-MAX_THEME_BYTES: Final = 64 * 1024
-"""The largest theme file read: v0.3's largest is under 3 KB."""
+MAX_THEME_BYTES: Final = 16 * 1024
+"""The largest theme file read: v0.3's largest is under 2 KB. Each call checks every file, so this bounds its time."""
 MAX_THEME_ISSUES: Final = 50
 """The most issues listed for one theme (`Checked.total` counts them all): a folder holds up to 256 of them."""
 FALLBACK: Final = "quiet-slate"
-TOO_LARGE: Final = "it is larger than 64 KiB, more than any theme needs"
+TOO_LARGE: Final = "it is larger than 16 KiB, more than any theme needs"
 
 
 @dataclass(frozen=True, slots=True)

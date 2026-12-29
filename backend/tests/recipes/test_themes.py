@@ -237,13 +237,21 @@ def test_a_theme_of_your_own_and_two_files_of_one_id(rig: Rig) -> None:
     assert mine[1]["not_shown"]["code"] == "DUPLICATE_ID"
 
 
+def test_a_theme_file_is_at_most_16_kib(rig: Rig) -> None:
+    """S2513 F3: each call checks every file, so the file cap bounds a full folder's time (it was 28.7 s)."""
+    assert MAX_THEME_BYTES == 16 * 1024
+    assert max(len((SEEDS / f"{name}.json").read_bytes()) for name in THEMES) * 9 < MAX_THEME_BYTES
+    rig.write("ocean.json", {**ocean(), "accountPins": {str(n): "x" for n in range(2000)}}, None)
+    assert rig.themes()["ocean.json"]["unreadable"] == "too_large"
+
+
 def test_a_large_file_and_a_link_are_listed_never_read(rig: Rig, tmp_path: Path) -> None:
     exact = json.dumps(ocean()).encode()
     rig.write("ocean.json", exact + b" " * (MAX_THEME_BYTES - len(exact)))
     rig.write("large.json", b" " * (MAX_THEME_BYTES + 1))
     assert rig.themes()["ocean"]["status"] == "ok"
     assert rig.themes()["large.json"]["unreadable"] == "too_large"
-    assert "64 KiB" in rig.themes()["large.json"]["not_shown"]["args"]["why"]
+    assert "16 KiB" in rig.themes()["large.json"]["not_shown"]["args"]["why"]
     if sys.platform != "win32":
         outside = tmp_path / "outside.json"
         outside.write_text(json.dumps(ocean()))

@@ -147,6 +147,9 @@ def test_a_text_argument_built_from_tokens_is_read_and_its_form_waits_for_the_ru
     assert [(c, p) for c, p, _ in issues(with_fn("pivot", {"sortRowsBy": "total"}))] == [
         ("BAD_VALUE", f"{S}/args/sortRowsBy")
     ]
+    # a display format is for texts that are shown: the run refuses it in an argument, and so does this (S2513 F5)
+    shown = with_fn("pivot", {"sortRowsBy": "{{params.year:short}}"})
+    assert [(c, p) for c, p, _ in issues(shown)] == [("BAD_VALUE", f"{S}/args/sortRowsBy")]
     # a text that only looks like a token is not one
     assert [(c, p) for c, p, _ in issues(with_fn("pivot", {"sortRowsBy": "{{x"}))] == [
         ("BAD_VALUE", f"{S}/args/sortRowsBy")
@@ -206,6 +209,15 @@ def test_an_options_source_is_one_the_catalog_has() -> None:
     assert [(one.code.value, one.path, one.suggestion) for one in checked.issues] == [
         ("UNKNOWN_NAME", "/params/0/optionsFrom", "years")
     ]
+
+
+def test_a_generators_argument_takes_no_token() -> None:
+    """S2513 F7: a parameter never reads another one."""
+    for currencies, wanted in ((["USD"], []), (["USD", "{{params.year}}"], [("BAD_VALUE", "currencies/1")])):
+        doc = month()
+        made = {"$gen": "currencyOptions", "currencies": currencies}
+        doc["params"].append({"name": "c", "type": "select", "options": made})
+        assert [(c, p.removeprefix("/params/2/options/")) for c, p, _ in issues(doc)] == wanted
 
 
 # -- theme tokens ------------------------------------------------------------------------------------------------------

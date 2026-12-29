@@ -3102,6 +3102,7 @@
       "description": "A dashboard parameter (B.1 \"Parameter\"): `name` is the SQL `:name`.",
       "properties": {
         "name": {
+          "maxLength": 64,
           "minLength": 1,
           "title": "Name",
           "type": "string"
@@ -5683,6 +5684,7 @@
       "description": "A widget parameter: as a dashboard's, and `inherits` (B-boards B.8 item 21): with no value of its own it takes\nthe dashboard parameter of its name.",
       "properties": {
         "name": {
+          "maxLength": 64,
           "minLength": 1,
           "title": "Name",
           "type": "string"

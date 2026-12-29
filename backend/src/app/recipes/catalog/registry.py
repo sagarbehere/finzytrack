@@ -198,7 +198,8 @@ def _functions() -> tuple[Entry, ...]:
         _fn(
             "where",
             "The rows that match.",
-            "Keeps the rows whose `field` equals `equals`, differs from `notEquals`, or is one of `in`.",
+            "Keeps the rows that meet every condition given: `field` equals `equals`, differs from `notEquals`, is one "
+            "of `in`.",
             "rows",
             example={"args": {"field": "currency", "in": ["USD", "EUR"]}},
         ),

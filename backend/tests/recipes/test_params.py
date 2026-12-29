@@ -183,6 +183,17 @@ def test_only_a_real_date_is_a_date(given: object) -> None:
     assert one({"type": "date", "default": "2026-01-01"}, given).rejected
 
 
+def test_one_option_listed_twice_is_still_that_option() -> None:
+    assert one(select(2026, 2026, default=2025), "2026").value == 2026
+
+
+@pytest.mark.parametrize("kind", ["date", "number", "boolean"])
+def test_all_is_offered_only_where_it_can_be_chosen(kind: str) -> None:
+    """S2513 F10: `*` is no date, number or yes/no."""
+    got = one({"type": kind, "allowAll": True}, "*")
+    assert (got.options, got.value, got.rejected) == (None, None, True)
+
+
 def test_two_options_written_the_same_are_told_apart_by_type_only() -> None:
     both = select(2026, "2026")
     assert one(both, "2026").value == "2026"
@@ -226,6 +237,50 @@ def test_a_card_that_inherits_takes_the_dashboards_value_unless_it_has_its_own()
     assert card("EUR", inherits=True).value == "EUR"
     assert card("EUR", "USD", inherits=True).value == "USD"
     assert card("EUR").value == "USD"  # no `inherits`: its own default
+
+
+def under(above: dict[str, Any], own: dict[str, Any], given: object = None, card_given: object = None) -> Resolved:
+    """A card's parameter `p` that inherits the dashboard's `p`, on a ledger whose main currency, INR, has no
+    income or expenses."""
+    facts = replace(USD_EUR, operating=("INR",))
+    board = resolve([{"name": "p", **above}], {} if given is None else {"p": given}, TODAY, facts)
+    values = {} if card_given is None else {"p": card_given}
+    return resolve([{"name": "p", "inherits": True, **own}], values, TODAY, facts, ("params",), board)["p"]
+
+
+@pytest.mark.parametrize(
+    ("above", "own", "given"),
+    [
+        (CURRENCY, {**CURRENCY, "default": "USD"}, None),  # the dashboard's INR is no option of the card
+        (CURRENCY, CURRENCY, None),
+        ({"type": "select"}, select("a", default="a"), "b"),
+        ({"type": "select"}, {"type": "date", "default": "2026-01-01"}, "soon"),
+        ({"type": "select"}, {"type": "number", "default": 1}, "many"),
+        ({"type": "select"}, {"type": "boolean", "default": True}, "maybe"),
+        ({"type": "number"}, select(2026, 2025, default=2026), 1999),
+        (select("USD", "EUR"), select("USD", "EUR", default="USD"), None),  # the dashboard itself has none
+    ],
+)
+def test_a_card_that_cannot_take_the_dashboards_value_asks_and_never_uses_its_own_default(
+    above: dict[str, Any], own: dict[str, Any], given: object
+) -> None:
+    """S2513 F1 (the owner, 2026-12-29: "ask me for currency"). Must not pass: the dashboard in INR beside a card in
+    USD; the first option; a value the card does not offer."""
+    got = under(above, own, given)
+    assert (got.value, got.generated, got.rejected) == (None, None, False)
+    assert got.problem is not None
+    assert got.problem.code.value == "PARAM_UNSET"
+    if got.options:
+        first = got.options[0].value
+        assert under(above, own, given, first).value == first  # once chosen on the card
+
+
+def test_an_inherited_value_says_where_it_came_from_and_that_the_cards_own_was_refused() -> None:
+    above = {**CURRENCY, "default": gen("currentYear"), "optionsFrom": "years"}
+    got = under(above, {**above, "default": 2023})
+    assert (got.value, got.generated, got.rejected) == (2026, "currentYear", False)
+    got = under(above, above, 2024, 1999)
+    assert (got.value, got.generated, got.rejected) == (2024, None, True)
 
 
 def test_all_on_the_dashboard_leaves_the_card_at_its_own_default() -> None:
@@ -298,6 +353,17 @@ def test_a_value_holding_a_token_or_a_display_format_never_stands_in_an_argument
     assert arguments(step, ("steps", 0), v, None, issues.append) is None
     assert [i.code.value for i in issues] == ["BAD_ARG"]
     assert run_args("limit", {"count": "{{params.n:currency}}"}, n=5) == (None, [("BAD_ARG", "/steps/0/args/count")])
+
+
+def test_values_that_make_a_token_together_never_stand_in_an_argument() -> None:
+    """S2513 F4. Must not pass: `{{x` and `}}`, each harmless, read by the arguments' model as a token."""
+    v = resolve([{"name": n, "type": "select"} for n in "ab"], {"a": "{{x", "b": "}}"}, TODAY, USD_EUR)
+    for text in ("{{params.a}}{{params.b}}", "{{{{params.a}}}}"):
+        issues: list[Issue] = []
+        step = {"fn": "budget_for_range", "args": {"to": text}}
+        given = v if "b}}" in text else values(a="2026-01-01")
+        assert arguments(step, ("steps", 0), given, None, issues.append) is None
+        assert [(i.code.value, i.path) for i in issues] == [("BAD_ARG", "/steps/0/args/to")]
 
 
 # -- the generators of options -----------------------------------------------------------------------------------------

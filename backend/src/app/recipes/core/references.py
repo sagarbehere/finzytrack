@@ -13,9 +13,10 @@ shape error in one widget never hides a reference error in another ("each stage 
   a cycle, a step reading itself included, is an error.
 - **Tokens** (B.1 "Templates"): a widget's `title` may hold `{{params.x}}`, `{{params.x:format}}` and, under a period,
   `{{period.from}}` and `{{period.to}}`; its `helpText` also `{{lines.negated}}`; strings in a step's `args` and
-  `ledger` spec may hold the params and period tokens and never `{{steps.x}}` (M12: frames travel in `inputs`); SQL and
-  BQL hold no token at all (they take `:name`); the dashboard's title, a parameter's label and options' labels and the
-  metadata hint hold none.
+  `ledger` spec may hold the params and period tokens, a parameter's without a `:format` (formats are for showing; the
+  run refuses one too, S2513), and never `{{steps.x}}` (M12: frames travel in `inputs`); SQL and BQL hold no token at
+  all (they take `:name`); the dashboard's title, a parameter's label and options' labels and the metadata hint hold
+  none.
 - **A visualization's texts** (S2502, BC2; B.1 "Templates", B-boards B.8 item 22), by where they stand: a link's query
   and `select` values may also hold `{{row.x}}`, `{{column.key}}`, `{{column.from}}`, `{{column.to}}` and `{{value}}`;
   `noteTexts` and a read-out link's `label` also `{{row.x}}`; `emptyText` the params and period tokens only; a colour
@@ -503,7 +504,9 @@ def _overlap(a: Area, b: Area) -> bool:
 def _token_rule(inner: str, scope: _Scope, allowed: frozenset[str], *, args: bool) -> str | tuple[str] | None:
     """None when the token may stand here; a parameter's name it names but that is not in scope; else the rule."""
     if (name := param_name(inner)) is not None:
-        return None if scope.has_param(name) else (name,)
+        if not scope.has_param(name):
+            return (name,)
+        return "a format (after the colon) works only in a text that is shown" if args and ":" in inner else None
     if inner in _PERIOD_TOKENS:
         return None if scope.has_period else 'a "{{period.…}}" token needs a period ("period") here'
     if any(inner.startswith(a) and len(inner) > len(a) if a.endswith(".") else inner == a for a in allowed):

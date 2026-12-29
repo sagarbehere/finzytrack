@@ -33,6 +33,7 @@ __all__ = [
     "MAX_ENTRIES",
     "MAX_INPUTS",
     "MAX_KEYS",
+    "MAX_NAME",
     "MAX_OPTIONS",
     "MAX_PARAMS",
     "MAX_SHARED_STEPS",
@@ -48,6 +49,9 @@ MAX_STEPS: Final = 50
 """A widget's own steps."""
 MAX_PARAMS: Final = 100
 """The dashboard's parameters, and a widget's."""
+MAX_NAME: Final = 64
+"""The characters of a parameter's name (`app.recipes.format.v3`; the longest in 0.3's shipped dashboards has 12):
+`dashboards.get`'s `param_deps` repeats it for each card that reads the parameter (S2513 F2)."""
 MAX_OPTIONS: Final = 200
 """A parameter's literal options."""
 MAX_INPUTS: Final = 50

@@ -4,8 +4,8 @@ BL-2506; S2513, BC6a part 2).
 A whole-value token keeps its parameter's type (a number stays one); a token with text around it makes text. What
 comes out is read with the very model stage 4 read the recipe with (`function_args`), so a date or a choice built from
 tokens is held to its form, and a wrong one is an issue at its argument, never passed on. So that no token is left for
-that model to accept, a value that itself holds a `{{…}}` is refused; so is `{{params.x:format}}`, whose formats are
-for showing (the window's, ADR-0023).
+that model to accept, an argument that still holds a `{{…}}` with the values in place is refused; so is
+`{{params.x:format}}`, whose formats are for showing (the window's, ADR-0023; the checker refuses it too).
 """
 
 from __future__ import annotations
@@ -59,8 +59,11 @@ def _filled(value: object, at: Parts, values: Mapping[str, Resolved], period: tu
         return value
     if TOKEN.fullmatch(value):
         found = _value(value, at, values, period)
-        return float(found) if isinstance(found, Decimal) else found  # not money: a parameter of at most 15 digits
-    return TOKEN.sub(lambda m: written(_value(m.group(), at, values, period)), value)
+    else:
+        found = TOKEN.sub(lambda m: written(_value(m.group(), at, values, period)), value)
+    if isinstance(found, str) and TOKEN.search(found):
+        raise _Bad(at, None, "with its values in place it still holds a {{…}} token")
+    return float(found) if isinstance(found, Decimal) else found  # not money: a parameter of at most 15 digits
 
 
 def _value(token: str, at: Parts, values: Mapping[str, Resolved], period: tuple[str, str] | None) -> Value:
@@ -75,6 +78,4 @@ def _value(token: str, at: Parts, values: Mapping[str, Resolved], period: tuple[
         raise _Bad(at, None, f'"{said}" gives no value here')
     if found.value is None:
         raise _Bad(at, found.problem, f'"{name}" has no value')
-    if isinstance(found.value, str) and TOKEN.search(found.value):
-        raise _Bad(at, None, f'the value of "{name}" holds a token of its own')
     return found.value

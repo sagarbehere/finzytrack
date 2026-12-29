@@ -187,6 +187,7 @@
 | RT-L3 | Low | d | "Every name resolved" is not so for a part SQLite drops. Corrected. |
 
 - **For S2514 (the run)**, from the red team: a passed statement may take about 2 s to prepare again in the main process, out of the progress handler's reach; four slow checks fill every place for 10 s, and others are then `not_checked`; the run's thread needs at least the child's stack (3.1 MB was the deepest found; a 2 MB stack crashes the process): check the packaged Windows stack first; `dsum` and `price_asof` pass and the runner lacks them until BC7.
+- **For S2514**, from S2513's verifier (round 1, not built): SQLite gives a yes/no as `1` or `0`, and `where` compares a `bool` column with `true` or `false`, so a cell of `1` never equals `true` and the card is empty with no error. How does a yes/no column hold its cells? To settle there; proposed: the run turns the cells of a column typed `bool` into yes/no when it makes the frame (`1` and `0` only; anything else is `SHAPE`), with the must-not-pass test `where {field, equals: true}` over an SQL `1`.
 
 ## Retro
 - Part 1: build about 45 min, fix about 10 min, 1 verifier round and 1 red team run, findings 0H/0M/6L. Cheaper gate: a check that copies a runner is tested against that runner on generated input in its first slice.

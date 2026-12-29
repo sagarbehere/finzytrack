@@ -8,8 +8,12 @@ is guessed:
 
 - **A value** is text from the address or a JSON value. A date is a real `YYYY-MM-DD`; a number as JSON
   (whole ones within 64 bits, which SQL can bind; one with a fraction at most 15 digits); a yes/no `true` or `false`; a
-  `select`'s the option equal to it in value and type, else the one option written the same. Any other value is
-  `rejected` and the default stands in for it. `*` is an option only with `allowAll`.
+  `select`'s the option equal to it in value and type, else the option written the same. Any other value is
+  `rejected` and the default stands in for it. `*` is an option only of a `select` with `allowAll`.
+- **A card's parameter that `inherits`** and was given no value has the dashboard's, never its own default, so it never
+  differs from the dashboard by itself: when the dashboard has no value, or one this parameter cannot take (its options
+  lack it, or its type does), it has no value either and the card asks (S2513 F1). Only the dashboard's `*` leaves it
+  at its own default (joint read L11).
 - **A default** is read the same way, but one that is no option is kept (B-boards A1: the default currency stands when
   nothing was earned or spent in it). One of the wrong type is a located mistake.
 - **No value** is no value: `problem` says why (`PARAM_UNSET`: "Choose a value for …"), for the cards that read the
@@ -44,6 +48,7 @@ __all__ = [
     "Resolved",
     "Value",
     "bind",
+    "is_date",
     "option_list",
     "period_of",
     "resolve",
@@ -207,22 +212,29 @@ def _one(
     if value is not None:
         return Resolved(name, value, options)
     above = inherited.get(name) if param.get("inherits") is True else None
-    if above is not None and above.value is not None and above.value != ALL:
-        value = _read(param, options, above.value)
-        if value is not None:
-            return Resolved(name, value, options, above.generated, rejected)
+    if above is not None and above.value != ALL:
+        value = None if above.value is None else _read(param, options, above.value)
+        if value is None:
+            return _unset(param, name, options, at, rejected=rejected)
+        return Resolved(name, value, options, above.generated, rejected)
     default = param.get("default")
     gen = cast("dict[str, Json]", default) if isinstance(default, dict) else None
     raw = cast("Json", default) if gen is None else _generated(gen, today, ledger)
     if raw is None:
-        label = param.get("label")
-        problem = issue(Code.PARAM_UNSET, at, label=label if isinstance(label, str) else name)
-        return Resolved(name, None, options, rejected=rejected, problem=problem)
+        return _unset(param, name, options, at, rejected=rejected)
     value = _read(param, options, raw, member=False)
     if value is None:
         problem = issue(Code.BAD_VALUE, (*at, "default"), rule=_rule(param))
         return Resolved(name, None, options, rejected=rejected, problem=problem)
     return Resolved(name, value, options, None if gen is None else cast("str", gen["$gen"]), rejected)
+
+
+def _unset(
+    param: Mapping[str, Json], name: str, options: tuple[Option, ...] | None, at: Parts, *, rejected: bool
+) -> Resolved:
+    label = param.get("label")
+    problem = issue(Code.PARAM_UNSET, at, label=label if isinstance(label, str) else name)
+    return Resolved(name, None, options, rejected=rejected, problem=problem)
 
 
 # -- reading a value by its declared type ------------------------------------------------------------------------------
@@ -235,7 +247,7 @@ def _read(
     one of its options."""
     match param.get("type"):
         case "date":
-            return raw if isinstance(raw, str) and _is_date(raw) else None
+            return raw if isinstance(raw, str) and is_date(raw) else None
         case "number":
             return _number(raw)
         case "boolean":
@@ -248,10 +260,8 @@ def _read(
                 return value
             if any(type(o.value) is type(value) and o.value == value for o in options):
                 return value
-            same = [o.value for o in options if written(o.value) == written(value)]
-            if len(same) == 1:
-                return same[0]
-            return None if member else value
+            same = (o.value for o in options if written(o.value) == written(value))
+            return next(same, None if member else value)
 
 
 def _rule(param: Mapping[str, Json]) -> str:
@@ -264,7 +274,8 @@ def _rule(param: Mapping[str, Json]) -> str:
             return "a number is whole, or has at most 15 digits with its fraction"
 
 
-def _is_date(text: str) -> bool:
+def is_date(text: str) -> bool:
+    """Whether `text` is a day of the calendar written `YYYY-MM-DD`."""
     try:
         return date.fromisoformat(text).isoformat() == text
     except ValueError:
@@ -308,7 +319,8 @@ def _options(
         options = tuple(_stated(cast("dict[str, Json]", o)) for o in cast("list[Json]", stated))
     else:
         options = None
-    return (Option(ALL, "All"), *(options or ())) if param.get("allowAll") is True else options
+    offers_all = param.get("allowAll") is True and param.get("type") == "select"
+    return (Option(ALL, "All"), *(options or ())) if offers_all else options
 
 
 def _stated(option: Mapping[str, Json]) -> Option:

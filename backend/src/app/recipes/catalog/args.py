@@ -23,10 +23,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
 from app.recipes.core.limits import MAX_ENTRIES
-from app.recipes.core.tokens import TOKEN_PATTERN
+from app.recipes.core.tokens import TOKEN, TOKEN_PATTERN
 
 __all__ = ["function_args", "generator_args", "page_query"]
 
@@ -183,8 +183,15 @@ class MonthOptionsArgs(_Gen, frozen=True):
     format: Literal["long", "short"] | None = None
 
 
+def _no_token(text: str) -> str:
+    if TOKEN.search(text):
+        msg = "a generator's argument takes no {{…}} token"
+        raise ValueError(msg)
+    return text
+
+
 class CurrencyOptionsArgs(_Gen, frozen=True):
-    currencies: Annotated[list[Text], Field(max_length=MAX_ENTRIES)]
+    currencies: Annotated[list[Annotated[Text, AfterValidator(_no_token)]], Field(max_length=MAX_ENTRIES)]
 
 
 def generator_args(name: str) -> type[_Gen] | None:
