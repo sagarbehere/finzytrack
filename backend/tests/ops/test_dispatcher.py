@@ -691,6 +691,13 @@ def test_T10_a_ledger_answer_without_its_version_is_internal_and_logged_by_op_on
     assert rig.host.log.lines == [(OP_NO_LEDGER_VERSION, {"op": "test.read"})]
 
 
+def test_s1057_a_trail_answer_without_its_version_raises_in_a_strict_dispatcher(rig: Rig) -> None:
+    """A read of the change log pins a ledger read too (S1057): its answer carries the ledger version, which the
+    window's version tracker follows, so one without it is a bug, as for a ledger read."""
+    with pytest.raises(MissingLedgerVersion):
+        rig.call(registry=rig.registry(run=unversioned, scope="trail"))
+
+
 def test_T10_an_app_answer_needs_no_version(rig: Rig) -> None:
     answered = rig.call(ws=None, registry=rig.registry(run=unversioned, scope="app"))
     assert answered.envelope.meta.ledger_version is None

@@ -476,7 +476,7 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
   it('must not pass: ⌥Z from a stale list proposes an undo', async () => {
     const { w, server, client } = await open()
     server.failReads(5)
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     await focusRow(w, 'c0')
     await altZ(w)

@@ -1,9 +1,12 @@
 // The ledger version tracker over the one QueryClient (BL-0323, S0206; ADR-0037: "Invalidation is driven by events").
-// When an answer names a newer version, every `['ws', ws, 'ledger']` query of that workspace is invalidated once:
+// When an answer names a newer version, every `['ws', ws, 'ledger']` and `['ws', ws, 'trail']` query of that
+// workspace is invalidated once (`trail`: the change log's reads, S1057, BL-1043: a save writes the ledger and its
+// record in the log, and an AI app's save is seen only by the version):
 // those on screen are read again, joining a read already running (`cancelRefetch: false`: a running read is never
 // cancelled; if it was pinned before the change, its own answer is late and the API layer asks once more), the others
 // are read when next shown; the query that brought the news is left out (its data is already the new version's).
-// App queries, config queries and another workspace's queries are not touched (INV-28).
+// App queries, config queries and another workspace's queries are not touched (INV-28). A write's own refresh is
+// `api/afterWrite.ts` (S1057): a save asks the version, which brings its news here.
 // **First-page lists** (S0252; S-U2 B.4, technical review T6): a paged query that declares `meta: { refresh: 'first-page'
 // }` (the Activity list: each of its reads scans the whole trail, 1-3 s at the bound) is not read at each new version.
 // After `FIRST_PAGE_PAUSE_MS` with no newer version (a trailing pause: an agent saving 20 changes in a row causes one
@@ -27,6 +30,9 @@ import { createVersionTracker, type VersionTracker } from '../api/versions'
 const FIRST_PAGE_PAUSE_MS = 1000
 
 const firstPage = (query: Query): boolean => query.meta?.refresh === 'first-page'
+/** The scopes a new ledger version makes stale: the ledger's reads and the change log's (S1057). */
+const VERSIONED = new Set<unknown>(['ledger', 'trail'])
+const versioned = (query: Query): boolean => VERSIONED.has(query.queryKey[2])
 
 export function createLedgerVersions(client: QueryClient): VersionTracker {
   /** Per workspace: the pause's timer, and the turn it belongs to (a newer pause or open starts a new turn). */
@@ -60,14 +66,17 @@ export function createLedgerVersions(client: QueryClient): VersionTracker {
   }
 
   function readFirstPages(ws: string, newest: number | null, turn: number): void {
-    for (const query of client.getQueryCache().findAll({ queryKey: ['ws', ws, 'ledger'] }))
+    for (const query of client.getQueryCache().findAll({ queryKey: ['ws', ws], predicate: versioned }))
       if (firstPage(query)) judge(ws, query, newest, turn)
   }
 
   return createVersionTracker((ws, except, cause, generation) => {
     const skip = except === null ? null : hashKey(except)
     void client.invalidateQueries(
-      { queryKey: ['ws', ws, 'ledger'], predicate: (query) => query.queryHash !== skip && !firstPage(query) },
+      {
+        queryKey: ['ws', ws],
+        predicate: (query) => versioned(query) && query.queryHash !== skip && !firstPage(query),
+      },
       { cancelRefetch: false },
     )
     const was = pending.get(ws)

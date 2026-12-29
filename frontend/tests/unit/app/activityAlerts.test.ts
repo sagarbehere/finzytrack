@@ -296,7 +296,7 @@ describe('the band (board 1)', () => {
     // an AI app undoes its own c0: only a person's undo clears the flag, so both are still told
     server.undoneByAgent('c0')
     server.changeLedger()
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     expect(bandText()[0]).toContain('2 AI changes broke reconciled balances.')
     // the person undoes c10 in the window (its propose, then its apply): c10 is no longer told
@@ -308,7 +308,7 @@ describe('the band (board 1)', () => {
       data: { plan_id: string; preview_hash: string }
     }
     await post('changes.apply', { plan_id: plan.data.plan_id, preview_hash: plan.data.preview_hash })
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     expect(bandText()).toHaveLength(1)
     expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
@@ -324,7 +324,7 @@ describe('the band (board 1)', () => {
     const { client } = await shell(server)
     expect(bandText()).toHaveLength(1)
     server.failReads(3)
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     expect(bandText()).toEqual([`${CANNOT_CHECK} Retry`])
   })
@@ -334,7 +334,7 @@ describe('the band (board 1)', () => {
     const server = createActivityServer({ count: 3 })
     const { client, notices } = await shell(server)
     server.failReads(1)
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     expect(bandText()).toEqual([`${CANNOT_CHECK} Retry`])
     // its own notice, no Dismiss, neutral, with the data notices
@@ -358,7 +358,7 @@ describe('the band (board 1)', () => {
     const server = createActivityServer({ count: 3 })
     const { client, notices } = await shell(server)
     server.failReads(5)
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     const retry = () =>
       [...(bandLines()[0]?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Retry')
@@ -409,7 +409,7 @@ describe('the bell', () => {
       }),
     )
     server.changeLedger()
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
     expect(items()).toHaveLength(2)

@@ -63,19 +63,19 @@ export const operations = {
     post: { scope: 'ledger', writes: 'ledger' },
   },
   '/api/w/{ws}/ops/changes.get': {
-    get: { scope: 'ledger', writes: 'none' },
+    get: { scope: 'trail', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.list': {
-    get: { scope: 'ledger', writes: 'none' },
+    get: { scope: 'trail', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.mark_reviewed': {
-    post: { scope: 'ledger', writes: 'none' },
+    post: { scope: 'ledger', writes: 'trail' },
   },
   '/api/w/{ws}/ops/changes.propose_undo': {
     post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
-    post: { scope: 'ledger', writes: 'none' },
+    post: { scope: 'ledger', writes: 'trail' },
   },
   '/api/w/{ws}/ops/commodities.list': {
     get: { scope: 'ledger', writes: 'none' },

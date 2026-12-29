@@ -438,7 +438,17 @@ const rawElementScript = [
   { selector: "CallExpression[callee.name='h'][arguments.0.value=/^(button|input)$/i]", message: rawElement },
 ]
 // The syntax bans of app code (the src/** block below), without the raw-element ban.
+// BL-1043 (S1057; owner, 2026-12-29: "a lint stops ad-hoc refreshes"): after a write the screens are refreshed by the
+// one `afterWrite` (src/api/afterWrite.ts) and the version tracker (src/app); a feature, a component or the catalog
+// never invalidates, re-reads or resets the cache by hand. Stated limit: a call through a computed name is not seen.
+const oneRefresh = [
+  {
+    selector: 'CallExpression[callee.property.name=/^(invalidateQueries|refetchQueries|resetQueries)$/]',
+    message: 'BL-1043: refresh after a write through afterWrite (src/api/afterWrite.ts), never by hand',
+  },
+]
 const appSyntax = [
+  ...oneRefresh,
   ...systemTime,
   ...appClock,
   ...kernelConcepts,
@@ -542,6 +552,19 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': ['error', ...appSyntax],
       '@typescript-eslint/no-restricted-imports': restrictedImports(false, false, true),
+    },
+  },
+  {
+    // BL-1043 (S1057): src/app holds the version tracker, the switch's, quit's and focus check's own reads, so it may
+    // refresh the cache; the other bans stay (later config replaces a rule's options, so they are repeated).
+    files: ['src/app/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...appSyntax.filter((ban) => !oneRefresh.includes(ban)),
+        ...rawElementScript,
+        ...dialogSyntax,
+      ],
     },
   },
   {

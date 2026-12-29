@@ -33,6 +33,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { inject, onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue'
 import { routerKey } from 'vue-router'
 
+import { useAfterWrite } from '../../api/afterWrite'
 import { readQuery, useApi } from '../../api/client'
 import type { ReadParams } from '../../api/keys'
 import { AppError } from '../../api/errors'
@@ -65,7 +66,6 @@ const PROPOSE = '/api/w/{ws}/ops/changes.propose_undo' as const
 const LIST = '/api/w/{ws}/ops/changes.list' as const
 const GET = '/api/w/{ws}/ops/changes.get' as const
 const APPLY = '/api/w/{ws}/ops/changes.apply' as const
-const VERSION = '/api/w/{ws}/ops/workspace.version' as const
 /** The most pages the chain reads to find the picked change (the trail keeps at most 1,000 changes, S0244: one page
  * of 1,000 holds them all). */
 const CHAIN_PAGES = 5
@@ -84,6 +84,7 @@ export interface UndoFlow {
 
 export function useUndo(ws: string): UndoFlow {
   const api = useApi()
+  const afterWrite = useAfterWrite()
   const client = useQueryClient()
   const confirm = useConfirm()
   const zone = useTimeZone()()
@@ -330,8 +331,8 @@ export function useUndo(ws: string): UndoFlow {
           break
         }
       }
-      // the screens read again when an undo may have written (the apply's answer tells the tracker nothing new)
-      if (sent) api.get(VERSION, { path: { ws } }).catch(() => undefined)
+      // the one refresh when an undo may have written (S1057: a ledger write asks the version)
+      if (sent) void afterWrite(APPLY, ws)
       // told even after the workspace was closed (F1), as a single undo's outcome is (useProposal's caller-gone toast)
       const { link, ...toast } = chainToast(done, total, start.label, stop)
       showToast({

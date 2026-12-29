@@ -21542,7 +21542,7 @@
           }
         },
         "summary": "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed.",
-        "x-ft-scope": "ledger",
+        "x-ft-scope": "trail",
         "x-ft-writes": "none"
       }
     },
@@ -21793,7 +21793,7 @@
           }
         },
         "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients).",
-        "x-ft-scope": "ledger",
+        "x-ft-scope": "trail",
         "x-ft-writes": "none"
       }
     },
@@ -21845,7 +21845,7 @@
         },
         "summary": "Mark changes in Finzytrack's activity list as reviewed: the changes named, or those the list's filters select at or before a change (through), leaving those that broke a reconciled balance when asked. The window only: no AI caller may mark a change reviewed.",
         "x-ft-scope": "ledger",
-        "x-ft-writes": "none"
+        "x-ft-writes": "trail"
       }
     },
     "/api/w/{ws}/ops/changes.propose_undo": {
@@ -21947,7 +21947,7 @@
         },
         "summary": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.",
         "x-ft-scope": "ledger",
-        "x-ft-writes": "none"
+        "x-ft-writes": "trail"
       }
     },
     "/api/w/{ws}/ops/commodities.list": {

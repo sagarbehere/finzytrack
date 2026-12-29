@@ -16,7 +16,7 @@ export const SCRIPT_CAP = 250
 /** The components over the cap (paths relative to frontend/), each with its ceiling: its script's length now. */
 export const SCRIPT_EXEMPT = {
   // BL-1047 (one `useChangeActions`, AppShell's watchers into composables) takes these three under the cap
-  'src/features/activity/ActivityPage.vue': 501,
+  'src/features/activity/ActivityPage.vue': 478,
   'src/app/shell/AppShell.vue': 479,
   'src/features/activity/ChangeDetailPage.vue': 254,
   'src/features/accounts/AccountsPage.vue': 312,

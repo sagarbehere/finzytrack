@@ -339,7 +339,7 @@ class Dispatcher:
             if not isinstance(output, op.output):
                 msg = f"{op.name} answered a {type(output).__name__}, not its output {op.output.__name__}"
                 raise TypeError(msg)
-            if op.scope == "ledger" and version is None:
+            if op.scope in ("ledger", "trail") and version is None:  # a log read pins a ledger read (S1057)
                 if self.strict:
                     raise MissingLedgerVersion(op.name)
                 self.host.log(OP_NO_LEDGER_VERSION, op=op.name)
