@@ -655,6 +655,37 @@ def test_the_count_is_the_keys_whatever_its_name(store: SessionStore) -> None:
     assert isinstance(store.create(SAME_NAME, uid(), uid(), Step("source_added", echo, source=source()[1])), Answered)
 
 
+def test_s1513_full_counts_the_keys_own_sessions_never_another_apps(store: SessionStore) -> None:
+    """`full`, asked before a call works, counts as `create` does: by key, whatever the name or the conversation. Must
+    not pass: one AI app's four imports refuse another app's first."""
+    for i in range(4):
+        assert store.full(AGENT) is None
+        created(store, owner=(AGENT, RENAMED, AGENT_OTHER_THREAD, AGENT)[i])
+    assert store.full(AGENT) == Full(4)
+    assert store.full(OTHER) is None
+    assert store.full(SAME_NAME) is None
+    assert store.full(WINDOW) is None
+
+
+@pytest.mark.parametrize(
+    ("owner", "readers"),
+    [
+        pytest.param(WINDOW, {"window"}, id="the-windows"),
+        pytest.param(AGENT, {"window", "agent"}, id="an-apps"),
+    ],
+)
+def test_s1513_drafts_are_read_by_their_owner_and_an_apps_by_the_window(
+    store: SessionStore, owner: Caller, readers: set[str]
+) -> None:
+    """`drafts` asks who reads, as `view` does: the owner, or the window an AI app's. Must not pass: another caller
+    that knows a session's id reads its lines."""
+    session_id, source_id = created(store, owner=owner)
+    callers = {"window": WINDOW, "agent": AGENT, "other": OTHER, "same-name": SAME_NAME}
+    for who, viewer in callers.items():
+        got = store.drafts(viewer, session_id, [source_id], lambda d: d["draft_id"], lambda: False)
+        assert got == (["d0", "d1", "d2"] if who in readers else []), who
+
+
 def test_the_window_holds_one_import(store: SessionStore) -> None:
     created(store, owner=WINDOW)
     assert store.create(WINDOW, uid(), uid(), Step("source_added", echo, source=source()[1])) == Full(1)
