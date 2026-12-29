@@ -56,6 +56,8 @@
 
 - **The gates' one catch at the hand-off commit, fixed** (agent): the concept counter (EP-23) found its reviewed site `nearmiss.near_miss` (two key lengths compared with the near-miss limit, not a balance) stale, the comparison having moved into `nearmiss.within`; the reviewed site now names `within`, with the same reason.
 
+- Options note: not needed: round 2 changed another mechanism than round 1. Round 1 replaced the unbounded prepare in the main process with the child process; round 2 fixed that new child's protocol, count and logs (0 High, 0 Medium; V2-F1 to F3, RT2-L1, RT2-L2). (Added 2026-12-29 at S2510: round 2 was done on this lane on 2026-12-28, before the lane had S1047's check, and no note was written then.)
+
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:
   - The confinement refuses (`SchemaOnly.prepare` → `Refused`, `SQL_REFUSED`): every statement of the runner's refusal corpus → `test_schema_only.py::test_every_statement_the_runner_refuses_is_refused_here_too` (39); each named refusal's words → `test_a_refusal_says_what_was_refused` (`PRAGMA`, `ATTACH`, `load_extension`, `pragma_table_info`, a second statement, `VACUUM`, `VACUUM INTO (SELECT …)`, `EXPLAIN`, a comment only, blank, `temp.sqlite_master`, `DELETE`); the length cap → `test_a_statement_past_the_runners_length_limit_is_refused` (and its at-the-limit neighbour); must pass: `test_sql_over_the_ledgers_views_prepares` (19 statements: B.1's example, every kind of view, CTEs, recursive CTEs, `dsum`, `price_asof`, JSON functions, comments, `VALUES`).
