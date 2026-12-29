@@ -172,13 +172,15 @@ def _digest(value: Any) -> str:
 
 def earlier_line(draft: Mapping[str, Any]) -> Earlier:
     """What is kept of an earlier source's draft (the operation chose the sources): drafts staged before S1510 carry
-    no `keys` and are compared by amount only."""
+    no `keys` and are compared by amount only. An edited payee or narration is read as the statement wrote it
+    (`as_read`), so an edit never changes a line's evidence (S1516, E15)."""
     anchor = draft["anchor"]
+    text: Mapping[str, Any] = draft.get("as_read") or draft
     item = Item(
         date.fromisoformat(draft["date"]),
         Decimal(anchor["amount"]),  # exact: the draft's amount text (`plain`)
         anchor["currency"],
-        _payee(draft.get("payee") or "", draft.get("narration") or ""),
+        _payee(text.get("payee") or "", text.get("narration") or ""),
         tuple(draft.get("keys") or ()),
     )
     status: Mapping[str, Any] = draft.get("status") or {}

@@ -93,6 +93,18 @@ def _parse_file(tmp: Path) -> Case:
     return Case(_post(rig.container, "import.parse_file"), {"file": {"path": str(path)}}, between, rig.files)
 
 
+def _update(tmp: Path) -> Case:
+    from tests.importing.test_parse_file import ACCOUNTS, LEDGER, LINES, META, ofx
+
+    rig = SessionRig(tmp, LEDGER, ACCOUNTS, META)
+    path = tmp / "march.ofx"
+    path.write_bytes(ofx(*LINES))
+    session_id = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": str(path)}})["session_id"]
+    # a fresh call at the revision the first one raised answers SESSION_STALE; the repeat answers the first (S1516)
+    payload = {"session_id": session_id, "expected_revision": 1, "scope": {"all": True, "set": {"flag": "!"}}}
+    return Case(_post(rig.container, "import.drafts.update"), payload, lambda: None, rig.files)
+
+
 def _draft_stage(tmp: Path) -> Case:
     rig = DraftRig(tmp)
     # a fresh create would answer DRAFTS_FULL (the window holds one draft); the repeat answers the first draft (S1012)
@@ -107,6 +119,7 @@ def _draft_discard(tmp: Path) -> Case:
 
 
 CASES: dict[str, Callable[[Path], Case]] = {
+    "import.drafts.update": _update,  # S1516
     "import.parse_file": _parse_file,  # S1500
     "import.sessions.discard": _discard,
     "changes.set_aside_damaged": _set_aside,
@@ -134,6 +147,7 @@ OUTSIDE_THE_BOOK = [
 LISTED = [
     "changes.mark_reviewed",
     "changes.set_aside_damaged",
+    "import.drafts.update",
     "import.parse_file",
     "import.sessions.discard",
     "transactions.drafts.discard",
@@ -157,6 +171,7 @@ def test_only_the_named_stages_are_outside_the_answer_book() -> None:
     [
         "changes.mark_reviewed",
         "changes.set_aside_damaged",
+        "import.drafts.update",
         "import.parse_file",
         "import.sessions.discard",
         "transactions.drafts.discard",

@@ -1,7 +1,7 @@
 """Import's operations (A-import B.2; shared-layer §2.1; S0307, S1500): `import.parse_file`, `import.drafts.list`,
-`import.sessions.list`, `import.sessions.get` and `import.sessions.discard`, over the one session store
-(`app.platform.sessions`) with Import's family (`app.importing.core.session`). There is no take-over (owner,
-2026-12-12: "One rule, no take-over (Recommended)").
+`import.drafts.update`, `import.sessions.list`, `import.sessions.get` and `import.sessions.discard`, over the one
+session store (`app.platform.sessions`) with Import's family (`app.importing.core.session`). There is no take-over
+(owner, 2026-12-12: "One rule, no take-over (Recommended)").
 
 - **`import.parse_file`** (stage; slice I4b, S1500: OFX and QFX; S1509: CSV, XLS and XLSX by rule): the statement
   named by its full path (T6), read through the one read-by-path port (`app.platform.file_read`; `FILE_UNREADABLE
@@ -44,7 +44,12 @@
   `CURSOR_MISMATCH`. The window reads an AI's import only as one line (`import.sessions.list`; no
   live view, conventions §1), so another caller's import is `SESSION_UNKNOWN` here. Its `needs` filter comes with the
   statuses it filters (I5, I6; BL-1503).
-
+- **`import.drafts.update`** (stage; S1516, I6 part P2): categories, payees, narrations, flags, tags and links given to
+  the lines of the caller's own import, by line (`edits`) or as one change for many (`scope`; `app.importing.edits`).
+  All or nothing, one revision: at another `expected_revision` `SESSION_STALE {revision}`, a category the ledger does
+  not declare `ACCOUNT_UNKNOWN` (whether it is open on the date is Beancount's to say, at the save), a line the import
+  does not hold `IMPORT_LINE_UNKNOWN`, a category for a line with several `SEVERAL_CATEGORIES`. A `proposed` import goes
+  back to reviewing and its plan is dropped (T3). It decides nothing about a flagged line, and matches nothing anew.
 - **`import.sessions.list`** and **`import.sessions.get`** (queries): the caller's own sessions, oldest first, each
   with its state, revision, when it was made, the time of its last stage call (its age, D9), its source and draft
   counts and its files' names (`files`, never a path). The window also gets the AI callers' sessions, read-only, with
@@ -87,9 +92,10 @@ from app.domain.match import Stopped as MatchStopped
 from app.domain.money import plain
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
-from app.importing.core.session import SOURCE_NAME
+from app.importing.core.session import SOURCE_NAME, fold_draft
 from app.importing.core.statement import Statement, check_balance_column, check_ofx, no_balance
 from app.importing.core.tabular import ColumnsNotConfirmed
+from app.importing.edits import Change, UpdateDrafts, change_of
 from app.importing.matching import (
     Earlier,
     Target,
@@ -133,12 +139,14 @@ from app.platform.errors import (
     CurrencyNeededDetails,
     ErrorCode,
     FileUnreadableDetails,
+    ImportLinesDetails,
     ImportTooLargeDetails,
     MirrorUnavailableDetails,
     RuleInvalidDetails,
     RuleNoneFitsDetails,
     RuleSeveralFitDetails,
     RuleUnknownDetails,
+    SessionStaleDetails,
     error,
 )
 from app.platform.file_read import FileUnreadable, read_by_path
@@ -161,7 +169,7 @@ from app.platform.sessions import (
     View,
     draft_target,
 )
-from app.platform.staged import count_key
+from app.platform.staged import bytes_bound, count_key
 from app.workspaces.queues import creation_key, session_key
 
 __all__ = ["OPERATIONS"]
@@ -980,18 +988,31 @@ def _room(store: SessionStore, owner: Caller, session_id: str | None) -> None:
         if store.full(owner) is not None:
             raise error(ErrorCode.IMPORT_SESSIONS_FULL)
         return
+    _own(store, owner, session_id)
+
+
+def _own(store: SessionStore, owner: Caller, session_id: str) -> View:
+    """The caller's own import (`SESSION_UNKNOWN`): the window sees an AI's as one line only (J-D1)."""
     try:
         held = store.view(owner, session_id)
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
     if isinstance(held, Unknown) or not held.owner.same(owner):
         raise error(ErrorCode.SESSION_UNKNOWN)
+    return held
 
 
 def _parsed(out: Outcome) -> Parsed:
+    if isinstance(out, NotNow | Stale):  # pragma: no cover (no session is held before I8; parse takes no revision)
+        raise error(ErrorCode.INTERNAL)
+    return Parsed.model_validate(_answered(out))
+
+
+def _answered(out: Outcome) -> Any:
+    """A stage's answer, or its refusal: nothing was applied."""
     match out:
         case Answered():
-            return Parsed.model_validate(out.answer)
+            return out.answer
         case Reused():
             raise error(ErrorCode.REQUEST_ID_REUSED)
         case Unknown():
@@ -1002,7 +1023,11 @@ def _parsed(out: Outcome) -> Parsed:
             raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
         case TooLarge():  # the import's 64 MiB (owner, 2026-12-27: "Same 64 MiB cap (Rec.)"): nothing was added
             raise error(ErrorCode.IMPORT_TOO_LARGE, ImportTooLargeDetails(out.bound))
-        case NotNow() | Stale():  # pragma: no cover (no session is held before I8; parse takes no revision)
+        case Stale():
+            raise error(ErrorCode.SESSION_STALE, SessionStaleDetails(out.revision))
+        case NotNow(held=True):
+            raise error(ErrorCode.SESSION_HELD)
+        case NotNow():  # pragma: no cover (every open state but `held` takes these events)
             raise error(ErrorCode.INTERNAL)
 
 
@@ -1017,12 +1042,7 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
     ctx.read()  # the answer's ledger_version
     store = _store(ctx)
     viewer = ctx.caller
-    try:
-        v = store.view(viewer, inp.session_id)
-    except Unreadable:
-        raise error(ErrorCode.SESSION_UNREADABLE) from None
-    if isinstance(v, Unknown) or not v.owner.same(viewer):  # the window sees an AI's import as one line only
-        raise error(ErrorCode.SESSION_UNKNOWN)
+    v = _own(store, viewer, inp.session_id)
     sources = [x for x in v.sources if inp.source_id is None or x.source_id == inp.source_id]
     if inp.source_id is not None and not sources:
         raise error(ErrorCode.SOURCE_UNKNOWN)  # V-7: a wrong id is not an empty source
@@ -1057,6 +1077,101 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
         total=sum(x.drafts for x in sources),
         session_revision=v.revision,
     )
+
+
+# --- import.drafts.update (S1516, I6 part P2) -------------------------------------------------------------------------
+
+LISTED_LINES: Final = 100
+"""How many lines a refusal names (`ImportLinesDetails`)."""
+
+
+class ChangedLine(BaseModel, frozen=True):
+    draft_id: str
+    needs: list[Literal["category", "review"]]
+
+
+class DraftsUpdated(BaseModel, frozen=True):
+    session_revision: int
+    changed: int = Field(description="How many lines the call wrote, those that had the value already included.")
+    lines: list[ChangedLine] | None = Field(
+        description="What each line still needs after `edits`, in the import's order; null for a `scope`."
+    )
+
+
+def _update(ctx: OpContext, inp: UpdateDrafts) -> DraftsUpdated:
+    reader = ctx.read().reader
+    store = _store(ctx)
+    owner = ctx.caller
+    body = request_digest(inp)
+    first = store.earlier(owner, inp.session_id, inp.request_id, body)
+    if first is not None:
+        return DraftsUpdated.model_validate(_answered(first))
+    held = _own(store, owner, inp.session_id)
+    if held.revision != inp.expected_revision:  # first: the lines are judged as the caller read them
+        raise error(ErrorCode.SESSION_STALE, SessionStaleDetails(held.revision))
+    change = change_of(inp)
+    undeclared = tuple(a for a in change.accounts() if _mirror(reader.anchor_facts(a)) is None)
+    if undeclared:
+        raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails(undeclared))
+    needs = _judged(ctx, store, held, change)
+    if inp.scope is not None:
+        _fits(inp.scope.ops(), len(needs))
+    edits = tuple((draft_target(d), change.of(d)) for d in needs)
+    lines = None if inp.scope is not None else [{"draft_id": d, "needs": n} for d, n in needs.items()]
+
+    def answer(v: View) -> dict[str, Any]:
+        return {"session_revision": v.revision, "changed": len(edits), "lines": lines}
+
+    step = Step("edited", answer, edits=edits, plan_id=None, body=body)  # T3: a held plan no longer matches
+    try:
+        out = store.stage(owner, inp.session_id, inp.request_id, step, inp.expected_revision, ctx.stopped)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    return DraftsUpdated.model_validate(_answered(out))
+
+
+def _judged(ctx: OpContext, store: SessionStore, held: View, change: Change) -> dict[str, list[str]]:
+    """The lines the change reaches, in the import's order, each with what it needs after it. The whole import is read
+    once (BL-1553): every line named must be there (`IMPORT_LINE_UNKNOWN`), and a category goes to a line with exactly
+    one posting besides the statement's own (`SEVERAL_CATEGORIES`)."""
+    named = set(change.named())
+    several: list[str] = []
+    needs: dict[str, list[str]] = {}
+
+    def judge(draft: dict[str, Any]) -> str:
+        draft_id: str = draft["draft_id"]
+        ops = change.of(draft_id)
+        if ops is not None:
+            if "account" in ops and len(draft["other"]) != 1:
+                several.append(draft_id)
+            needs[draft_id] = fold_draft(draft, ops)["status"]["needs"]
+        return draft_id
+
+    try:
+        seen = store.drafts(held.owner, held.session_id, [s.source_id for s in held.sources], judge, ctx.stopped)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    except StoppedRead:
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    missing = named.difference(seen)
+    if missing:
+        ids = tuple(d for d in change.named() if d in missing)
+        raise error(ErrorCode.IMPORT_LINE_UNKNOWN, ImportLinesDetails(ids[:LISTED_LINES], len(ids)))
+    if several:
+        raise error(ErrorCode.SEVERAL_CATEGORIES, ImportLinesDetails(tuple(several[:LISTED_LINES]), len(several)))
+    return needs
+
+
+def _fits(ops: Mapping[str, Any], lines: int) -> None:
+    """A scope's edits alone past the import's bound are refused before they are written out: a long text times many
+    lines would be held in memory first. Anything smaller is the store's to judge."""
+    bound = bytes_bound(FAMILY.name)
+    if bound is not None and len(json.dumps(ops)) * lines > bound:
+        raise error(ErrorCode.IMPORT_TOO_LARGE, ImportTooLargeDetails(bound))
+
+
+def _update_queue(_caller: Caller, inp: UpdateDrafts) -> tuple[str, ...]:
+    return (session_key(FAMILY.name, inp.session_id),)
 
 
 DRAFTS_LIST: Final = "import.drafts.list"
@@ -1121,6 +1236,35 @@ DRAFTS: Final[Op[Any, Any]] = Op(
     use_for=("import.lines",),
 )
 
+UPDATE: Final[Op[Any, Any]] = Op(
+    kind="stage",
+    name="import.drafts.update",
+    version=1,
+    scope="ledger",
+    summary=(
+        "Give the lines of one of your open imports in Finzytrack their categories, payees, narrations, flags, tags "
+        "and links: a change per line, or one change for many lines. All of it is applied, or nothing. A line's date, "
+        "amount, currency and statement account cannot be changed. Your ledger is not changed."
+    ),
+    input=UpdateDrafts,
+    output=DraftsUpdated,
+    errors=(
+        ErrorCode.SESSION_UNKNOWN,
+        ErrorCode.SESSION_STALE,
+        ErrorCode.SESSION_HELD,
+        ErrorCode.SESSION_UNREADABLE,
+        ErrorCode.ACCOUNT_UNKNOWN,
+        ErrorCode.IMPORT_LINE_UNKNOWN,
+        ErrorCode.SEVERAL_CATEGORIES,
+        ErrorCode.IMPORT_TOO_LARGE,
+        ErrorCode.REQUEST_ID_REUSED,
+    ),
+    run=_update,
+    queues=_update_queue,
+    own_answers=True,
+    use_for=("import.edit",),
+    not_for=("txn.change",),
+)
 
 LIST: Final[Op[Any, Any]] = Op(
     kind="query",
@@ -1175,4 +1319,4 @@ DISCARD: Final[Op[Any, Any]] = Op(
     not_for=("change.undo",),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (PARSE_FILE, DRAFTS, LIST, GET, DISCARD)
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (PARSE_FILE, DRAFTS, UPDATE, LIST, GET, DISCARD)

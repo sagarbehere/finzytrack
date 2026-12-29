@@ -6519,6 +6519,31 @@
         "title": "ChangedFile",
         "type": "object"
       },
+      "ChangedLine": {
+        "properties": {
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "enum": [
+                "category",
+                "review"
+              ],
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draft_id",
+          "needs"
+        ],
+        "title": "ChangedLine",
+        "type": "object"
+      },
       "CheckAmount": {
         "additionalProperties": false,
         "description": "What the statement says the account held of one commodity, with its sign as the ledger stores it (MR14:\nnever read from the account's kind): `{number: \"-1212.65\", commodity: \"EUR\"}` for a card that owes 1,212.65.",
@@ -8033,6 +8058,72 @@
         "title": "DraftDiscarded",
         "type": "object"
       },
+      "DraftEdit": {
+        "additionalProperties": false,
+        "description": "One line's change.",
+        "properties": {
+          "clear": {
+            "anyOf": [
+              {
+                "description": "Take the category away: the line needs one again.",
+                "items": {
+                  "const": "account",
+                  "type": "string"
+                },
+                "maxItems": 1,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clear"
+          },
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "links": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NameEdit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Links to add and to remove, the others kept."
+          },
+          "set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NameEdit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tags to add and to remove, the others kept."
+          }
+        },
+        "required": [
+          "draft_id"
+        ],
+        "title": "DraftEdit",
+        "type": "object"
+      },
       "DraftHeldError": {
         "properties": {
           "class": {
@@ -8368,6 +8459,179 @@
           "outcome"
         ],
         "title": "DraftSavedError",
+        "type": "object"
+      },
+      "DraftScope": {
+        "additionalProperties": false,
+        "description": "One change for many lines: every line (`all`) or the lines named, but the excluded.",
+        "properties": {
+          "all": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every line of the import, those with a category already included.",
+            "title": "All"
+          },
+          "clear": {
+            "anyOf": [
+              {
+                "description": "Take the category away: the line needs one again.",
+                "items": {
+                  "const": "account",
+                  "type": "string"
+                },
+                "maxItems": 1,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clear"
+          },
+          "draft_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Ids"
+          },
+          "excluded": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lines to leave as they are.",
+            "title": "Excluded"
+          },
+          "set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "DraftScope",
+        "type": "object"
+      },
+      "DraftSet": {
+        "additionalProperties": false,
+        "description": "The fields to set; one left out or null stays as it is.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The category: an account your ledger has.",
+            "title": "Account"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "enum": [
+                  "*",
+                  "!"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          },
+          "links": {
+            "anyOf": [
+              {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The line's whole set of links.",
+            "title": "Links"
+          },
+          "narration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The line's whole set of tags.",
+            "title": "Tags"
+          }
+        },
+        "title": "DraftSet",
         "type": "object"
       },
       "DraftStaleDetails": {
@@ -8966,6 +9230,41 @@
           "session_revision"
         ],
         "title": "DraftsPage",
+        "type": "object"
+      },
+      "DraftsUpdated": {
+        "properties": {
+          "changed": {
+            "description": "How many lines the call wrote, those that had the value already included.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChangedLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What each line still needs after `edits`, in the import's order; null for a `scope`.",
+            "title": "Lines"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_revision",
+          "changed",
+          "lines"
+        ],
+        "title": "DraftsUpdated",
         "type": "object"
       },
       "DriveNotice": {
@@ -10170,6 +10469,22 @@
         "title": "Envelope[DraftsPage]",
         "type": "object"
       },
+      "Envelope_DraftsUpdated_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftsUpdated"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[DraftsUpdated]",
+        "type": "object"
+      },
       "Envelope_Guide_": {
         "properties": {
           "data": {
@@ -10678,6 +10993,7 @@
                 "FILE_UNREADABLE": "#/components/schemas/FileUnreadableError",
                 "HEADER_NAME_INVALID": "#/components/schemas/HeaderNameInvalidError",
                 "IDENTITY_KEY": "#/components/schemas/IdentityKeyError",
+                "IMPORT_LINE_UNKNOWN": "#/components/schemas/ImportLineUnknownError",
                 "IMPORT_SESSIONS_FULL": "#/components/schemas/ImportSessionsFullError",
                 "IMPORT_TOO_LARGE": "#/components/schemas/ImportTooLargeError",
                 "INTERNAL": "#/components/schemas/InternalError",
@@ -10710,9 +11026,11 @@
                 "RULE_SEVERAL_FIT": "#/components/schemas/RuleSeveralFitError",
                 "RULE_UNKNOWN": "#/components/schemas/RuleUnknownError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
+                "SESSION_STALE": "#/components/schemas/SessionStaleError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
                 "SETTINGS_CHANGED": "#/components/schemas/SettingsChangedError",
+                "SEVERAL_CATEGORIES": "#/components/schemas/SeveralCategoriesError",
                 "SIGN_INS_FULL": "#/components/schemas/SignInsFullError",
                 "SIGN_INS_UNAVAILABLE": "#/components/schemas/SignInsUnavailableError",
                 "SIGN_IN_NOT_SAVED": "#/components/schemas/SignInNotSavedError",
@@ -10977,6 +11295,15 @@
               },
               {
                 "$ref": "#/components/schemas/SourceUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/SessionStaleError"
+              },
+              {
+                "$ref": "#/components/schemas/ImportLineUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/SeveralCategoriesError"
               },
               {
                 "$ref": "#/components/schemas/DraftUnknownError"
@@ -12048,6 +12375,102 @@
           "outcome"
         ],
         "title": "IdentityKeyError",
+        "type": "object"
+      },
+      "ImportLineUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "IMPORT_LINE_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ImportLinesDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ImportLineUnknownError",
+        "type": "object"
+      },
+      "ImportLinesDetails": {
+        "description": "The import's lines a refusal is about (S1516): the first 100 by `draft_id`, and how many there are.",
+        "properties": {
+          "draft_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Draft Ids",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "draft_ids",
+          "total"
+        ],
+        "title": "ImportLinesDetails",
         "type": "object"
       },
       "ImportSessionsFullError": {
@@ -14347,6 +14770,29 @@
           "key_digest"
         ],
         "title": "Moved",
+        "type": "object"
+      },
+      "NameEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Add",
+            "type": "array"
+          },
+          "remove": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Remove",
+            "type": "array"
+          }
+        },
+        "title": "NameEdit",
         "type": "object"
       },
       "NetEffect": {
@@ -19999,6 +20445,94 @@
         "title": "SessionList",
         "type": "object"
       },
+      "SessionStaleDetails": {
+        "description": "The import's revision now (S1516, A-import B.2 `import.drafts.update`): the call named another one.",
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "SessionStaleDetails",
+        "type": "object"
+      },
+      "SessionStaleError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_STALE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SessionStaleDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SessionStaleError",
+        "type": "object"
+      },
       "SessionUnknownError": {
         "properties": {
           "class": {
@@ -20504,6 +21038,80 @@
           "outcome"
         ],
         "title": "SettingsChangedError",
+        "type": "object"
+      },
+      "SeveralCategoriesError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SEVERAL_CATEGORIES",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ImportLinesDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SeveralCategoriesError",
         "type": "object"
       },
       "SignInInput": {
@@ -23819,6 +24427,63 @@
         "title": "UnpromotedMutatorOnRealLedgerError",
         "type": "object"
       },
+      "UpdateDrafts": {
+        "additionalProperties": false,
+        "properties": {
+          "edits": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DraftEdit"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A change per line, each line once. Give edits or scope.",
+            "title": "Edits"
+          },
+          "expected_revision": {
+            "description": "The import's session_revision as you last read it. Another one changes nothing.",
+            "maximum": 1000000000000000.0,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same change for many lines, whatever their number. Give edits or scope."
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "session_id",
+          "expected_revision"
+        ],
+        "title": "UpdateDrafts",
+        "type": "object"
+      },
       "ValidationFailedError": {
         "properties": {
           "class": {
@@ -26910,6 +27575,57 @@
           }
         },
         "summary": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.drafts.update": {
+      "post": {
+        "operationId": "import_drafts_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDrafts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DraftsUpdated_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Give the lines of one of your open imports in Finzytrack their categories, payees, narrations, flags, tags and links: a change per line, or one change for many lines. All of it is applied, or nothing. A line's date, amount, currency and statement account cannot be changed. Your ledger is not changed.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

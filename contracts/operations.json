@@ -7843,6 +7843,438 @@
       "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.\nUse for: see the lines of an import in progress, a page at a time."
     },
     {
+      "name": "import.drafts.update",
+      "mcp_name": "import_drafts_update",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.drafts.update",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "DraftEdit": {
+            "additionalProperties": false,
+            "description": "One line's change.",
+            "properties": {
+              "set": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftSet"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "clear": {
+                "anyOf": [
+                  {
+                    "description": "Take the category away: the line needs one again.",
+                    "items": {
+                      "const": "account",
+                      "type": "string"
+                    },
+                    "maxItems": 1,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clear"
+              },
+              "draft_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NameEdit"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Tags to add and to remove, the others kept."
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NameEdit"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Links to add and to remove, the others kept."
+              }
+            },
+            "required": [
+              "draft_id"
+            ],
+            "title": "DraftEdit",
+            "type": "object"
+          },
+          "DraftScope": {
+            "additionalProperties": false,
+            "description": "One change for many lines: every line (`all`) or the lines named, but the excluded.",
+            "properties": {
+              "set": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftSet"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "clear": {
+                "anyOf": [
+                  {
+                    "description": "Take the category away: the line needs one again.",
+                    "items": {
+                      "const": "account",
+                      "type": "string"
+                    },
+                    "maxItems": 1,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clear"
+              },
+              "all": {
+                "anyOf": [
+                  {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Every line of the import, those with a category already included.",
+                "title": "All"
+              },
+              "draft_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Draft Ids"
+              },
+              "excluded": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Lines to leave as they are.",
+                "title": "Excluded"
+              }
+            },
+            "title": "DraftScope",
+            "type": "object"
+          },
+          "DraftSet": {
+            "additionalProperties": false,
+            "description": "The fields to set; one left out or null stays as it is.",
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The category: an account your ledger has.",
+                "title": "Account"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Narration"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "*",
+                      "!"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Flag"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The line's whole set of tags.",
+                "title": "Tags"
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The line's whole set of links.",
+                "title": "Links"
+              }
+            },
+            "title": "DraftSet",
+            "type": "object"
+          },
+          "NameEdit": {
+            "additionalProperties": false,
+            "properties": {
+              "add": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Add",
+                "type": "array"
+              },
+              "remove": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Remove",
+                "type": "array"
+              }
+            },
+            "title": "NameEdit",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "description": "The import's session_revision as you last read it. Another one changes nothing.",
+            "maximum": 1000000000000000,
+            "minimum": 1,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "edits": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/DraftEdit"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A change per line, each line once. Give edits or scope.",
+            "title": "Edits"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DraftScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The same change for many lines, whatever their number. Give edits or scope."
+          }
+        },
+        "required": [
+          "request_id",
+          "session_id",
+          "expected_revision"
+        ],
+        "title": "UpdateDrafts",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "ChangedLine": {
+            "properties": {
+              "draft_id": {
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "needs": {
+                "items": {
+                  "enum": [
+                    "category",
+                    "review"
+                  ],
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "array"
+              }
+            },
+            "required": [
+              "draft_id",
+              "needs"
+            ],
+            "title": "ChangedLine",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "How many lines the call wrote, those that had the value already included.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/ChangedLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What each line still needs after `edits`, in the import's order; null for a `scope`.",
+            "title": "Lines"
+          }
+        },
+        "required": [
+          "session_revision",
+          "changed",
+          "lines"
+        ],
+        "title": "DraftsUpdated",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "IMPORT_LINE_UNKNOWN",
+        "IMPORT_TOO_LARGE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "SESSION_HELD",
+        "SESSION_STALE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "SEVERAL_CATEGORIES",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Give the lines of one of your open imports in Finzytrack their categories, payees, narrations, flags, tags and links: a change per line, or one change for many lines. All of it is applied, or nothing. A line's date, amount, currency and statement account cannot be changed. Your ledger is not changed.\nUse for: give the lines of an import in progress their categories, payees, narrations and tags.\nNot for: change an existing transaction's date, payee, narration, tags, links or postings (use transactions_propose_edit)."
+    },
+    {
       "name": "import.parse_file",
       "mcp_name": "import_parse_file",
       "version": 1,

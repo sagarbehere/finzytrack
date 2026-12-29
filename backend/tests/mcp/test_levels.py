@@ -59,6 +59,7 @@ CHANGES: frozenset[str] = frozenset(
         "changes.apply",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "import.drafts.update",  # S1516
         "import.parse_file",  # S1500: a stage (S1504)
         "import.sessions.discard",
         "reconcile.propose_check",  # lane/accounts S2000: a propose needs "Read and change"

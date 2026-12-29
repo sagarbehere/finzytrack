@@ -23,7 +23,7 @@ window's line about an AI's import (I4b writes it).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from app.platform.staged import Chart, Row
 
@@ -62,16 +62,41 @@ CHART: Final = Chart(
 
 
 def set_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
-    """The ops of an edit that sets a draft's fields (the one op I4 defines; I6 adds the others, J-D4)."""
+    """The ops of an edit that sets a draft's fields."""
     return {"set": dict(fields)}
 
 
 def fold_draft(draft: dict[str, Any], ops: Any) -> dict[str, Any]:
-    """One edit's ops applied to a draft (the fold keyed by edit target): `set` replaces the fields it names; a
-    draft's own id is never changed."""
+    """One edit's ops applied to a draft (the fold keyed by edit target); a draft's own id is never changed:
+
+    - `set` replaces the fields it names. The first one of a statement line's payee or narration keeps the two as read
+      beside them (`as_read`), which matching reads (`app.importing.matching.earlier_line`; S1516, E15);
+    - `account` is the category (null: none), on the one posting beside the statement's own; a draft with several
+      keeps them (the operation refuses that edit). `needs` has `category` while a posting has no account;
+    - `tags`, `links`: names removed and added, the others kept in their order."""
     if not isinstance(ops, dict):
         return draft
-    fields: Any = ops.get("set")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    if not isinstance(fields, dict):
-        return draft
-    return {**draft, **{k: v for k, v in fields.items() if k != "draft_id"}}  # pyright: ignore[reportUnknownVariableType]
+    given = cast("dict[str, Any]", ops)
+    out = dict(draft)
+    fields: Any = given.get("set")
+    if isinstance(fields, dict):
+        named = cast("dict[str, Any]", fields)
+        if draft.get("source_id") and "as_read" not in draft and ("payee" in named or "narration" in named):
+            out["as_read"] = {"payee": draft.get("payee"), "narration": draft.get("narration")}
+        out.update({k: v for k, v in named.items() if k != "draft_id"})
+    for key in ("tags", "links"):
+        change: Any = given.get(key)
+        if isinstance(change, dict):
+            out[key] = _names(out.get(key) or [], cast("dict[str, list[str]]", change))
+    others: Any = out.get("other")
+    if "account" in given and isinstance(others, list) and len(cast("list[Any]", others)) == 1:
+        out["other"] = [{**others[0], "account": given["account"]}]
+        status: dict[str, Any] = out.get("status") or {}
+        needs = [n for n in status.get("needs") or () if n != "category"]
+        out["status"] = {**status, "needs": needs if given["account"] is not None else ["category", *needs]}
+    return out
+
+
+def _names(held: list[str], change: Mapping[str, list[str]]) -> list[str]:
+    removed = set(change.get("remove") or ())
+    return list(dict.fromkeys([*(n for n in held if n not in removed), *(change.get("add") or ())]))

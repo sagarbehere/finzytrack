@@ -350,6 +350,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "changes.set_aside_damaged",
         "guide.get",  # S0333
         "import.drafts.list",  # S1500
+        "import.drafts.update",  # S1516
         "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",

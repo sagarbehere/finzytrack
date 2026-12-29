@@ -104,6 +104,9 @@ export const operations = {
   '/api/w/{ws}/ops/import.drafts.list': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/import.drafts.update': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/import.parse_file': {
     post: { scope: 'ledger', writes: 'none' },
   },

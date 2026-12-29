@@ -152,6 +152,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "reconcile_propose_check",  # S2000: a Proposal, the schema checked with transactions_add's below
         "import_parse_file",  # S1500
         "import_drafts_list",
+        "import_drafts_update",  # S1516
         "transactions_drafts_stage",  # S1012
         "transactions_drafts_get",
         "transactions_drafts_discard",
@@ -159,7 +160,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 32 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 33 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():

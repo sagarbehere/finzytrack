@@ -212,6 +212,9 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "RULE_INVALID": ErrorClass.INVALID,
         "COLUMNS_NOT_CONFIRMED": ErrorClass.INVALID,
         "SOURCE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1500 fix round 1 (V-7): a source id the import does not hold
+        "SESSION_STALE": ErrorClass.CONFLICT,  # S1516: the import changed since it was read
+        "IMPORT_LINE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1516: a line id the import does not hold
+        "SEVERAL_CATEGORIES": ErrorClass.INVALID,  # S1516: which posting is meant is not guessed
         "DRAFT_UNKNOWN": ErrorClass.NOT_FOUND,  # S1012: another caller's draft is not told
         "DRAFT_STALE": ErrorClass.CONFLICT,  # S1012: another call changed the draft since it was read
         "DRAFTS_FULL": ErrorClass.CONFLICT,  # S1012: one draft per caller, none evicted
@@ -301,6 +304,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "AGENT_KEY_BLOCKED",  # S0323: the same; the key stays blocked until the restart either way
         "AGENT_KEY_REVOKE_NOT_SAVED",  # S0323 round 1: the same, for a revoke
         "SESSION_HELD",  # S0307: once the save's outcome is known
+        "SESSION_STALE",  # S1516: after reading the import again
         "DRAFT_STALE",  # S1012: after reading the draft again
         "DRAFT_HELD",  # S1013: once the save running now has ended
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
