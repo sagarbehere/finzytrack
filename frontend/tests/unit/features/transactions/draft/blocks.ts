@@ -96,7 +96,7 @@ let counting = false
 let reads = 0
 
 /** `o` behind a proxy that counts each property read while `countReads` runs (an array's index reads included). */
-export function counted<T extends object>(o: T): T {
+function counted<T extends object>(o: T): T {
   return new Proxy(o, {
     get(target, key, receiver) {
       if (counting) reads++
