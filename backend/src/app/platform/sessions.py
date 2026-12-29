@@ -17,10 +17,14 @@ B.3 "Session store"; shared-layer §2.8; S0307).
 
 **The commit point of a call is its edit line** (a create's: its folder renamed into place). After it come its answer
 file and the snapshot, each best effort: a failure there never turns the applied call's answer into an error, since
-the line carries both (S0307 fix round 1, F2/RT-4). The next call on the session repairs what is missing before it
+the line carries both (S0307 fix round 1, F2/RT-4). **The log is synced before anything is based on it** (S1515 RT-1):
+a line whose sync did not come (the app died first, or the disk refused it) is synced before a repeat is answered from
+it and before an answer file, a snapshot or an ending record is written from it, and a create's folder before its repeat
+is answered or a second call applied; a sync that fails fails that call, and the line is told as a failure until it is
+synced. The next call on the session repairs what is missing before it
 applies anything: a torn last line (no line break; never applied) is cut away, the last line's answer file is written
 (a failure here fails that next call, so only the last line can ever lack its answer file, and a repeat of it is
-answered from the line), the snapshot is replaced. A change in place whose sync failed (`files.NotDurable`) counts as
+answered from the line), the snapshot is replaced. A rename whose folder's sync failed (`files.NotDurable`) counts as
 made. A create is made whole or not at all: its answer and snapshot are written inside its folder before it is
 renamed into place, and their failure fails the create (RT-3). A call that fails before its line leaves no file of
 its own: a source's files are removed, and written anew by a retry with the same source id (F8/RT-11).
@@ -28,10 +32,13 @@ its own: a source's files are removed, and written anew by a retry with the same
 **Damage** (INV-22): a session is unreadable (`Unreadable`) when what a call reads does not read as the store wrote
 it: its folder or a name in it not of its kind (a link, a file where the answers folder belongs; F4, F11), its
 snapshot, the lines past the snapshot and the line before them (revisions rise by one past the snapshot and strictly
-throughout, RT-12), a named segment's files of other sizes than the snapshot names, the last line's answer file.
-Every read and every write reads these, so the list, a get, a page and a stage agree. **Stated limit:** a line before
-those is read only by a page and a fold (a stage stays O(1), A-import B.2's cost table): a page refuses it whole, a
-fold that meets it leaves the session as it is, and a stage still appends.
+throughout, RT-12), a named segment's files of other sizes than the snapshot names, the last line's answer file, and a
+log that is missing or lacks lines since the last fold (`_unbroken`, S1515 RT-2).
+Every read and every write reads these, so the list, a get, a page and a stage agree. **Stated limits:** an earlier
+line damaged in place (its size kept; in a session with no sources, any) is read only by a page and a fold (a stage
+stays O(1), A-import B.2's cost table): a page refuses it whole, a fold that meets it leaves the session as it is, and
+a stage still appends, but not at the byte bound, where it needs the fold. The lines a fold kept (hand lines) are
+counted nowhere: one of them lost is not noticed.
 
 **A repeated `request_id`** (B-J13) answers the first answer and changes nothing: found by its answer file in O(1),
 or the last line when its file is missing, before the revision check, so a retry after a lost answer is never applied
@@ -60,8 +67,9 @@ is `Unknown`, its repeats of earlier calls too: only the ending call (the window
 **The count bound** (`app.platform.staged`): a create past the caller's bound is `Full`; nothing is evicted. **The
 byte bound** (a family's `max_bytes`, S1012; an import's since S1510 fix round 2): a call whose line and drafts
 would take the session past it (its edit log and its sources' drafts) is `TooLarge`, nothing written (a source's
-drafts stop being written as soon as they pass the room a fold could leave). At the bound the session is folded first
-and the call then judged again (S1515), so an import whose edits fill it can still be finished; a refused call may
+drafts stop being written as soon as they alone pass the bound). At the bound the session is folded first
+and the call then judged again (S1515), so an import whose edits fill it can still be finished; a fold that fails or
+meets damage fails the call for that reason, never as `TooLarge` (V-1); a refused call may
 leave the session folded, which no read can tell. A call that only takes away (`Step.grows` false)
 may pass it by `SHRINK_HEADROOM` only (one request: an undo
 at the bound works, a loop of such calls stops; verifier r2, F-R2-2); an end or a plain event is never refused by size.
@@ -82,7 +90,7 @@ or snapshot names is never read, and the source's next segment or the next fold 
 `folded_through` that targets it, in revision order (O(page + e)). When the lines since the last fold, with
 `SEGMENT_CHARGE` for each segment past a source's first, outgrow the drafts and the lines that fold kept
 (`_maybe_fold`; amortised linear), each source's segments and edits are folded into one new segment, streamed (the log
-held as bytes at most, BL-1543): the new files are written beside the old, the snapshot naming them is the fold's
+held as bytes, once, at most; BL-1543): the new files are written beside the old, the snapshot naming them is the fold's
 commit point (once renamed, never undone, F1/RT-1), then the old segments and the folded edits go; every drafts file
 the snapshot does not name (a crash's leftover) is removed by the next fold (RT-14). Edits of other targets
 (Reconcile's ledger entries and pairs), and of a draft target no source holds (RT-7: I6's hand lines), are kept, fold
@@ -706,7 +714,7 @@ class SessionStore:
                 records.extend(_slice(folder, source_id, segment, first, last))
             at += segment.drafts
         wanted = {draft_target(str(r.get("draft_id"))): i for i, r in enumerate(records)}
-        for line in self._lines(folder, after=v.folded_through):
+        for line in self._lines(folder, v.folded_through, after=v.folded_through):
             for target, ops in _edits_of(line):
                 i = wanted.get(target)
                 if i is not None:
@@ -742,7 +750,7 @@ class SessionStore:
             return []
         v = loaded.view
         folder = self._root / session_id
-        ops = self._draft_ops(folder, after=v.folded_through)
+        ops = self._draft_ops(folder, v, after=v.folded_through)
         out: list[T] = []
         for s in v.sources:
             if s.source_id not in source_ids:
@@ -771,7 +779,8 @@ class SessionStore:
         if loaded is None or loaded.ended or not _may_read(viewer, loaded.view.owner):
             return []
         folder = self._root / session_id
-        ops = self._draft_ops(folder, after=0)  # a fold keeps a hand line's edits in the log, with their revisions
+        # from the log's start: a fold keeps a hand line's edits there, with their revisions
+        ops = self._draft_ops(folder, loaded.view, after=0)
         for s in loaded.view.sources if ops else ():
             for draft in _records(folder, s):
                 if stop():
@@ -780,12 +789,12 @@ class SessionStore:
         return [keep(self._folded({"draft_id": target[2:]}, ops)) for target in ops]
 
     def _draft_ops(
-        self, folder: Path, *, after: int, stop: Callable[[], bool] = lambda: False
+        self, folder: Path, v: View, *, after: int, stop: Callable[[], bool] = lambda: False
     ) -> dict[str, list[bytes]]:
         """Each draft target's ops in the lines past `after`, in revision order, the targets in the order first met:
         kept as bytes, one line parsed at a time (never the parsed values of them all; BL-1543)."""
         ops: dict[str, list[bytes]] = {}
-        for line in self._lines(folder, after=after):
+        for line in self._lines(folder, v.folded_through, after=after):
             if stop():
                 raise files.Stopped
             for target, op in _edits_of(line):
@@ -859,6 +868,7 @@ class SessionStore:
             if v.owner.same(owner):  # the very caller: another thread's request ids are its own (F10(c))
                 earlier = self._answer(v.session_id, request_id)
                 if earlier is not None:
+                    files.sync_folder(self._root)  # a crash may have come before its folder's name was synced (RT-1)
                     return earlier.outcome(step, v)
         open_ = self._release_idle(open_)
         bound = bound_for(self._family.name, owner)
@@ -959,6 +969,10 @@ class SessionStore:
             return StoppedWrite()
         except _OverBound as e:
             return TooLarge(e.bound)
+        except Unreadable:  # damage the fold at the bound met: told as damage, not as a size (V-1)
+            if not is_ai_caller(owner):
+                raise
+            return Unknown()
         # After the commit point nothing turns the applied call's answer into a failure: the end's removal and the
         # fold are best effort; a fold waits for a call whose answer file and snapshot are both in place (`clean`), so
         # it never drops the line a missing answer file is read from
@@ -1049,8 +1063,8 @@ class SessionStore:
             held = next((s for s in v.sources if s.source_id == step.source.source_id), None)
             if not valid_id(step.source.source_id) or (held is not None) != step.source.append:
                 raise BadCall(BAD_CALL)  # a new source has a new lower-case UUID id; an append names one held
-            # the most a fold could leave free: every edit gone from the log
-            room = None if ceiling is None else _Room(ceiling - sum(s.size for s in v.sources), limit or 0)
+            # judged after the fold, which may shorten the drafts too: only a batch past the bound alone stops here
+            room = None if ceiling is None else _Room(ceiling, limit or 0)
             number = 0 if held is None else _next_number(held)
             added = _write_source(folder, step.source, stop, number, room=room)  # stops at the bound: nothing kept
         committed = False
@@ -1058,15 +1072,18 @@ class SessionStore:
             after, data, answer = self._line_for(v, request_id, step, to, added, by)
             if ceiling is not None and _bytes_after(folder, v, added, data) > ceiling:
                 # at the bound: folded, then judged again (S1515); the session reads the same before and after the fold
-                folded = self._fold(folder, v, stop, added) if files.size(folder / EDITS) else None
+                folded = self._fold(folder, v, stop, added) if _foldable(folder, v) else None
                 if folded is None:
                     raise _OverBound(limit or 0)
-                v = folded
+                v = folded  # a fold that failed raised what failed (V-1)
                 after, data, answer = self._line_for(v, request_id, step, to, added, by)
                 if _bytes_after(folder, v, added, data) > ceiling:
                     raise _OverBound(limit or 0)  # before the commit point: nothing of the call is written
-            with contextlib.suppress(files.NotDurable):  # the line is in place: applied
+            try:
                 files.append(folder / EDITS, data)  # the commit point
+            except files.NotDurable as e:
+                committed = True  # the line may be in place, so what it names stays; not synced, so not answered (RT-1)
+                raise OSError(e.errno, "the call's line could not be synced") from e
             committed = True
         finally:
             if not committed and added is not None:  # not applied: the source's files are this call's own (F8/RT-11)
@@ -1118,7 +1135,7 @@ class SessionStore:
         files.write_new(folder / ANSWERS, f"{request_id}.json", (_dumps({"a": earlier.answer, "h": earlier.body}),))
 
     def _snapshot(self, folder: Path, v: View) -> None:
-        files.replace(folder, SESSION, _dumps(_snapshot_json(v)))
+        files.replace(folder, SESSION, (_dumps(_snapshot_json(v)),))
 
     def _answer(self, session_id: str, request_id: str) -> _Earlier | None:
         """The answer file of `request_id` in the session; `Unreadable` when it does not read."""
@@ -1135,22 +1152,29 @@ class SessionStore:
 
     def _repeat(self, session_id: str, request_id: str, loaded: _Loaded) -> _Earlier | None:
         """The first answer of `request_id` in the session: its answer file, or the last line when that line's own
-        file is missing (the only line that can lack it)."""
+        file is missing (the only line that can lack it), the log synced first (RT-1; an answer file is only written
+        after that sync)."""
         earlier = self._answer(session_id, request_id)
         last = loaded.last
         if earlier is None and last is not None and last.q == request_id:
+            files.sync(self._root / session_id / EDITS)
             return _earlier_of(last.raw)
         return earlier
 
     def _repair(self, folder: Path, loaded: _Loaded) -> None:
         """What a crash or a failed write after a commit point left, mended before this call applies anything: the
-        torn last line cut away and the last line's answer file written (a failure fails this call, nothing applied),
+        torn last line cut away, the log synced before anything is written from it (RT-1) and the last line's answer
+        file written (a failure fails this call, nothing applied),
         then the snapshot replaced (best effort). A snapshot of an earlier format is replaced first of all writes of
         this build's shapes, and its failure fails this call: an older build then finds a later format, not a line it
         would call damage (S1515)."""
         if loaded.whole is not None:
             files.cut(folder / EDITS, loaded.whole)
         last = loaded.last
+        if loaded.view.revision == 1:
+            files.sync_folder(self._root)  # its create's rename, when a crash came before that sync
+        if loaded.behind:  # a snapshot is written after its line's sync, so only the lines past it may lack theirs
+            files.sync(folder / EDITS)
         if last is not None and not loaded.answered:
             with contextlib.suppress(files.NotDurable):  # in place
                 self._write_answer(folder, last.q, _earlier_of(last.raw))
@@ -1182,11 +1206,17 @@ class SessionStore:
             if _newer(snapshot, session_id, self._family.name):
                 return None  # a later build's session: not there for this build, never damaged, never written to
             v = _view(snapshot, session_id, self._family.name)
-            ahead, last, whole = _tail(folder / EDITS, v.revision)
-            for line in ahead:
-                v = _applied(v, line)
-            if v.state in self._family.chart.ends:  # an ended session whose removal did not finish
-                return _Loaded(v, last, whole, answered=True, behind=bool(ahead), ended=True)
+            earlier = snapshot["format"] != FORMAT
+            with files.opened(folder / EDITS) as f:  # one open file for all of it (S0307 fix round 3)
+                if f is None:
+                    raise Unreadable  # a create writes it and nothing removes it (RT-2)
+                total = files.size_of(f)  # a line appended meanwhile is past it: not this read's
+                ahead, last, whole = _tail_of(f, v.revision, total)
+                for line in ahead:
+                    v = _applied(v, line)
+                if v.state in self._family.chart.ends:  # an ended session whose removal did not finish
+                    return _Loaded(v, last, whole, answered=True, behind=bool(ahead), ended=True)
+                v = _unbroken(f, v, last, total if whole is None else whole, counted=not earlier)
             for s in v.sources:
                 for x in s.segments:
                     drafts, idx = (
@@ -1209,12 +1239,11 @@ class SessionStore:
                     _earlier_of(raw)  # pyright: ignore[reportUnknownArgumentType]
         except files.NotRegular as e:
             raise Unreadable from e
-        earlier = snapshot["format"] != FORMAT
         return _Loaded(v, last, whole, answered=answered, behind=bool(ahead), ended=False, earlier_format=earlier)
 
-    def _lines(self, folder: Path, *, after: int) -> Iterator[_Line]:
+    def _lines(self, folder: Path, folded: int, *, after: int) -> Iterator[_Line]:
         """The edits' whole lines past `after`, one held at a time (BL-1543); their revisions rise strictly through the
-        file (RT-12)."""
+        file (RT-12), and by one past `folded`, the revision of the last fold (S1515 RT-2)."""
         try:
             with files.opened(folder / EDITS) as f:
                 previous = 0
@@ -1222,8 +1251,8 @@ class SessionStore:
                     if not text.endswith(b"\n"):
                         break  # a torn last line was never applied
                     line = _line(text)
-                    if line.r <= previous:
-                        raise Unreadable  # a repeat or a step back: not as the store writes them
+                    if line.r <= previous or line.r > max(previous, folded) + 1:
+                        raise Unreadable  # a repeat, a step back or a gap: not as the store writes them
                     previous = line.r
                     if line.r > after:
                         yield line
@@ -1242,6 +1271,10 @@ class SessionStore:
     def _finish_end(self, loaded: _Loaded) -> None:
         last = loaded.last
         if last is not None and "a" in last.raw:
+            try:
+                files.sync(self._root / loaded.view.session_id / EDITS)  # before its record is written from it (RT-1)
+            except OSError:
+                return  # a later create finishes it
             self._end(loaded.view.session_id, _ender(loaded.view, last), last.q, _earlier_of(last.raw))
 
     def _keep_ending(self, session_id: str, owner: Caller, request_id: str, earlier: _Earlier) -> bool:
@@ -1273,8 +1306,11 @@ class SessionStore:
         other call is `Unknown`."""
         if loaded is not None:  # ended, its folder still here
             last = loaded.last
+            mine = last is not None and _ender(loaded.view, last).same(owner) and last.q == request_id
+            if mine:
+                files.sync(self._root / session_id / EDITS)  # before the repeat is answered from it (RT-1)
             self._finish_end(loaded)
-            if last is not None and _ender(loaded.view, last).same(owner) and last.q == request_id and "a" in last.raw:
+            if last is not None and mine and "a" in last.raw:
                 return _earlier_of(last.raw).outcome(step, None)
             return Unknown()
         try:
@@ -1292,7 +1328,7 @@ class SessionStore:
         """The fold after an applied call, when what it would drop (the whole lines since the last one, and
         `SEGMENT_CHARGE` for each segment past a source's first) outgrows what it must write again (the drafts, and the
         lines the last fold kept): so folding costs at most a constant times what the calls wrote."""
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, Unreadable):  # damage the fold meets is the next page's to refuse
             kept = max(files.size(folder / EDITS) - v.unfolded, 0)
             joined = SEGMENT_CHARGE * sum(len(s.segments) - 1 for s in v.sources)
             if v.unfolded + joined > sum(s.size for s in v.sources) + kept:
@@ -1300,16 +1336,18 @@ class SessionStore:
 
     def _fold(self, folder: Path, v: View, stop: Callable[[], bool], added: Source | None) -> View | None:
         """Every source's segments and draft edits written as one new segment, then the snapshot that names them (the
-        commit point), then the old segments and the folded lines gone. The session after it, or None when nothing was
-        folded (no drafts; a failure or damage met before the commit point: the old files stay as they are). `added` is
-        the source the call under way has written and no line names yet: kept, not folded. `stop` before the commit
-        point raises `files.Stopped`."""
-        if not any(s.size for s in v.sources):
+        commit point), then the old segments and the folded lines gone. The session after it, or None when it has no
+        source to fold into. What fails or reads as damage is raised: before the commit point the old files stay as they
+        are; after it the session is folded, and what is left over goes with a later fold. `added` is the source the
+        call under way has written and no line names yet: kept, not folded. `stop` before the commit point raises
+        `files.Stopped`."""
+        if not v.sources:
             return None
+        files.sync_folder(folder / ANSWERS)  # a line's answer file outlives the line only once its name is synced
         made: list[Source] = []
         committed = False
         try:
-            ops = self._draft_ops(folder, after=v.folded_through, stop=stop)
+            ops = self._draft_ops(folder, v, after=v.folded_through, stop=stop)
             _sweep_drafts(folder, v, added)
             held: set[str] = set()  # the targets of the drafts the sources hold
             for s in v.sources:
@@ -1320,32 +1358,39 @@ class SessionStore:
             try:
                 self._snapshot(folder, after)  # the fold's commit point
             except files.NotDurable:
-                committed = True
-                return after  # renamed: the new segments are named; the old ones go with a later fold (F1/RT-1)
+                committed = True  # renamed: the new segments are named; the old ones go with a later fold (F1/RT-1)
+                raise
             committed = True
-        except (OSError, Unreadable):
-            return None  # damage the fold meets is the next page's to refuse
         finally:
             if not committed:  # the new segments are named by no snapshot: removed, the old ones stay
                 for s in made:
                     for name in _names(s):
                         files.remove(folder, name)
-        with contextlib.suppress(OSError, Unreadable):  # the old lines stay readable: `folded_through` skips them
-            self._drop_folded(folder, held)
         for s in v.sources:
             for name in _names(s):
                 files.remove(folder, name)
+        self._drop_folded(folder, v, held)  # on a failure the old lines stay readable: `folded_through` skips them
         return after
 
-    def _drop_folded(self, folder: Path, held: Collection[str]) -> None:
-        """The log rewritten without the edits of the drafts the sources hold (`held`): those of other targets, and of
-        draft targets no source holds (RT-7), stay with their revisions."""
-        kept: list[bytes] = []
-        for line in self._lines(folder, after=0):
-            keep = [[t, ops] for t, ops in _edits_of(line) if t not in held]
-            if keep:
-                kept.append(_dumps({"r": line.r, "q": line.q, "e": line.raw.get("e", ""), "t": keep}) + b"\n")
-        files.replace(folder, EDITS, b"".join(kept))
+    def _drop_folded(self, folder: Path, v: View, held: Collection[str]) -> None:
+        """The log rewritten, line by line, without the edits of the drafts the sources hold (`held`): those of other
+        targets, and of draft targets no source holds (RT-7), stay with their revisions."""
+
+        def kept() -> Iterator[bytes]:
+            for line in self._lines(folder, v.folded_through, after=0):
+                keep = [[t, ops] for t, ops in _edits_of(line) if t not in held]
+                if keep:
+                    yield _dumps({"r": line.r, "q": line.q, "e": line.raw.get("e", ""), "t": keep}) + b"\n"
+
+        files.replace(folder, EDITS, kept())
+
+
+def _foldable(folder: Path, v: View) -> bool:
+    """Whether a fold can free anything: the log's last line still carries its answer, which a fold's rewrite drops, so
+    there are lines since the last fold, or folded lines a crash left. Else a call refused at the bound would rewrite
+    the import each time it is repeated (S1515 RT-5)."""
+    last = _tail(folder / EDITS, v.revision)[1]
+    return last is not None and "a" in last.raw
 
 
 def _next_number(*sources: Source) -> int:
@@ -1625,6 +1670,40 @@ def _applied(v: View, line: _Line) -> View:
     )
 
 
+def _unbroken(f: BinaryIO, v: View, last: _Line | None, end: int, *, counted: bool) -> View:
+    """`v` when the log's lines since the last fold run without a gap from `folded_through` + 1 to its revision, else
+    `Unreadable` (S1515 RT-2: a log emptied, or short of whole lines, never reads as a session with fewer edits). O(1):
+    those lines are the `unfolded` bytes before `end`, so a line lost anywhere among them moves their start off the line
+    the snapshot says is first. A session with no sources is asked for its last line only: nothing in it is folded, and
+    each whole read of it finds a gap (`_streamed`, `_lines`). An earlier format counted other bytes there (`counted`
+    false): its lines are read one by one and counted, until its next call writes this format."""
+    first = v.folded_through + 1
+    if v.revision < first:
+        return v
+    if last is None or last.r != v.revision:
+        raise Unreadable
+    if not v.sources:
+        return v
+    if counted:
+        start = end - v.unfolded
+        if start < 0:
+            raise Unreadable
+        f.seek(start)
+        if _line(f.readline()).r != first:  # the rest of a line, met from its middle, does not read at all
+            raise Unreadable
+        return v
+    unfolded = 0
+    f.seek(0)
+    while first <= v.revision:
+        line = _line(f.readline())
+        if line.r >= first:
+            if line.r != first:
+                raise Unreadable
+            first += 1
+            unfolded += line.size
+    return replace(v, unfolded=unfolded)
+
+
 def _tail(path: Path, revision: int) -> tuple[list[_Line], _Line | None, int | None]:
     """The whole lines past `revision` (read back from the end: O(lines past it)), the last whole line, and the length
     to cut the file to when its last line is torn (None when it is not). Read through one open file, so a fold that
@@ -1632,11 +1711,10 @@ def _tail(path: Path, revision: int) -> tuple[list[_Line], _Line | None, int | N
     with files.opened(path) as f:
         if f is None:
             return [], None, None
-        return _tail_of(f, revision)
+        return _tail_of(f, revision, files.size_of(f))
 
 
-def _tail_of(f: BinaryIO, revision: int) -> tuple[list[_Line], _Line | None, int | None]:
-    total = files.size_of(f)
+def _tail_of(f: BinaryIO, revision: int, total: int) -> tuple[list[_Line], _Line | None, int | None]:
     if total == 0:
         return [], None, None
     pos = total

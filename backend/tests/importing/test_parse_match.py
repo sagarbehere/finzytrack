@@ -799,9 +799,9 @@ def test_the_earlier_lines_are_read_with_the_edit_log_read_once(
     reads: list[str] = []
     real = SessionStore._lines  # pyright: ignore[reportPrivateUsage]
 
-    def counted(self: SessionStore, folder: Path, *, after: int) -> Any:
+    def counted(self: SessionStore, folder: Path, folded: int, *, after: int) -> Any:
         reads.append(str(folder))
-        return real(self, folder, after=after)
+        return real(self, folder, folded, after=after)
 
     def no_page(*_a: object, **_k: object) -> object:
         msg = "a page read"

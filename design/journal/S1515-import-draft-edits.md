@@ -186,3 +186,43 @@ Built: `NewSource.append`, the fold at the bound and its trigger, the streamed f
 - **Tests changed because the behaviour did:** the shared source of `test_session_store.py` is padded (whole lines count, so tiny drafts folded at their first edit); format 3 for 2; `test_parse_match.py`'s byte-exact bounds run with a fold that frees nothing, then once with the real one.
 - **Population:** none claimed. **New regexes:** none.
 - **For later parts:** `NewSource.append` replaces the source's facts whole, so P5 sends them all with each batch. `hand_lines` reads the import once per call (P6).
+
+## Verifier
+- Round 1, P1, head b94a9930: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Medium | a | At the bound, a fold that failed on a full disk or met an unreadable line was told as "reached its size limit". Fixed: the failure itself is raised, damage is told as damage, and `TooLarge` follows only a fold that worked (`test_a_fold_that_fails_at_the_bound_says_so_and_never_too_large`, `test_damage_the_fold_meets_at_the_bound_is_told_as_damage`; the older test that accepted `TooLarge` corrected). |
+| V-2 | Low | e | A fold over hand lines held the log three times. Fixed: the kept lines are written as they are read (`test_a_fold_over_hand_lines_holds_the_log_once_as_bytes`). |
+| V-3 | Low | e | Batches with no draft never joined. Fixed: a session is folded when it has a source, with or without drafts (`test_batches_with_no_draft_are_joined_too`). |
+
+## Data-safety red team
+- Run 1, P1, head b94a9930: FAIL (1 High, 1 Medium, 3 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 | High | a | A line in the log that was never synced was the ground for a repeat's "done", and a power loss then took it (the base too). Fixed: the log is synced before a repeat is answered from it and before an answer file, a snapshot or an ending record is written from it (`test_what_a_new_process_answers_after_a_crash_survives_a_power_loss`, `test_an_ending_found_after_a_crash_…`, `test_a_line_neither_synced_nor_cut_back_…`). |
+| RT-2 | Medium | a | A log emptied, missing or short of whole lines read as an import with fewer edits. Fixed: the lines since the last fold must run without a gap to the revision, else the session is damaged and no byte changes (`test_a_log_that_lost_lines_is_damage_to_every_read_and_call`); the lines a fold kept are BL-1551. |
+| RT-3 | Low | a | After a fold whose rewrite of the log was not synced by name, the next answered line could go with it. Fixed: an append syncs the folder too (`test_a_sync_that_fails_never_costs_an_answered_call_at_a_power_loss`). |
+| RT-4 | Low | e | A batch was refused before the fold that would have made room, and the comment there was wrong. Fixed: it is judged after the fold; only a batch larger than the whole bound stops early (`test_a_batch_that_fits_once_the_fold_shortened_the_drafts_goes_in`). |
+| RT-5 | Low | e | With hand lines in the log, every refused call at the bound rewrote the import. Fixed: a fold with nothing to free is not run (`test_a_call_refused_again_at_the_bound_does_not_fold_again`). |
+
+The fix round had only the numbers and classes of RT-3 to RT-5, so it read what they are from the red team's scripts (`a8_confirm.py`, `a2_misc.py`, `a3_cap.py`); the red team's second run confirms or corrects that. The same scripts show a decimal number in an edit read as text after a fold: a stated limit (shared-layer §2.8).
+
+## Decisions, fix round 1
+- **A line whose sync and cut back both failed is told as a failure** (agent). It counted as done before. Its repeat syncs it and answers; the segment it names stays. The same call may leave half a line, which was also told as done.
+- **A lost line is found by its bytes, not by reading the log** (agent). The snapshot already states the bytes since the last fold (`unfolded`), so a call checks one line's place and stays O(1). Formats 1 and 2 counted other bytes there; their lines are read once each time, until the next call writes format 3.
+- **A session with no sources keeps its stated behaviour** (agent): the Transactions draft's reads find a line lost from the middle, a call finds only a missing or shortened end.
+- **A create's folder name** is synced before the create's repeat is answered and before the second call (agent). The power model showed the same fault there as RT-1.
+- **Found by the red team's script in this round, class a:** a fold dropped a line whose answer file was in place and its name not synced; after a power loss the repeat added the batch a second time. Fixed: a fold syncs the answers folder first (`test_a_fold_drops_a_line_only_when_its_answer_file_survives_a_power_loss`).
+- Rejected: reading the whole log at every call (against the cost table of A-import B.2).
+
+## Hand-off, fix round 1
+- **Seen failing on b94a9930** (`app.__file__` in this checkout, its source unchanged then): 49 of the 64 cases of the new `test_session_store_power.py`; of the 15 others, five are the plain power loss with no crash before it, one a fold that leaves the log empty, and the rest cases of tests whose other cases fail.
+- **The power model** (`tests/platform/power_loss.py`, the red team's idea written anew): only synced bytes and synced names survive, with the unsynced ones lost or kept. Over create, append, edit, fold and the fold at the bound: a loss at every file call; a crash at every file call, then a new process that repeats, is refused or makes another call, then a loss; each sync failing in turn, then a next call, then a loss. Not modelled: a disk that says "synced" and did not, and the folders above the sessions (stated in §2.8).
+- **Checks and their must-not-pass tests:** the two tables above.
+- **Mutants:** 32 on the changed lines, all killed. A first run left 12 survivors: five showed code that did nothing, now removed; the other seven got tests.
+- **Tests changed because the behaviour did:** a batch is stopped at the whole bound, not at what the drafts leave of it; a damaged earlier line in `test_session_store_faults.py` keeps its size (one of another size is now damage at once); `session_files.replace` takes pieces, so the tests that stand in for it do too.
+- **Cost:** one more folder sync per call; one more line read per call; a batch refused at the bound may first write up to the bound's size.
+- **For `next`:** its copy of the store has RT-1, RT-2 and RT-3, the create's folder name and the answers folder; V-1 to V-3, RT-4 and RT-5 come from S1515 P1 and are not there.
+- **New regexes:** none. **Population:** none claimed.

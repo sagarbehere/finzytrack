@@ -14,7 +14,7 @@ from __future__ import annotations
 import errno
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -866,8 +866,9 @@ def test_a_fold_that_fails_before_its_snapshot_keeps_the_old_generation_and_the_
     real = sessions.files.replace
     calls = {"n": 0}
 
-    def failing(folder: Path, name: str, data: bytes) -> None:
-        if name == SESSION and b'"folded_through":0,' not in data:
+    def failing(folder: Path, name: str, data: Iterable[bytes]) -> None:
+        data = list(data)
+        if name == SESSION and b'"folded_through":0,' not in b"".join(data):
             calls["n"] += 1
             raise OSError(errno.EIO, "fold")
         real(folder, name, data)
@@ -1040,7 +1041,7 @@ def test_edits_folded_into_the_drafts_are_never_applied_again(
 
     real = sessions.files.replace
 
-    def keep_edits(folder: Path, name: str, data: bytes) -> None:
+    def keep_edits(folder: Path, name: str, data: Iterable[bytes]) -> None:
         if name == EDITS:
             raise OSError(errno.EIO, "edits")
         real(folder, name, data)

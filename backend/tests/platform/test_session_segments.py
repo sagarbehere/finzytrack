@@ -18,7 +18,7 @@ import random
 import shutil
 import threading
 import tracemalloc
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -195,7 +195,7 @@ def test_a_log_a_crash_left_behind_its_fold_never_blocks_the_import(
     session_id, _ = begun(store, rows(0, 10, pad=300))
     real = session_files.replace
 
-    def no_rewrite(folder: Path, name: str, data: bytes) -> None:
+    def no_rewrite(folder: Path, name: str, data: Iterable[bytes]) -> None:
         if name == EDITS:
             raise OSError(errno.EIO, "edits")
         real(folder, name, data)
@@ -255,7 +255,7 @@ def test_a_batch_past_the_bound_stops_being_written_there(store: SessionStore, m
 
     step = Step("source_added", echo, source=NewSource(source_id, {}, endless(), append=True))
     assert store.stage(WINDOW, session_id, uid(), step) == TooLarge(20_000)
-    assert made[0] < 20
+    assert made[0] < 40  # the batch alone passes the bound there; before that a fold might make room
 
 
 def test_folded_lines_a_crash_left_are_never_folded_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -267,7 +267,7 @@ def test_folded_lines_a_crash_left_are_never_folded_twice(tmp_path: Path, monkey
     store = SessionStore(tmp_path / "local" / "k", replace(FAMILY, fold=count), Clock().now)
     session_id, source_id = begun(store, rows(0, 2, pad=300))
 
-    def lost(_store: SessionStore, _folder: Path, _held: Any) -> None:
+    def lost(*_args: Any) -> None:
         raise OSError(errno.EIO, "edits")
 
     folds: set[int] = set()
@@ -639,7 +639,7 @@ def test_a_failed_write_at_any_step_leaves_the_state_before_or_after_and_the_ret
     else:
         pytest.fail("more steps than tried")
     assert at > 15
-    assert outcomes == {"Answered", "OSError", "NotDurable", "TooLarge"}
+    assert outcomes == {"Answered", "OSError", "NotDurable"}  # never "too large" for a disk that refused (V-1)
 
 
 def _fail_at(monkeypatch: pytest.MonkeyPatch, name: str, calls: list[int], at: int) -> None:
@@ -816,7 +816,7 @@ def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
     old = files_of(folder)
     real = session_files.replace
 
-    def refused(where: Path, name: str, data: bytes) -> None:
+    def refused(where: Path, name: str, data: Iterable[bytes]) -> None:
         raise OSError(errno.ENOSPC, "full")
 
     monkeypatch.setattr(session_files, "replace", refused)

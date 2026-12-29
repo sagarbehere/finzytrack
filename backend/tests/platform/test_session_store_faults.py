@@ -17,7 +17,7 @@ import errno
 import json
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -250,7 +250,7 @@ def test_a_fold_that_meets_a_damaged_line_leaves_the_call_answered_and_the_page_
     for d in ("d0", "d1", "d2"):
         assert isinstance(bump(store, session_id, d), Answered)
     lines = edits.read_bytes().splitlines(keepends=True)
-    edits.write_bytes(lines[0] + b"not json\n" + b"".join(lines[2:]))  # r=2 damaged; the snapshot is at 4
+    edits.write_bytes(lines[0] + b"x" * (len(lines[1]) - 1) + b"\n" + b"".join(lines[2:]))  # r=2 damaged in place
     for i in range(3):  # past the drafts' size: each of these tries a fold
         out = bump(store, session_id, f"d{i % 3}")
         assert isinstance(out, Answered)
@@ -738,11 +738,11 @@ def test_a_read_that_meets_the_folds_rewrite_of_the_edits_reads_one_file_and_nev
     out = store.create(owner, session_id, uid(), Step("source_added", echo, source=NewSource(source_id, {}, drafts)))
     assert isinstance(out, Answered)
     real_replace = session_files.replace
-    held: list[tuple[Path, str, bytes]] = []
+    held: list[tuple[Path, str, list[bytes]]] = []
 
-    def hold_the_edits_rewrite(folder: Path, name: str, data: bytes) -> None:
+    def hold_the_edits_rewrite(folder: Path, name: str, data: Iterable[bytes]) -> None:
         if name == EDITS:
-            held.append((folder, name, data))  # the writer is between the fold's commit and its edits rewrite
+            held.append((folder, name, list(data)))  # the writer is between the fold's commit and its edits rewrite
             return
         real_replace(folder, name, data)
 
