@@ -112,8 +112,8 @@ jobs:
         # S0147 (BL-0309): the process tests must run here; a refused process probe fails the job instead of skipping.
         # S0172 (BL-0317): in parallel, as the pre-push hook runs it (an `xdist_group` mark, set only on a failure seen
         # in parallel runs, keeps its tests on one worker). The Windows jobs stay serial: `backend-windows` runs in
-        # shards on separate runners instead (S0293: workers did not speed it up there); `engine-windows`'s share and
-        # scratch drives are fixed letters no run has tried in parallel.
+        # shards on separate runners instead (S0293: workers did not speed it up there), and so does `engine-windows`
+        # (S1061; its share and scratch drives are fixed letters no run has tried in parallel).
         env:
           FT_REQUIRE_PROCESS_TESTS: "1"
         run: .venv/bin/pytest -q -n auto --dist loadgroup
@@ -184,6 +184,28 @@ jobs:
     # BL-0283) registers a sync root in the runner's temp folder and prints how the adapter sees its placeholders; the
     # tests' `tests/fs/test_windows_cloud.py` (S0149) runs the engine's jobs on a ledger in a sync root (its facts are
     # JSON warnings in the warnings summary).
+    # S1061: the suite runs in shards, each a serial run on a runner of its own, as `backend-windows` (S0293, S1053).
+    # As one job it took 28 to 48 minutes against the 60-minute backstop: 21 to 40 of tests (`tests/ledger` alone up
+    # to 30) and 7 of the file-system probe. Sized on the slowest of 56 runs (`ci.yml` on `next` and the lanes, from
+    # 2026-12-25 to 2026-12-29; serial times from the log's stamps), per shard, fastest to slowest run: ledger 6.1 to
+    # 16.1 min, ledger-large-files (its eight slowest files) 7.6 to 15.6, rest (every other folder and file) 6.0 to
+    # 10.9 plus the 7-minute file-system probe, which runs there alone (prints only, so once is enough). Every shard
+    # makes the scratch volumes R:, S:, T: and the share Z: and runs the Cloud Files probe (it loads the cloud filter
+    # the cloud tests use), as the tests that take them are spread over the shards. Each runner adds about a minute of
+    # setup. A ledger file moved to another shard is ignored where its folder runs (`scripts/tests/test_ci_workflows.py`
+    # checks that each test file runs in exactly one shard, and each shard gets the volumes and the share). Add a shard
+    # when a shard nears 25 minutes; the 60-minute backstop stays.
+    name: engine-windows (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: ledger
+            paths: tests/ledger --ignore=tests/ledger/test_copy.py --ignore=tests/ledger/test_copy_layout.py --ignore=tests/ledger/test_fingerprint.py --ignore=tests/ledger/test_share_saves.py --ignore=tests/ledger/test_txn_add.py --ignore=tests/ledger/test_txn_batch.py --ignore=tests/ledger/test_txn_batch_delete_add.py --ignore=tests/ledger/test_txn_batch_postings.py
+          - shard: ledger-large-files
+            paths: tests/ledger/test_copy.py tests/ledger/test_copy_layout.py tests/ledger/test_fingerprint.py tests/ledger/test_share_saves.py tests/ledger/test_txn_add.py tests/ledger/test_txn_batch.py tests/ledger/test_txn_batch_delete_add.py tests/ledger/test_txn_batch_postings.py
+          - shard: rest
+            paths: tests --ignore=tests/ledger
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
@@ -201,7 +223,7 @@ jobs:
         run: python -m pip install uv==0.13.0
       - name: Environment from the lockfile (Python from .python-version)
         run: uv sync --locked
-      - name: Scratch volumes and the Windows file-system probe (S0126; prints only)
+      - name: Scratch volumes and the network share (S0126, S0132; every shard, its tests take them)
         run: |
           $vols = @()
           foreach ($v in @(@{fs="fat32"; letter="R"}, @{fs="exfat"; letter="S"}, @{fs="refs"; letter="T"})) {
@@ -233,7 +255,12 @@ jobs:
           $shares = @("Z:\", "\\localhost\ftshare", "\\$env:COMPUTERNAME\ftshare")  # mapped drive, UNC, UNC by name
           "FT_TEST_SHARE=" + ($shares -join ";") | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "FT_TEST_SHARE_LOCAL=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8  # the server's own path (S0136)
+      - name: The file-system probe on Windows (S0126; prints only, about 7 minutes, in the rest shard alone)
+        if: matrix.shard == 'rest'
+        run: |
           [System.Environment]::OSVersion.VersionString
+          $vols = @($env:FT_TEST_VOLUMES -split ";" | Where-Object { $_ })
+          $shares = @($env:FT_TEST_SHARE -split ";" | Where-Object { $_ })
           .venv\Scripts\python.exe scripts\probe_windows_fs.py $env:RUNNER_TEMP $env:TEMP @vols @shares
       - name: The Cloud Files probe (S0144, BL-0283; prints only, fails only on a bug of the probe itself)
         id: cloud_probe
@@ -242,10 +269,12 @@ jobs:
         if: success() || steps.cloud_probe.outcome == 'failure'  # a bug of the probe fails the job, the tests still run
         # INV-07 on Windows (S0127): its C runtime reads TZ only as a process starts and only in this form, so it is set
         # before Python starts (Los Angeles: tests/conftest.py checks it). `-rs`: each skip prints its reason, the
-        # backlog item that turns it on (tests/windows_pending.py).
+        # backlog item that turns it on (tests/windows_pending.py). `-v` and `--durations` (S1061, as `backend-windows`):
+        # a line per test, stamped by the log as it ends, so a slow test shows even in a job cut at its limit, and the
+        # next re-balance reads each file's time. Serial in each shard: no workers.
         env:
           TZ: PST8PDT
-        run: .venv\Scripts\python.exe -m pytest -q -rs -p no:cacheprovider
+        run: .venv\Scripts\python.exe -m pytest -v -rs --durations=25 -p no:cacheprovider ${{ matrix.paths }}
   backend-windows:
     # The main sidecar on Windows (S0129, BL-0281; ADR-0061 and its 2026-11-14 amendment): the whole backend suite
     # (S0131, BL-0290). Each test passes or skips with a reason from `tests/windows_pending.py` (POSIX-only rules, with
