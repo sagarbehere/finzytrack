@@ -652,6 +652,17 @@ def test_a_redownload_of_a_crowded_reused_id_is_never_silently_new(tmp_path: Pat
     assert all(top(d)[:2] == ("same_details", f"t{n}") for n, d in enumerate(items) if n)
 
 
+def _no_fold(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fold that frees nothing (S1515: the store folds at the bound before it refuses), so that what a call adds can
+    be reckoned to the byte."""
+    from app.platform.sessions import SessionStore
+
+    def nothing(*_args: Any) -> None:
+        return None
+
+    monkeypatch.setattr(SessionStore, "_fold", nothing)
+
+
 @pytest.mark.error_code("IMPORT_TOO_LARGE")
 def test_an_import_holds_at_most_its_byte_bound(
     rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -663,6 +674,7 @@ def test_an_import_holds_at_most_its_byte_bound(
     def size() -> int:  # what the bound counts: the edit log and the drafts
         return sum(len(v) for k, v in rig.files().items() if k.endswith(".jsonl"))
 
+    _no_fold(monkeypatch)
     first = parse(rig, write(tmp_path, ofx(*LINES[:2])))
     before = size()
     parse(rig, write(tmp_path, ofx(LINES[5]), "c.ofx"), session_id=first["session_id"])
@@ -696,7 +708,7 @@ def test_the_bound_counts_the_drafts_held_and_the_files_own(
     rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # SR-H2: the bound is the session's edit log and its drafts, the file's own included: a file that would pass it by
-    # one byte is refused, one that reaches it exactly goes in
+    # one byte is refused, one that reaches it exactly goes in; S1515: when a fold makes the room, it goes in too
     from app.platform import staged
 
     def size() -> int:
@@ -709,6 +721,8 @@ def test_the_bound_counts_the_drafts_held_and_the_files_own(
         )
         monkeypatch.setattr(staged, "BOUNDS", bounds)
 
+    folding = pytest.MonkeyPatch()
+    _no_fold(folding)
     first = parse(rig, write(tmp_path, ofx(*LINES[:2])))
     before = size()
     rid = "00000000-0000-4000-8000-000000000001"
@@ -727,6 +741,13 @@ def test_the_bound_counts_the_drafts_held_and_the_files_own(
     bound(size() + step)
     rig.ok("import.parse_file", nxt)
     assert size() == before + 2 * step
+    folding.undo()
+    third = {**payload, "request_id": uid()}
+    third["file"] = {"path": write(tmp_path, ofx(trn("-5.00", "CAFE", "20260311", "F-9")), "e.ofx")}
+    assert rig.ok("import.parse_file", third)["session_revision"] == 4
+    assert size() < before + 2 * step
+    listed = rig.get("import.drafts.list", session_id=first["session_id"])["data"]["items"]
+    assert [d["anchor"]["amount"] for d in listed][-3:] == ["-3.00", "-4.00", "-5.00"]
 
 
 @pytest.mark.error_code("IMPORT_TOO_LARGE")

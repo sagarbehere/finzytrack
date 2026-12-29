@@ -12,11 +12,12 @@ restatus of every earlier line (its edit log, read once per parse).
 
 Each shape runs in a child process of its own (its peak memory is its own) and is held to its plain twin, the same
 numbers of lines and postings with amounts that match nothing, never to a fixed time:
-- **memory**: the child's peak at most 1.75 times the plain twin's, and 2.5 times for the edit log's shape, whose
-  fold parses the whole edit log at once (BL-1543); a bound per shape since fix round 6 (the verifier's V4-6). Since
-  "Show, don't pair" every line of these shapes carries up to `MAX_LISTED` candidates and a parse restatuses every
-  earlier line that gains one; measured at fix round 6 (two runs each): `files_same` 1.50, `session_long_same` 1.29,
-  `session_same` 1.12, `keylist_same` 1.12, `ledger_same` and `ledger_long_same` 1.00, `editlog_same` 2.37. A
+- **memory**: the child's peak at most 1.75 times the plain twin's, and 2.5 times for the edit log's shape: its parse
+  restatuses every earlier line in one line of the log, and the store parses one line whole (the log no longer: S1515,
+  BL-1543; `tests/platform/test_session_segments.py`); a bound per shape since fix round 6 (the verifier's V4-6).
+  Since "Show, don't pair" every line of these shapes carries up to `MAX_LISTED` candidates and a parse restatuses
+  every earlier line that gains one; measured at fix round 6 (two runs each): `files_same` 1.50, `session_long_same`
+  1.29, `session_same` 1.12, `keylist_same` 1.12, `ledger_same` and `ledger_long_same` 1.00, `editlog_same` 2.37. A
   quadratic cost is still caught: round 1's V-4 was 19 times, round 5's re-copying tail read 7 times;
 - **time**: the parse's CPU time (user and system; since fix round 5, as S1043 made the backend's linear-time checks)
   at most 5 times the plain twin's, a hang detector: the matched shapes read, rank and list their candidates, and the

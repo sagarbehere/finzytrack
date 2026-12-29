@@ -63,7 +63,7 @@ def clock() -> Clock:
 
 @pytest.fixture
 def store(tmp_path: Path, clock: Clock) -> SessionStore:
-    """Import's family with a counting fold. One draft of about 52 bytes, so the second 42-byte edit folds."""
+    """Import's family with a counting fold. The drafts are padded (`source`), so the second edit's line folds."""
     return SessionStore(tmp_path / "local" / "k", COUNTED, clock.now)
 
 
@@ -120,7 +120,7 @@ def test_a_fold_whose_snapshot_is_renamed_but_whose_folder_sync_fails_keeps_the_
     monkeypatch.undo()
     v = store.view(WINDOW, session_id)
     assert isinstance(v, View)
-    gen = v.sources[0].gen
+    gen = v.sources[0].segments[0].number
     present = {p.name for p in (root(tmp_path) / session_id).glob("drafts-*")}
     assert {f"drafts-{source_id}.{gen}.jsonl", f"drafts-{source_id}.{gen}.idx"} <= present
     assert count(store, session_id, source_id) == 2
@@ -245,7 +245,7 @@ def test_a_fold_that_meets_a_damaged_line_leaves_the_call_answered_and_the_page_
 ) -> None:
     """F3/RT-12: a line before the snapshot's revision is read only by a page and a fold; the fold that meets it
     leaves the session as it is (the call already applied), the page refuses the session whole."""
-    session_id, source_id = created(store, n=3)
+    session_id, source_id = created(store, n=20)
     edits = root(tmp_path) / session_id / EDITS
     for d in ("d0", "d1", "d2"):
         assert isinstance(bump(store, session_id, d), Answered)
@@ -279,7 +279,7 @@ def test_a_duplicated_line_older_than_the_snapshot_is_never_applied_twice_by_a_p
 ) -> None:
     """RT-12: a page reads every line past the last fold; one repeated before the snapshot's is refused, not counted
     twice (the read of the tail does not reach it)."""
-    session_id, source_id = created(store, n=3)
+    session_id, source_id = created(store, n=20)
     for _ in range(2):
         assert isinstance(bump(store, session_id), Answered)
     edits = root(tmp_path) / session_id / EDITS
@@ -551,7 +551,7 @@ def test_a_generation_left_by_a_crash_after_a_folds_commit_is_removed_by_the_nex
         assert isinstance(bump(store, session_id), Answered)
     v = store.view(WINDOW, session_id)
     assert isinstance(v, View)
-    gen = v.sources[0].gen
+    gen = v.sources[0].segments[0].number
     assert sorted(p.name for p in folder.glob("drafts-*")) == [
         f"drafts-{source_id}.{gen}.idx",
         f"drafts-{source_id}.{gen}.jsonl",
@@ -699,14 +699,14 @@ def test_an_expected_revision_newer_than_the_sessions_is_stale_too(store: Sessio
 def test_the_unfolded_bytes_of_a_line_past_the_snapshot_count_toward_the_fold(
     store: SessionStore, tmp_path: Path
 ) -> None:
-    """F10(b): a crash after a line and before its snapshot; the next call reads the line's draft bytes back, so the
+    """F10(b): a crash after a line and before its snapshot; the next call counts the line's bytes again, so the
     fold comes when it would have."""
     session_id, _ = created(store, n=1)
     folder = root(tmp_path) / session_id
     before = (folder / SESSION).read_bytes()
-    assert isinstance(bump(store, session_id), Answered)  # 42 bytes: no fold yet
+    assert isinstance(bump(store, session_id), Answered)  # its line and the create's: no fold yet
     (folder / SESSION).write_bytes(before)  # its snapshot never replaced
-    assert isinstance(bump(store, session_id), Answered)  # 84 bytes past a 52-byte draft: the fold
+    assert isinstance(bump(store, session_id), Answered)  # past the drafts' size: the fold
     assert snapshot_of(tmp_path, session_id)["folded_through"] == 3
 
 

@@ -94,8 +94,13 @@ def drafts(n: int, start: int = 0) -> Iterator[dict[str, Any]]:
 
 
 def source(n: int = 3) -> tuple[str, NewSource]:
+    """Its last draft is padded so that the drafts are about 650 bytes: with the create's line (about 300) and an
+    edit's (about 240) counted whole (S1515), the first edit does not fold and the second does."""
     sid = uid()
-    return sid, NewSource(sid, {"path_name": "statement.csv"}, drafts(n))
+    made = [*drafts(n)]
+    if 0 < n < 11:
+        made[-1]["memo"] = "m" * (590 - 52 * (n - 1))
+    return sid, NewSource(sid, {"path_name": "statement.csv"}, made)
 
 
 def created(store: SessionStore, owner: Caller = WINDOW, n: int = 3) -> tuple[str, str]:
@@ -306,14 +311,14 @@ def _snapshot(tmp_path: Path, session_id: str) -> tuple[Path, dict[str, Any]]:
 
 
 @pytest.mark.inv("INV-17")
-def test_a_session_is_written_in_format_2_with_its_owner_as_the_caller_codec_writes_it(
+def test_a_session_is_written_in_format_3_with_its_owner_as_the_caller_codec_writes_it(
     store: SessionStore, tmp_path: Path
 ) -> None:
     """S1035 (BL-1037): the session file's owner is the caller codec's object, the trail's shape (`caller_json`), by a
     format bump (shared-layer §2.8). Must not pass: the format-1 list, or format 1 with an object."""
     session_id, _ = created(store, owner=AGENT)
     _, value = _snapshot(tmp_path, session_id)
-    assert value["format"] == 2
+    assert value["format"] == 3
     assert value["owner"] == caller_json(AGENT)
     assert value["owner"] == {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1", "key": KEY_A}
 
@@ -331,12 +336,12 @@ KEYLESS = Caller("agent", "Claude Desktop", "conv-1", None)
         pytest.param(["window", None, None, None], WINDOW, id="the window, four items"),
     ],
 )
-def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_2(
+def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_3(
     store: SessionStore, tmp_path: Path, written: list[Any], owner: Caller
 ) -> None:
     """INV-21 as S1006 asked it, and shared-layer §2.8: a session written before this build (format 1, its owner a list
     of three items before keys or four since S1006) still reads, never damaged and never another caller's; its next
-    call replaces the snapshot, as every call does, in format 2. Must not pass: format 1 read as damage, or an old owner
+    call replaces the snapshot, as every call does, in format 3. Must not pass: format 1 read as damage, or an old owner
     read as another caller."""
     session_id, _ = created(store, owner=owner)
     path, value = _snapshot(tmp_path, session_id)
@@ -349,7 +354,7 @@ def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_2(
         assert store.view(AGENT, session_id) == Unknown()  # no app with a key owns a session written before keys
     assert isinstance(edit(store, session_id, "d0", owner=owner, payee="Y"), Answered)
     _, value = _snapshot(tmp_path, session_id)
-    assert (value["format"], value["owner"]) == (2, caller_json(owner))
+    assert (value["format"], value["owner"]) == (3, caller_json(owner))
 
 
 @pytest.mark.inv("INV-17")
@@ -438,7 +443,7 @@ def test_s1513_a_later_builds_session_answers_no_repeat_takes_no_place_and_shows
 def _as_newer(tmp_path: Path, session_id: str, **change: Any) -> None:
     """The session as a later build might write it: a higher format, an owner and a member this build cannot read."""
     path, value = _snapshot(tmp_path, session_id)
-    value.update({"format": 3, "owner": {"who": "a later build's owner"}, "later": [1, 2]}, **change)
+    value.update({"format": 4, "owner": {"who": "a later build's owner"}, "later": [1, 2]}, **change)
     path.write_bytes(json.dumps(value).encode())
 
 
@@ -480,8 +485,8 @@ def test_a_session_a_later_build_wrote_is_left_alone_and_never_called_damaged(
     [
         pytest.param({"id": "0b7e6c1a-0000-4000-8000-000000000000"}, id="another id"),
         pytest.param({"family": "transactions-draft"}, id="another family"),
-        pytest.param({"format": 3.0}, id="a fraction for the format"),
-        pytest.param({"format": -3}, id="a negative format"),
+        pytest.param({"format": 4.0}, id="a fraction for the format"),
+        pytest.param({"format": -4}, id="a negative format"),
     ],
 )
 def test_a_later_format_without_its_envelope_is_damaged(
@@ -841,11 +846,11 @@ def test_edits_past_the_drafts_size_are_folded_and_nothing_is_lost(store: Sessio
     v = store.view(WINDOW, session_id)
     assert isinstance(v, View)
     assert v.folded_through > 0
-    assert v.sources[0].gen > 0
+    assert v.sources[0].segments[0].number > 0
     assert [d["payee"] for d in store.page(WINDOW, session_id, source_id, 0, 2)] == ["P10", "P11"]
     assert sorted(p.name for p in folder.glob("drafts-*")) == [
-        f"drafts-{source_id}.{v.sources[0].gen}.idx",
-        f"drafts-{source_id}.{v.sources[0].gen}.jsonl",
+        f"drafts-{source_id}.{v.sources[0].segments[0].number}.idx",
+        f"drafts-{source_id}.{v.sources[0].segments[0].number}.jsonl",
     ]
     assert (folder / EDITS).stat().st_size < 400  # the folded draft edits are gone from the edits
 
@@ -873,7 +878,7 @@ def test_a_fold_that_fails_before_its_snapshot_keeps_the_old_generation_and_the_
     assert calls["n"] >= 1
     v = store.view(WINDOW, session_id)
     assert isinstance(v, View)
-    assert (v.folded_through, v.sources[0].gen) == (0, 0)
+    assert (v.folded_through, v.sources[0].segments[0].number) == (0, 0)
     assert len(list((root(tmp_path) / session_id).glob("drafts-*"))) == 2  # no orphan generation
     assert [d["payee"] for d in store.page(WINDOW, session_id, source_id, 0, 2)] == ["P10", "P11"]
     monkeypatch.setattr(sessions.files, "replace", real)

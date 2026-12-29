@@ -138,6 +138,8 @@ Read at c3c65ee4. Items marked * were also run against that source with a throwa
 - **G3:** A-transactions' step table, E14, before TS37 builds it.
 
 ### Open questions (the owner's; the orchestrator takes them)
+Both answered 2026-12-29: Q1 is B, Q2 is A (Decisions, below).
+
 **Q1, blocks P5: how does Finzytrack notice that an AI app declared the wrong sign?** Example: a card statement prints a purchase of 42.50, previous balance 100.00, new balance 142.50, meaning you owe 142.50. If the AI app declares the wrong sign, 100.00 + 42.50 = 142.50 still adds up, and the purchase would be saved as money you received. The design's check (T13, then JA-9; A-import line 196 and the `stage_rows` row, line 256) promises to catch this and cannot, since JA-9 turns the balances round together with the rows. No quoted answer covers it: JA-9 was accepted in a bulk list ("Apply all (Recommended)") with nothing said of this effect.
 - **A (Cheapest):** say it in words. The answer reads "closing balance +142.50 (in credit)", and the AI app is told to compare that with the statement. Nothing is refused.
 - **B (Cleanest, Recommended):** a closing balance must come with what the statement says it is: "you owe this" or "this is yours". If the declared sign gives the other one, nothing is staged. It compares two stated facts and guesses nothing. Cost: one more field, in Reconcile's shape too, which is not built yet. A statement with no balance stays unchecked, and the answer says so.
@@ -154,3 +156,33 @@ Read at c3c65ee4. Items marked * were also run against that source with a throwa
 - Hand lines stay edits, as S0307 decided, not a source of their own (agent): one appended line is their commit, and Read again never touches them.
 - `decide` is a field of its own (agent): the owner's rule is then held by the shape.
 - `stage_rows` takes plain numbers only (agent): the shared amount parser needs a decimal mark, which nobody states in this call.
+- **The owner's answers to Q1 and Q2** (2026-12-29, passed on by the orchestrator), verbatim: "ask what the statement says, and yes one line at a time". They change nothing in P1.
+  - **Q1.** Asked: "When an AI app reads a statement for you, how should Finzytrack catch plus and minus swapped?" Chosen: "B. Ask what the statement says (recommended): when the AI app gives a closing balance, it must also say whether the statement calls it money you owe or money you have. If that contradicts the plus and minus, the import is refused." Not chosen: A, only show it in words; C, judge by the type of account. For P5.
+  - **Q2.** Asked: "May an AI app decide flagged lines in an import it made itself?" Chosen: "A. Yes, one line at a time (recommended): the app is told to ask you first, and Activity shows what it decided. Finzytrack can't check that it really asked." Not chosen: B, it may only keep lines; C, no. For P3 (and I8's record).
+- P1 (agent): **a segment has one number, not a generation and a number** (`drafts-<source>.<n>.jsonl`, the specs said `<gen>.<seg>`). A fold writes the next number. So a format 2 file is already a segment under its own name, and a batch written before a fold at the bound keeps its name through it.
+- P1 (agent): **when segments are joined.** A fixed count ("every 64 batches") rewrites a growing source at a fixed pace, which is quadratic. Instead each segment past the first counts 64 KiB toward the one fold trigger: at most a constant of rewriting per batch, and about a thousand segments at most at 64 MiB.
+- P1 (agent): **the lines a fold keeps are weighed too.** With whole lines counted, a small file with many hand lines would otherwise fold, and rewrite all hand lines, at almost every call.
+- P1 (agent): **hand lines are told apart by reading the sources**, not by a mark in the edit: no new stored fact. Cost: one read of the import. P6 adds a mark if its pages need one.
+- P1 (agent): **an earlier format's snapshot is replaced first**, and the call fails if it cannot be. Rejected: best effort, as before. An older build could then find a format 2 snapshot with a line it calls damaged, and offer to remove the import.
+
+## Hand-off, P1 (the store)
+Built: `NewSource.append`, the fold at the bound and its trigger, the streamed fold (BL-1543), `SessionStore.hand_lines`, session format 3. No operation calls the append or `hand_lines` yet. Tests: `backend/tests/platform/test_session_segments.py`, unless another file is named.
+
+- **Seen failing on f657448e** (its own source, `app.__file__` checked there): at the real 64 MiB, 40 MB of drafts and 120 edits of 0.5 MB: 66 refused; here none. Four tests fail there for the reason they name (run with the new `append` argument left out of their helper): the bound (two tests), the undercounted trigger (a log of 3,843 bytes over 3,460 of drafts), a fold at every hand line (101 folds in 200 calls). The others fail there because the API they call is missing.
+- **Checks and their must-not-pass tests:**
+
+  | Check | Test |
+  |---|---|
+  | At the bound: fold, then judge | `test_an_import_whose_drafts_pass_half_the_bound_takes_every_later_edit`; to the byte: `…reaches_the_bound_to_the_byte…`; after a crashed fold: `…a_crash_left_behind_its_fold…` |
+  | A refused call changes nothing that is read; no byte when there is nothing to fold | `test_a_call_too_large_after_the_fold…`, `test_a_refusal_with_no_edits_to_fold_writes_nothing` |
+  | A session with no drafts is never folded (the Transactions draft) | `test_a_family_with_no_drafts_is_refused_at_its_bound_never_folded` |
+  | An append names a held source, a new source does not | `test_an_append_names_a_source_the_session_holds…` |
+  | Segments: size, count, shape, named once | `test_a_segment_of_another_size…`, `…another_count…`, `test_segments_of_another_shape…`, `…named_twice…` |
+  | An earlier format is replaced before anything is written; a later one is not there | `test_an_earlier_formats_snapshot_is_replaced…`; `test_session_store.py`, the later build's tests |
+- **Crash evidence.** The session's folder is copied before and after every rename, removal, cut and sync, and between the halves of an append: 253 copies over four shapes (append 41; append then fold 79; fold at the bound then append 75; edit then fold 58). Each copy opens as exactly the state before or after, never back again; the same request then answers or applies once, and eight more edits fold over what was left. Besides: one failed call at each place, a stop at each ask, the line cut at every byte. Not covered: a power loss that reorders writes the OS had not synced.
+- **Old build, new session:** f657448e's code reads a format 3 session as not there, and its `remove_damaged` and a stage leave every byte.
+- **Mutants:** 51 on the changed checks. 43 killed at first; the 8 survivors each got a test and are killed.
+- **Cost:** 800 one-row batches write at most a constant per batch, the second half about what the first did. BL-1543: the fold's peak is under 1.6 times the log. `test_match_cost.py`'s `editlog` shape stays at about 2.1 times its twin, as on the base: its parse writes one line for every earlier line, and one line is still parsed whole (the row allows it).
+- **Tests changed because the behaviour did:** the shared source of `test_session_store.py` is padded (whole lines count, so tiny drafts folded at their first edit); format 3 for 2; `test_parse_match.py`'s byte-exact bounds run with a fold that frees nothing, then once with the real one.
+- **Population:** none claimed. **New regexes:** none.
+- **For later parts:** `NewSource.append` replaces the source's facts whole, so P5 sends them all with each batch. `hand_lines` reads the import once per call (P6).

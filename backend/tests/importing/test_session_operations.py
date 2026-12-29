@@ -225,7 +225,7 @@ def test_a_discard_the_store_cannot_read_or_remove_says_so_and_leaves_the_sessio
 
 def test_a_damaged_last_answer_lists_the_session_as_damaged_and_the_window_removes_it(rig: SessionRig) -> None:
     """RT-9: one rule for damage: what a write refuses, the list shows as damaged."""
-    mine = rig.session(WINDOW)
+    mine = rig.session(WINDOW, n=30)  # large enough that the edit does not fold (its line would go: S1515)
     rid = uid()
     assert isinstance(rig.store.stage(WINDOW, mine, rid, Step("edited", echo)), Answered)
     (rig.sessions_dir / mine / "answers" / f"{rid}.json").write_bytes(b"{")
