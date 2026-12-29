@@ -307,19 +307,10 @@ def test_a_fraction_is_never_bound_and_an_argument_is_read_after_substitution(ri
     assert (codes(arg), arg["issues"][0]["path"]) == (["BAD_VALUE"], "/widgets/1/steps/1/args/order")
 
 
-def test_today_is_the_civil_date_of_one_reading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import time
-
-    monkeypatch.setenv("TZ", "America/Los_Angeles")
-    if not hasattr(time, "tzset"):
-        pytest.skip("Windows has no tzset")
-    time.tzset()
-    try:
-        rig = Rig(tmp_path, now=datetime(2026, 4, 1, 4, 30, tzinfo=UTC))  # 21:30 on 31 March there
-        assert rig.run(board(card("c", sql("a", "SELECT 1 AS x"))))["today"] == "2026-03-31"
-    finally:
-        monkeypatch.undo()
-        time.tzset()
+def test_today_is_the_civil_date_of_one_reading(tmp_path: Path) -> None:
+    """The suite runs in Los Angeles' time (`tests/conftest.py`): 21:30 on 31 March there."""
+    rig = Rig(tmp_path, now=datetime(2026, 4, 1, 4, 30, tzinfo=UTC))
+    assert rig.run(board(card("c", sql("a", "SELECT 1 AS x"))))["today"] == "2026-03-31"
 
 
 # -- help --------------------------------------------------------------------------------------------------------------
