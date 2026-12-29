@@ -416,7 +416,8 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "statement": {**facts["statement"], "kind": "agent"},
     }
     answer = {"session_id": "x", "session_revision": 1, "source": row_facts, "drafts_page": drafts_raw}
-    rows = Wrapping.of(RowsStaged).wrap(plain(RowsStaged.model_validate({**answer, "sign_checked": False})))
+    told = {"sign_checked": False, "balances_not_checked": {"unread_rows": 1, "message": "1 row was not read."}}
+    rows = Wrapping.of(RowsStaged).wrap(plain(RowsStaged.model_validate({**answer, **told})))
     jsonschema.validate(rows, listed["import_stage_rows"]["outputSchema"])
     assert rows["source"]["read_by"]["name"] == {"untrusted": hostile}
     listed_drafts = DraftsPage.model_validate({**drafts_raw, "session_revision": 1})
