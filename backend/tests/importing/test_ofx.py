@@ -8,10 +8,11 @@ import logging
 from collections.abc import Callable
 from datetime import date, time
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from app.importing.adapters.ofx import ClosingBalance, OfxFile, OfxStatement, read_ofx
+from app.importing.adapters.ofx import TEXT_LIMIT, ClosingBalance, OfxFile, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile, tally
 from tests.importing.ofx_files import bank, card, ledgerbal, trn, v1, v2
 
@@ -184,6 +185,43 @@ def test_payee_memo_and_reference_follow_v03() -> None:
     a, b = lines(only(v1(bank(payee, check))))
     assert (a.payee.text, a.memo.text) == ("LANDLORD INVENTED", "")
     assert (b.payee.text, b.memo.text, b.reference) == ("", "0101", None)
+
+
+def _named(text: str) -> str:
+    return trn(name=text)
+
+
+def _memo(text: str) -> str:
+    return trn(memo=text)
+
+
+def _fitid(text: str) -> str:
+    return trn(fitid=text)
+
+
+def _payee_name(text: str) -> str:
+    return trn(name=None, extra=f"<PAYEE><NAME>{text}<ADDR1>1 MAIN ST</PAYEE>")
+
+
+def _checknum(text: str) -> str:
+    return trn(name=None, fitid=None, extra=f"<CHECKNUM>{text}")
+
+
+@pytest.mark.parametrize(
+    ("field", "column"),
+    [(_named, 5), (_memo, 6), (_fitid, 4), (_payee_name, 5), (_checknum, 4)],
+    ids=["name", "memo", "fitid", "payee-name", "checknum"],
+)
+def test_a_text_field_longer_than_its_bound_is_listed_never_cut(field: Callable[[str], str], column: int) -> None:
+    """S1500 security red team RS-3: a payee, memo or reference over `TEXT_LIMIT` characters (four times OFX's own
+    longest text field, 255) is listed (`ofx_field_long`), so no text is cut and no answer carries megabytes of it."""
+    assert TEXT_LIMIT == 1024
+    (line,) = lines(only(v1(bank(field("N" * TEXT_LIMIT)))))  # at the bound: read whole
+    assert "N" * TEXT_LIMIT in (line.payee.text, line.memo.text, line.reference.text if line.reference else "")
+    outcome = one(only(v1(bank(field("N" * (TEXT_LIMIT + 1))))))
+    assert isinstance(outcome, Rejected)
+    assert (outcome.why, outcome.column) == ("ofx_field_long", column)
+    assert "N" not in outcome.message
 
 
 def test_entities_are_unescaped_as_ofxtools_does() -> None:
@@ -451,6 +489,95 @@ def test_the_as_of_time_is_kept_as_the_file_writes_it() -> None:
     assert timed != dated
 
 
+def at(day: str, clock: str) -> str:
+    """An OFX date written as a day and its time (two pieces, so no run of digits reads as an account number)."""
+    return day + clock
+
+
+@pytest.mark.parametrize(
+    ("as_of", "end", "posted", "zones", "differ"),
+    [
+        # DTASOF states a zone, the line none (a date only): not proven one zone (verifier V3-3)
+        (at("20260316", "091200[-5:EST]"), "20260317", "20260315", {"-05:00"}, True),
+        # a time with no zone beside a zoned DTASOF: not proven either (V3-3)
+        (at("20260316", "091200[-5:EST]"), "20260317", at("20260315", "220000"), {"-05:00"}, True),
+        (
+            at("20260316", "020000.000[+0:UTC]"),
+            at("20260317", "000000[-5:EST]"),
+            at("20260315", "220000.000[-5:EST]"),
+            {"+00:00", "-05:00"},
+            True,
+        ),
+        # one offset, named or not, `-0` included (V3-4: every date here is one OFX allows)
+        (
+            at("20260316", "020000[0:GMT]"),
+            at("20260317", "000000[-0]"),
+            at("20260315", "220000[+0]"),
+            {"+00:00"},
+            False,
+        ),
+        (
+            at("20260316", "120000[5.45:NPT]"),
+            "20260317",
+            at("20260315", "120000[-3.30]"),
+            {"+05:45", "-03:30"},
+            True,
+        ),
+        ("20260316", "20260317", "20260315", set[str](), False),  # no zone anywhere: the file's own
+        # the mirror (verifier V4-1): DTASOF states none, the line one
+        (at("20260316", "000000"), "20260317", at("20260315", "220000[-5:EST]"), {"-05:00"}, True),
+        ("20260316", "20260317", at("20260315", "220000[-5:EST]"), {"-05:00"}, True),
+        # DTEND states none beside zoned DTASOF and lines: not every date states the zone (the owner's one rule, V4-1)
+        (at("20260316", "091200[-5:EST]"), "20260317", at("20260315", "220000[-5:EST]"), {"-05:00"}, True),
+        # every date in one zone: proven
+        (
+            at("20260316", "091200[-5:EST]"),
+            at("20260317", "000000[-5:EST]"),
+            at("20260315", "220000[-5:EST]"),
+            {"-05:00"},
+            False,
+        ),
+        (
+            at("20260316", "091200[-5:EST]"),
+            at("20260317", "000000[+0:UTC]"),
+            at("20260315", "220000[-5:EST]"),
+            {"-05:00", "+00:00"},
+            True,
+        ),  # DTEND's own zone
+    ],
+)
+def test_the_zones_the_closings_dates_state_are_kept(
+    as_of: str, end: str, posted: str, zones: set[str], differ: bool
+) -> None:
+    """S1500 finance red team RF-2, verifier V3-3 and V4-1: the offsets that DTASOF, DTEND and the lines' DTPOSTED
+    state, and whether they fail to prove one zone; the owner's one rule (2026-12-16: "Only when they agree
+    (Recommended)"): proven only when every date states the same zone or none states one (the dates themselves are
+    never moved through UTC)."""
+    s = only(v1(bank(trn(posted=posted), end=end, balance=ledgerbal("1.00", as_of))))
+    assert (s.zones, s.zones_differ) == (frozenset(zones), differ)
+    (line,) = lines(s)
+    assert line.date == date(int(posted[:4]), int(posted[4:6]), int(posted[6:8]))
+
+
+def test_a_statement_without_dtend_whose_zoned_dates_agree_proves_one_zone() -> None:
+    # verifier V5-3: with no DTEND, DTASOF and the lines alone decide; they agree
+    data = v1(
+        bank(trn(posted=at("20260315", "220000[-5:EST]")), balance=ledgerbal("1.00", at("20260316", "091200[-5:EST]")))
+    )
+    data = data.replace(b"<DTEND>20260316", b"")
+    s = only(data)
+    assert s.end is None
+    assert (s.zones, s.zones_differ) == (frozenset({"-05:00"}), False)
+
+
+def test_every_lines_zone_counts() -> None:
+    # V3-4: the second line's zone, not only the first's
+    first, second = trn(posted=at("20260315", "100000[-5:EST]")), trn(posted=at("20260315", "110000[+0:UTC]"))
+    end = at("20260317", "000000[-5:EST]")
+    s = only(v1(bank(first, second, end=end, balance=ledgerbal("1.00", at("20260316", "091200[-5:EST]")))))
+    assert (s.zones, s.zones_differ) == (frozenset({"-05:00", "+00:00"}), True)
+
+
 def test_a_date_only_as_of_is_still_the_day_before() -> None:
     s = only(v1(bank(balance=ledgerbal("1.00", "20260316"))))
     assert isinstance(s.closing, ClosingBalance)
@@ -555,8 +682,9 @@ def test_nothing_of_the_file_is_logged(caplog: pytest.LogCaptureFixture) -> None
 
 
 def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guard (verifier F9, red team F8)
-    """Importing ofxtools loads its network client's modules (`ofxtools/__init__` imports `ofxtools.Client`: urllib,
-    http.client, ssl); a fresh interpreter importing the reader raises no socket or URL audit event."""
+    """ofxtools' package `__init__` imports its network client (`ofxtools.Client`: urllib, http.client, ssl); the
+    reader loads only its header and types modules, on first use, never the client (S1501), and a fresh interpreter
+    importing the reader and loading those parts raises no socket or URL audit event."""
     import subprocess
     import sys
 
@@ -565,7 +693,9 @@ def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guar
         "events = []\n"
         "sys.addaudithook(lambda e, a: events.append(e) if e.startswith(('socket.', 'urllib.')) else None)\n"
         "import app.importing.adapters.ofx\n"
-        "assert 'ofxtools.Client' in sys.modules\n"
+        "from app.importing.adapters.ofxtools_parts import date_pattern, header_classes\n"
+        "header_classes(), date_pattern()\n"  # the parts load on first use (S1501, verifier F3)
+        "assert 'ofxtools.Client' not in sys.modules\n"
         "print(events)\n"
     )
     out = subprocess.run(  # noqa: S603 (fixed argv: this interpreter and a constant)
@@ -575,8 +705,8 @@ def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guar
 
 
 def test_reading_opens_no_connection_and_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Importing ofxtools loads its network client's modules (its package imports `ofxtools.Client`); the reader never
-    calls them, and opens no file of its own (ofxtools' `config` only computes its folders at import)."""
+    """The reader never reaches the network, and opens no file of its own (ofxtools' client and `config` are not even
+    loaded, S1501)."""
     import builtins
     import socket
     import urllib.request
@@ -591,3 +721,36 @@ def test_reading_opens_no_connection_and_no_file(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(builtins, "open", refuse)
     (line,) = lines(only(v1(bank(trn()))))
     assert line.amount == Decimal("-12.50")
+
+
+def test_the_app_imports_and_reads_ofx_with_no_home_folder(tmp_path: Path) -> None:
+    """S1501 (the CI run on 22295f3f): ofxtools' package `__init__` imports its client, whose `config` asks for the home
+    folder at import (`Path.home()`, which raises on Windows when `USERPROFILE` is not set). A fresh interpreter with
+    no home folder (the variables removed, and `Path.home()` raising as Windows does) imports the whole app, reads an
+    OFX file, and has loaded neither the client nor its config."""
+    import os
+    import subprocess
+    import sys
+
+    statement = tmp_path / "march.ofx"
+    statement.write_bytes(v1(bank(trn())))
+    code = (
+        "import pathlib, sys\n"
+        "def no_home(cls):\n"
+        "    raise RuntimeError('Could not determine home directory.')\n"
+        "pathlib.Path.home = classmethod(no_home)\n"
+        "import app.main\n"
+        "from app.importing.adapters.ofxtools_parts import date_pattern\n"
+        "assert date_pattern().match('20260305')\n"  # either part may be the first one asked for
+        "from app.importing.adapters.ofx import read_ofx\n"
+        "with open(sys.argv[1], 'rb') as f:\n"
+        "    (statement,) = read_ofx(f).statements\n"
+        "assert 'ofxtools.Client' not in sys.modules, 'client'\n"
+        "assert 'ofxtools.config' not in sys.modules, 'config'\n"
+        "print(len(statement.outcomes))\n"
+    )
+    homeless = {k: v for k, v in os.environ.items() if k not in {"HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"}}
+    out = subprocess.run(  # noqa: S603 (fixed argv: this interpreter, a constant and a file of the test)
+        [sys.executable, "-c", code, str(statement)], capture_output=True, text=True, env=homeless, check=False
+    )
+    assert (out.returncode, out.stdout.strip()) == (0, "1"), out.stderr

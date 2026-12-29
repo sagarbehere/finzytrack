@@ -71,6 +71,13 @@ MATH_FLOAT = (
     "from math import fsum\n",
     "from math import isfinite, prod\n",
 )
+DECIMAL_SUM = (
+    # S1503 (broad review E-6): built-in sum adds in the default context, 28 digits, and rounds silently
+    "from decimal import Decimal\nx = sum(xs, Decimal(0))\n",
+    "from decimal import Decimal\nx = sum((a for a in xs), Decimal('0.00'))\n",
+    "import decimal\nx = sum(xs, decimal.Decimal(0))\n",
+    "from decimal import Decimal as D\nx = sum(xs, start=D(0))\n",
+)
 ZONELESS = (
     "from datetime import UTC, datetime\nx = datetime.now(UTC).date()\n",
     "def f(clock):\n    return clock.now().date()\n",
@@ -111,6 +118,10 @@ ALLOWED = (
     "import json\nx = json.dumps({'a': '10.50'})\n",
     "import math\nok = math.isfinite(0.5) and not math.isnan(0.5) and math.inf > 0\n",
     "from math import isfinite, inf\n",
+    # a count, a size: built-in sum of ints; exact_sum of Decimals
+    "x = sum(1 for _ in xs)\n",
+    "x = sum(sizes, 0)\n",
+    "from app.domain.money import exact_sum\nx = exact_sum(xs)\n",
     # a civil date with its zone, a date from given parts, a field named today, a match on the date class
     "from datetime import UTC, datetime\nx = datetime.now(UTC).astimezone(UTC)\n",
     "def f(now, zone):\n    return now.astimezone(tz=zone)\n",
@@ -155,10 +166,123 @@ class Money(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertTrue(any("math." in p for p in found(source)), found(source))
 
+    def test_builtin_sum_of_decimals_is_refused(self) -> None:
+        for source in DECIMAL_SUM:
+            with self.subTest(source=source):
+                self.assertTrue(any("exact_sum" in p for p in found(source)), found(source))
+
     def test_the_mark_needs_a_reason(self) -> None:
         # Must not pass: an empty mark says nothing.
         self.assertTrue(found("x = float(v)  # not money:\n"))
         self.assertTrue(found("x = float(v)  # money: a duration\n"))
+
+
+DOUBLE_HOME = "backend/src/app/importing/core/sheet_rows.py"
+DOUBLE = (
+    "import math\nfrom decimal import Decimal\n"
+    "def double_value(value: float) -> Decimal | None:\n"
+    "    if not math.isfinite(value):\n        return None\n    return Decimal(value)\n"
+)
+
+
+class FilesDouble(unittest.TestCase):
+    """INV-06's one named exception (owner, 2026-12-14: "b"; S0332 V-2): a number a file format stores as a binary
+    double is converted exactly where the file is read, in `sheet_rows.double_value` only, by name, never by a mark."""
+
+    def test_the_named_function_may_make_a_decimal_of_the_double(self) -> None:
+        self.assertEqual(found(DOUBLE, DOUBLE_HOME), [])
+
+    def test_the_same_conversion_anywhere_else_is_refused(self) -> None:
+        # Must not pass: the function in another file, another function of the file, a method or a nested function
+        # of that name, the file's module level, and a lambda inside the function.
+        elsewhere = (
+            (DOUBLE, PRODUCT),
+            (DOUBLE, "backend/src/app/importing/core/other_rows.py"),
+            (DOUBLE, "engine/src/ledger_engine/sheet_rows.py"),
+            (DOUBLE.replace("def double_value", "def number_of"), DOUBLE_HOME),
+            ("from decimal import Decimal\nclass C:\n    def double_value(self, v: float) -> Decimal:\n"
+             "        return Decimal(v)\n", DOUBLE_HOME),
+            ("from decimal import Decimal\ndef outer(v: float) -> Decimal:\n    def double_value() -> Decimal:\n"
+             "        return Decimal(v)\n    return double_value()\n", DOUBLE_HOME),
+            ("from decimal import Decimal\ndef double_value(v: float) -> Decimal:\n    def inner() -> Decimal:\n"
+             "        return Decimal(v)\n    return inner()\n", DOUBLE_HOME),
+            ("from decimal import Decimal\ndef double_value(v: float) -> Decimal:\n"
+             "    return (lambda: Decimal(v))()\n", DOUBLE_HOME),
+            ("from decimal import Decimal\nx = Decimal(value)\n", DOUBLE_HOME),
+            # A function of that name with a parameter of its own, not at the top level (S0332 round 2).
+            ("from decimal import Decimal\ndef outer(v: float) -> Decimal:\n"
+             "    def double_value(x: float) -> Decimal:\n        return Decimal(x)\n    return double_value(v)\n",
+             DOUBLE_HOME),
+            ("from decimal import Decimal\nclass C:\n    @staticmethod\n    def double_value(v: float) -> Decimal:\n"
+             "        return Decimal(v)\n", DOUBLE_HOME),
+            ("from decimal import Decimal\nif True:\n    def double_value(v: float) -> Decimal:\n"
+             "        return Decimal(v)\n", DOUBLE_HOME),
+        )
+        for source, rel in elsewhere:
+            with self.subTest(source=source, rel=rel):
+                self.assertTrue(any("a Decimal from a value" in p for p in found(source, rel)), found(source, rel))
+
+    def test_the_named_function_is_held_to_every_other_rule(self) -> None:
+        # Must not pass: only the Decimal of the double is allowed there; a float made, a Decimal from_float, and
+        # math beyond its checks are refused in it as anywhere.
+        for line, words in (
+            ("    return Decimal(float(value))\n", "float used as a value"),
+            ("    return Decimal.from_float(value)\n", "from_float"),
+            ("    return Decimal(math.floor(value))\n", "math.floor"),
+        ):
+            source = DOUBLE.replace("    return Decimal(value)\n", line)
+            with self.subTest(line=line):
+                self.assertTrue(any(words in p for p in found(source, DOUBLE_HOME)), found(source, DOUBLE_HOME))
+
+    def test_the_named_function_may_convert_only_its_own_parameter_as_given(self) -> None:  # @regression-guard
+        # The allowed forms: the parameter, bare, the one argument of a Decimal or a create_decimal call.
+        for line in (
+            "    return Context(prec=15).plus(Decimal(value)).normalize()\n",
+            "    return Context(prec=15).create_decimal(value)\n",
+            "    return decimal.Decimal(value)\n",
+        ):
+            source = "import decimal\nfrom decimal import Context\n" + DOUBLE.replace("    return Decimal(value)\n", line)
+            with self.subTest(line=line):
+                self.assertEqual(found(source, DOUBLE_HOME), [])
+
+    def test_a_float_computed_inside_the_named_function_is_refused(self) -> None:
+        # Must not pass (INV-06: the double "is never computed with as a float"; S0332 V2-1): float arithmetic in
+        # the argument, a computed local, the parameter rebound before the call (assigned, augmented, by a walrus,
+        # as a loop target, from a nested function), another or a second argument, a keyword, a negation.
+        for body in (
+            "    return Decimal(value * 1.1)\n",
+            "    return Decimal(value / 100)\n",
+            "    cents = value * 100 + 0.5\n    return Decimal(cents)\n",
+            "    return Context().create_decimal(value + 0.1)\n",
+            "    return decimal.Decimal(value - 0.01)\n",
+            "    return Decimal(-value)\n",
+            "    return Decimal(value, Context())\n",
+            "    return Decimal(value=value)\n",
+            "    return Decimal(value, context=Context())\n",
+            "    value = value * 1.1\n    return Decimal(value)\n",
+            "    value *= 1.1\n    return Decimal(value)\n",
+            "    if (value := value + 0.1):\n        pass\n    return Decimal(value)\n",
+            "    for value in (value * 2,):\n        pass\n    return Decimal(value)\n",
+            "    def f() -> None:\n        nonlocal value\n        value = value / 3\n    f()\n    return Decimal(value)\n",
+        ):
+            source = "import decimal\nfrom decimal import Decimal, Context\ndef double_value(value: float) -> Decimal:\n" + body
+            with self.subTest(body=body):
+                self.assertTrue(any("a Decimal from a value" in p for p in found(source, DOUBLE_HOME)),
+                                found(source, DOUBLE_HOME))
+
+    def test_a_class_or_an_async_def_is_not_the_named_function(self) -> None:  # @regression-guard (S0332 V2-3)
+        # Must not pass (S0332 V2-3): a class or an async def inside the function is not its body, and a top-level
+        # `async def double_value` is not the named function.
+        for source in (
+            "from decimal import Decimal\ndef double_value(value: float) -> Decimal:\n"
+            "    class K:\n        x = Decimal(value)\n    return K.x\n",
+            "from decimal import Decimal\ndef double_value(value: float) -> Decimal:\n"
+            "    async def inner() -> Decimal:\n        return Decimal(value)\n    return Decimal(0)\n",
+            "from decimal import Decimal\nasync def double_value(value: float) -> Decimal:\n    return Decimal(value)\n",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(any("a Decimal from a value" in p for p in found(source, DOUBLE_HOME)),
+                                found(source, DOUBLE_HOME))
 
 
 class Dates(unittest.TestCase):

@@ -17,6 +17,8 @@ import itertools
 from collections.abc import Iterator
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from app.importing.core.csv_rows import UnreadableFile, csv_rows
 from app.importing.core.rows import Part, SourceRow
@@ -109,7 +111,7 @@ def test_bytes_that_are_not_text_in_the_encoding_make_the_file_unreadable(data: 
 
 def test_a_cell_beyond_the_csv_limit_makes_the_file_unreadable() -> None:
     """B.3: a quote never closed swallows the rest of the file into one cell; the reader stops at the limit."""
-    with pytest.raises(UnreadableFile, match="far too long"):
+    with pytest.raises(UnreadableFile, match=r"far too long|131,072 characters"):  # a line past the limit (S1509)
         rows(b'2026-03-02,"' + b"x" * 200_000 + b"\n2026-03-03,1.00\n")
 
 
@@ -381,7 +383,7 @@ def test_a_cut_lines_text_is_kept_up_to_the_cell_limit_and_marked_cut_short() ->
     many = ",".join(["x"] * (limit // 2 + 10))  # small cells, past the limit in all
     out = read(f"{many}\n{'y' * 300_000}\n{'z' * limit}\n2026-03-02,-1.00\n".encode(), skip_start=3)
     assert out[0].text == many[:limit] + " [cut short]"
-    assert out[0].cells is not None
+    assert out[0].cells is None  # S1509 RT-2: a line past the limit is never held whole, so it is not read as cells
     assert out[1] == SourceRow(HEADER, None, "y" * limit + " [cut short]")
     assert out[2].text == "z" * limit
     assert out[3] == SourceRow(BODY, ["2026-03-02", "-1.00"])
@@ -437,3 +439,117 @@ def test_no_csv_is_read_without_the_rules_separator_check() -> None:
         if re.search(r"\bcsv\.(reader|DictReader)\(", path.read_text(encoding="utf-8"))
     )
     assert readers == ["app/importing/core/csv_rows.py"]
+
+
+# --- a line past the limit (S1509 security red team RT-2) ----------------------------------------------------------
+
+
+def test_a_body_line_past_the_limit_refuses_the_file_naming_its_line() -> None:
+    """A line of more than 131,072 characters is never held whole (a 32 MB line held four bytes a character): read
+    as a body row, it refuses the file."""
+    with pytest.raises(UnreadableFile, match="line 2 holds more than 131,072 characters"):
+        rows(b"2026-03-01,1.00\n" + "\U0001f600".encode() + b"a" * 200_000 + b"\n2026-03-03,1.00\n", chunk=7)
+
+
+def test_a_cut_line_past_the_limit_keeps_its_first_characters_and_no_cells() -> None:
+    long = "\U0001f600" + "a" * 200_000
+    out = read((long + "\r\n2026-03-01,1.00\r\n").encode(), chunk=5, skip_start=1)
+    assert out[0].cells is None
+    assert out[0].text == (long[:131_072] + " [cut short]")
+    assert [s.cells for s in out[1:]] == [["2026-03-01", "1.00"], []]
+
+
+@pytest.mark.parametrize("chunk", [1, 2, 3, 7])
+def test_a_crlf_split_by_any_read_is_one_line_break(chunk: int) -> None:
+    out = read(b"a,1\r\nb,2\rc,3\nd,4\r\n", chunk=chunk)
+    assert [s.cells for s in out] == [["a", "1"], ["b", "2"], ["c", "3"], ["d", "4"], []]
+
+
+def test_a_line_of_exactly_the_limit_is_read_whole() -> None:
+    cell = "a" * (131_072 - 2)
+    assert rows(f"x,{cell}\r\n".encode()) == [["x", cell], []]
+
+
+def test_a_crlf_split_by_the_readers_own_read_is_one_line_break() -> None:
+    """The text is read a block of characters at a time: a CR that ends one read and an LF that starts the next are
+    one break, never an extra empty line."""
+    from app.importing.core import csv_rows as module
+
+    size = module._READ  # pyright: ignore[reportPrivateUsage]
+    first = "a," + "b" * (size - 3)  # the CR is the read's last character
+    out = read(f"{first}\r\nc,d\r\n".encode())
+    assert [s.cells for s in out] == [["a", "b" * (size - 3)], ["c", "d"], []]
+
+
+def test_a_line_past_the_limit_is_never_held_whole() -> None:
+    """RT-2: a 16 MB line costs the reader its first 131,072 characters, never the line."""
+    import tracemalloc
+
+    data = b"head\n" + b"a" * (16 * 1024 * 1024) + b"\n"
+    chunks = [data[i : i + 65_536] for i in range(0, len(data), 65_536)]
+    tracemalloc.start()
+    try:
+        out = list(csv_rows(chunks, rule_for(), 2, 0))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert out[1].text is not None
+    assert out[1].text.endswith(" [cut short]")
+    assert peak < 4 * 1024 * 1024
+
+
+# --- the quote state of a line past the limit (S1509 fix round 2, verifier F-2) ------------------------------------
+
+
+@given(
+    st.text(alphabet='a,;"x', max_size=40),
+    st.lists(st.integers(min_value=0, max_value=40), max_size=4),
+    st.booleans(),
+    st.sampled_from([",", ";"]),
+    st.sampled_from(["\n", "\r\n", ""]),
+)
+@example('a"x', [1], False, ",", "\n")  # a quote mid-cell, right after a cut, is text
+@example('a,"b', [2], False, ",", "\n")  # a quote right after a cut that follows a separator opens a cell
+@example('"a"', [3], False, ",", "")  # a quote that ends the file's last line closes its cell
+@settings(max_examples=500, deadline=None)
+def test_the_streamed_quote_state_is_the_whole_lines(
+    line: str, cuts: list[int], quoted: bool, separator: str, end: str
+) -> None:
+    """The scan over a line given in pieces agrees with `_quote_open` over the line whole, wherever it is cut."""
+    from app.importing.core import csv_rows as module
+
+    scan = module._QuoteScan(separator, quoted=quoted)  # pyright: ignore[reportPrivateUsage]
+    at = 0
+    for cut in sorted(c for c in cuts if c <= len(line)):
+        scan.feed(line[at:cut])
+        at = cut
+    scan.feed(line[at:] + end)  # the last line of a file may have no break: a quote that ends it closes its cell
+    assert scan.open() is module._quote_open(quoted, line + end, separator)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_header_line_past_the_limit_that_opens_a_quote_lists_the_next_row() -> None:
+    """The owner's boundary check (2026-12-11) holds for a header line past the limit: its quote, opened after the
+    first 131,072 characters, is followed to the line's end, so the row after the header is listed."""
+    data = ("Statement\n" + "x" * 140_000 + ',"memo that spans\n' + 'two lines",2026-03-01,5.00\n').encode()
+    out = read(data, chunk=4096, skip_start=2)
+    assert [s.quote_open for s in out[:2]] == [False, True]
+
+
+def test_only_a_header_lines_quotes_are_followed_from_the_headers_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S1509 fix round 3, verifier P-1: a body or footer line past the limit is never scanned (a body line refuses
+    the file, a footer's quote state is unused); a header line is scanned once, from the state the header reached."""
+    from app.importing.core import csv_rows as module
+
+    started: list[bool] = []
+    real = module._QuoteScan.__init__  # pyright: ignore[reportPrivateUsage]
+
+    def counting(self: object, separator: str, *, quoted: bool) -> None:
+        started.append(quoted)
+        real(self, separator, quoted=quoted)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(module._QuoteScan, "__init__", counting)  # pyright: ignore[reportPrivateUsage]
+    long = "x" * 140_000
+    data = f'"open\n{long}\n2026-03-01,1.00\n{long}\n'.encode()
+    out = read(data, chunk=8192, skip_start=2, skip_end=2)
+    assert started == [True]  # the second header line, from inside the first line's open quote
+    assert [s.part for s in out] == [HEADER, HEADER, BODY, FOOTER, FOOTER]

@@ -286,6 +286,11 @@ backend/src/app/
   content/       shipped, read-only content packs: seed dashboards (with their manifest, B-core B.10), rule templates,
                  themes, demo scenario fragments + the deterministic demo/corpus generator (ADR-0022)
 
+  categorizer/   Below the slices (S1514, A-import I9a, B-J4): category suggestions for Import and Transactions, one
+                 service. `core/suggest.py` (the one posting to fill; the tiers in order: rules, "last time", the
+                 classifier; the `CategoryRules` and `Classifier` ports), `core/history.py` ("last time", learned from
+                 two-sided transactions; any other stops a fill), `ledger.py` (what it reads, over `mirror/past.py`), `rules.py` (the empty
+                 rules until L-assistant CR3a). Planned (BL-1560): the classifier and its per-workspace holder
   accounts/      SLICE. Ledger Profile, account catalog, period balances (ADR-0049, L3-06),
                  open/close/update, move_postings/rename/merge/delete (ADR-0049), booking-method field;
                  reconcile.py: `reconcile.status` (S0328, A-accounts RC1), here until it moves to importing/ (BL-0600)
@@ -299,14 +304,19 @@ backend/src/app/
                  list, `changes.get` and `propose_undo` share; `undo.py` (S0267), `changes.propose_undo`, with
                  `undo_request.py`, the pure builder of the engine's `data.undo` request; an undo's plan is applied
                  by `changes.apply` and recorded with `undoes` (S0276)
+  secrets/       SLICE (S1506, A-email-import EM0). `secrets.set` and `secrets.clear`: the window's alone, addressed
+                 to the workspace, outside the stage answer book (T23); the store is `platform/adapters/secrets_file.py`
+  ai/            SLICE (S1508, L-assistant AI0a2). `ai.provider.*`: the AI provider's settings, key, request
+                 headers, Test connection and models list, the window's alone (app scope, outside the answer book);
+                 the provider itself is `platform/ai_provider.py` (the one way in for every AI call: `ready()`)
   metadata/      SLICE (small). `metadata.vocabulary` (S0327, A-accounts AC1d, G2): the account keys' fields from
                  the registry in `domain/account_keys.py` (shared with `accounts`' `recognised`), Beancount's
                  booking methods (`domain/booking.py`) and the ledger's default method
   commodities/   SLICE (small). `commodities.list` (S1055, A-transactions TS15, B.2.2): the ledger's commodity codes
                  from the mirror's `commodities` table, by code, for the commodity pickers and an AI
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
-                 suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
-                 RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers.
+                 suggest; Draft sessions; matcher (bank and holdings reconciliation); its use of
+                 `categorizer/`; RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers.
                  Built (S0282): `core/buckets.py` (lines, not transactions, rejected rows; `tally`),
                  `core/csv_rows.py` (a CSV file's rows streamed from its bytes, the rule's first and last physical lines cut
                  off first, S0290), `core/rows.py` (a source's rows in their part: header, body, footer),
@@ -315,8 +325,18 @@ backend/src/app/
                  `core/sheet_rows.py` (a sheet's typed cells as text, the sheet's table; S0296),
                  `adapters/spreadsheet.py` (XLSX: the expansion-ratio guard, the parts it needs streamed
                  through defusedxml, the rule's sheet, rows to `grid_rows`; S0296),
-                 `rules/model.py` (v0.3's rule format read from its mapping); the parsers are
-                 the kernel's (`domain/parse.py`).
+                 `adapters/old_xls.py` (the old binary XLS: its records scanned for the sheets, the stated
+                 range and the formulas, its shared strings walked, then read by xlrd on the bare stream holding
+                 only the records the reader needs; S0332, BL-0512),
+                 `adapters/compound_file.py` (one stream of an OLE2 compound file, each sector read once),
+                 `rules/model.py` (v0.3's rule format read from its mapping, with `match`), `rules/store.py`
+                 (the RuleStore's read half: `.finzytrack/rules/`; S1509), `rules/choice.py` (the rule that fits
+                 a file), `statement_files.py` (a statement file's type, head check and rows by rule); the parsers are
+                 the kernel's (`domain/parse.py`). The email import's pure core (S1512, EM1): `email/core/mime.py`
+                 (`read_email`: one email's bytes to its headers and its own text, or a reason; the caps of 2 MiB
+                 and 100 MIME parts), `email/core/html_text.py` (HTML to its text, best effort: what HTML
+                 never shows and the simple hiding rules dropped, never refused), `email/core/charsets.py` (the WHATWG charset labels),
+                 `email/core/keys.py` (the frozen `email` element of the import key, ADR-0026).
                  Planned (ADR-0077, EP-32; BL-0637 A-11; S0339): every finance calculation with one correct
                  answer is a pure domain module here, never in a presentation package: `domain/prices`
                  (the price lookup, `price_asof`, the rate rule and `convert`, the I Bond rule; BL-0651,
@@ -600,15 +620,15 @@ Each slice has the same internal layout, so an agent finds things by convention:
 | `Ids`, `Rng` | uuid7 (`uuid-utils`), `secrets` | seeded sequences | Every id in the core is injected (EP-10) |
 | `Http` | httpx with timeouts, used by price sources | recorded-response replayer | Price sources build requests as data (EP-08) |
 | `Imap` | imaplib with `ssl.create_default_context()` (M-4) | fake mailbox | — |
-| `Llm` | Pydantic AI agents with per-server model profiles. Two calls (`verticals/L-assistant.md` §B.3, AI0a1): `read(model, instructions, content, schema)`, one structured answer with no tools, its content `Text` or `Image` parts (every Read with AI); `converse(model, instructions, history: bytes, tools, limits, emit)`, the chat's turn, whose history is opaque bytes the adapter writes and reads (Pydantic AI's message format never leaves `platform.adapters`) and whose stream parts the adapter writes through `emit`, so the client never sends history | OpenAI-compatible stub server (acceptance) and a FunctionModel (unit) | `ModelCaps` per model, with `tools` and `images` (L6-08, ADR-0034; L-assistant T15) |
-| `SecretResolver` | per-workspace `secrets/<key>.env`; app `secrets/app.env` | dict | Rules see only their workspace's scope (ADR-0021) |
+| `Llm` | Pydantic AI agents with per-server model profiles. Two calls (`verticals/L-assistant.md` §B.3, AI0a1): `read(model, instructions, content, schema)`, one structured answer with no tools, its content `Text` or `Image` parts (every Read with AI); `converse(model, instructions, history: bytes, tools, limits, emit)`, the chat's turn, whose history is opaque bytes the adapter writes and reads (Pydantic AI's message format never leaves `platform.adapters`) and whose stream parts the adapter writes through `emit`, so the client never sends history. Built (S1507, AI0a1): `app.platform.llm` (the port: `read` for one structured answer from `Text` and `Image` parts, `converse` for one chat turn with tools that writes the AI SDK v7 stream through `emit`, the history opaque bytes; `ModelCaps(tools, images)`; `LlmFailed(why)` in fixed words), `app.platform.adapters.llm.PydanticAiLlm` (Pydantic AI over the `openai` and `anthropic` SDKs; the only module importing them and `httpx2`, contract `llm-in-one-adapter`), loaded at the first AI call by `app.platform.adapters.llm_lazy.LazyLlm` (the app starts without the AI libraries, about 70 MB) | unit: the scripted OpenAI and Anthropic providers behind an `httpx2.MockTransport` (`backend/tests/platform/llm_fakes.py`); acceptance: the OpenAI-compatible `LlmStub` server of `scripts/acceptance/launcher.py` (S0030; streamed replies and the provider settings pointing at it are BL-0072, with AI0a2) | `ModelCaps` per model, with `tools` and `images` (L6-08, ADR-0034; L-assistant T15). S1508 (AI0a2): `probe` (Test connection: tools by a structured answer, pictures by a small red square) and `models` (the service's list); the caller's `KeySource` takes the origin the guard sends to and returns that origin's `Credentials` (the key and the request headers, `app.platform.origin`), so credentials saved for one origin are sent only there; `Tuning` (temperature, extra request settings); the composition root wires `LazyLlm` into `app.platform.ai_provider.AiProvider`. The key comes from the caller as a reader run on a worker thread and is revealed only in the request guard (`Guard`: the model's origin only, https or http to this computer (`localhost` only when it resolves to loopback), headers from an allow list, no redirect, no proxy or `.netrc` from the environment, an uncompressed answer bounded in bytes, the answer's headers filtered, the wait as the longest silence in either direction; S1507 round 1) |
+| `SecretResolver` | per-workspace `secrets/<key>.env`; app `secrets/app.env`. Built (S1506, A-email-import EM0): `app.platform.secrets` (the port, the file's format, the mailbox sign-in's normal form), `app.platform.adapters.secrets_file.SecretStore` (one per app folder; `scope(key)`, `remove_workspace(key)`); the open workspace's scope is `WorkspaceContainer.secrets()`; `app.env` (S1508, AI0a2): `SecretStore.app()`, the AI key and request headers, each saved with its origin (`parse_app`) | a real store on a test's own app folder | Rules see only their workspace's scope (ADR-0021); passwords per mailbox sign-in (its amendment of 2026-12-17); a `Secret` is revealed only by the modules `tests/architecture/test_secret_reveal.py` lists |
 | Shell interface | backend side: CLI args (roots, port, shell token, `--app-root`, `--workspace`) and stdout handshake; frontend side: `ShellPort` (§5) | browser `ShellPort` | No other channel between shell and backend |
 
 ### 2.4 Dependency direction, enforced
 
 import-linter holds these contracts, in the main sidecar (`backend/.importlinter`) and in the engine (`engine/.importlinter`, S1018), run by the pre-push hook and CI, each with planted violations in its package's `tests/architecture/test_contracts.py` (`PROCESS.md` (structural checks)). There are no silent exemptions: the exceptions are listed below, each with its contract and backlog row.
 
-1. **Layers (kernel):** `main` > `api` > `mcp` > (slices) > `ops` > `boot` > `workspaces` > `mirror` > `platform` > `domain` in the main sidecar (S0228, shared-layer §2.2: `ops` is the operations kernel; the slices are independent siblings; `api` and `mcp` read only the registry, a contract of its own, and no fastapi below `api`); `ledger` and the mirror's build half are in the engine (§2.0). `boot` may import `workspaces` (its lifecycle executor assesses and migrates workspaces, §2.3); `workspaces` never imports `boot` (S0006 settled the earlier "siblings" wording, which contradicted §2.3).
+1. **Layers (kernel):** `main` > `api` > `mcp` > (slices) > `ops` > `boot` > `workspaces` > `categorizer` > `mirror` > `platform` > `domain` in the main sidecar (`categorizer` since S1514: under `workspaces`, whose container will hold its model, BL-1560; S0228, shared-layer §2.2: `ops` is the operations kernel; the slices are independent siblings; `api` and `mcp` read only the registry, a contract of its own, and no fastapi below `api`); `ledger` and the mirror's build half are in the engine (§2.0). `boot` may import `workspaces` (its lifecycle executor assesses and migrates workspaces, §2.3); `workspaces` never imports `boot` (S0006 settled the earlier "siblings" wording, which contradicted §2.3).
    **In the engine** (S1018, BL-1033; contract `engine-layers`): `__main__` > `protocol` > `ledger` (the jobs and the ledger's own parts: they publish and read the mirror) > `mirror` (build, store, publish; its row builders) > `kernel` (the values both use, §2.2's tree) > `fs` | `tla`. The Beancount port is the bottom layer: every module may import it, and it imports no engine module (`port-at-the-bottom`). Exception: it is filed under `ledger/` (INV-02's gateway tooling names that path), so the layers contract carries one ignore line for it (BL-1063 moves it).
 2. **Per-slice layers**, for every slice: `operations` > `usecases` > `core` (S0228: `operations.py` replaces the planned `http.py`), a layer a slice does not have yet optional (contract `slice-layers`, S1018; its containers are the slices' line of rule 1, held equal by a test). Other modules of a slice sit beside these layers; the contract checks that no named layer reaches a higher one through them. No slice has a `schemas` module: its Pydantic models are declared in `operations.py`.
 3. **Purity (forbidden):** no `*.core` module and no `domain` module may import `fastapi`, `pydantic`, `sqlite3`, `httpx`, `portalocker`, `os`, `pathlib`, `subprocess`, `socket`, `time`, `random`, `secrets`, `uuid`, `beancount` or `app.platform.adapters`, directly or through another module (contracts `domain-pure`, `cores-pure`, S1018; a test fails on a `*.core` of `app` that is under neither it nor a listed exception). Pydantic stays at the edges (EP-06). Exception: `app.boot.core` reads the platform's outcome types from modules that do I/O, so only its own imports are held (`boot-core-direct`, its `PurePath` allowed; BL-1064). **In the engine** (`cores-pure`): the kernel and every `core` package import no module of `ledger` or `mirror` outside their own package (by name, so a new one is held at once) but the port, and `ledger.core` may read `mirror.core` (the row builders); no module of `fs` but the port's values (`fs.port`, `fs.pathmodel`, held pure by the same contract), no `protocol`, and none of `pydantic`, `sqlite3`, `os`, `pathlib`, `shutil`, `tempfile`, `subprocess`, `socket`, `threading`, `signal`, `ctypes`, `fcntl`, `time`, `random`, `secrets`, `uuid` (the file-system port's fixed uuid5 namespace is the one allowed `uuid` use). Beancount itself is rule 4's. Stated limit: an import contract cannot tell a date type from a clock read, so a clock or file read through an allowed standard module (`datetime.now()`, `glob.glob`, `io.open`) is not caught (BL-1065).
@@ -620,6 +640,8 @@ import-linter holds these contracts, in the main sidecar (`backend/.importlinter
    - `importing → accounts.usecases` (anchor-account resolution; the Profile).
 6. **Nothing imports `api` or `main`.**
 7. **`content` is pure** (S0027): no `app.platform`, kernel or edge package above it, and none of rule 3's I/O, clock or randomness modules. The demo generator writes ledger text only; its Beancount checks run in the oracle environment (ADR-0054).
+
+8. **The AI libraries only in the `Llm` adapter** (S1507; contract `llm-in-one-adapter`): no module of `app` but `app.platform.adapters.llm` imports `pydantic_ai`, `openai`, `anthropic` or `httpx2`; that nothing imports the adapter at start is a run-time test (`test_the_app_starts_without_the_ai_libraries`), since a contract cannot forbid a module of its own source.
 
 A generated package diagram (from the contract file plus the actual import graph) goes to `design/generated/backend-packages.md` on every T1 run (EP-20).
 
@@ -641,7 +663,7 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | Recipe checks (`RecipeCache`) | `WorkspaceContainer` (S2505, `app.workspaces.recipe_cache`) | at most 512 checks and 8 MiB of the recipe bytes they were read from, LRU | `dashboards.list` and `get`'s checks of the workspace's and the pack's dashboard files, keyed by (file sha256, catalog version); a check that depends on the machine's load is never kept; dropped with its container at a switch (B-core B.3); registered in `platform/state_registry.py` |
 | Recipe memo | `WorkspaceContainer` | configurable bytes, LRU | Keyed per node on the generation (for nodes that read the ledger), the node's spec hash, the resolved values of the parameters it depends on, today, the Profile and catalog versions and its input frames' content hashes; single-flight; dropped with its generation (ADR-0029; B-core B.7) |
 | Categorizer model handle | `WorkspaceContainer`; persisted per `ledger_version` in the cache dir | 1 per ws | L4-13 |
-| Import sessions (and Reconcile's, `reconcile-sessions/`) | disk, `local/<key>/import-sessions/`, read per call, never held (S0307, `app.platform.sessions`) | per caller and family, declared once in `app.platform.staged` (the window one import, an AI client four); never evicted, never deleted by age (A-import D9); the ending answers of the last 256 ended sessions of a family (`.ended/`, a few hundred bytes each) | ADR-0027; ends only at commit or discard |
+| Import sessions (and Reconcile's, `reconcile-sessions/`) | disk, `local/<key>/import-sessions/`, read per call, never held (S0307, `app.platform.sessions`) | per caller and family, declared once in `app.platform.staged` (the window one import, an AI client four; each at most 64 MiB, its edit log and drafts, S1510); never evicted, never deleted by age (A-import D9); the ending answers of the last 256 ended sessions of a family (`.ended/`, a few hundred bytes each) | ADR-0027; ends only at commit or discard |
 | Transactions drafts | disk, `local/<key>/transactions-drafts/`, read per call, never held (S1012, `app.transactions.drafts` over `app.platform.sessions`) | per caller, declared once in `app.platform.staged` (the window one kept draft per workspace, an AI app one); never evicted; the window's never deleted by age, an AI app's released at any next create after the plan store's TTL with no call; at most 64 MiB of log per draft (owner, 2026-12-18); an AI app's dropped once its propose made a plan (S1013) | A-transactions J-D2; ends at discard (refused `DRAFT_HELD` only while a save of its proposed plan runs; a proposed draft is final, owner's policy A, S1013) |
 | Session queues (`SessionQueues`) | `UserContainer` (its `WorkspaceSlot`, shared by every open; S0307 and its fix round 1, RT-2; `app.workspaces.queues`) | one entry per workspace and session or creation key with a call queued or running: the calls in flight | entry evicted when its last call ends; a queued call whose open ended is refused at its turn (JB-3) |
 | Stage answer book (`StageAnswers`) | `UserContainer` (its `WorkspaceSlot`; S0307 fix round 1, F9; `app.workspaces.answers`) | at most 256 results of stages that keep no answers of their own (the trail's set-aside and review marks) | oldest first past the bound; a failed call leaves none; memory only (a repeat after a restart runs again) |
@@ -1214,10 +1236,11 @@ The versions below are the newest stable releases published on or before **2026-
 | fastapi | 0.143.0 | Starlette is resolved by the lock |
 | uvicorn | 0.54.0 | since S0048: plain h11 and asyncio (no `[standard]` extras: no uvloop, httptools, websockets or watchfiles); its h11 0.16.0 and click 8.5.0 join the sidecar's runtime closure |
 | pydantic | 2.14.0 | edges only (EP-06); in the engine since S0035, for the protocol's message models (pydantic-core 2.50.0 via the lock; a direct pin of the sidecar since S0232, whose encoders call its `to_json` on slices of a large answer, BL-0384) |
-| pydantic-ai-slim[openai,anthropic] | 2.55.0 | Vercel adapter `sdk_version=7`; requires pydantic ≥2.12, anthropic ≥1.12.1, openai ≥3.26 |
-| anthropic | 1.13.0 | **2.3.0 is the latest but under 14 days old**; the lock checks compatibility with pydantic-ai |
-| openai | 3.27.0 | |
-| anyio | 4.15.1 | `to_thread` |
+| pydantic-ai-slim[anthropic] | 2.55.0 | since S1507 (AI0a1). Vercel adapter `sdk_version=7`; requires pydantic ≥2.12, anthropic ≥1.12.1, openai ≥3.26. Not the `[openai]` extra: it adds only `openai` (pinned below) and `tiktoken`, which only Pydantic AI's embeddings and realtime modules import, which downloads its encodings on first use, and which brings `regex` (not on the sidecar's licence list); S1507 D1 |
+| anthropic | 1.13.0 | since S1507; MIT (its wheel's licence text); 2.55.0 requires ≥1.12.1 |
+| openai | 3.27.0 | since S1507; Apache-2.0, pending legal advice (`licences.allow.toml`) |
+| httpx2 | 2.18.0 | since S1507: the HTTP client of the `openai` and `anthropic` SDKs and of Pydantic AI 2.55.0 (not `httpx`); the `Llm` adapter imports it for its request guard. Its `httpcore2` and `truststore` (the OS's certificate store) join the sidecar's runtime |
+| anyio | 4.15.1 | `to_thread`; a direct pin since S1507 (the `Llm` adapter runs its blocking work on worker threads, in the pool its caller names) |
 | mcp-types | 2.3.0 | since S0232: the MCP protocol's revisions (`mcp_types.version`); the full `mcp` SDK is not used (shared-layer §4.1: its dependencies) |
 | portalocker | **3.2.0 (pinned on purpose; 4.4.0 exists)** | ADR-0005, ADR-0062: detecting a held legacy lock needed the same lock primitive and byte range as the legacy apps, which pin 3.2.0. **Since ADR-0062's amendment of 2026-12-18 no planned use is left** (Copy tries no legacy lock; the engine makes the call itself and portalocker serves only the adapter's test); its removal is L-Workspaces WS4's (BL-0026) |
 | structlog | 26.1.0 | EP-15 |
@@ -1226,12 +1249,12 @@ The versions below are the newest stable releases published on or before **2026-
 | tzdata | 2026.5 | Windows `zoneinfo`; a test dependency (the `dev` group, `sys_platform == 'win32'`) until product code names a zone: the sidecar's "today" reads the machine's zone through the C runtime (S0131) |
 | casparser | 1.4.1 | CAS adapter (ports) |
 | ofxtools | 1.0.1 | OFX parsing moves to the backend (ADR-0027); 1.1.x is under 14 days old |
-| openpyxl / xlrd | 3.1.5 / 2.0.2 | tabular reader (XLS semantics characterized first, review:12 M5); openpyxl since S0296 as a **test** dependency only (it writes the fixtures; the reader reads XLSX's parts itself, fix round 1); xlrd **not added**: its licence's advertising and acknowledgment clauses are the owner's (`design/inbox/20261211-xlrd-licence-old-xls.md`, BL-0512) |
+| openpyxl / xlrd | 3.1.5 / 2.0.2 | tabular reader (XLS semantics characterized first, review:12 M5); openpyxl since S0296 as a **test** dependency only (it writes the fixtures; the reader reads XLSX's parts itself, fix round 1); xlrd since S0332 (the old binary .xls; BL-0512), on the main sidecar's reviewed list pending legal advice (`[backend.reviewed]` in `licences.allow.toml`, David Giffin's acknowledgment in `THIRD_PARTY_NOTICES`; owner, 2026-12-12: "Bundle xlrd, ask lawyer (Recommended)"; the question is in BL-0085; fallback the reader's own BIFF8 cell reader, BL-0635, owner, 2026-12-14), given only the bare record stream (its own compound-file reader never runs); xlwt 1.3.0 a **test** dependency (it writes the .xls fixtures) |
 | defusedxml | 0.7.1 | since S0296: every XLSX part is parsed with its `iterparse`, no DTD allowed (A-import T9) |
 | pdfplumber | 0.11.10 | LLM-reader text extraction |
 | scikit-learn | 1.9.1 | categorizer (with numpy 2.5.x and scipy 1.18.1 via the lock) |
-| rapidfuzz | 3.14.6 | matcher text similarity |
-| ruamel.yaml | 0.19.1 | round-trip YAML for settings and rules |
+| rapidfuzz | 3.14.6 | matcher text similarity; in the main sidecar since S1510 (A-import I5: the payee likeness in `domain/match.py`); MIT (its wheel's metadata), uploaded 2026-08-30, with wheels for every OS the sidecar ships on |
+| ruamel.yaml | 0.19.1 | round-trip YAML for settings and rules; in the main sidecar since S1509 (BL-1500): the rule files read by its safe loader in pure Python (`importing/rules/store.py`); MIT; this version's wheel is pure Python with no `ruamel.yaml.clib` |
 | jsonschema | 4.26.0 | recipe-schema validation, if the validator keeps a JSON-Schema stage; a dev dependency of both environments since S0035 (protocol contract tests) |
 | httpx | 0.28.1 | Http port |
 

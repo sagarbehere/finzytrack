@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from app.importing.rules.model import Columns, DebitCredit, DrCrValues, RuleInvalid, RuleRead, Sign, read_rule
 from tests.importing import sheets, statements
@@ -86,6 +88,62 @@ def test_the_defaults_are_v03s_except_the_currency() -> None:
 )
 def test_sign_and_negate_amounts_are_one_switch(changes: dict[str, Any], sign: Sign) -> None:
     assert read(with_(MINIMAL, **changes)).rule.sign is sign
+
+
+SPLIT_COLUMNS: dict[str, int] = {"date": 1, "amount_debit": 2, "amount_credit": 3}
+INDICATOR_LAYOUT: dict[str, Any] = {
+    "columns": {"date": 1, "amount": 2, "dr_cr": 3},
+    "dr_cr_values": {"debit": "D", "credit": "C"},
+}
+
+
+@pytest.mark.parametrize(
+    ("layout", "flip", "key"),
+    [
+        ({"columns": SPLIT_COLUMNS}, {"sign": "flip"}, "sign"),
+        ({"columns": SPLIT_COLUMNS}, {"negate_amounts": True}, "negate_amounts"),
+        ({"columns": SPLIT_COLUMNS}, {"sign": "flip", "negate_amounts": True}, "sign"),
+        (INDICATOR_LAYOUT, {"sign": "flip"}, "sign"),
+        (INDICATOR_LAYOUT, {"negate_amounts": True}, "negate_amounts"),
+    ],
+    ids=["split-sign", "split-negate", "split-both", "indicator-sign", "indicator-negate"],
+)
+def test_a_flip_is_refused_with_debit_and_credit_columns_or_an_indicator(
+    layout: dict[str, Any], flip: dict[str, Any], key: str
+) -> None:
+    """Owner, 2026-12-13: "Rules should refuse split on flip ie Option B" (BL-0538, verifier V2-3): debit and credit
+    columns, or a debit/credit column, already say which side each amount is on, so `sign: flip` (or v0.3's
+    `negate_amounts: true`) with them is refused, naming the key that asks for the flip; never read silently."""
+    bad = refused({"name": "r", **layout, **flip})
+    assert bad.key == key
+    assert "flip" in bad.why
+    assert "debit" in bad.why
+
+
+def test_a_migrated_v03_split_rule_with_negate_amounts_is_refused() -> None:
+    """Owner, 2026-12-13 (Option B): a v0.3 rule with debit and credit columns and `negate_amounts: true` read every
+    debit as money in (v0.3 negated after the split); v0.4 refuses it, loudly, until the user edits it."""
+    bad = refused(with_(statements.AXIS_NRE_RULE, negate_amounts=True))
+    assert bad.key == "negate_amounts"
+
+
+@pytest.mark.parametrize(
+    ("layout", "sign"),
+    [
+        ({"columns": SPLIT_COLUMNS}, {"sign": "as_written"}),
+        ({"columns": SPLIT_COLUMNS}, {"negate_amounts": False}),
+        (INDICATOR_LAYOUT, {"sign": "as_written", "negate_amounts": False}),
+        ({"columns": {"date": 1, "amount": 2}}, {"sign": "flip"}),
+        ({"columns": {"date": 1, "amount": 2}}, {"negate_amounts": True}),
+    ],
+    ids=["split-as-written", "split-no-negate", "indicator-as-written", "single-flip", "single-negate"],
+)
+def test_a_flip_on_one_amount_column_and_no_flip_on_the_others_read(
+    layout: dict[str, Any], sign: dict[str, Any]
+) -> None:
+    """@regression-guard: the refusal is only of a flip with debit and credit columns or an indicator."""
+    expected = Sign.FLIP if sign.get("sign") == "flip" or sign.get("negate_amounts") is True else Sign.AS_WRITTEN
+    assert read({"name": "r", **layout, **sign}).rule.sign is expected
 
 
 def test_the_balance_column_and_its_sign_are_read() -> None:
@@ -330,3 +388,138 @@ def test_a_decimal_comma_rule_without_a_separator_loads_and_a_stated_comma_separ
     assert read(with_(MINIMAL, decimal_separator=",")).warnings == ()
     assert refused(with_(MINIMAL, decimal_separator=",", separator=",")).key == "separator"
     assert read(with_(MINIMAL, decimal_separator=",", separator=";")).warnings == ()
+
+
+# --- which files a rule fits: `match` (A-import IC1, Flow 1 step 2; S1509, BL-1500) -----------------------------------
+
+
+def test_a_rule_without_match_fits_no_file_by_itself() -> None:
+    assert read(MINIMAL).rule.match is None
+
+
+def test_match_takes_a_file_name_pattern_or_a_list_folded_for_any_case() -> None:
+    one = read(with_(MINIMAL, match={"file_name": "HDFC_*.CSV"})).rule.match
+    assert one is not None
+    assert (one.file_names, one.headers) == (frozenset({"hdfc_*.csv"}), frozenset())
+    many = read(with_(MINIMAL, match={"file_name": ["a*.csv", " b?.xls "]})).rule.match
+    assert many is not None
+    assert many.file_names == frozenset({"a*.csv", "b?.xls"})
+
+
+def test_match_header_is_folded_with_each_run_of_spaces_as_one() -> None:
+    rule = read(with_(MINIMAL, skip_lines_start=2, match={"header": ["Account  Statement", "Txn\tDate"]})).rule
+    assert rule.match is not None
+    assert rule.match.headers == frozenset({"account statement", "txn date"})
+
+
+def test_match_header_needs_the_rules_header_lines() -> None:
+    bad = refused(with_(MINIMAL, match={"header": "Account Statement"}))
+    assert bad.key == "match.header"
+    assert "skip_lines_start" in bad.why
+
+
+@pytest.mark.parametrize(
+    ("value", "key"),
+    [
+        ("*.csv", "match"),
+        ({}, "match"),
+        ({"filename": "*.csv"}, "match"),
+        ({"file_name": ""}, "match.file_name"),
+        ({"file_name": []}, "match.file_name"),
+        ({"file_name": [1]}, "match.file_name"),
+        ({"file_name": "*.csv", "header": None}, "match.header"),
+    ],
+)
+def test_a_match_the_format_does_not_allow_is_refused_with_its_key(value: Any, key: str) -> None:
+    assert refused(with_(MINIMAL, skip_lines_start=1, match=value)).key == key
+
+
+def test_an_unknown_match_key_beside_a_known_one_is_a_warning() -> None:
+    result = read(with_(MINIMAL, match={"file_name": "*.csv", "filename": "x"}))
+    assert [w.key for w in result.warnings] == ["match.filename"]
+    assert result.rule.match is not None
+
+
+@pytest.mark.parametrize("encoding", ["undefined", "\0", "\ud800", "nope", "rot_13"])
+def test_an_encoding_python_cannot_read_text_in_is_refused_never_raised(encoding: str) -> None:
+    """S1509 security red team RT-1: `undefined` refuses every text (UnicodeError), a NUL is a ValueError and a lone
+    surrogate a UnicodeEncodeError; each escaped `read_rule`, so one rule file failed every tabular import."""
+    assert refused(with_(MINIMAL, encoding=encoding)).key == "encoding"
+
+
+_VALUES = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats() | st.text(max_size=12),
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=8), inner, max_size=3),
+    max_leaves=8,
+)
+_KEYS = [
+    "name", "separator", "encoding", "skip_lines_start", "skip_lines_end", "date_format", "decimal_separator",
+    "columns", "default_account", "default_currency", "negate_amounts", "sign", "balance_sign", "column_count",
+    "dr_cr_values", "sheet_index", "sheet_name", "match",
+]  # fmt: skip
+
+
+_ENCODINGS = st.sampled_from(["undefined", "\0", "\ud800", "utf-8", "rot_13"]) | st.text(
+    alphabet=st.characters(exclude_categories=()), max_size=8
+)  # surrogates and NULs included (S1509 verifier round 2, F-5: the property must be able to find RT-1)
+
+
+@given(
+    st.dictionaries(st.sampled_from(_KEYS), _VALUES | _ENCODINGS, max_size=6),
+    st.dictionaries(st.sampled_from(["date", "amount", "amount_debit", "payee", "balance", "dr_cr"]), _VALUES),
+)
+@settings(max_examples=400, deadline=None)
+def test_any_value_of_any_key_reads_or_is_refused_never_raised(more: dict[str, Any], columns: dict[str, Any]) -> None:
+    """S1509 RT-1: a rule file's mapping is untrusted, so `read_rule` answers a rule or a refusal for every value (an
+    encoding Python refuses among them: fix round 1's own mutant, `except LookupError` alone, fails this)."""
+    base: dict[str, Any] = {**MINIMAL, "columns": {"date": 1, "amount": 2, **columns}, "skip_lines_start": 1}
+    assert isinstance(read_rule({**base, **more}), RuleRead | RuleInvalid)
+
+
+def test_match_bounds_its_texts() -> None:
+    """S1509 RT-3: at most 16 texts of at most 256 characters each, so a rule's choice costs a bounded time."""
+    assert read(with_(MINIMAL, skip_lines_start=1, match={"header": ["h"] * 16})).rule.match is not None
+    assert refused(with_(MINIMAL, skip_lines_start=1, match={"header": [f"h{i}" for i in range(17)]})).key == (
+        "match.header"
+    )
+    assert refused(with_(MINIMAL, match={"file_name": "x" * 257})).key == "match.file_name"
+
+
+# --- the matcher's keys (A-import B.2 "Matching", I5; JA-16, JB-18; S1510) --------------------------------------------
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+def test_the_matchers_keys_default_to_three_days_and_eighty_percent() -> None:
+    rule = read(MINIMAL).rule
+    assert (rule.thresholds.window_days, rule.thresholds.payee_alike) == (3, 80)
+    assert read(MINIMAL).warnings == ()
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+@pytest.mark.parametrize(("window", "alike"), [(0, 0), (7, 91), (30, 100)])
+def test_the_matchers_keys_are_read(window: int, alike: int) -> None:
+    result = read(with_(MINIMAL, match_window_days=window, payee_alike=alike))
+    assert (result.rule.thresholds.window_days, result.rule.thresholds.payee_alike) == (window, alike)
+    assert result.warnings == ()
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("match_window_days", -1),
+        ("match_window_days", 31),
+        ("match_window_days", "3"),
+        ("match_window_days", 3.0),
+        ("match_window_days", True),
+        ("match_window_days", None),
+        ("payee_alike", -1),
+        ("payee_alike", 101),
+        ("payee_alike", 0.8),
+        ("payee_alike", False),
+    ],
+)
+def test_a_matcher_key_out_of_range_or_not_a_whole_number_is_refused(key: str, value: object) -> None:
+    bad = refused(with_(MINIMAL, **{key: value}))
+    assert bad.key == key
+    assert "whole number" in bad.why

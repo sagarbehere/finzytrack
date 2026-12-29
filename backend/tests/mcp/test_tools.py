@@ -340,7 +340,16 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
         "transactions.drafts.discard",
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
+        "import.parse_file",  # S1500
         "import.sessions.discard",
+        "secrets.set",  # S1506: the window's alone, no tool
+        "secrets.clear",
+        "ai.provider.set",  # S1508: the window's alone, no tool
+        "ai.provider.key.set",
+        "ai.provider.key.clear",
+        "ai.provider.header.set",
+        "ai.provider.header.clear",
+        "ai.provider.test",
         "agents.allow",  # S1038
         "agents.keys.create",
         "agents.keys.change",

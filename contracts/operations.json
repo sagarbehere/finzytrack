@@ -2348,6 +2348,2018 @@
       "description": "Revoke an AI app's key: it stops working at once. The window's alone."
     },
     {
+      "name": "ai.provider.get",
+      "mcp_name": "ai_provider_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "GET",
+      "path": "/api/ops/ai.provider.get",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "fingerprint",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "The AI provider of this computer, whether a key is saved and the request headers' names (the window)."
+    },
+    {
+      "name": "ai.provider.header.clear",
+      "mcp_name": "ai_provider_header_clear",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.header.clear",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "name"
+        ],
+        "title": "ClearHeader",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "fingerprint",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_SAVED",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Remove a request header of the AI provider from this computer (the window)."
+    },
+    {
+      "name": "ai.provider.header.set",
+      "mcp_name": "ai_provider_header_set",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.header.set",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "request_id",
+          "name",
+          "value"
+        ],
+        "title": "SetHeader",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "fingerprint",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_HEADERS_FULL",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_SAVED",
+        "AI_NOT_SET_UP",
+        "HEADER_NAME_INVALID",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Save a request header for the AI provider's address on this computer (the window)."
+    },
+    {
+      "name": "ai.provider.key.clear",
+      "mcp_name": "ai_provider_key_clear",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.key.clear",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "ClearKey",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "fingerprint",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_SAVED",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Remove the AI provider's key from this computer (the window)."
+    },
+    {
+      "name": "ai.provider.key.set",
+      "mcp_name": "ai_provider_key_set",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.key.set",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "key": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "request_id",
+          "key"
+        ],
+        "title": "SetKey",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "fingerprint",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_SAVED",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Save the AI provider's key for its address on this computer (the window)."
+    },
+    {
+      "name": "ai.provider.models",
+      "mcp_name": "ai_provider_models",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.models",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ModelsData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_FAILED",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "The model names the AI provider offers (the window)."
+    },
+    {
+      "name": "ai.provider.set",
+      "mcp_name": "ai_provider_set",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.set",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "AdvancedInput": {
+            "additionalProperties": false,
+            "description": "The Advanced settings (§B.5's table); a field left out takes its default.",
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "maximum": 2.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": 0.1,
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "maximum": 200000,
+                    "minimum": 256,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "default": 12,
+                "maximum": 50,
+                "minimum": 1,
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "default": 120,
+                "maximum": 600,
+                "minimum": 10,
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "title": "AdvancedInput",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "preset": {
+            "$ref": "#/$defs/PresetId"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "advanced": {
+            "$ref": "#/$defs/AdvancedInput"
+          },
+          "secrets": {
+            "anyOf": [
+              {
+                "enum": [
+                  "remove",
+                  "keep"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Secrets"
+          },
+          "expected_fingerprint": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Fingerprint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "preset",
+          "expected_fingerprint"
+        ],
+        "title": "SetProvider",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "fingerprint",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_HEADERS_FULL",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_MOVED",
+        "AI_SETTINGS_NOT_SAVED",
+        "AI_SETTINGS_UNAVAILABLE",
+        "INTERNAL",
+        "PROVIDER_URL_INSECURE",
+        "SETTINGS_CHANGED",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Save the AI provider of this computer: its preset, address, model and Advanced settings (the window)."
+    },
+    {
+      "name": "ai.provider.test",
+      "mcp_name": "ai_provider_test",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.test",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "TestInput",
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "boolean"
+          },
+          "images": {
+            "title": "Images",
+            "type": "boolean"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seconds",
+          "tools",
+          "images",
+          "recorded"
+        ],
+        "title": "TestData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_FAILED",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Test the connection to the AI provider and record what its model can do (the window)."
+    },
+    {
       "name": "changes.apply",
       "mcp_name": "changes_apply",
       "version": 1,
@@ -7302,6 +9314,1792 @@
       "description": "The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's.\nUse for: learn the steps of a job that takes several tools."
     },
     {
+      "name": "import.drafts.list",
+      "mcp_name": "import_drafts_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.drafts.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "One source's drafts; leave it out for every source.",
+            "title": "Source Id"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "ListDrafts",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AnchorPosting": {
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "AnchorPosting",
+            "type": "object"
+          },
+          "Draft": {
+            "description": "One line of an import (A-import B.2 \"The Draft\"; `app.importing.reading.draft_of`).",
+            "properties": {
+              "draft_id": {
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "reference": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reference"
+              },
+              "anchor": {
+                "$ref": "#/$defs/AnchorPosting"
+              },
+              "other": {
+                "items": {
+                  "$ref": "#/$defs/OtherPosting"
+                },
+                "title": "Other",
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "keys": {
+                "description": "The import key elements the line is saved with (I5, I7).",
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Keys",
+                "type": "array"
+              },
+              "status": {
+                "$ref": "#/$defs/DraftStatus"
+              }
+            },
+            "required": [
+              "draft_id",
+              "source_id",
+              "row",
+              "date",
+              "payee",
+              "narration",
+              "memo",
+              "reference",
+              "anchor",
+              "other",
+              "tags",
+              "links",
+              "flag",
+              "keys",
+              "status"
+            ],
+            "title": "Draft",
+            "type": "object"
+          },
+          "DraftMatch": {
+            "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
+            "properties": {
+              "strongest": {
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Strongest",
+                "type": "string"
+              },
+              "total": {
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "title": "Total",
+                "type": "integer"
+              },
+              "total_exact": {
+                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "title": "Total Exact",
+                "type": "boolean"
+              },
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/MatchEntry"
+                },
+                "title": "Candidates",
+                "type": "array"
+              }
+            },
+            "required": [
+              "strongest",
+              "total",
+              "total_exact",
+              "candidates"
+            ],
+            "title": "DraftMatch",
+            "type": "object"
+          },
+          "DraftStatus": {
+            "properties": {
+              "needs": {
+                "items": {
+                  "enum": [
+                    "category",
+                    "review"
+                  ],
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "array"
+              },
+              "match": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "needs",
+              "match"
+            ],
+            "title": "DraftStatus",
+            "type": "object"
+          },
+          "MatchEntry": {
+            "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
+            "properties": {
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MatchTarget"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Draft Id"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "evidence": {
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Evidence",
+                "type": "string"
+              },
+              "shared_id": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "key",
+                      "legacy",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+                "title": "Shared Id"
+              },
+              "id_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "bank",
+                      "content",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+                "title": "Id Source"
+              },
+              "id_repeated": {
+                "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+                "title": "Id Repeated",
+                "type": "boolean"
+              },
+              "same_amount": {
+                "title": "Same Amount",
+                "type": "boolean"
+              },
+              "days_apart": {
+                "title": "Days Apart",
+                "type": "integer"
+              },
+              "payee_likeness": {
+                "title": "Payee Likeness",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "against",
+              "target",
+              "draft_id",
+              "date",
+              "payee",
+              "amount",
+              "account",
+              "evidence",
+              "shared_id",
+              "id_source",
+              "id_repeated",
+              "same_amount",
+              "days_apart",
+              "payee_likeness"
+            ],
+            "title": "MatchEntry",
+            "type": "object"
+          },
+          "MatchTarget": {
+            "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "MatchTarget",
+            "type": "object"
+          },
+          "OtherPosting": {
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "OtherPosting",
+            "type": "object"
+          }
+        },
+        "description": "A page of an import's drafts and the import's revision, the one its decisions carry (B.2).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Draft"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total",
+          "session_revision"
+        ],
+        "title": "DraftsPage",
+        "type": "object"
+      },
+      "errors": [
+        "CURSOR_MISMATCH",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "SOURCE_UNKNOWN",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.\nUse for: see the lines of an import in progress, a page at a time."
+    },
+    {
+      "name": "import.parse_file",
+      "mcp_name": "import_parse_file",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.parse_file",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "FileRef": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "description": "The statement file's full path on this computer, such as /Users/me/Downloads/march.ofx.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "title": "FileRef",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "file": {
+            "$ref": "#/$defs/FileRef"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Your open import to add the file to; leave it out to start a new import.",
+            "title": "Session Id"
+          },
+          "anchor_account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id or its parsing rule.",
+            "title": "Anchor Account"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The parsing rule that reads a CSV, XLS or XLSX file, by its name; leave it out to use the one rule that fits the file.",
+            "title": "Rule"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 24,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its account do not tell it.",
+            "title": "Currency"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why you read this file, kept with the import.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "request_id",
+          "file"
+        ],
+        "title": "ParseFile",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AnchorPosting": {
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "AnchorPosting",
+            "type": "object"
+          },
+          "BucketCounts": {
+            "description": "Every row of each bucket counted by its reason (`why`), listed or not.",
+            "properties": {
+              "not_transactions": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Not Transactions",
+                "type": "object"
+              },
+              "rejected": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Rejected",
+                "type": "object"
+              }
+            },
+            "required": [
+              "not_transactions",
+              "rejected"
+            ],
+            "title": "BucketCounts",
+            "type": "object"
+          },
+          "Buckets": {
+            "description": "Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows `counts` counts in each bucket. A run\nof consecutive rows of one kind is one entry, covering `row` through `through` (or the one row `row` when `through`\nis null; S1509 RT-2); each bucket lists at most 1,000 entries (owner, 2026-12-26, BL-1528: \"Cap now, page later\"),\nso the rows its listed entries cover plus `unlisted` are the bucket's count. The rows past the cap are listed by\nI4c's paged list, which replaces the cap.",
+            "properties": {
+              "rows": {
+                "title": "Rows",
+                "type": "integer"
+              },
+              "lines": {
+                "title": "Lines",
+                "type": "integer"
+              },
+              "not_transactions": {
+                "items": {
+                  "$ref": "#/$defs/NotTransactionRow"
+                },
+                "title": "Not Transactions",
+                "type": "array"
+              },
+              "rejected": {
+                "items": {
+                  "$ref": "#/$defs/RejectedRow"
+                },
+                "title": "Rejected",
+                "type": "array"
+              },
+              "counts": {
+                "$ref": "#/$defs/BucketCounts"
+              },
+              "unlisted": {
+                "$ref": "#/$defs/Unlisted"
+              }
+            },
+            "required": [
+              "rows",
+              "lines",
+              "not_transactions",
+              "rejected",
+              "counts",
+              "unlisted"
+            ],
+            "title": "Buckets",
+            "type": "object"
+          },
+          "Dates": {
+            "properties": {
+              "first": {
+                "title": "First",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "last": {
+                "title": "Last",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              }
+            },
+            "required": [
+              "first",
+              "last"
+            ],
+            "title": "Dates",
+            "type": "object"
+          },
+          "Draft": {
+            "description": "One line of an import (A-import B.2 \"The Draft\"; `app.importing.reading.draft_of`).",
+            "properties": {
+              "draft_id": {
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "reference": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reference"
+              },
+              "anchor": {
+                "$ref": "#/$defs/AnchorPosting"
+              },
+              "other": {
+                "items": {
+                  "$ref": "#/$defs/OtherPosting"
+                },
+                "title": "Other",
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "keys": {
+                "description": "The import key elements the line is saved with (I5, I7).",
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Keys",
+                "type": "array"
+              },
+              "status": {
+                "$ref": "#/$defs/DraftStatus"
+              }
+            },
+            "required": [
+              "draft_id",
+              "source_id",
+              "row",
+              "date",
+              "payee",
+              "narration",
+              "memo",
+              "reference",
+              "anchor",
+              "other",
+              "tags",
+              "links",
+              "flag",
+              "keys",
+              "status"
+            ],
+            "title": "Draft",
+            "type": "object"
+          },
+          "DraftMatch": {
+            "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
+            "properties": {
+              "strongest": {
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Strongest",
+                "type": "string"
+              },
+              "total": {
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "title": "Total",
+                "type": "integer"
+              },
+              "total_exact": {
+                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "title": "Total Exact",
+                "type": "boolean"
+              },
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/MatchEntry"
+                },
+                "title": "Candidates",
+                "type": "array"
+              }
+            },
+            "required": [
+              "strongest",
+              "total",
+              "total_exact",
+              "candidates"
+            ],
+            "title": "DraftMatch",
+            "type": "object"
+          },
+          "DraftStatus": {
+            "properties": {
+              "needs": {
+                "items": {
+                  "enum": [
+                    "category",
+                    "review"
+                  ],
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "array"
+              },
+              "match": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "needs",
+              "match"
+            ],
+            "title": "DraftStatus",
+            "type": "object"
+          },
+          "MatchEntry": {
+            "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
+            "properties": {
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MatchTarget"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Draft Id"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "evidence": {
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Evidence",
+                "type": "string"
+              },
+              "shared_id": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "key",
+                      "legacy",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+                "title": "Shared Id"
+              },
+              "id_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "bank",
+                      "content",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+                "title": "Id Source"
+              },
+              "id_repeated": {
+                "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+                "title": "Id Repeated",
+                "type": "boolean"
+              },
+              "same_amount": {
+                "title": "Same Amount",
+                "type": "boolean"
+              },
+              "days_apart": {
+                "title": "Days Apart",
+                "type": "integer"
+              },
+              "payee_likeness": {
+                "title": "Payee Likeness",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "against",
+              "target",
+              "draft_id",
+              "date",
+              "payee",
+              "amount",
+              "account",
+              "evidence",
+              "shared_id",
+              "id_source",
+              "id_repeated",
+              "same_amount",
+              "days_apart",
+              "payee_likeness"
+            ],
+            "title": "MatchEntry",
+            "type": "object"
+          },
+          "MatchTarget": {
+            "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "MatchTarget",
+            "type": "object"
+          },
+          "NotCheckedRow": {
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "why": {
+                "enum": [
+                  "opening",
+                  "after_last_balance"
+                ],
+                "title": "Why",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "why"
+            ],
+            "title": "NotCheckedRow",
+            "type": "object"
+          },
+          "NotTransactionRow": {
+            "description": "A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one\nrow `row`; S1509 RT-2).",
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "through": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Through"
+              },
+              "why": {
+                "enum": [
+                  "header",
+                  "footer",
+                  "blank",
+                  "no_amount"
+                ],
+                "title": "Why",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "through",
+              "why"
+            ],
+            "title": "NotTransactionRow",
+            "type": "object"
+          },
+          "OtherPosting": {
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "OtherPosting",
+            "type": "object"
+          },
+          "Page_Draft_": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/Draft"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "prev_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Prev Cursor"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Total"
+              }
+            },
+            "required": [
+              "items",
+              "next_cursor",
+              "prev_cursor",
+              "total"
+            ],
+            "title": "Page[Draft]",
+            "type": "object"
+          },
+          "RejectedRow": {
+            "description": "A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`\nthrough `through` (null: the one row `row`; S1509 RT-2).",
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "through": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Through"
+              },
+              "column": {
+                "title": "Column",
+                "type": "integer"
+              },
+              "why": {
+                "title": "Why",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "through",
+              "column",
+              "why",
+              "message"
+            ],
+            "title": "RejectedRow",
+            "type": "object"
+          },
+          "SourceFacts": {
+            "description": "One statement read into an import (`app.importing.reading`).",
+            "properties": {
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "kind": {
+                "enum": [
+                  "ofx",
+                  "csv",
+                  "xlsx",
+                  "xls"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "rule": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Rule"
+              },
+              "anchor_account": {
+                "title": "Anchor Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "anchor_from": {
+                "enum": [
+                  "detected",
+                  "given",
+                  "rule"
+                ],
+                "title": "Anchor From",
+                "type": "string"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "dates": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Dates"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ledger_ends": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Ledger Ends"
+              },
+              "buckets": {
+                "$ref": "#/$defs/Buckets"
+              },
+              "statement": {
+                "$ref": "#/$defs/StatementCheck"
+              }
+            },
+            "required": [
+              "source_id",
+              "name",
+              "kind",
+              "rule",
+              "anchor_account",
+              "anchor_from",
+              "currency",
+              "dates",
+              "ledger_ends",
+              "buckets",
+              "statement"
+            ],
+            "title": "SourceFacts",
+            "type": "object"
+          },
+          "StatementBreak": {
+            "description": "Where the file's balance and its lines disagree (`app.importing.core.statement.Break`).",
+            "properties": {
+              "row": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Row"
+              },
+              "day": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Day"
+              },
+              "stated": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Stated"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Expected"
+              },
+              "off_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Off By"
+              },
+              "why": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Why"
+              },
+              "message": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Message"
+              }
+            },
+            "required": [
+              "row",
+              "day",
+              "stated",
+              "expected",
+              "off_by",
+              "why",
+              "message"
+            ],
+            "title": "StatementBreak",
+            "type": "object"
+          },
+          "StatementCheck": {
+            "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "balance_column",
+                  "ofx",
+                  "none"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "opening": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Opening"
+              },
+              "closing": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closing"
+              },
+              "as_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "As Of"
+              },
+              "closing_ledger_sign": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closing Ledger Sign"
+              },
+              "lines_sum": {
+                "title": "Lines Sum",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "checked_rows": {
+                "title": "Checked Rows",
+                "type": "integer"
+              },
+              "breaks": {
+                "items": {
+                  "$ref": "#/$defs/StatementBreak"
+                },
+                "title": "Breaks",
+                "type": "array"
+              },
+              "not_checked": {
+                "items": {
+                  "$ref": "#/$defs/NotCheckedRow"
+                },
+                "title": "Not Checked",
+                "type": "array"
+              },
+              "counts": {
+                "$ref": "#/$defs/StatementCounts"
+              },
+              "unlisted": {
+                "$ref": "#/$defs/StatementUnlisted"
+              },
+              "sign_reversed": {
+                "title": "Sign Reversed",
+                "type": "boolean"
+              },
+              "closed_day": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closed Day"
+              },
+              "lines_on_day": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Lines On Day"
+              },
+              "lines_after": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Lines After"
+              },
+              "stated_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Stated Time"
+              },
+              "zones_differ": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Zones Differ"
+              }
+            },
+            "required": [
+              "kind",
+              "opening",
+              "closing",
+              "as_of",
+              "closing_ledger_sign",
+              "lines_sum",
+              "checked_rows",
+              "breaks",
+              "not_checked",
+              "counts",
+              "unlisted",
+              "sign_reversed",
+              "closed_day",
+              "lines_on_day",
+              "lines_after",
+              "stated_time",
+              "zones_differ"
+            ],
+            "title": "StatementCheck",
+            "type": "object"
+          },
+          "StatementCounts": {
+            "description": "Every break counted by its kind (`differs`: the balance and the lines disagree; else an unreadable balance\ncell's reason) and every row not checked by its reason, listed or not (BL-1528).",
+            "properties": {
+              "breaks": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Breaks",
+                "type": "object"
+              },
+              "not_checked": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Not Checked",
+                "type": "object"
+              }
+            },
+            "required": [
+              "breaks",
+              "not_checked"
+            ],
+            "title": "StatementCounts",
+            "type": "object"
+          },
+          "StatementUnlisted": {
+            "description": "The breaks and the rows not checked past the first 1,000 of each, counted and not listed (owner, 2026-12-26,\nBL-1528: \"Same cap (Rec.)\"; I4c's paged list replaces the cap).",
+            "properties": {
+              "breaks": {
+                "title": "Breaks",
+                "type": "integer"
+              },
+              "not_checked": {
+                "title": "Not Checked",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "breaks",
+              "not_checked"
+            ],
+            "title": "StatementUnlisted",
+            "type": "object"
+          },
+          "Unlisted": {
+            "description": "The rows of each bucket that no listed entry covers (0: every row is listed).",
+            "properties": {
+              "not_transactions": {
+                "title": "Not Transactions",
+                "type": "integer"
+              },
+              "rejected": {
+                "title": "Rejected",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "not_transactions",
+              "rejected"
+            ],
+            "title": "Unlisted",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/$defs/SourceFacts"
+          },
+          "drafts_page": {
+            "$ref": "#/$defs/Page_Draft_"
+          }
+        },
+        "required": [
+          "session_id",
+          "session_revision",
+          "source",
+          "drafts_page"
+        ],
+        "title": "Parsed",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "ANCHOR_NEEDED",
+        "ANCHOR_NOT_OPEN",
+        "ANCHOR_WRONG_CURRENCY",
+        "ANCHOR_WRONG_KIND",
+        "COLUMNS_NOT_CONFIRMED",
+        "CURRENCY_NEEDED",
+        "FILE_UNREADABLE",
+        "IMPORT_SESSIONS_FULL",
+        "IMPORT_TOO_LARGE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "RULE_INVALID",
+        "RULE_NONE_FITS",
+        "RULE_SEVERAL_FIT",
+        "RULE_UNKNOWN",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open import.\nUse for: read a bank or card statement file into an import, to see its lines and its balance check before saving."
+    },
+    {
       "name": "import.sessions.discard",
       "mcp_name": "import_sessions_discard",
       "version": 1,
@@ -9363,6 +13161,215 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "How far each account is reconciled, per commodity, by Beancount's verdicts on its balance checks: the last day passing checks confirm, the newest failing check (the ledger's balance minus the check) and the transactions unconfirmed since. Reconciled means every commodity held in it or below it is covered by a passing check (Beancount's subtree rule). Lists only accounts with a check.\nUse for: find out up to which day each account is reconciled, and which balance checks fail.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
+    },
+    {
+      "name": "secrets.clear",
+      "mcp_name": "secrets_clear",
+      "version": 1,
+      "kind": "stage",
+      "scope": "config",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/secrets.clear",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "SignInInput": {
+            "additionalProperties": false,
+            "description": "A mailbox sign-in as a rule names it: its server, port and user name (Q16).",
+            "properties": {
+              "server": {
+                "description": "The mail server's name.",
+                "maxLength": 255,
+                "minLength": 1,
+                "title": "Server",
+                "type": "string"
+              },
+              "port": {
+                "description": "The mail server's port.",
+                "maximum": 65535,
+                "minimum": 1,
+                "title": "Port",
+                "type": "integer"
+              },
+              "user": {
+                "description": "The user name, exactly as the server knows it.",
+                "maxLength": 320,
+                "minLength": 1,
+                "title": "User",
+                "type": "string"
+              }
+            },
+            "required": [
+              "server",
+              "port",
+              "user"
+            ],
+            "title": "SignInInput",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sign_in": {
+            "$ref": "#/$defs/SignInInput"
+          }
+        },
+        "required": [
+          "request_id",
+          "sign_in"
+        ],
+        "title": "ClearPassword",
+        "type": "object"
+      },
+      "output": {
+        "description": "Whether a password is kept now for the sign-in; never its value.",
+        "properties": {
+          "state": {
+            "enum": [
+              "saved",
+              "needed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PasswordState",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SIGN_INS_FULL",
+        "SIGN_INS_UNAVAILABLE",
+        "SIGN_IN_NOT_SAVED",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Remove a mailbox sign-in's password for this workspace from this computer (the window only)."
+    },
+    {
+      "name": "secrets.set",
+      "mcp_name": "secrets_set",
+      "version": 1,
+      "kind": "stage",
+      "scope": "config",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/secrets.set",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "SignInInput": {
+            "additionalProperties": false,
+            "description": "A mailbox sign-in as a rule names it: its server, port and user name (Q16).",
+            "properties": {
+              "server": {
+                "description": "The mail server's name.",
+                "maxLength": 255,
+                "minLength": 1,
+                "title": "Server",
+                "type": "string"
+              },
+              "port": {
+                "description": "The mail server's port.",
+                "maximum": 65535,
+                "minimum": 1,
+                "title": "Port",
+                "type": "integer"
+              },
+              "user": {
+                "description": "The user name, exactly as the server knows it.",
+                "maxLength": 320,
+                "minLength": 1,
+                "title": "User",
+                "type": "string"
+              }
+            },
+            "required": [
+              "server",
+              "port",
+              "user"
+            ],
+            "title": "SignInInput",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sign_in": {
+            "$ref": "#/$defs/SignInInput"
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "request_id",
+          "sign_in",
+          "password"
+        ],
+        "title": "SetPassword",
+        "type": "object"
+      },
+      "output": {
+        "description": "Whether a password is kept now for the sign-in; never its value.",
+        "properties": {
+          "state": {
+            "enum": [
+              "saved",
+              "needed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PasswordState",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SIGN_INS_FULL",
+        "SIGN_INS_UNAVAILABLE",
+        "SIGN_IN_NOT_SAVED",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Keep a mailbox sign-in's password for this workspace on this computer (the window only)."
     },
     {
       "name": "transactions.add",

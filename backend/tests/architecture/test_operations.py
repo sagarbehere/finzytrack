@@ -114,6 +114,14 @@ OPERATIONS = [
     "agents.keys.list",
     "agents.keys.remove",
     "agents.keys.revoke",
+    "ai.provider.get",  # S1508
+    "ai.provider.header.clear",  # S1508
+    "ai.provider.header.set",  # S1508
+    "ai.provider.key.clear",  # S1508
+    "ai.provider.key.set",  # S1508
+    "ai.provider.models",  # S1508
+    "ai.provider.set",  # S1508
+    "ai.provider.test",  # S1508
     "changes.apply",
     "changes.get",
     "changes.list",
@@ -127,6 +135,8 @@ OPERATIONS = [
     "dashboards.list",  # S2505
     "dashboards.validate",  # S2500
     "guide.get",
+    "import.drafts.list",  # S1500
+    "import.parse_file",
     "import.sessions.discard",
     "import.sessions.get",
     "import.sessions.list",
@@ -136,6 +146,8 @@ OPERATIONS = [
     "query.sql",
     "reconcile.propose_check",
     "reconcile.status",
+    "secrets.clear",  # S1506
+    "secrets.set",  # S1506
     "transactions.add",
     "transactions.drafts.discard",
     "transactions.drafts.get",
@@ -177,6 +189,14 @@ def test_the_lists_are_the_registrys() -> None:
         "agents.keys.list",
         "agents.keys.remove",
         "agents.keys.revoke",
+        "ai.provider.get",  # S1508
+        "ai.provider.header.clear",  # S1508
+        "ai.provider.header.set",  # S1508
+        "ai.provider.key.clear",  # S1508
+        "ai.provider.key.set",  # S1508
+        "ai.provider.models",  # S1508
+        "ai.provider.set",  # S1508
+        "ai.provider.test",  # S1508
         "changes.apply",
         "changes.get",
         "changes.list",
@@ -190,6 +210,8 @@ def test_the_lists_are_the_registrys() -> None:
         "dashboards.list",  # S2505
         "dashboards.validate",  # S2500
         "guide.get",
+        "import.drafts.list",  # S1500
+        "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
@@ -199,6 +221,8 @@ def test_the_lists_are_the_registrys() -> None:
         "query.sql",
         "reconcile.propose_check",
         "reconcile.status",
+        "secrets.clear",  # S1506
+        "secrets.set",  # S1506
         "transactions.add",
         "transactions.drafts.discard",
         "transactions.drafts.get",
@@ -246,6 +270,14 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "agents.keys.list",
         "agents.keys.remove",
         "agents.keys.revoke",
+        "ai.provider.get",  # S1508
+        "ai.provider.header.clear",  # S1508
+        "ai.provider.header.set",  # S1508
+        "ai.provider.key.clear",  # S1508
+        "ai.provider.key.set",  # S1508
+        "ai.provider.models",  # S1508
+        "ai.provider.set",  # S1508
+        "ai.provider.test",  # S1508
         "changes.apply",
         "changes.get",
         "changes.list",
@@ -259,6 +291,8 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "dashboards.list",  # S2505
         "dashboards.validate",  # S2500
         "guide.get",
+        "import.drafts.list",  # S1500
+        "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
@@ -268,6 +302,8 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "query.sql",
         "reconcile.propose_check",
         "reconcile.status",
+        "secrets.clear",  # S1506
+        "secrets.set",  # S1506
         "transactions.add",
         "transactions.drafts.discard",
         "transactions.drafts.get",

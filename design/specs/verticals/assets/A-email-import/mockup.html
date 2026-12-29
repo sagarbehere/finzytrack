@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Finzytrack v0.4 · Email import · mock-up v3 (draft 4)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Mock-up v3. The Import and Investments mock-ups' look (tokens from frontend/src/app/theme.css, light). Invented data only (INV-23). No network, no script. */
+:root{--background:#f6f7f9;--foreground:#111827;--card:#fff;--primary:#4338ca;--muted:#eff1f5;--muted-fg:#5b6372;
+--destructive:#b91c1c;--border:#e5e7eb;--input:#7d8492;--ring:#1e1b4b;--sidebar-accent:#eef0ff;--sidebar-accent-fg:#3730a3;--hairline:#eef0f3;
+--card-outline:#e4e7ec;--table-header:#fafbfc;--grid-line:#eceef2;--block-line:#d9dce3;--row-selected:#f6f7ff;--chip:#eef0ff;--chip-fg:#3730a3;
+--warn:#fbf1de;--warn-fg:#7f5300;--link-ul:#9ca3af;--note:#fff6c4;--note-edge:#d9a400;--note-fg:#3a2f00;
+--b-assets:#e9f5ee;--b-assets-fg:#17643a;--b-liab:#fbebe8;--b-liab-fg:#a1261b}
+*{box-sizing:border-box}
+body{margin:0;background:#d5dbe4;font-family:'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--foreground);font-size:15px}
+.tab{font-variant-numeric:tabular-nums;white-space:nowrap}
+.box.tab{min-width:118px}
+.intro{max-width:1500px;margin:26px auto 26px;padding:0 22px}
+.intro h1{font-size:24px;margin:0 0 6px}
+.intro p{margin:4px 0;color:#1f2937;max-width:1100px;line-height:1.5}
+.legend{display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;font-size:14px;align-items:center}
+.legend .sw{display:inline-block;width:34px;height:20px;border-radius:5px;vertical-align:middle;margin-right:8px}
+.toc{margin-top:14px;font-size:14px;line-height:1.7}
+.board{max-width:1500px;margin:0 auto 54px;background:#eceff4;border-radius:16px;padding:0 0 22px;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.bh{background:#1f2937;color:#fff;padding:14px 22px 12px;border-radius:16px 16px 0 0}
+.bh h2{margin:0;font-size:20px;font-weight:650}
+.bh p{margin:5px 0 0;color:#e5e7eb;font-size:14.5px}
+.shot{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;padding:16px 22px 0;align-items:start}
+.screen{border:1px solid #9aa3b2;border-radius:10px;overflow:hidden;background:var(--background);box-shadow:0 2px 8px rgba(0,0,0,.10)}
+.chrome{height:28px;background:#e2e6ec;border-bottom:1px solid #c6ccd6;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:12px;color:#6b7280}
+.chrome i{width:10px;height:10px;border-radius:50%;background:#c2c8d1;display:inline-block}
+.chrome span{margin-left:10px}
+.notes{display:flex;flex-direction:column;gap:12px;padding-top:30px}
+.note{background:var(--note);border:1px solid #efd77a;border-left:5px solid var(--note-edge);border-radius:6px;padding:10px 12px;font-size:13.5px;line-height:1.47;color:var(--note-fg);box-shadow:0 2px 5px rgba(120,90,0,.14)}
+.note .lab{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--note-edge);color:#fff;border-radius:4px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.others{margin:18px 22px 0;background:#dde2ea;border-radius:12px;padding:12px 14px 14px}
+.others h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:#374151;margin:0 0 10px}
+.ogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:14px;align-items:start}
+.olab{font-size:13.5px;font-weight:650;color:#1f2937;margin-bottom:6px}
+.mini{border:1px solid #9aa3b2;border-radius:8px;background:var(--background);padding:12px;overflow:hidden;font-size:14px}
+.onote{margin-top:8px}
+
+.app{display:grid;grid-template-columns:186px minmax(0,1fr);min-height:200px}
+.side{background:#fff;border-right:1px solid var(--border);padding:16px 10px;font-size:14px}
+.side .name{font-weight:700;font-size:18px;margin:0 8px 14px}
+.side div.i{padding:7px 10px;border-radius:8px;display:flex;justify-content:space-between;color:#111827}
+.side div.i span{color:var(--muted-fg);font-size:12px}
+.side div.cur{background:var(--sidebar-accent);color:var(--sidebar-accent-fg);font-weight:600}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--primary);margin-left:6px;vertical-align:middle}
+.main{padding:22px 26px;min-width:0}
+.ph{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:12px}
+.ph h2{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:0}
+.ph p{margin:4px 0 0;color:var(--muted-fg)}
+.back{font-size:14px;color:var(--muted-fg);margin-bottom:6px}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:7px 12px;font-size:14px;border:1px solid var(--input);background:var(--card);color:var(--foreground);white-space:nowrap;font-family:inherit;line-height:1.3}
+.btn.p{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;padding:9px 14px}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.dis{opacity:.5}
+.btn.sm{padding:4px 9px;font-size:13px}
+.btn.focus{box-shadow:0 0 0 3px rgba(30,27,75,.45)}
+kbd{font:500 11px/1 ui-monospace,Menlo,monospace;background:var(--muted);border:1px solid var(--card-outline);border-radius:4px;padding:2px 4px;color:var(--muted-fg)}
+.btn.p kbd{background:rgba(255,255,255,.2);border-color:transparent;color:#fff}
+.card{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 1px 2px rgba(0,0,0,.04)}
+.muted{color:var(--muted-fg)}.small{font-size:13px}.xs{font-size:12px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lnk{color:var(--primary)}
+.bl{border-bottom:1px dotted var(--link-ul)}
+.tabs{display:flex;gap:26px;border-bottom:1px solid var(--border);padding:0 4px;margin-bottom:14px;font-size:14.5px}
+.tabs span{padding:9px 0 10px;color:var(--muted-fg)}
+.tabs span.on{color:var(--foreground);border-bottom:2px solid var(--primary);font-weight:500}
+.fld{display:flex;flex-direction:column;gap:5px;font-size:14px}
+.fld>label{font-weight:500;font-size:13.5px}
+.box{border:1px solid var(--input);border-radius:8px;padding:7px 10px;background:#fff;font-size:14px;display:flex;justify-content:space-between;gap:10px;align-items:center;min-height:36px}
+.box.focus{box-shadow:0 0 0 3px rgba(30,27,75,.45)}
+.box.ro{background:var(--muted)}
+.hint{font-size:12.5px;color:var(--muted-fg)}
+.seg{display:inline-flex;background:var(--muted);border-radius:8px;padding:3px;gap:2px}
+.seg span{padding:5px 12px;border-radius:6px;font-size:14px;color:var(--muted-fg)}
+.seg span.on{background:#fff;color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.12);font-weight:500}
+.fcard{padding:16px 18px}
+.fgrid{display:grid;grid-template-columns:minmax(260px,2.2fr) 1fr 1fr .8fr auto;gap:14px;align-items:start}
+.menu{background:#fff;border-radius:10px;box-shadow:0 0 0 1px var(--card-outline),0 10px 24px rgba(0,0,0,.14);padding:6px;font-size:14px;margin-top:4px}
+.menu div{padding:7px 10px;border-radius:6px;display:flex;justify-content:space-between;gap:10px}
+.menu div.on{background:var(--row-selected);box-shadow:inset 0 0 0 2px rgba(30,27,75,.45)}
+.menu div.sep{border-top:1px solid var(--hairline);border-radius:0;margin-top:4px;padding-top:9px}
+.src{padding:12px 16px;margin:14px 0 0}
+.src .t{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+.amber{color:var(--warn-fg);font-weight:600}
+.red{color:var(--destructive);font-weight:600}
+.bar{height:6px;background:rgba(67,56,202,.15);border-radius:4px;overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:var(--primary)}
+.counts{display:grid;grid-template-columns:150px 120px 1fr;gap:3px 12px;font-size:13.5px;margin-top:8px}
+.counts b{font-weight:600}
+.nr{margin-top:10px;border:1px solid #ecd9a8;background:#fffdf6;border-radius:10px;padding:10px 12px}
+.nr h4{margin:0 0 8px;font-size:14px}
+table.l{border-collapse:collapse;width:100%;font-size:13.5px;background:#fff}
+table.l th{background:var(--table-header);color:var(--muted-fg);font-size:12.5px;font-weight:500;text-align:left;padding:7px 10px;border-bottom:1px solid var(--grid-line)}
+table.l td{padding:8px 10px;border-top:1px solid var(--hairline);vertical-align:top}
+table.l tr.foc td{background:var(--row-selected);box-shadow:inset 0 2px 0 rgba(30,27,75,.4),inset 0 -2px 0 rgba(30,27,75,.4)}
+.why{color:#1f2937}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.dots{display:inline-flex;width:26px;height:24px;align-items:center;justify-content:center;border-radius:6px;background:#fff;box-shadow:0 0 0 1px var(--card-outline),0 1px 2px rgba(0,0,0,.08);font-weight:700;color:#374151;font-size:13px}
+table.g{border-collapse:collapse;width:100%;font-size:14px}
+table.g th{background:var(--table-header);color:var(--muted-fg);font-size:12.5px;font-weight:500;text-align:left;padding:8px 10px;border-right:1px solid var(--grid-line);border-bottom:1px solid var(--grid-line)}
+table.g th.n{text-align:right}
+table.g td{padding:7px 10px;border-right:1px solid var(--grid-line);vertical-align:top}
+table.g tr.p1 td{border-top:1px solid var(--block-line)}
+table.g tr.p2 td{border-top:1px solid var(--hairline)}
+table.g tr.sel td{background:var(--row-selected)}
+table.g td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.g td.st{white-space:nowrap;font-size:12.5px}
+.ro{color:#374151}
+.empty{color:var(--muted-fg);border:1px dashed var(--input);border-radius:6px;padding:1px 6px;font-size:13px}
+.sug{font-size:12px;color:var(--muted-fg)}
+.chips{display:flex;gap:8px;margin:14px 0 10px;flex-wrap:wrap}
+.chip{font-size:13px;border-radius:999px;padding:4px 10px;background:var(--muted)}
+.chip.on{background:var(--chip);color:var(--chip-fg);font-weight:600}
+.ck{display:inline-block;width:15px;height:15px;border:1.5px solid var(--input);border-radius:4px;background:#fff;vertical-align:-2px;font-size:11px;line-height:12px;text-align:center}
+.ck.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.bulk{display:flex;gap:6px;align-items:center;padding:8px 12px;background:var(--row-selected);border-bottom:1px solid var(--grid-line);font-size:13.5px;flex-wrap:wrap}
+.savebar{display:flex;justify-content:space-between;align-items:center;gap:14px;background:#fff;border-top:1px solid var(--block-line);padding:10px 26px;font-size:13.5px;flex-wrap:wrap}
+.still{display:flex;flex-direction:column;gap:2px}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px}
+.b-a{background:var(--b-assets);color:var(--b-assets-fg)}.b-l{background:var(--b-liab);color:var(--b-liab-fg)}
+.mail{background:#fff;border:1px solid var(--card-outline);border-radius:8px;padding:10px 12px;font-size:13px;margin-top:8px}
+.mail .h{color:var(--muted-fg);margin-bottom:6px;line-height:1.5}
+.code{font:12.5px/1.6 ui-monospace,Menlo,monospace;white-space:pre;overflow:auto}
+.ln{display:grid;grid-template-columns:30px 1fr;font:12.5px/1.65 ui-monospace,Menlo,monospace}
+.ln span:first-child{color:#9aa1ad;text-align:right;padding-right:8px}
+.ln.bad{background:#fdecec;box-shadow:inset 3px 0 0 var(--destructive)}
+.ln.hit span:last-child u{text-decoration:underline 2px var(--primary);text-underline-offset:3px}
+.mk{background:#fdecec;box-shadow:inset 3px 0 0 var(--destructive);display:block}
+.ok{background:#eef0ff;display:block}
+.pane{padding:12px 14px}
+.pane h4{margin:0 0 8px;font-size:13.5px}
+.res{font-size:13.5px;line-height:1.6}
+.dlg{background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 18px 40px rgba(0,0,0,.22);max-width:760px;margin:22px auto}
+.dlg .dh{padding:16px 20px 10px;font-size:18px;font-weight:650}
+.dlg .db{padding:6px 20px 14px}
+.dlg .df{display:flex;justify-content:flex-end;gap:10px;padding:12px 20px;border-top:1px solid var(--hairline)}
+.sect{font-size:12.5px;font-weight:650;color:var(--muted-fg);text-transform:uppercase;letter-spacing:.05em;margin:12px 0 8px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.g3{display:grid;grid-template-columns:2fr .8fr 1.4fr;gap:12px 16px}
+.answer{border-left:3px solid var(--primary);background:#fbfbfe;padding:8px 12px;font-size:13.5px;margin-top:10px}
+.answer.err{border-left-color:var(--destructive);background:#fdf4f4}
+.sum{display:grid;grid-template-columns:150px 50px 1fr;gap:4px 12px;font-size:14px}
+.toast{background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 8px 20px rgba(0,0,0,.14);width:356px;padding:12px 14px;font-size:14px}
+.src .t{flex-wrap:nowrap}
+.src .t>span:first-child{min-width:0}
+.src .t .dots{flex-shrink:0}
+.ailine{font-size:12.5px;color:var(--muted-fg);display:flex;gap:6px;align-items:baseline}
+.ailine:before{content:"✦";color:var(--primary)}
+.amberbox{color:var(--warn-fg)}
+.left{margin-top:8px;font-size:13px;color:var(--muted-fg)}
+.flow{display:flex;gap:14px;align-items:stretch;flex-wrap:wrap;margin:6px 0}
+.fbox{background:#fff;border-radius:10px;box-shadow:0 0 0 1px var(--card-outline);padding:12px 14px;font-size:14px;flex:1;min-width:200px}
+.fbox h5{margin:0 0 6px;font-size:14px}
+.arrow{align-self:center;font-size:22px;color:var(--muted-fg)}
+.ok-badge{display:inline-block;background:var(--b-assets);color:var(--b-assets-fg);border-radius:999px;padding:1px 8px;font-size:12.5px;font-weight:600}
+.bad-badge{display:inline-block;background:var(--warn);color:var(--warn-fg);border-radius:999px;padding:1px 8px;font-size:12.5px;font-weight:600}
+.narrow{max-width:390px}
+.narrow .fgrid{grid-template-columns:1fr 1fr}
+.narrow .fgrid .fld.full{grid-column:1/-1}
+/* Narrow windows (D19, EP-31): what the app does below 720 px */
+@media (max-width:720px){
+ .shot{grid-template-columns:1fr}
+ .app{grid-template-columns:1fr}
+ .side{display:none}
+ .fgrid{grid-template-columns:1fr 1fr}
+ .fgrid>.fld:first-child,.fgrid>.fld:nth-child(4),.fgrid>.fld:nth-child(5){grid-column:1/-1}
+ .g2,.g3{grid-template-columns:1fr}
+ .counts{grid-template-columns:1fr auto}
+ .counts>span:nth-child(3n){grid-column:1/-1}
+ table.l tr{display:block}
+ table.l td,table.l th{display:block}
+}
+
+.onerow{display:grid;grid-template-columns:minmax(120px,1fr) 106px 106px 58px auto auto auto auto;gap:8px;align-items:end}
+.onerow>.btn{height:36px;padding:6px 9px;font-size:13.5px}
+.onerow .box{font-size:13.5px;padding:7px 8px}
+.onerow .box.tab{min-width:0}
+.onerow .seg span{padding:5px 9px}
+.onerow .seg{height:36px;align-items:center}
+.diagram .fbox{background:var(--note);box-shadow:0 0 0 1px #efd77a}
+.dlab{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#6b5400;margin-bottom:10px}
+.shot.wide{grid-template-columns:minmax(0,1fr) 270px}
+@media (max-width:720px){.onerow{grid-template-columns:1fr 1fr}.onerow>.fld:first-child{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<div class="intro">
+<h1>Email import: mock-up v3 (draft 4)</h1>
+<p>Eight boards of the Import page's <b>Email</b> tab, with invented data: "Kaveri Bank" (Kaveri savings, Kaveri NRE savings, Kaveri card), "Juniper Bank" (Juniper current), one mailbox on imap.mailhost.example, folder "Finalerts". Today is 2026-12-15. Each board shows the usual case first; rarer cases sit under "Other states".</p>
+<p>Your v0.3 flow is the frame: pick an account, the dates, Fetch; the table fills with one transaction per email. New around it: every email that could not be read is a row you can act on.</p>
+<div class="legend">
+ <span><span class="sw" style="background:#f6f7f9;border:1px solid #9aa3b2"></span>Inside a grey window frame: what the app shows</span>
+ <span><span class="sw" style="background:var(--note);border-left:5px solid var(--note-edge)"></span>Yellow <b>&nbsp;Note&nbsp;</b>: an explanation for you, not part of the app</span>
+ <span><span class="sw" style="background:#dde2ea"></span>"Other states": the same screen in other situations</span>
+</div>
+<div class="toc">1 · The Email tab, before a fetch &nbsp;·&nbsp; 2 · Fetching &nbsp;·&nbsp; 3 · After the fetch &nbsp;·&nbsp; 4 · Fix rule &nbsp;·&nbsp; 5 · Read with AI &nbsp;·&nbsp; 6 · A rule's settings &nbsp;·&nbsp; 7 · All accounts in one Fetch &nbsp;·&nbsp; 8 · Your routine: import daily, check the balance about monthly</div>
+</div>
+
+<!-- ================================================= BOARD 1 -->
+<section class="board">
+<div class="bh"><h2>1 · The Email tab, before a fetch</h2><p>v0.3's controls in one row, in v0.3's order.</p></div>
+<div class="shot wide">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Personal</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i cur">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div><div class="i" style="margin-top:40px">Settings <span>⌘,</span></div></nav>
+<div class="main">
+ <div class="ph"><div><h2>Import</h2><p>Bring in transactions from statements and bank alert emails.</p></div></div>
+ <div class="tabs"><span>With rules</span><span class="on">Email</span><span>With AI</span></div>
+ <div class="card fcard">
+  <div class="onerow">
+   <div class="fld"><label>Account</label><div class="box focus"><span>Kaveri savings</span><span class="muted">▾</span></div></div>
+   <div class="fld"><label>From</label><div class="box tab"><span>2026-12-08</span></div></div>
+   <div class="fld"><label>To</label><div class="box tab"><span>2026-12-15</span></div></div>
+   <div class="fld"><label>Currency</label><div class="box ro"><span>INR</span></div></div>
+   <div class="fld"><label>Read with</label><div class="seg"><span class="on">Rules</span><span>AI</span></div></div>
+   <button class="btn">Test connection</button>
+   <button class="btn">⚙ Settings…</button>
+   <button class="btn p">Fetch <kbd>⌘↵</kbd></button>
+  </div>
+  <div class="hint" style="margin-top:8px">In your ledger up to 2026-12-11</div>
+ </div>
+ <div style="height:150px"></div>
+</div></div>
+<div class="savebar"><span></span><button class="btn p dis">Save</button></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>One row</b>, as your v0.3 screen: Account, From, To, Currency, Read with, Test connection, Settings… (v0.3's gear), Fetch. It wraps only in a narrow window. v0.3's Reload is gone: the rule files are read again each time the Account list opens and after every save.</div>
+ <div class="note"><span class="lab">Note</span><b>Account</b> starts on the one you used last. Its list opens <b>over</b> the page, so no space is kept for it (Other states).</div>
+ <div class="note"><span class="lab">Note</span><b>Currency</b> is the account's, shown, not chosen. With "All accounts", it reads "Each account's own": each account is fetched in its own currency, so there is nothing to pick.</div>
+ <div class="note"><span class="lab">Note</span><b>Read with</b> is for this fetch only; it starts from the rule's own setting. <b>Dates</b>: the last 7 days, in your time zone. The grey line says where your ledger ends for this account, to help pick From.</div>
+ <div class="note"><span class="lab">Note</span><b>Save</b> is disabled until there is something to save. <b>Keys</b>: ⌘↵ fetches from anywhere in the row; Tab follows the row left to right.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3><div class="ogrid">
+ <div><div class="olab">The Account list, open</div><div class="mini" style="position:relative;height:300px">
+  <div class="onerow" style="grid-template-columns:minmax(200px,1fr) 110px 110px"><div class="fld"><label>Account</label><div class="box focus"><span>Kaveri savings</span><span class="muted">▴</span></div></div><div class="fld"><label>From</label><div class="box tab">2026-12-08</div></div><div class="fld"><label>To</label><div class="box tab">2026-12-15</div></div></div>
+  <div class="menu" style="position:absolute;left:12px;top:72px;width:330px">
+   <div><b>All accounts with an email rule</b></div>
+   <div class="on sep">Kaveri savings <span class="muted xs">Assets:Bank:Kaveri:Savings</span></div>
+   <div>Kaveri NRE savings <span class="muted xs">Assets:Bank:Kaveri:NRE</span></div>
+   <div>Kaveri card <span class="muted xs">Liabilities:Card:Kaveri</span></div>
+   <div style="flex-direction:column;gap:1px"><span class="muted">Juniper current</span><span class="xs muted">cannot be used: a pattern Finzytrack cannot run · <span class="lnk">Fix it…</span></span></div>
+   <div class="sep lnk">Make an email rule…</div>
+  </div></div>
+  <div class="note onote">The list covers the page below it and closes on a choice or Esc. Fix it… opens the rule editor at the bad pattern; until the editor is built, it shows the rule file's path with "Open in your editor".</div></div>
+ <div style="grid-column:1/-1"><div class="olab">All accounts chosen</div><div class="mini"><div class="onerow" style="grid-template-columns:190px 106px 106px 150px 130px auto auto;justify-content:start">
+   <div class="fld"><label>Account</label><div class="box"><span>All accounts</span><span class="muted">▾</span></div></div>
+   <div class="fld"><label>From</label><div class="box tab">2026-12-08</div></div>
+   <div class="fld"><label>To</label><div class="box tab">2026-12-15</div></div>
+   <div class="fld"><label>Currency</label><div class="box ro small">Each account's own</div></div>
+   <div class="fld"><label>Read with</label><div class="box ro small">Each rule's own</div></div>
+   <button class="btn">Test connection</button><button class="btn p">Fetch <kbd>⌘↵</kbd></button></div></div>
+  <div class="note onote">Your question on currencies: no multi-select. Each account keeps its own currency, and its transactions come in its own card (board 7). Settings… is for one rule, so it is not offered here.</div></div>
+ <div><div class="olab">Test connection's answer</div><div class="mini"><div class="answer" style="margin-top:0">Connected · Fetch will take <b>13 emails</b> <span class="lnk">▸</span></div>
+  <div class="answer">Connected · Fetch will take <b>13 emails</b> <span class="lnk">▾</span><div class="small muted" style="margin-top:4px">23 from this rule's senders in these dates; 13 of them mention "XX4821".</div></div>
+  <div class="answer err">The mail server refused the user name or password. Many providers need an app password. <span class="lnk">Settings…</span></div></div>
+  <div class="note onote">One line; the click on ▸ says how the number was reached.</div></div>
+ <div><div class="olab">No account has an email rule yet</div><div class="mini"><div class="card" style="padding:14px"><div class="row"><span class="muted">No account has an email rule yet.</span><button class="btn">Make an email rule…</button></div></div></div>
+  <div class="note onote">Rules from Finzytrack 0.3 arrive with the upgrade step, before you start using 0.4, never from this screen.</div></div>
+ <div><div class="olab">The rule needs its password on this computer</div><div class="mini"><div class="answer err" style="margin-top:0">Password needed on this computer. <span class="lnk">Enter it…</span></div>
+  <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn sm dis">Test connection</button><button class="btn p sm dis">Fetch</button></div></div>
+  <div class="note onote">On a new computer, or after copying the workspace folder: passwords never travel with the folder.</div></div>
+ <div><div class="olab">Read with: AI</div><div class="mini"><div class="fld"><label>Read with</label><div class="seg"><span>Rules</span><span class="on">AI</span></div><span class="ailine">Sends each email's subject and text to your AI service.</span></div></div>
+  <div class="note onote">What the AI is sent is always shown, never behind a click.</div></div>
+ <div><div class="olab">No AI provider set up</div><div class="mini"><div class="fld"><label>Read with</label><div class="seg"><span class="on">Rules</span><span style="opacity:.5">AI</span></div><span class="hint">To read with AI, set up an AI provider in <span class="lnk">Settings…</span></span></div></div></div>
+ <div><div class="olab">An account opened with several currencies</div><div class="mini"><div class="fld" style="max-width:200px"><label>Currency</label><div class="box focus"><span>EUR</span><span class="muted">▾</span></div><div class="menu"><div class="on">EUR</div><div>INR</div></div></div></div>
+  <div class="note onote">Only then is Currency a list, holding only that account's currencies, the rule's first.</div></div>
+ <div><div class="olab">A narrow window</div><div class="mini narrow"><div class="card fcard" style="padding:12px">
+  <div class="fgrid"><div class="fld full"><label>Account</label><div class="box"><span>Kaveri savings</span><span class="muted">▾</span></div></div>
+  <div class="fld"><label>From</label><div class="box tab">2026-12-08</div></div><div class="fld"><label>To</label><div class="box tab">2026-12-15</div></div>
+  <div class="fld"><label>Currency</label><div class="box ro">INR</div></div>
+  <div class="fld"><label>Read with</label><div class="seg"><span class="on">Rules</span><span>AI</span></div></div></div>
+  <div class="row" style="margin-top:10px"><button class="btn sm">Test connection</button><button class="btn sm">⚙ Settings…</button></div>
+  <button class="btn p" style="width:100%;justify-content:center;margin-top:8px">Fetch</button></div></div>
+  <div class="note onote">Below 720 px the row wraps in its Tab order, Fetch last.</div></div>
+</div></div>
+</section>
+
+<!-- ================================================= BOARD 2 -->
+<section class="board">
+<div class="bh"><h2>2 · Fetching</h2><p>One progress bar; the table fills as emails are read.</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Personal</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i cur">Import<span class="dot"></span> <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div><div class="i" style="margin-top:40px">Settings <span>⌘,</span></div></nav>
+<div class="main">
+ <div class="ph"><div><h2>Import</h2><p>Bring in transactions from statements and bank alert emails.</p></div></div>
+ <div class="tabs"><span>With rules</span><span class="on">Email</span><span>With AI</span></div>
+ <div class="card fcard" style="padding:10px 18px"><div class="row small"><b>Kaveri savings</b><span class="muted">· 2026-12-08 to 2026-12-15 · INR · Rules</span><button class="btn sm ghost lnk">Change…</button><span style="flex:1"></span><button class="btn sm">Test connection</button><button class="btn sm">⚙ Settings…</button><button class="btn p sm dis">Fetch <kbd>⌘↵</kbd></button></div></div>
+ <div class="card src" style="box-shadow:0 0 0 2px rgba(30,27,75,.45)">
+  <div class="t"><span><b>Kaveri savings</b> · Fetching 7 of 13 emails</span><button class="btn sm">Stop</button></div>
+  <div class="bar"><i style="width:54%"></i></div>
+ </div>
+ <div class="chips"><span class="chip on">All 7</span><span class="chip">Needs a category · 2</span><span class="chip">Already in your ledger · 1</span></div>
+ <div class="card" style="overflow:hidden"><table class="g">
+  <tr><th>Status</th><th>Date</th><th>Payee</th><th>Account</th><th class="n">Amount (INR)</th></tr>
+  <tr class="p1"><td class="st">New</td><td class="tab">2026-12-08</td><td>FRESH MART</td><td class="ro">Assets:Bank:Kaveri:Savings</td><td class="n">−1,500.00</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td>Expenses:Groceries <span class="sug">· Last 6 times</span></td><td class="n">1,500.00</td></tr>
+  <tr class="p1"><td class="st">New</td><td class="tab">2026-12-09</td><td>METRO RAIL</td><td class="ro">Assets:Bank:Kaveri:Savings</td><td class="n">−60.00</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td>Expenses:Transport <span class="sug">· Your rule</span></td><td class="n">60.00</td></tr>
+  <tr class="p1"><td class="st muted" colspan="5">… 5 more</td></tr>
+ </table></div>
+</div></div>
+<div class="savebar"><span></span><button class="btn p dis">Save</button></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>Just the bar</b>: "Fetching 7 of 13 emails". No running counts under it; the summary comes once, when the fetch ends (board 3).</div>
+ <div class="note"><span class="lab">Note</span><b>Stop</b> is new (v0.3 could not stop a fetch). It keeps what was read.</div>
+ <div class="note"><span class="lab">Note</span>The Email row <b>shrinks to one line</b> while a fetch is on screen, so the table gets the room. <b>Change…</b> (or Enter on the line) opens the full row again.</div>
+ <div class="note"><span class="lab">Note</span>Switching tab, or leaving Import, keeps the fetch and its results (v0.3 lost them on a tab switch).</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3><div class="ogrid">
+ <div><div class="olab">Connecting</div><div class="mini"><div class="card src" style="margin:0"><b>Kaveri savings</b> · Connecting to imap.mailhost.example…<div class="bar"><i style="width:8%;opacity:.5"></i></div></div></div></div>
+ <div><div class="olab">Could not connect</div><div class="mini"><div class="card src" style="margin:0;box-shadow:0 0 0 1px #f1c4c4"><b>Kaveri savings</b><div class="red small" style="margin:6px 0">The server's certificate is not valid for imap.mailhost.example. Check the server name.</div><div class="row"><button class="btn sm">Try again</button><button class="btn sm">⚙ Settings…</button></div></div></div><div class="note onote">Nothing else of the import changes. v0.3 sent the password whatever the certificate.</div></div>
+ <div><div class="olab">The connection dropped part-way</div><div class="mini"><div class="card src" style="margin:0;box-shadow:0 0 0 1px #ecd9a8"><b>Kaveri savings</b> · <span class="amberbox">Connection lost after 7 of 13 emails; the 7 are kept.</span> <button class="btn sm">Fetch the rest</button></div></div></div>
+ <div><div class="olab">Stopped</div><div class="mini"><div class="card src" style="margin:0"><b>Kaveri savings</b> · Stopped after 7 of 13 emails. <button class="btn sm">Fetch the rest</button></div></div><div class="note onote">Fetch the rest takes the 6 others; the 7 already here are not added twice.</div></div>
+ <div><div class="olab">No emails in the dates</div><div class="mini"><div class="card src" style="margin:0"><b>Kaveri savings</b> · 0 emails <span class="lnk">▸</span></div><div class="card src" style="margin:8px 0 0"><b>Kaveri savings</b> · 0 emails <span class="lnk">▾</span><div class="small muted" style="margin-top:4px">None from this rule's senders that mention "XX4821" in these dates. <span class="lnk">Settings…</span></div></div></div></div>
+</div></div>
+</section>
+
+<!-- ================================================= BOARD 3 -->
+<section class="board">
+<div class="bh"><h2>3 · After the fetch</h2><p>One line for the fetch; the emails that could not be read open under it; the table below.</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Personal</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i cur">Import<span class="dot"></span> <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div><div class="i" style="margin-top:40px">Settings <span>⌘,</span></div></nav>
+<div class="main">
+ <div class="ph"><div><h2>Import</h2><p>Bring in transactions from statements and bank alert emails.</p></div></div>
+ <div class="tabs"><span>With rules</span><span class="on">Email</span><span>With AI</span></div>
+ <div class="card fcard" style="padding:10px 18px"><div class="row small"><b>Kaveri savings</b><span class="muted">· 2026-12-08 to 2026-12-15 · INR · Rules</span><button class="btn sm ghost lnk">Change…</button><span style="flex:1"></span><button class="btn sm">Test connection</button><button class="btn sm">⚙ Settings…</button><button class="btn p sm">Fetch <kbd>⌘↵</kbd></button></div></div>
+ <div class="card src">
+  <div class="t"><span><b>Kaveri savings</b> · 13 emails · 10 read · <span class="amber">2 could not be read</span> · 1 not a transaction <span class="lnk">▾</span></span><span class="dots">⋯</span></div>
+  <div class="nr">
+   <table class="l">
+    <tr><th style="width:118px">Date</th><th style="width:200px">From</th><th>Subject and why</th><th style="width:40px"></th></tr>
+    <tr class="foc"><td class="tab">2026-12-13 09:41</td><td>alerts@kaveribank.example</td><td><b>INR 1,250 debited from your A/c XX4821 via UPI to CORNER CAFE on 13-12-26</b> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+      <div class="why" style="margin-top:4px">Type "UPI debit" found no amount. <span class="lnk">▸</span></div>
+      <div class="acts"><button class="btn sm">Show email</button><button class="btn sm">Fix rule…</button><button class="btn sm">Read with AI</button></div></td><td><span class="dots">⋯</span></td></tr>
+    <tr><td class="tab">2026-12-14 18:05</td><td>alerts@kaveribank.example</td><td><b>Reversal of transaction on A/c XX4821: Ref 634599120044</b> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+      <div class="why" style="margin-top:4px">No type of your rule fits this subject. <span class="lnk">▸</span></div>
+      <div class="acts"><button class="btn sm">Show email</button><button class="btn sm">Fix rule…</button><button class="btn sm">Read with AI</button></div></td><td><span class="dots">⋯</span></td></tr>
+   </table>
+   <div class="row" style="margin-top:10px;justify-content:flex-end;gap:12px"><span class="ailine">Sends each email's subject and text to your AI service.</span><button class="btn sm">Read these with AI</button></div>
+  </div>
+ </div>
+ <div class="chips"><span class="chip on">All 10</span><span class="chip">Possible duplicate · 1</span><span class="chip">Needs a category · 3</span><span class="chip">Already in your ledger · 2</span><span class="chip">Left out · 0</span></div>
+ <div class="card" style="overflow:hidden">
+  <div class="bulk"><b>2 selected</b><span class="muted">·</span><button class="btn sm">Suggest categories <kbd>⌥C</kbd></button><button class="btn sm">Replace account</button><button class="btn sm">Tag</button><button class="btn sm" style="box-shadow:0 0 0 2px rgba(30,27,75,.45)">Flag ▾</button><button class="btn sm">Payee</button><button class="btn sm ghost">Clear selection <kbd>Esc</kbd></button></div>
+  <table class="g">
+  <tr><th style="width:30px"><span class="ck">–</span></th><th>Status</th><th>Flag</th><th>Date</th><th>Payee</th><th>Account</th><th class="n">Amount (INR)</th></tr>
+  <tr class="p1"><td><span class="ck"></span></td><td class="st"><span style="color:var(--warn-fg)">⧉</span> Possible duplicate</td><td>*</td><td class="tab">2026-12-12</td><td>CORNER CAFE</td><td class="ro">Assets:Bank:Kaveri:Savings</td><td class="n">−450.00</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td>Expenses:Food:Cafe <span class="sug">· Last 6 times</span></td><td class="n">450.00</td></tr>
+  <tr class="p1 sel"><td><span class="ck on">✓</span></td><td class="st">New</td><td>*</td><td class="tab">2026-12-10</td><td>PAYROLL KESTREL LTD</td><td class="ro">Assets:Bank:Kaveri:Savings</td><td class="n">12,000.00</td></tr>
+  <tr class="p2 sel"><td></td><td></td><td></td><td></td><td></td><td><span class="empty">Choose a category</span></td><td class="n">−12,000.00</td></tr>
+  <tr class="p1 sel"><td><span class="ck on">✓</span></td><td class="st">New</td><td>*</td><td class="tab">2026-12-11</td><td>NEFT R. MEHRA</td><td class="ro">Assets:Bank:Kaveri:Savings</td><td class="n">3,500.00</td></tr>
+  <tr class="p2 sel"><td></td><td></td><td></td><td></td><td></td><td><span class="empty">Choose a category</span></td><td class="n">−3,500.00</td></tr>
+  <tr class="p1"><td></td><td class="st muted" colspan="6">… 7 more</td></tr>
+  </table>
+  <div style="padding:9px 14px;font-size:13.5px;border-top:1px solid var(--block-line);background:var(--table-header)">New: In <b class="tab">15,500.00</b> · Out <b class="tab">2,550.00</b> · Net <b class="tab">+12,950.00 INR</b></div>
+ </div>
+</div></div>
+<div class="savebar"><span><span class="muted">Still open:</span> <span class="lnk amber">2 emails could not be read</span> · <span class="lnk">1 possible duplicate</span> · <span class="lnk">3 need a category</span></span><div class="row"><button class="btn">Review…</button><button class="btn p">Save 8 transactions <kbd>⌘S</kbd></button></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>Your gripe, answered.</b> The line says how the fetch went; the emails that could not be read are open under it, each with date, sender, the whole subject and why. ▾ shows the counts in detail (Other states).</div>
+ <div class="note"><span class="lab">Note</span><b>Every fetched email becomes a row</b>; nothing is skipped before reading. Then the table's one check marks a row <b>"Already in your ledger"</b> (the same email was imported before: set aside, can be put back) or <b>"Possible duplicate"</b> (a similar transaction you entered yourself: you decide).</div>
+ <div class="note"><span class="lab">Note</span>Each row: <b>Show email</b> (Enter), <b>Fix rule…</b> (board 4), <b>Read with AI</b> (board 5); the ⋯ menu (Shift+F10) adds Add by hand, Ignore emails like this…, Leave out. <b>Read these with AI</b> reads all of them.</div>
+ <div class="note"><span class="lab">Note</span><b>Save is not held</b> by these emails: saving leaves them out, and fetching the same dates again shows them again. ⌥J visits them first, then the table's.</div>
+ <div class="note"><span class="lab">Note</span><b>All 10</b> counts every row, the 2 already in your ledger included; <b>Save 8</b> counts what will be written. "Left out" is only what you take out yourself.</div>
+ <div class="note"><span class="lab">Note</span>From the table on, it is like any other import. Lines are read as cleared (*); to mark one pending, select it and use <b>Flag → ! Pending</b> (drawn: two selected).</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3><div class="ogrid">
+ <div><div class="olab">▾ on the line: the counts in detail</div><div class="mini"><div class="counts" style="grid-template-columns:170px 110px 1fr;margin-top:0">
+   <span>Emails fetched</span><b class="tab">13</b><span></span>
+   <span>Read into transactions</span><b class="tab">10</b><span class="muted">8 new · 2 already in your ledger</span>
+   <span class="amber">Could not be read</span><b class="tab amber">2</b><span></span>
+   <span>Not transactions</span><b class="tab">1</b><span class="lnk">Show it</span></div></div>
+  <div class="note onote">They always add up: 10 + 2 + 1 = 13. A fetch with nothing to fix starts closed, as one line.</div></div>
+ <div><div class="olab">Show email, under its row</div><div class="mini">
+  <div class="mail"><div class="h">2026-12-13 09:41 · alerts@kaveribank.example</div> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+  <div class="ln"><span>13</span><span>Your A/c XX4821 has been debited.</span></div><div class="ln bad"><span>14</span><span>Amount Debited: INR 1,250</span></div><div class="ln"><span>15</span><span>Date &amp; Time: 13-12-26, 09:41:07 IST</span></div><div class="ln"><span>16</span><span>UPI Ref: 634512345678 · To: CORNER CAFE</span></div></div></div> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+  <div class="note onote">Plain text, exactly what the rule reads. Esc closes it.</div></div>
+ <div><div class="olab">▸ on the reversal's reason</div><div class="mini small"><div class="why">No type of your rule fits this subject. <span class="lnk">▾</span></div><div class="muted" style="margin-top:4px">"UPI debit" needs "debited from your A/c" · "UPI credit" needs "credited to your A/c" · "NEFT credit" needs "Credit transaction alert"</div></div></div>
+ <div><div class="olab">The row's ⋯ menu</div><div class="mini"><div class="menu" style="max-width:300px"><div>Fix rule…</div><div>Read with AI</div><div class="on sep">Add by hand <kbd>⌥N</kbd></div><div>Ignore emails like this…</div><div>Leave out <kbd>⌘⌫</kbd></div></div></div></div>
+ <div><div class="olab">Ignore emails like this…, from an OTP email's row</div><div class="mini"><div class="small" style="margin-bottom:8px"><span class="tab">2026-12-12 08:02</span> · alerts@kaveribank.example · <b>OTP for your Kaveri net banking login</b> · <span class="why">No type of your rule fits this subject.</span></div><div class="dlg" style="margin:0;max-width:none"><div class="dh" style="font-size:16px">Ignore emails like this</div><div class="db small"> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+  <div class="row">From Kaveri Bank, whose <div class="box" style="min-height:30px;padding:4px 8px">subject ▾</div> contains <div class="box focus" style="min-height:30px;padding:4px 8px">OTP</div></div>
+  <div class="hint" style="margin-top:8px">Also matches 1 other email in this fetch.</div></div>
+  <div class="df" style="justify-content:space-between"><span class="lnk small" style="align-self:center">Edit in rule…</span><span class="row"><button class="btn sm">Cancel</button><button class="btn p sm">Save rule <kbd>⌘↵</kbd></button></span></div></div></div>
+  <div class="note onote">Your pick, "keep simple + editor": subject or text contains some words covers OTPs and notices. Anything more (several conditions, a pattern) is <b>Edit in rule…</b>: the rule editor at the rule's ignore lines.</div></div>
+ <div><div class="olab">After Leave out on a row</div><div class="mini small"><div class="muted">… the other row …</div><div class="left">1 email left out · <span class="lnk">Put back</span></div></div>
+  <div class="note onote">"I will handle this one another way": it leaves the list and Still open; nothing else changes.</div></div>
+ <div><div class="olab">Other reasons, as they read</div><div class="mini small" style="line-height:1.6">
+  This alert is in USD; Kaveri card is in INR.<br>
+  This email is about account XX9012, not XX4821.<br>
+  The date "31-02-26" does not exist.<br>
+  This email only carries an attached email, which is not read.<br>
+  This email has no text, only an image.<br>
+  The mail server did not send this email. Fetch again.</div>
+  <div class="note onote">A USD alert offers only Show email and Add by hand: its INR amount is not in the email. If the balance check later disagrees, Reconcile adds it from the statement (board 8).</div></div>
+ <div><div class="olab">Many emails: the first 5, then "Show all"</div><div class="mini small"><div class="muted">… 5 rows …</div><div style="margin-top:6px"><span class="lnk">Show all 12</span></div></div></div>
+ <div><div class="olab">Fetch again over overlapping dates</div><div class="mini small"><div class="card src" style="margin:0"><b>Kaveri savings</b> · 15 emails · 2 more · 12 read · 2 could not be read · 1 not a transaction <span class="lnk">▸</span></div></div>
+  <div class="note onote">From 2026-12-05: the 13 already in this import stay as they are, with your edits; only the 2 new ones are added.</div></div>
+ <div><div class="olab">An email you read with AI last time, fetched again</div><div class="mini small"><table class="g"><tr class="p1"><td class="st">Already in your ledger</td><td class="tab">2026-12-14</td><td>CORNER CAFE</td><td class="n">1,250.00</td><td style="white-space:nowrap"><span class="lnk">Put back</span></td></tr></table></div>
+  <div class="note onote">The rule still cannot read it, but the check finds it in your ledger: it is set aside under that chip, not in the "could not be read" list.</div></div>
+ <div style="grid-column:1/-1"><div class="olab">The daily case: fetching the last 7 days again</div><div class="mini small"><div class="card src" style="margin:0"><b>Kaveri savings</b> · 14 emails · 13 read (12 already in your ledger) · 1 not a transaction <span class="lnk">▸</span></div>
+  <div class="chips" style="margin:8px 0"><span class="chip on">All 13</span><span class="chip">Needs a category · 1</span><span class="chip">Already in your ledger · 12</span><span class="chip">Left out · 0</span></div>
+  <div class="row" style="justify-content:space-between"><span class="muted">… the table …</span><button class="btn p sm">Save 1 transaction <kbd>⌘S</kbd></button></div>
+  <div class="card src" style="margin:12px 0 0"><b>Kaveri savings</b> · 13 emails · 12 read (12 already in your ledger) · 1 not a transaction <span class="lnk">▸</span></div>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn p sm dis">Save</button></div></div>
+  <div class="note onote">Your daily habit: most emails were saved yesterday. They are read and listed, set aside under "Already in your ledger"; Save counts only the new one. When nothing is new, Save is disabled; there is no separate "nothing new" message.</div></div>
+ <div><div class="olab">A narrow window: a row stacks</div><div class="mini narrow small"><div class="nr" style="margin:0"><div class="muted">2026-12-13 09:41 · alerts@kaveribank.example</div><div style="display:flex;justify-content:space-between;gap:8px"><b>INR 1,250 debited from your A/c XX4821 via UPI to CORNER CAFE on 13-12-26</b><span class="dots">⋯</span></div><div class="why" style="margin-top:4px">Type "UPI debit" found no amount. <span class="lnk">▸</span></div><div class="acts"><button class="btn sm">Show email</button><button class="btn sm">Fix rule…</button><button class="btn sm">Read with AI</button></div></div></div></div> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+</div></div>
+</section>
+
+<!-- ================================================= BOARD 4 -->
+<section class="board">
+<div class="bh"><h2>4 · Fix rule, with the email as the test case</h2><p>From "Fix rule…" on the row "INR 1,250 debited…". Built after the daily screens (boards 1-3, 5).</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Personal</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import<span class="dot"></span> <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div><div class="i cur" style="margin-top:40px">Settings <span>⌘,</span></div></nav>
+<div class="main">
+ <div class="back">‹ Back to the import <kbd>⌘[</kbd> &nbsp;·&nbsp; Settings › Import rules › Email › Kaveri savings</div>
+ <div class="ph"><div><h2>Kaveri savings</h2><p>Testing on the email of 2026-12-13 09:41</p></div><div class="row"><button class="btn">Cancel</button><button class="btn p">Save rule <kbd>⌘S</kbd></button></div></div>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+  <div class="card pane"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h4 style="margin:0">The rule</h4><button class="btn sm">✦ Suggest a fix with the AI Assistant</button></div>
+   <div class="code">transaction_types:
+  - name: UPI debit
+    email_filter:
+      subject_regex: "debited from your A/c"
+    extraction:
+      timestamp:
+        pattern: "Date &amp; Time: (\d\d-\d\d-\d\d, [\d:]+)"
+        format: "%d-%m-%y, %H:%M:%S"
+        timezone: "Asia/Kolkata"
+<span class="ok">      amount:
+        pattern: "Amount Debited: INR ([\d,]+(?:\.\d+)?)"</span>      payee:
+        pattern: "To: ([A-Z ]+)"
+      reference:
+        pattern: "UPI Ref: (\d+)"
+    amount_sign: { field: fixed, value: negative }
+  - name: UPI credit
+    email_filter:
+      subject_regex: "credited to your A/c"
+    …</div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:14px">
+   <div class="card pane"><h4>This email</h4>
+    <div class="ln"><span>13</span><span>Your A/c XX4821 has been debited.</span></div>
+    <div class="ln hit" style="background:#eef0ff"><span>14</span><span>Amount Debited: INR <u>1,250</u></span></div>
+    <div class="ln hit"><span>15</span><span>Date &amp; Time: <u>13-12-26, 09:41:07</u> IST</span></div>
+    <div class="ln hit"><span>16</span><span>UPI Ref: <u>634512345678</u> · To: <u>CORNER CAFE</u></span></div> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+   </div>
+   <div class="card pane"><h4>Result</h4><div class="res">
+    UPI debit · sender ✓ · subject ✓ · <b>used</b><br>
+    Amount <b class="tab">1,250.00</b> · Date <b class="tab">2026-12-13</b> · Payee <b>CORNER CAFE</b> · Reference <b class="tab">634512345678</b><br> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+    It makes: <b class="tab">2026-12-13 · CORNER CAFE · −1,250.00 INR</b></div></div>
+   <div class="card pane"><h4>The fetch's other 12 emails</h4><div class="res">10 read (was 10) · 1 not a transaction · 1 could not be read · <b>none broken by this change</b> <span class="lnk">▸</span></div></div>
+  </div>
+ </div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>The email that failed is the test case</b>, with your rule as written. The patterns (regular expressions, as in v0.3) live in the rule text. Drawn after the fix: <code>\.\d+</code> became <code>(?:\.\d+)?</code>, so the decimals are optional.</div>
+ <div class="note"><span class="lab">Note</span><b>The fetch's other emails</b> are re-run on every change: "none broken" is the line to look for. 10 + 1 + 1 = 12. ▸ lists each. ⌥J moves to the next email this rule cannot read.</div>
+ <div class="note"><span class="lab">Note</span><b>Suggest a fix with the AI Assistant</b> puts the AI's change into the rule text, <b>not saved</b>, its lines marked; you judge it by Result and the other emails. ⌘Z takes it back.</div>
+ <div class="note"><span class="lab">Note</span><b>Save rule</b> is a change you can undo in Activity; back in the import, the emails are read again from what was fetched, and the row leaves the list.</div>
+ <div class="note"><span class="lab">Note</span><b>Your question, "build it all together?"</b> No: your pick, daily use first. Fetch, the table, the list and Read with AI come first; then a rule's settings; then this editor with Suggest a fix. Until then a broken rule is Read with AI, or editing the rule file.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3><div class="ogrid">
+ <div><div class="olab">Before the fix: the failing line</div><div class="mini"><div class="ln bad"><span>14</span><span>Amount Debited: INR 1,250</span></div><div class="small red" style="margin-top:6px">The amount pattern needs a number with a decimal point here; the email has "1,250".</div><div class="res" style="margin-top:8px">Amount <span class="red">not found</span> · Date 2026-12-13 · Payee CORNER CAFE</div></div></div>
+ <div><div class="olab">A change that breaks another email</div><div class="mini res">9 read (was 10) · 1 not a transaction · 1 could not be read · <span class="red">1 broken by this change</span>: 2026-12-10 PAYROLL KESTREL LTD <span class="lnk">Show it</span></div></div>
+ <div><div class="olab">Rule text that cannot be read</div><div class="mini small"><div class="ln bad"><span>11</span><span>      amount</span></div><div class="red" style="margin:6px 0">Line 11: "amount" needs a ":" after it.</div><div class="res muted">Showing the result before your last edit.</div><div class="row" style="margin-top:8px;justify-content:flex-end"><button class="btn p sm dis">Save rule</button></div></div></div>
+ <div><div class="olab">A pattern that cannot be used</div><div class="mini small"><div class="red">The amount pattern has a "(" that is never closed.</div><div class="red" style="margin-top:6px">The payee pattern looks backwards, "(?&lt;=…)", which Finzytrack cannot run. Match the words before it instead.</div></div></div>
+ <div><div class="olab">Save rule fails</div><div class="mini small"><div class="answer err" style="margin-top:0">Not saved: the rule's file changed on disk after you opened it. Your edits are still here.<div class="row" style="margin-top:8px"><button class="btn sm">Show the file's new text</button></div></div></div><div class="note onote">Nothing in the import changes until a save succeeds. Same shape for "the workspace folder cannot be written".</div></div>
+ <div><div class="olab">Back in the import, after Save rule</div><div class="mini small"><div class="card src" style="margin:0"><b>Kaveri savings</b> · 13 emails · 11 read (1 after your fix) · <span class="amber">1 could not be read</span> · 1 not a transaction</div></div><div class="note onote">The focus is on the next email of the list (the reversal).</div></div>
+  <div><div class="olab">Make an email rule… (from the Account list)</div><div class="mini small"><b>Is this email about money into Assets:Bank:Kaveri:NRE, or out of it?</b><div class="row" style="margin-top:8px"><button class="btn sm">Into</button><button class="btn sm">Out of</button></div></div><div class="note onote">The editor opens on a new rule filled from an email you pick (its sender, the account you choose, a type named from the subject), and asks this once.</div></div>
+</div></div>
+</section>
+
+<!-- ================================================= BOARD 5 -->
+<section class="board">
+<div class="bh"><h2>5 · Read with AI</h2><p>"Read with AI" on the row "Reversal of transaction…": the transaction lands in the same table.</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Personal</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i cur">Import<span class="dot"></span> <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div><div class="i" style="margin-top:40px">Settings <span>⌘,</span></div></nav>
+<div class="main">
+ <div class="tabs"><span>With rules</span><span class="on">Email</span><span>With AI</span></div>
+ <div class="card src" style="margin-top:0"><div class="t"><span><b>Kaveri savings</b> · 13 emails · 12 read (1 by the AI Assistant) · 1 not a transaction <span class="lnk">▸</span></span><span class="dots">⋯</span></div></div>
+ <div class="chips"><span class="chip">All 12</span><span class="chip on">Needs review · 2</span><span class="chip">Possible duplicate · 1</span><span class="chip">Needs a category · 3</span><span class="chip">Already in your ledger · 2</span><span class="chip">Left out · 0</span></div>
+ <div class="card" style="overflow:hidden"><table class="g">
+  <tr><th>Status</th><th>Flag</th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th class="n">Amount (INR)</th></tr>
+  <tr class="p1 sel"><td class="st" style="box-shadow:inset 0 0 0 2px rgba(30,27,75,.45)">✦ Read by the AI Assistant</td><td>*</td><td class="tab">2026-12-14</td><td>CORNER CAFE</td><td>Reversal</td><td class="ro">Assets:Bank:Kaveri:Savings</td><td class="n">1,250.00</td></tr>
+  <tr class="p2 sel"><td></td><td></td><td></td><td></td><td></td><td>Expenses:Food:Cafe <span class="sug">· Last 6 times</span></td><td class="n">−1,250.00</td></tr>
+  <tr><td colspan="7" style="padding:8px 12px;background:#fbfbfe;border-top:1px solid var(--hairline)">
+   <div class="row small"><span>✦ Suggested rule fix: a new type "UPI reversal".</span><button class="btn sm">Show the fix…</button><button class="btn sm ghost">Not now</button><span class="lnk">Show email</span></div></td></tr>
+  <tr class="p1"><td class="st"><span style="color:var(--warn-fg)">⧉</span> Possible duplicate</td><td>*</td><td class="tab">2026-12-12</td><td>CORNER CAFE</td><td></td><td class="ro">Assets:Bank:Kaveri:Savings</td><td class="n">−450.00</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td>Expenses:Food:Cafe <span class="sug">· Last 6 times</span></td><td class="n">450.00</td></tr>
+  <tr class="p1"><td class="st muted" colspan="7">Showing 2 of 12 · Needs review</td></tr>
+ </table></div>
+</div></div>
+<div class="savebar"><span><span class="muted">Still open:</span> <span class="lnk">1 read by the AI Assistant</span> · <span class="lnk">1 possible duplicate</span> · <span class="lnk">3 need a category</span></span><div class="row"><button class="btn">Review…</button><button class="btn p">Save 10 transactions <kbd>⌘S</kbd></button></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Your workaround, made one press: instead of pasting the email into the AI tab, <b>Read with AI</b> on its row. Finzytrack's own AI Assistant reads it, with the AI provider set in Settings.</div>
+ <div class="note"><span class="lab">Note</span>The transaction lands <b>in the same table</b>, marked and in <b>Needs review</b> (that chip chosen). It remembers its email, so the next fetch finds it already in your ledger.</div>
+ <div class="note"><span class="lab">Note</span>The AI keeps the merchant as the <b>payee</b> and the kind of transaction in the <b>narration</b>. It must give an amount and the direction; if it cannot, the email stays in the list with that reason.</div>
+ <div class="note"><span class="lab">Note</span><b>Show the fix…</b> opens board 4 with the change applied, not saved; a fix is only offered when the fetch's other emails still read. It arrives with the rule editor (built after the daily screens); until then, no fix is offered.</div>
+ <div class="note"><span class="lab">Note</span>Because the AI read a transaction, <b>Save opens the review first</b>.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3><div class="ogrid">
+ <div><div class="olab">Reading one email</div><div class="mini small">Reading with the AI Assistant… <button class="btn sm">Stop</button></div></div>
+ <div><div class="olab">Read these with AI, under way</div><div class="mini small"><div>Reading 1 of 2 emails with the AI Assistant <button class="btn sm">Stop</button></div><div class="bar"><i style="width:50%"></i></div></div></div>
+ <div><div class="olab">The AI could not tell</div><div class="mini small"><b>Reversal of transaction on A/c XX4821: Ref 634599120044</b><div class="why" style="margin-top:4px">The AI Assistant could not tell whether money went in or out.</div><div class="acts"><button class="btn sm">Show email</button><button class="btn sm">Fix rule…</button><button class="btn sm">Add by hand <kbd>⌥N</kbd></button></div></div></div> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+ <div><div class="olab">The AI service fails</div><div class="mini small"><div class="answer err" style="margin-top:0">The AI service did not answer: rate limit reached. Nothing was changed. <span class="lnk">Try again</span></div></div></div>
+ <div><div class="olab">No AI provider set up</div><div class="mini small"><div class="acts" style="margin-top:0"><button class="btn sm">Show email</button><button class="btn sm">Fix rule…</button><button class="btn sm dis">Read with AI</button></div><div class="row" style="margin-top:8px;justify-content:space-between"><span class="hint">To read with AI, set up an AI provider in <span class="lnk">Settings…</span></span><button class="btn sm dis">Read these with AI</button></div></div></div>
+ <div><div class="olab">Read with: AI, for the whole fetch</div><div class="mini"><div class="seg"><span>Rules</span><span class="on">AI</span></div><div class="ailine" style="margin-top:6px">Sends each email's subject and text to your AI service.</div></div><div class="note onote">v0.3's AI switch, for this fetch: every email is read by the AI Assistant instead of the rule's types; each transaction says so.</div></div>
+ <div style="grid-column:1/-1"><div class="olab">Read with: AI, daily fetch: emails already in your ledger</div><div class="mini small"><div class="card src" style="margin:0"><b>Kaveri savings</b> · 14 emails · 13 read (12 already in your ledger, 1 by the AI Assistant) · 1 not a transaction <span class="lnk">▸</span></div>
+  <table class="g" style="margin-top:8px"><tr><th>Status</th><th>Date</th><th>Payee</th><th class="n">Amount (INR)</th></tr><tr class="p1"><td class="st">Already in your ledger</td><td class="tab">2026-12-13</td><td>CORNER CAFE</td><td class="n">−1,250.00</td></tr><tr class="p1"><td class="st">✦ Read by the AI Assistant</td><td class="tab">2026-12-15</td><td>METRO RAIL</td><td class="n">−60.00</td></tr></table></div>
+  <div class="note onote">Recommended, and asked of you: an email whose key is already in your ledger is <b>not sent to the AI</b>; its row still shows, matched to the transaction in your ledger. Only the 1 new email goes to the AI service, so a daily 7-day fetch does not re-send a week of emails each day.</div></div>
+</div></div>
+</section>
+
+<!-- ================================================= BOARD 6 -->
+<section class="board">
+<div class="bh"><h2>6 · A rule's settings and Test connection</h2><p>"Settings…" on the row (v0.3's gear): this rule's mail connection and options.</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Personal</span></div>
+<div style="background:rgba(17,24,39,.35);padding:8px 10px 18px">
+<div class="dlg">
+ <div class="dh">Kaveri savings: email settings</div>
+ <div class="db">
+  <div class="sect">Mail connection</div>
+  <div class="g3">
+   <div class="fld"><label>Mail server</label><div class="box">imap.mailhost.example</div></div>
+   <div class="fld"><label>Port</label><div class="box tab">993</div></div>
+   <div class="fld"><label>User name</label><div class="box">alerts.inbox@mailhost.example</div></div>
+  </div>
+  <div class="g2" style="margin-top:12px">
+   <div class="fld"><label>Password</label><div class="box"><span>••••••••••••</span><span class="lnk small">Change…</span></div><span class="hint">On this computer only · also used by 3 other rules <span class="lnk">▸</span></span></div>
+   <div class="fld"><label>Folder</label><div class="box"><span>Finalerts</span><span class="lnk small">Choose…</span></div></div>
+  </div>
+  <div class="row" style="margin-top:12px"><button class="btn focus">Test connection</button><span class="answer" style="margin:0;flex:1">Connected · Fetch will take <b>13 emails</b> <span class="lnk">▸</span></span></div>
+  <div class="sect" style="margin-top:18px">The rule</div>
+  <div class="g2">
+   <div class="fld"><label>Account</label><div class="box ro">Assets:Bank:Kaveri:Savings · INR</div></div>
+   <div class="fld"><label>Senders</label><div class="box">alerts@kaveribank.example, @upi.kaveribank.example</div></div>
+   <div class="fld"><label>Only emails that mention</label><div class="box">XX4821</div></div>
+   <div class="fld"><label>Default dates</label><div class="box tab">last 7 days</div></div>
+   <div class="fld"><label>Read with, by default</label><div class="seg"><span class="on">Rules</span><span>AI</span></div></div>
+  </div>
+ </div>
+ <div class="df" style="justify-content:space-between"><button class="btn">Edit rule text…</button><span class="row"><button class="btn">Cancel</button><button class="btn p">Save rule <kbd>⌘↵</kbd></button></span></div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>Where rules and passwords are kept</b> (your question). Each rule is a text file in your workspace folder, <code>.finzytrack/rules/email/&lt;name&gt;.yaml</code>, the same format as v0.3's, read unchanged. The <b>password</b> is not in it: it is kept in this workspace's secrets file on this computer, so copying or syncing the folder never copies it.</div>
+ <div class="note"><span class="lab">Note</span><b>The regular expressions</b> (your second question) are in the rule text, as in v0.3: <b>Edit rule text…</b> opens it in the rule editor (board 4). This dialog holds only the connection and the plain options.</div>
+ <div class="note"><span class="lab">Note</span><b>Senders</b>: an exact address, or @domain. <b>Only emails that mention</b> is v0.3's body keyword (usually the masked account number); Test connection counts with it, so its number is what Fetch will take.</div>
+ <div class="note"><span class="lab">Note</span>A <b>shared password</b> stays one change; ▸ names the rules that share it. Changing the server, port or user name forgets this rule's password, so it only goes to the server it was typed for.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3><div class="ogrid">
+ <div><div class="olab">▸ beside the password</div><div class="mini small">Also used by Kaveri NRE savings, Kaveri card and Juniper current. Changing it here changes it for them.</div></div>
+ <div><div class="olab">After changing the server</div><div class="mini"><div class="fld"><label>Password</label><div class="box"><span class="muted">Enter the password for imap.newhost.example</span></div></div></div><div class="note onote">The saved password was for the old server, so it is not sent to the new one. The other three rules keep theirs.</div></div>
+ <div><div class="olab">Test connection fails</div><div class="mini"><div class="answer err" style="margin-top:0">No answer from imap.mailhost.example on port 993.</div><div class="answer err">There is no folder "Finalerts" on this server. Choose a folder.</div></div></div>
+ <div><div class="olab">Choose… folder</div><div class="mini"><div class="box focus">fin</div><div class="menu"><div class="on">Finalerts</div><div>Finance/Statements</div></div></div></div>
+</div></div>
+</section>
+
+<!-- ================================================= BOARD 7 -->
+<section class="board">
+<div class="bh"><h2>7 · All accounts in one Fetch</h2><p>One line per account; only an account with something to fix starts open. One table, one Save.</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Personal</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i cur">Import<span class="dot"></span> <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div><div class="i" style="margin-top:40px">Settings <span>⌘,</span></div></nav>
+<div class="main">
+ <div class="ph"><div><h2>Import</h2><p>Bring in transactions from statements and bank alert emails.</p></div></div>
+ <div class="tabs"><span>With rules</span><span class="on">Email</span><span>With AI</span></div>
+ <div class="card fcard" style="padding:10px 18px"><div class="row small"><b>All accounts</b><span class="muted">· 2026-12-08 to 2026-12-15</span><button class="btn sm ghost lnk">Change…</button><span style="flex:1"></span><button class="btn sm">Test connection</button><button class="btn p sm">Fetch <kbd>⌘↵</kbd></button></div></div>
+ <div class="card src"><div class="t"><span><b>Kaveri savings</b> · 13 emails · 10 read · <span class="amber">2 could not be read</span> · 1 not a transaction <span class="lnk">▾</span></span><span class="dots">⋯</span></div>
+  <div class="nr small"><div><span class="tab">2026-12-13 09:41</span> · alerts@kaveribank.example · <b>INR 1,250 debited from your A/c XX4821 via UPI to CORNER CAFE on 13-12-26</b><div class="why">Type "UPI debit" found no amount. <span class="lnk">▸</span></div><div class="acts"><button class="btn sm">Show email</button><button class="btn sm">Fix rule…</button><button class="btn sm">Read with AI</button><span class="dots">⋯</span></div></div> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+  <div style="margin-top:8px"><span class="tab">2026-12-14 18:05</span> · alerts@kaveribank.example · <b>Reversal of transaction on A/c XX4821: Ref 634599120044</b><div class="why">No type of your rule fits this subject. <span class="lnk">▸</span></div><div class="acts"><button class="btn sm">Show email</button><button class="btn sm">Fix rule…</button><button class="btn sm">Read with AI</button><span class="dots">⋯</span></div></div></div></div> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+ <div class="card src"><div class="t"><span><b>Kaveri card</b> · 3 emails · 2 read · <span class="amber">1 could not be read</span> <span class="lnk">▾</span></span><span class="dots">⋯</span></div>
+  <div class="nr small"><span class="tab">2026-12-13 21:12</span> · cards@kaveribank.example · <b>USD 25.00 spent on your Kaveri card XX7710 at CLOUDHOST</b><div class="why" style="margin-top:4px">This alert is in USD; Kaveri card is in INR.</div><div class="acts"><button class="btn sm">Show email</button><button class="btn sm">Add by hand <kbd>⌥N</kbd></button><span class="dots">⋯</span></div></div></div> <!-- privacy-scan: allow account-number (invented dates, times and references) -->
+ <div class="card src"><div class="t"><span><b>Kaveri NRE savings</b> · 0 emails <span class="lnk">▸</span></span><span class="dots">⋯</span></div></div>
+ <div class="card src" style="box-shadow:0 0 0 1px #ecd9a8"><div class="t"><span><b>Juniper current</b> · <span class="amber">not fetched: a pattern Finzytrack cannot run</span> <span class="lnk">Fix it…</span></span></div></div>
+ <div class="chips"><span class="chip on">All 12</span><span class="chip">Possible duplicate · 1</span><span class="chip">Needs a category · 3</span><span class="chip">Already in your ledger · 2</span><span class="chip">Left out · 0</span></div>
+ <div class="card" style="overflow:hidden"><table class="g">
+  <tr><th>Status</th><th>Date</th><th>Payee</th><th>Account</th><th class="n">Amount (INR)</th></tr>
+  <tr class="p1"><td class="st">New</td><td class="tab">2026-12-12</td><td>CITY GYM</td><td class="ro">Liabilities:Card:Kaveri</td><td class="n">−2,400.00</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td>Expenses:Health:Gym <span class="sug">· Last 6 times</span></td><td class="n">2,400.00</td></tr>
+  <tr class="p1"><td class="st muted" colspan="5">… 11 more</td></tr>
+ </table></div>
+</div></div>
+<div class="savebar"><span><span class="muted">Still open:</span> <span class="lnk amber">3 emails could not be read</span> · <span class="lnk">Juniper current not fetched</span> · <span class="lnk">1 possible duplicate</span> · <span class="lnk">3 need a category</span></span><div class="row"><button class="btn">Review…</button><button class="btn p">Save 10 transactions <kbd>⌘S</kbd></button></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>One line per account</b>: emails, read, could not be read, not transactions. ▸ opens the details. Only an account with something to fix <b>starts open</b>, showing just those emails.</div>
+ <div class="note"><span class="lab">Note</span>One date range for all; each account in its own currency, each rule with its own Read with. To read one account with AI, or over other dates, fetch it alone.</div>
+ <div class="note"><span class="lab">Note</span>An account whose rule cannot be used, or needs its password here, is not fetched; its line says why, with the fix. The others go on.</div>
+ <div class="note"><span class="lab">Note</span>Kaveri savings and Kaveri NRE savings share a mailbox: an email goes to the account it names (its masked number) and is not listed under the other. Stop stops the whole fetch; what was read stays.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3><div class="ogrid">
+ <div><div class="olab">Test connection with All accounts</div><div class="mini small"><div class="answer" style="margin-top:0">Connected · Fetch will take 16 emails <span class="lnk">▾</span><div class="muted" style="margin-top:4px">Kaveri savings 13 · Kaveri card 3 · Kaveri NRE savings 0 · Juniper current cannot be used</div></div></div></div>
+ <div><div class="olab">Stopped part-way</div><div class="mini small"><div class="card src" style="margin:0"><b>Kaveri card</b> · Stopped after 1 of 3 emails. <span class="lnk">Fetch the rest</span></div><div class="card src" style="margin:8px 0 0"><b>Kaveri NRE savings</b> · Not fetched. <span class="lnk">Fetch</span></div></div></div>
+ <div><div class="olab">Every account fine</div><div class="mini small"><div class="card src" style="margin:0"><b>Kaveri savings</b> · 13 emails · 12 read · 1 not a transaction <span class="lnk">▸</span></div><div class="card src" style="margin:8px 0 0"><b>Kaveri card</b> · 3 emails · 3 read <span class="lnk">▸</span></div></div><div class="note onote">All lines closed: straight to the table.</div></div>
+</div></div>
+</section>
+
+<!-- ================================================= BOARD 8 -->
+<section class="board">
+<div class="bh"><h2>8 · Your routine: import daily, check the balance about monthly</h2><p>A diagram, not a screen. Steps 2-4 are Accounts' screens, drawn in the Accounts design.</p></div>
+<div class="shot">
+<div class="screen diagram" style="padding:18px 20px;background:#fffdf2"><div class="dlab">Diagram, not a screen</div>
+ <div class="flow">
+  <div class="fbox" style="flex:1.2"><h5>1 · Every day: import the alerts</h5>Email tab → Fetch → review → Save.</div>
+  <div class="arrow">→</div>
+  <div class="fbox"><h5>2 · About once a month: compare the balance</h5>Accounts, Kaveri card's row: <b>Add balance check…</b> <kbd>⌥L</kbd>, with the bank's balance and its date.</div>
+  <div class="arrow">→</div>
+  <div style="flex:1.2;min-width:240px;display:flex;flex-direction:column;gap:6px">
+   <div class="fbox"><h5>3a · They agree</h5><span class="ok-badge">✓ Reconciled through 2026-12-31</span> Done; no statement.</div>
+   <div style="text-align:center;font-weight:700;color:var(--muted-fg)">or</div>
+   <div class="fbox"><h5>3b · They differ</h5><span class="bad-badge">To agree, your ledger needs −2,140.55 INR</span> Download Kaveri card's statement → step 4</div>
+  </div>
+ </div>
+ <div class="flow" style="margin-top:14px">
+  <div class="fbox"><h5>4 · Only after 3b: Reconcile… <kbd>⌥B</kbd></h5>The statement is <b>compared</b> with your ledger, the email transactions included: what is missing (the CLOUDHOST USD alert's line, −2,140.55 INR, added), what is extra, and the <b>pairs to check</b>. Nothing is imported on top.</div>
+ </div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Your routine: the email import is the import, <b>daily</b>; the balance check is <b>about monthly</b>, or whenever you like. The Email tab never suggests a check after an import.</div>
+ <div class="note"><span class="lab">Note</span>In Reconcile, a shared UPI, IMPS or NEFT reference is a <b>strong hint</b> only: two lines are matched when the date and the amount also agree, else they show under pairs to check. Your words: "reading the reference is not always foolproof".</div>
+ <div class="note"><span class="lab">Note</span>The USD alert the email import could not book (board 7) is the kind of line Reconcile adds from the statement, in INR.</div>
+</div>
+</div>
+</section>
+
+</body>
+</html>

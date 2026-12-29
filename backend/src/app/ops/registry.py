@@ -27,6 +27,9 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   kind but a stage or a propose
   (S1013: a propose from staged state, `transactions.propose_changes` from a draft, reads and records the draft in its
   turn, so a stage of it waits; A-transactions B.2.2); and `own_answers` on any kind but a stage;
+- `answer_book` false (S1506; shared-layer §2.8 "Named exemptions") on anything but a window-only stage with no answers
+  and no queue of its own (`secrets.set`, `secrets.clear`); such a stage need not declare `REQUEST_ID_REUSED`, which
+  only the answer book raises;
 - a config write (`declared_writes="config"`, S1038, BL-1036) on any kind but a stage, or on a stage an AI may call
   (`agents=True`): the owner's OQ-1 B (2026-12-18) makes an AI-allowed config write a propose that `changes.apply`
   applies, with its trail entry and Undo (BL-1134), never a direct write; a change-log write (`declared_writes="trail"`,
@@ -122,8 +125,10 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield "only a stage, or a propose from staged state, runs in a session's queue"
     if op.own_answers and op.kind != "stage":
         yield "only a stage keeps its own answers"
-    if op.kind == "stage" and op.scope != "app" and ErrorCode.REQUEST_ID_REUSED not in op.errors:
+    if op.kind == "stage" and op.scope != "app" and op.answer_book and ErrorCode.REQUEST_ID_REUSED not in op.errors:
         yield "a stage declares REQUEST_ID_REUSED (a request id sent again with another body; §2.8)"
+    if not op.answer_book and (op.kind != "stage" or op.own_answers or op.queues is not None or op.agents):
+        yield "only a window-only stage with no answers or queue of its own is kept out of the answer book (S1506)"
     if op.declared_writes != "none" and op.kind != "stage":
         yield (
             f"only a stage declares a {op.declared_writes} write (a query and a propose write nothing; the apply a "

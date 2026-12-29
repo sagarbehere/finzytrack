@@ -1,6 +1,49 @@
-"""Import's operations (A-import B.2; shared-layer §2.1; S0307): `import.sessions.list`, `import.sessions.get` and
-`import.sessions.discard`, over the one session store (`app.platform.sessions`) with Import's family
-(`app.importing.core.session`). There is no take-over (owner, 2026-12-12: "One rule, no take-over (Recommended)").
+"""Import's operations (A-import B.2; shared-layer §2.1; S0307, S1500): `import.parse_file`, `import.drafts.list`,
+`import.sessions.list`, `import.sessions.get` and `import.sessions.discard`, over the one session store
+(`app.platform.sessions`) with Import's family (`app.importing.core.session`). There is no take-over (owner,
+2026-12-12: "One rule, no take-over (Recommended)").
+
+- **`import.parse_file`** (stage; slice I4b, S1500: OFX and QFX; S1509: CSV, XLS and XLSX by rule): the statement
+  named by its full path (T6), read through the one read-by-path port (`app.platform.file_read`; `FILE_UNREADABLE
+  {why}`, its head checked by type, `app.importing.statement_files`) and its type's reader (a file a reader refuses is
+  `FILE_UNREADABLE {why: unreadable, reason}`). **An OFX or QFX file's account** (the anchor): the one given
+  (`anchor_account`), else the one whose `open` holds the statement's OFX account id among its `ofx-bank-id` ids
+  (ADR-0026; CAP-IMP-OFX-DETECT), else `ANCHOR_NEEDED` (none, or two accounts holding the id). **A CSV, XLS or XLSX
+  file** is read by a rule of the workspace's `.finzytrack/rules/` (`app.importing.rules.store`): the one named
+  (`rule`; `RULE_UNKNOWN`, `RULE_INVALID`), else the one whose `match` fits (`app.importing.rules.choice`; none
+  `RULE_NONE_FITS`, its `first_line` to the window only, several `RULE_SEVERAL_FIT`, a name two files give
+  `RULE_INVALID`); a rule without `column_count` is `COLUMNS_NOT_CONFIRMED` (its titles to the window only). Its
+  account is the one given, else the rule's `default_account` (`ANCHOR_NEEDED`); its currency the one given
+  (`currency`), else the rule's, else the account's one `open` currency (`CURRENCY_NEEDED`), read with
+  `for_statement`; its rows taken as read (`reading.SourceRows`), its statement check the Balance column's
+  (`check_balance_column`, the rule's sign as its flip) or `none`; the stop check runs before each rule's header lines
+  and every 1,024 rows (`MIRROR_UNAVAILABLE {busy}`). **The anchor check** (CAP-IMP-ANCHOR-CHECK): a declared
+  account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`; F8), open on every
+  line's date, its `open` and `close` days included as Beancount allows (`ANCHOR_NOT_OPEN`). The mirror is read at one
+  generation for the whole call. **The source** (`app.importing.reading`): its facts (the file's name, never its path,
+  INV-23), where the account's lines end in the ledger (`ledger_ends`, D3), every row in a bucket (INV-14) and its
+  statement check (`app.importing.core.statement.check_ofx`: the closing at the end of the day before DTASOF only when
+  proven); each line a draft with its candidates (`app.importing.matching`, I5): the ledger's postings and the import's
+  other files' lines of the account that may be the same bank line, with their evidence, whatever the order the files
+  were added, the earlier lines whose candidates change given their new status in the same stage. An import holds at
+  most 64 MiB (`IMPORT_TOO_LARGE`: the file is not added; owner, 2026-12-27). It goes into **a new import of the
+  caller's own** (a fresh session id, never derived from the request id: S0307 RT-8), or into the caller's import named
+  by `session_id` (J-D1: another caller's is `SESSION_UNKNOWN`); the window holds one import, an AI client four
+  (`IMPORT_SESSIONS_FULL`). The answer: the session, its revision, the source and the first page of its drafts. **A
+  repeat** of the request id answers the first answer before the file is read again (`SessionStore.earlier`), so a retry
+  after a lost answer works even when the file is gone; the same id with another request is `REQUEST_ID_REUSED`. Then
+  the session is checked before the file is read (V-8): another caller's or none `SESSION_UNKNOWN`, a caller at its
+  bound `IMPORT_SESSIONS_FULL` (the store checks again when it writes). A stop (the workspace's open ended) while the
+  drafts are written applies nothing and answers as a call of an ended open (`MIRROR_UNAVAILABLE {busy}`). Stated limit:
+  a file of several statements (a bank's combined download; v0.3 read only the first) is refused with its reason (one
+  statement per source, and one source per call in the store; BL-1504).
+- **`import.drafts.list`** (query): the drafts of the caller's own import, every source in order or one
+  (`source_id`; one the import does not hold is `SOURCE_UNKNOWN`, V-7), each with its edits folded in, a page at a
+  time, with the import's `session_revision`; its cursor is the import's own (`[session, filter, source, offset]`:
+  drafts never move within a source, so a page needs no generation), and one of another import, filter or shape is
+  `CURSOR_MISMATCH`. The window reads an AI's import only as one line (`import.sessions.list`; no
+  live view, conventions §1), so another caller's import is `SESSION_UNKNOWN` here. Its `needs` filter comes with the
+  statuses it filters (I5, I6; BL-1503).
 
 - **`import.sessions.list`** and **`import.sessions.get`** (queries): the caller's own sessions, oldest first, each
   with its state, revision, when it was made, the time of its last stage call (its age, D9), its source and draft
@@ -26,33 +69,100 @@ the ledger, I5).
 
 from __future__ import annotations
 
-from typing import Any, Final
+import base64
+import binascii
+import json
+import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date
+from decimal import Decimal
+from typing import Any, BinaryIO, Final, Literal, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.domain.accounts import STATEMENT_KINDS
+from app.domain.match import WIDE_WINDOW_DAYS, WINDOW_DAYS, Listing, Thresholds, find
+from app.domain.match import Stopped as MatchStopped
+from app.domain.money import plain
+from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
+from app.importing.core.buckets import Line, UnreadableFile
 from app.importing.core.session import SOURCE_NAME
+from app.importing.core.statement import Statement, check_balance_column, check_ofx, no_balance
+from app.importing.core.tabular import ColumnsNotConfirmed
+from app.importing.matching import (
+    Earlier,
+    Target,
+    candidates,
+    earlier_line,
+    line_items,
+    line_keys,
+    restatus,
+    status_fields,
+    windows,
+)
+from app.importing.reading import AnchorFrom, SourceKind, SourceRows, draft_of, source_facts, source_rows
+from app.importing.rules.choice import Chosen, NamedInvalid, NamedUnknown, NoneFits, SeveralFit, choose
+from app.importing.rules.model import Sign, TabularRule, for_statement
+from app.importing.rules.store import RuleFile, read_rules
 from app.importing.session_family import FAMILY
-from app.ops.context import OpContext
-from app.ops.fields import RequestId, SessionId, Untrusted, request_digest
+from app.importing.statement_files import (
+    EXTENSIONS,
+    FileKind,
+    Headers,
+    Stopped,
+    file_kind,
+    first_line,
+    head_check,
+    outcomes,
+)
+from app.mirror import listing
+from app.mirror.files import MirrorUnavailable
+from app.mirror.reader import Reader
+from app.ops.context import OpContext, unavailable
+from app.ops.fields import MAX_REASON, CivilDate, Money, RequestId, SessionId, Untrusted, request_digest
 from app.ops.op import NoInput, Op
+from app.ops.paging import Page, PageInput
 from app.platform.callers import Caller, is_ai_caller
-from app.platform.errors import ErrorCode, error
+from app.platform.errors import (
+    AccountUnknownDetails,
+    AnchorNotOpenDetails,
+    AnchorWrongCurrencyDetails,
+    AnchorWrongKindDetails,
+    ColumnsNotConfirmedDetails,
+    CurrencyNeededDetails,
+    ErrorCode,
+    FileUnreadableDetails,
+    ImportTooLargeDetails,
+    MirrorUnavailableDetails,
+    RuleInvalidDetails,
+    RuleNoneFitsDetails,
+    RuleSeveralFitDetails,
+    RuleUnknownDetails,
+    error,
+)
+from app.platform.file_read import FileUnreadable, read_by_path
 from app.platform.sessions import (
     Answered,
     Damaged,
     Full,
+    NewSource,
     NotNow,
+    Outcome,
     Reused,
     SessionStore,
     Stale,
     Step,
+    StoppedRead,
     StoppedWrite,
     TooLarge,
     Unknown,
     Unreadable,
     View,
+    draft_target,
 )
-from app.workspaces.queues import session_key
+from app.platform.staged import count_key
+from app.workspaces.queues import creation_key, session_key
 
 __all__ = ["OPERATIONS"]
 
@@ -177,6 +287,841 @@ def _session_queue(_caller: Caller, inp: SessionCall) -> tuple[str, ...]:
     return (session_key(FAMILY.name, inp.session_id),)
 
 
+# --- import.parse_file and import.drafts.list (S1500) -----------------------------------------------------------------
+
+SEVERAL_STATEMENTS: Final = "This file holds {n} statements. Finzytrack reads a file of one statement for now."
+FIRST_PAGE: Final = 100
+_WINDOW: Final = "window_days"
+"""The key of a source's narrow window in its meta: its rule's `match_window_days` (S1510 fix round 6, RT3-2)."""
+CURSOR_FORMAT: Final = 1
+
+
+class FileRef(BaseModel, frozen=True, extra="forbid"):
+    path: str = Field(
+        min_length=1,
+        max_length=4096,
+        description="The statement file's full path on this computer, such as /Users/me/Downloads/march.ofx.",
+    )
+
+
+class ParseFile(BaseModel, frozen=True, extra="forbid"):
+    request_id: RequestId
+    file: FileRef
+    session_id: SessionId | None = Field(
+        default=None, description="Your open import to add the file to; leave it out to start a new import."
+    )
+    anchor_account: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        description=(
+            "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the "
+            "file's account id or its parsing rule."
+        ),
+    )
+    rule: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        description=(
+            "The parsing rule that reads a CSV, XLS or XLSX file, by its name; leave it out to use the one rule that "
+            "fits the file."
+        ),
+    )
+    currency: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=24,
+        description=(
+            "The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its "
+            "account do not tell it."
+        ),
+    )
+    reason: str | None = Field(
+        default=None, max_length=MAX_REASON, description="Why you read this file, kept with the import."
+    )
+
+
+class Dates(BaseModel, frozen=True):
+    first: CivilDate
+    last: CivilDate
+
+
+class NotTransactionRow(BaseModel, frozen=True):
+    """A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one
+    row `row`; S1509 RT-2)."""
+
+    row: int
+    through: int | None
+    why: Literal["header", "footer", "blank", "no_amount"]
+
+
+class RejectedRow(BaseModel, frozen=True):
+    """A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`
+    through `through` (null: the one row `row`; S1509 RT-2)."""
+
+    row: int
+    through: int | None
+    column: int
+    why: str
+    message: str
+
+
+class BucketCounts(BaseModel, frozen=True):
+    """Every row of each bucket counted by its reason (`why`), listed or not."""
+
+    not_transactions: dict[str, int]
+    rejected: dict[str, int]
+
+
+class Unlisted(BaseModel, frozen=True):
+    """The rows of each bucket that no listed entry covers (0: every row is listed)."""
+
+    not_transactions: int
+    rejected: int
+
+
+class Buckets(BaseModel, frozen=True):
+    """Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows `counts` counts in each bucket. A run
+    of consecutive rows of one kind is one entry, covering `row` through `through` (or the one row `row` when `through`
+    is null; S1509 RT-2); each bucket lists at most 1,000 entries (owner, 2026-12-26, BL-1528: "Cap now, page later"),
+    so the rows its listed entries cover plus `unlisted` are the bucket's count. The rows past the cap are listed by
+    I4c's paged list, which replaces the cap."""
+
+    rows: int
+    lines: int
+    not_transactions: list[NotTransactionRow]
+    rejected: list[RejectedRow]
+    counts: BucketCounts
+    unlisted: Unlisted
+
+
+class StatementBreak(BaseModel, frozen=True):
+    """Where the file's balance and its lines disagree (`app.importing.core.statement.Break`)."""
+
+    row: int | None
+    day: CivilDate | None
+    stated: Money | None
+    expected: Money | None
+    off_by: Money | None
+    why: str | None
+    message: str | None
+
+
+class NotCheckedRow(BaseModel, frozen=True):
+    row: int
+    why: Literal["opening", "after_last_balance"]
+
+
+class StatementCounts(BaseModel, frozen=True):
+    """Every break counted by its kind (`differs`: the balance and the lines disagree; else an unreadable balance
+    cell's reason) and every row not checked by its reason, listed or not (BL-1528)."""
+
+    breaks: dict[str, int]
+    not_checked: dict[str, int]
+
+
+class StatementUnlisted(BaseModel, frozen=True):
+    """The breaks and the rows not checked past the first 1,000 of each, counted and not listed (owner, 2026-12-26,
+    BL-1528: "Same cap (Rec.)"; I4c's paged list replaces the cap)."""
+
+    breaks: int
+    not_checked: int
+
+
+class StatementCheck(BaseModel, frozen=True):
+    """The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against."""
+
+    kind: Literal["balance_column", "ofx", "none"]
+    opening: Money | None
+    closing: Money | None
+    as_of: CivilDate | None
+    closing_ledger_sign: Money | None
+    lines_sum: Money
+    checked_rows: int
+    breaks: list[StatementBreak]
+    not_checked: list[NotCheckedRow]
+    counts: StatementCounts
+    unlisted: StatementUnlisted
+    sign_reversed: bool
+    closed_day: bool | None
+    lines_on_day: int | None
+    lines_after: int | None
+    stated_time: str | None
+    zones_differ: bool | None
+
+
+class SourceFacts(BaseModel, frozen=True):
+    """One statement read into an import (`app.importing.reading`)."""
+
+    source_id: str
+    name: Untrusted
+    kind: Literal["ofx", "csv", "xlsx", "xls"]
+    rule: Untrusted | None
+    anchor_account: Untrusted
+    anchor_from: Literal["detected", "given", "rule"]
+    currency: str
+    dates: Dates | None
+    ledger_ends: CivilDate | None
+    buckets: Buckets
+    statement: StatementCheck
+
+
+class AnchorPosting(BaseModel, frozen=True):
+    account: Untrusted
+    amount: Money
+    currency: str
+
+
+class OtherPosting(BaseModel, frozen=True):
+    account: Untrusted | None
+    amount: Money
+    currency: str
+
+
+class MatchTarget(BaseModel, frozen=True):
+    """A ledger transaction as a draft names it (B-J25): its id and content hash."""
+
+    id: Untrusted
+    content_hash: str
+
+
+class MatchEntry(BaseModel, frozen=True):
+    """One candidate of a line (A-import B.2 "The Draft"; `app.domain.match.find`): a ledger transaction (`target`,
+    `against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,
+    payee, amount and account, and the evidence it is found by."""
+
+    against: Literal["ledger", "session"]
+    target: MatchTarget | None
+    draft_id: str | None
+    date: CivilDate
+    payee: Untrusted
+    amount: Money
+    account: Untrusted
+    evidence: Literal["identical", "transfer", "same_details", "same_id", "nearby"] = Field(
+        description=(
+            "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other "
+            "half of a transfer already in your ledger; same_details: the same date, amount and payee as written; "
+            "same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line "
+            "with a candidate is decided by the user."
+        )
+    )
+    shared_id: Literal["key", "legacy", "reference"] | None = Field(
+        description="The kind of the id both share (an import key, a legacy id, a bank reference alone), or null."
+    )
+    id_source: Literal["bank", "content", "other"] | None = Field(
+        description=(
+            "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount "
+            "and payee), other; null when they share no id."
+        )
+    )
+    id_repeated: bool = Field(description="True when the bank repeats the shared id (so it does not tell lines apart).")
+    same_amount: bool
+    days_apart: int
+    payee_likeness: int
+
+
+class DraftMatch(BaseModel, frozen=True):
+    """The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: "Show, don't pair (Rec.)"): every
+    ledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;
+    the line needs review and nothing is decided for the user (owner, 2026-12-27: "1. A")."""
+
+    strongest: Literal["identical", "transfer", "same_details", "same_id", "nearby"]
+    total: int = Field(description="How many candidates the line has; `candidates` lists at most 5 of them.")
+    total_exact: bool = Field(description="False when `total` is a lower bound (one id on hundreds of entries).")
+    candidates: list[MatchEntry]
+
+
+class DraftStatus(BaseModel, frozen=True):
+    needs: list[Literal["category", "review"]]
+    match: DraftMatch | None
+
+
+class Draft(BaseModel, frozen=True):
+    """One line of an import (A-import B.2 "The Draft"; `app.importing.reading.draft_of`)."""
+
+    draft_id: str
+    source_id: str
+    row: int
+    date: CivilDate
+    payee: Untrusted
+    narration: Untrusted
+    memo: Untrusted | None
+    reference: Untrusted | None
+    anchor: AnchorPosting
+    other: list[OtherPosting]
+    tags: list[Untrusted]
+    links: list[Untrusted]
+    flag: str
+    keys: list[Untrusted] = Field(description="The import key elements the line is saved with (I5, I7).")
+    status: DraftStatus
+
+
+class Parsed(BaseModel, frozen=True):
+    session_id: str
+    session_revision: int
+    source: SourceFacts
+    drafts_page: Page[Draft]
+
+
+class DraftsPage(Page[Draft], frozen=True):
+    """A page of an import's drafts and the import's revision, the one its decisions carry (B.2)."""
+
+    session_revision: int
+
+
+class ListDrafts(PageInput, frozen=True, extra="forbid"):
+    session_id: SessionId
+    source_id: SessionId | None = Field(default=None, description="One source's drafts; leave it out for every source.")
+
+
+def _cursor(session_id: str, only: str | None, source_id: str, offset: int) -> str:
+    raw = json.dumps([CURSOR_FORMAT, DRAFTS_LIST, session_id, only or "", source_id, offset], separators=(",", ":"))
+    return base64.urlsafe_b64encode(raw.encode("ascii")).decode("ascii").rstrip("=")
+
+
+def _position(text: str, session_id: str, only: str | None) -> tuple[str, int]:
+    """Where a cursor of this import and filter starts; `CURSOR_MISMATCH` for any other text."""
+    try:
+        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        value: Any = json.loads(raw.decode("ascii"), parse_float=Decimal)  # a float is no offset: refused below
+    except (binascii.Error, ValueError):
+        raise error(ErrorCode.CURSOR_MISMATCH) from None
+    if not (
+        isinstance(value, list)
+        and len(value) == 6  # pyright: ignore[reportUnknownArgumentType]
+        and value[:4] == [CURSOR_FORMAT, DRAFTS_LIST, session_id, only or ""]
+        and isinstance(value[4], str)
+        and isinstance(value[5], int)
+        and not isinstance(value[5], bool)
+        and value[5] >= 0
+    ):
+        raise error(ErrorCode.CURSOR_MISMATCH)
+    return value[4], value[5]
+
+
+def _mirror[T](value: T | MirrorUnavailable) -> T:
+    if isinstance(value, MirrorUnavailable):
+        raise unavailable(value)
+    return value
+
+
+def _anchor(reader: Reader, statement: OfxStatement, given: str | None) -> tuple[str, AnchorFrom]:
+    """The statement's account: the one given, else the one account holding its OFX id (`ANCHOR_NEEDED`)."""
+    if given is not None:
+        return given, "given"
+    account_id = statement.account.account_id
+    if account_id is None:
+        raise error(ErrorCode.ANCHOR_NEEDED)
+    holders = _mirror(reader.accounts_holding_ofx_id(account_id.text))
+    if len(holders) != 1:
+        raise error(ErrorCode.ANCHOR_NEEDED)
+    return holders[0], "detected"
+
+
+def _anchor_facts(reader: Reader, account: str) -> listing.AnchorFacts:
+    """The account's facts: declared (`ACCOUNT_UNKNOWN`), Assets or Liabilities (`ANCHOR_WRONG_KIND`)."""
+    facts = _mirror(reader.anchor_facts(account))
+    if facts is None:
+        raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails((account,)))
+    if facts.kind not in STATEMENT_KINDS:
+        raise error(ErrorCode.ANCHOR_WRONG_KIND, AnchorWrongKindDetails(account, facts.kind))
+    return facts
+
+
+def _check_anchor(reader: Reader, account: str, currency: str, lines: list[Line]) -> None:
+    """CAP-IMP-ANCHOR-CHECK (the module's docstring)."""
+    facts = _anchor_facts(reader, account)
+    if facts.currencies and currency not in facts.currencies:  # an `open` that lists none takes any (Beancount's)
+        raise error(ErrorCode.ANCHOR_WRONG_CURRENCY, AnchorWrongCurrencyDetails(account, currency))
+    if not lines:
+        return
+    first, last = min(x.date for x in lines), max(x.date for x in lines)
+    opened = facts.open_date is None or date.fromisoformat(facts.open_date) <= first
+    not_closed = facts.close_date is None or last <= date.fromisoformat(facts.close_date)
+    if not (opened and not_closed):
+        raise error(
+            ErrorCode.ANCHOR_NOT_OPEN,
+            AnchorNotOpenDetails(account, first.isoformat(), last.isoformat(), facts.open_date, facts.close_date),
+        )
+
+
+def _statement(statement: OfxStatement) -> Statement:
+    closing = statement.closing
+    if isinstance(closing, ClosingBalance):
+        return check_ofx(
+            statement.outcomes,
+            closing=closing.statement_amount,
+            closing_ledger=closing.amount,
+            stated=closing.stated,
+            stated_time=closing.stated_time,
+            end=statement.end,
+            zones_differ=statement.zones_differ,
+        )
+    return check_ofx(statement.outcomes, closing=closing, closing_ledger=None, stated=None, end=statement.end)
+
+
+@dataclass(frozen=True, slots=True)
+class _Read:
+    """A statement file read (`_read_file`): what the source keeps and the drafts are made from."""
+
+    name: str
+    sha256: str
+    kind: SourceKind
+    rule: str | None
+    anchor: str
+    anchor_from: AnchorFrom
+    currency: str
+    rows: SourceRows
+    statement: Statement
+    payee_mapped: bool = True
+    """Whether the reader maps a payee (a rule's `payee` column; OFX's NAME): the `h:` key's description (T19)."""
+    thresholds: Thresholds = field(default_factory=Thresholds)
+
+
+def _read_file(ctx: OpContext, reader: Reader, inp: ParseFile) -> _Read:
+    """The statement file read by its type (`app.importing.statement_files`); `FILE_UNREADABLE` when it cannot be."""
+    path = inp.file.path
+    try:
+        with read_by_path(path, EXTENSIONS, head=head_check(path)) as f:
+            kind = file_kind(path, f.file)
+            try:
+                if kind == "ofx":
+                    read = _read_ofx(reader, inp, read_ofx(f.file).statements)
+                else:
+                    folder = ctx.ws.folder()
+                    rules = () if folder is None else read_rules(folder)
+                    read = _read_tabular(ctx, reader, inp, _Open(f.file, kind, f.name), rules)
+            except UnreadableFile as e:
+                raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", e.message)) from None
+            except OSError:
+                raise FileUnreadable("unreadable") from None
+            name, sha256 = f.name, f.sha256
+    except FileUnreadable as e:
+        raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails(e.why, None)) from None
+    except UnreadableFile as e:  # refused from its head, before the hash pass (RS-1)
+        raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", e.message)) from None
+    return replace(read, name=name, sha256=sha256)
+
+
+def _read_ofx(reader: Reader, inp: ParseFile, statements: Sequence[OfxStatement]) -> _Read:
+    """An OFX or QFX file's one statement (`FILE_UNREADABLE` for several), its account and its check."""
+    if len(statements) != 1:
+        reason = SEVERAL_STATEMENTS.format(n=len(statements))
+        raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", reason))
+    statement = statements[0]
+    anchor, anchor_from = _anchor(reader, statement, inp.anchor_account)
+    lines = [o for o in statement.outcomes if isinstance(o, Line)]
+    _check_anchor(reader, anchor, statement.currency, lines)
+    rows = source_rows(statement.outcomes)
+    return _Read("", "", "ofx", None, anchor, anchor_from, statement.currency, rows, _statement(statement))
+
+
+@dataclass(frozen=True, slots=True)
+class _Open:
+    """The open statement file of a tabular read: its bytes, its type and its own name."""
+
+    file: BinaryIO
+    kind: FileKind
+    name: str
+
+
+def _read_tabular(ctx: OpContext, reader: Reader, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) -> _Read:
+    """A CSV, XLS or XLSX file read by its rule (the module's docstring); the file is open (`_read_file`)."""
+    rule = _rule(ctx, inp, at, rules)
+    anchor_from: AnchorFrom = "given" if inp.anchor_account is not None else "rule"
+    anchor = inp.anchor_account if inp.anchor_account is not None else rule.default_account
+    if anchor is None:
+        raise error(ErrorCode.ANCHOR_NEEDED)
+    facts = _anchor_facts(reader, anchor)
+    currency = inp.currency or rule.default_currency
+    if currency is None and len(facts.currencies) == 1:
+        currency = facts.currencies[0]
+    if currency is None:
+        raise error(ErrorCode.CURRENCY_NEEDED, CurrencyNeededDetails(anchor))
+    rule = for_statement(replace(rule, default_currency=None) if inp.currency is not None else rule, currency)
+    try:
+        read = outcomes(at.file, at.kind, rule, ctx.stopped)
+    except Stopped:  # the workspace's open ended: nothing read into an import, as a stopped write answers
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    if isinstance(read, ColumnsNotConfirmed):
+        window = not is_ai_caller(ctx.caller)  # the titles quote the file: the window only (T15)
+        titles = tuple(t.text for t in read.titles) if window else ()
+        raise error(
+            ErrorCode.COLUMNS_NOT_CONFIRMED,
+            ColumnsNotConfirmedDetails(rule.name, read.proposal, read.title_row, titles),
+        )
+    _check_anchor(reader, anchor, currency, read.lines)
+    statement = (
+        check_balance_column(read.kept, flip=rule.sign is Sign.FLIP)
+        if rule.columns.balance is not None
+        else no_balance(read.kept)
+    )
+    return _Read(
+        "",
+        "",
+        at.kind,
+        rule.name,
+        anchor,
+        anchor_from,
+        currency,
+        read,
+        statement,
+        payee_mapped=rule.columns.payee is not None,
+        thresholds=rule.thresholds,
+    )
+
+
+def _rule(ctx: OpContext, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) -> TabularRule:
+    """The rule named, or the one that fits (`app.importing.rules.choice`); the refusals of B.2."""
+    try:
+        choice = choose(rules, name=at.name, header_lines=Headers(at.file, at.kind, ctx.stopped), wanted=inp.rule)
+    except Stopped:  # the workspace's open ended while the rules were tried: nothing read into an import
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    match choice:
+        case Chosen(rule=rule):
+            return rule
+        case NoneFits():
+            shown = first_line(at.file, at.kind) if not is_ai_caller(ctx.caller) else None  # the file's text (T15)
+            raise error(ErrorCode.RULE_NONE_FITS, RuleNoneFitsDetails(shown))
+        case SeveralFit(rules=names):
+            raise error(ErrorCode.RULE_SEVERAL_FIT, RuleSeveralFitDetails(names))
+        case NamedUnknown(rule=wanted):
+            raise error(ErrorCode.RULE_UNKNOWN, RuleUnknownDetails(wanted))
+        case NamedInvalid(rule=wanted, key=key, why=why):
+            raise error(ErrorCode.RULE_INVALID, RuleInvalidDetails(wanted, key, why))
+
+
+def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
+    reader = ctx.read().reader  # one generation for the detection, the anchor check and `ledger_ends`
+    store = _store(ctx)
+    owner = ctx.caller
+    body = request_digest(inp)
+    first = store.earlier(owner, inp.session_id, inp.request_id, body)
+    if first is not None:
+        return _parsed(first)
+    _room(store, owner, inp.session_id)
+    read = _read_file(ctx, reader, inp)
+    lines = read.rows.lines
+    ledger_ends = _mirror(reader.last_posting_date(read.anchor))
+    source_id = str(uuid.uuid4())
+    facts = source_facts(
+        source_id=source_id,
+        name=read.name,
+        kind=read.kind,
+        rule=read.rule,
+        anchor=read.anchor,
+        anchor_from=read.anchor_from,
+        currency=read.currency,
+        rows=read.rows,
+        ledger_ends=ledger_ends,
+        statement=read.statement,
+    )
+    ids = [str(uuid.uuid4()) for _ in lines]  # made first: another line's match may name a line of this file
+    keys, matches, status_of, edits = _matches(ctx, reader, store, owner, inp.session_id, read, ids)
+    first_page: list[dict[str, Any]] = []
+
+    def drafts() -> Iterator[dict[str, Any]]:  # made as the store writes them: never all held (S1509 RT-2)
+        for x, d, k, f in zip(lines, ids, keys, matches, strict=True):
+            m = status_of(f)  # each line's `status.match` made as it is written, never all held
+            draft = draft_of(
+                x, source_id=source_id, anchor=read.anchor, currency=read.currency, keys=k, match=m, draft_id=d
+            )
+            if len(first_page) < FIRST_PAGE:
+                first_page.append(draft)
+            yield draft
+
+    session_id = inp.session_id or str(uuid.uuid4())  # never derived from the request id (S0307 RT-8)
+
+    def answer(v: View) -> dict[str, Any]:
+        more = len(lines) > FIRST_PAGE
+        page = {
+            "items": first_page,
+            "next_cursor": _cursor(v.session_id, source_id, source_id, FIRST_PAGE) if more else None,
+            "prev_cursor": None,
+            "total": len(lines),
+        }
+        return {"session_id": v.session_id, "session_revision": v.revision, "source": facts, "drafts_page": page}
+
+    meta = {
+        SOURCE_NAME: read.name,
+        _WINDOW: read.thresholds.window_days,
+        "path": inp.file.path,
+        "sha256": read.sha256,
+        "facts": facts,
+        "reason": inp.reason,
+    }
+    step = Step("source_added", answer, edits=edits, source=NewSource(source_id, meta, drafts()), body=body)
+    try:
+        if inp.session_id is None:
+            out = store.create(owner, session_id, inp.request_id, step, stop=ctx.stopped)
+        else:
+            out = store.stage(owner, session_id, inp.request_id, step, stop=ctx.stopped)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    return _parsed(out)
+
+
+def _matches(
+    ctx: OpContext,
+    reader: Reader,
+    store: SessionStore,
+    owner: Caller,
+    session_id: str | None,
+    read: _Read,
+    ids: Sequence[str],
+) -> tuple[
+    list[tuple[str, ...]],
+    list[Listing | None],
+    Callable[[Listing | None], dict[str, Any] | None],
+    tuple[tuple[str, Any], ...],
+]:
+    """Each line's keys, its candidates and how its `status.match` is made from them (A-import B.2 "Matching"; I5 part
+    1, S1510), and the edits that give the
+    import's earlier lines of this account their new `status` when it changed: every line of the anchor account and
+    currency, the earlier files' and this one's, lists its candidates among the ledger's postings on the anchor account
+    within 30 days of a line, read from the call's one generation, and among the other files' lines (owner,
+    2026-12-27: "Show, don't pair (Rec.)"); no line's list depends on the order the files were added. Read before the
+    store writes anything, so a fault or a stop stages nothing (`MIRROR_UNAVAILABLE {busy}` for a stop, as the
+    reader's)."""
+    lines = read.rows.lines
+    if not lines:
+        return [], [], lambda _f: None, ()
+    if ctx.stopped():
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+    earlier, sources, earlier_windows = _earlier(ctx, store, owner, session_id, read.anchor, read.currency)
+    near = windows([*(x.item.day for x in earlier), *(x.date for x in lines)])
+    rows = _mirror(reader.match_candidates(read.anchor, read.currency, near))
+    ledger = candidates(rows, read.anchor, read.currency)
+    held = {e for _row, c in ledger for e in c.elements}
+    held.update(e for x in earlier for e in x.item.elements)
+    keys = line_keys(lines, read.currency, payee_mapped=read.payee_mapped, held=held)
+    items = [*(x.item for x in earlier), *line_items(lines, keys, read.currency)]
+    added = [*sources, *([max(sources, default=-1) + 1] * len(lines))]  # each file its place in the session
+    try:
+        found = find(
+            items,
+            [c for _row, c in ledger],
+            files=added,
+            windows=[*earlier_windows, *([read.thresholds.window_days] * len(lines))],  # each its own file's (RT3-2)
+            stopped=ctx.stopped,
+        )
+    except MatchStopped:
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    targets = [
+        *(Target(x.draft_id, x.item.day, x.item.payee, x.amount) for x in earlier),
+        *(
+            Target(d, x.date, it.payee, plain(x.amount))
+            for d, x, it in zip(ids, lines, items[len(earlier) :], strict=True)
+        ),
+    ]
+
+    def status_of(found_: Listing | None) -> dict[str, Any] | None:
+        return status_fields(found_, anchor=read.anchor, ledger=ledger, lines=targets)
+
+    edits: list[tuple[str, Any]] = []
+    for line, its in zip(earlier, found, strict=False):  # only the lines whose status changes are kept
+        new = restatus(line, status_of(its))
+        if new is not None:
+            edits.append((draft_target(line.draft_id), {"set": {"status": new}}))
+    return keys, found[len(earlier) :], status_of, tuple(edits)
+
+
+def _earlier(
+    ctx: OpContext, store: SessionStore, owner: Caller, session_id: str | None, anchor: str, currency: str
+) -> tuple[list[Earlier], list[int], list[int]]:
+    """The lines of the import's earlier sources on `anchor` in `currency`, each kept as `Earlier` (never the drafts),
+    read in one pass of the session (`SessionStore.drafts`: the edit log read once, a stop asked at each draft; S1510
+    fix round 2, SR-H1), the order of the source each came from, and its source's window (`_window_of`)."""
+    if session_id is None:
+        return [], [], []
+    try:
+        held = store.view(owner, session_id)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    if isinstance(held, Unknown):  # pragma: no cover (`_room` refused it before the file was read)
+        raise error(ErrorCode.SESSION_UNKNOWN)
+    order: dict[str, int] = {}
+    window: dict[str, int] = {}
+    for k, src in enumerate(held.sources):
+        facts: Any = src.meta.get("facts")
+        if not isinstance(facts, dict):  # pragma: no cover (every source a parse adds states its facts)
+            continue
+        held_facts = cast("dict[str, Any]", facts)
+        if held_facts.get("anchor_account") == anchor and held_facts.get("currency") == currency:
+            order[src.source_id] = k
+            window[src.source_id] = _window_of(src.meta)
+    if not order:
+        return [], [], []
+    try:
+        got = store.drafts(owner, session_id, order, lambda d: (d.get("source_id"), earlier_line(d)), ctx.stopped)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    except StoppedRead:
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    if len(got) != sum(s.drafts for s in held.sources if s.source_id in order):
+        raise error(ErrorCode.SESSION_UNREADABLE)  # pragma: no cover (the store read another session since the view)
+    return [x for _s, x in got], [order[str(s)] for s, _x in got], [window[str(s)] for s, _x in got]
+
+
+def _window_of(meta: Mapping[str, Any]) -> int:
+    """The narrow window a source was read with (its rule's `match_window_days`, held in its meta since S1510 fix round
+    6, RT3-2); a source staged before has none and takes the rule key's default."""
+    held = meta.get(_WINDOW)
+    if isinstance(held, int) and not isinstance(held, bool) and 0 <= held <= WIDE_WINDOW_DAYS:
+        return held
+    return WINDOW_DAYS
+
+
+def _room(store: SessionStore, owner: Caller, session_id: str | None) -> None:
+    """The session is checked before the file is read (V-8): the caller's own (`SESSION_UNKNOWN`), or room for a new
+    one (`IMPORT_SESSIONS_FULL`). The store checks again when it writes."""
+    if session_id is None:
+        if store.full(owner) is not None:
+            raise error(ErrorCode.IMPORT_SESSIONS_FULL)
+        return
+    try:
+        held = store.view(owner, session_id)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    if isinstance(held, Unknown) or not held.owner.same(owner):
+        raise error(ErrorCode.SESSION_UNKNOWN)
+
+
+def _parsed(out: Outcome) -> Parsed:
+    match out:
+        case Answered():
+            return Parsed.model_validate(out.answer)
+        case Reused():
+            raise error(ErrorCode.REQUEST_ID_REUSED)
+        case Unknown():
+            raise error(ErrorCode.SESSION_UNKNOWN)
+        case Full():
+            raise error(ErrorCode.IMPORT_SESSIONS_FULL)
+        case StoppedWrite():  # the workspace's open ended while the drafts were written: nothing applied
+            raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+        case TooLarge():  # the import's 64 MiB (owner, 2026-12-27: "Same 64 MiB cap (Rec.)"): nothing was added
+            raise error(ErrorCode.IMPORT_TOO_LARGE, ImportTooLargeDetails(out.bound))
+        case NotNow() | Stale():  # pragma: no cover (no session is held before I8; parse takes no revision)
+            raise error(ErrorCode.INTERNAL)
+
+
+def _parse_queue(caller: Caller, inp: ParseFile) -> tuple[str, ...]:
+    if inp.session_id is not None:
+        return (session_key(FAMILY.name, inp.session_id),)
+    kind, who = count_key(caller)  # BL-1007: the creation turn by key, as the count (S1006)
+    return (creation_key(FAMILY.name, kind, who),)
+
+
+def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
+    ctx.read()  # the answer's ledger_version
+    store = _store(ctx)
+    viewer = ctx.caller
+    try:
+        v = store.view(viewer, inp.session_id)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    if isinstance(v, Unknown) or not v.owner.same(viewer):  # the window sees an AI's import as one line only
+        raise error(ErrorCode.SESSION_UNKNOWN)
+    sources = [x for x in v.sources if inp.source_id is None or x.source_id == inp.source_id]
+    if inp.source_id is not None and not sources:
+        raise error(ErrorCode.SOURCE_UNKNOWN)  # V-7: a wrong id is not an empty source
+    at, offset = (sources[0].source_id if sources else "", 0)
+    if inp.cursor is not None:
+        at, offset = _position(inp.cursor, v.session_id, inp.source_id)
+    index = next((i for i, x in enumerate(sources) if x.source_id == at), None)
+    if index is None and inp.cursor is not None:
+        raise error(ErrorCode.CURSOR_MISMATCH)
+    items: list[dict[str, Any]] = []
+    next_cursor: str | None = None
+    i = index or 0
+    while i < len(sources) and len(items) < inp.limit:
+        src = sources[i]
+        want = inp.limit - len(items)
+        try:
+            got = store.page(viewer, v.session_id, src.source_id, offset, want)
+        except Unreadable:
+            raise error(ErrorCode.SESSION_UNREADABLE) from None
+        items.extend(got)
+        offset += len(got)
+        if offset >= src.drafts:
+            i, offset = i + 1, 0
+        elif not got:  # pragma: no cover (the store answered short of the count it holds: read again)
+            raise error(ErrorCode.SESSION_UNREADABLE)
+    if i < len(sources):
+        next_cursor = _cursor(v.session_id, inp.source_id, sources[i].source_id, offset)
+    return DraftsPage(
+        items=[Draft.model_validate(d) for d in items],
+        next_cursor=next_cursor,
+        prev_cursor=None,
+        total=sum(x.drafts for x in sources),
+        session_revision=v.revision,
+    )
+
+
+DRAFTS_LIST: Final = "import.drafts.list"
+
+PARSE_FILE: Final[Op[Any, Any]] = Op(
+    kind="stage",
+    name="import.parse_file",
+    version=1,
+    scope="ledger",
+    summary=(
+        "Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own "
+        "in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read "
+        "the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that "
+        "fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open "
+        "import."
+    ),
+    input=ParseFile,
+    output=Parsed,
+    errors=(
+        ErrorCode.FILE_UNREADABLE,
+        ErrorCode.ANCHOR_NEEDED,
+        ErrorCode.ANCHOR_WRONG_KIND,
+        ErrorCode.ANCHOR_NOT_OPEN,
+        ErrorCode.ANCHOR_WRONG_CURRENCY,
+        ErrorCode.ACCOUNT_UNKNOWN,
+        ErrorCode.CURRENCY_NEEDED,
+        ErrorCode.RULE_NONE_FITS,
+        ErrorCode.RULE_SEVERAL_FIT,
+        ErrorCode.RULE_UNKNOWN,
+        ErrorCode.RULE_INVALID,
+        ErrorCode.COLUMNS_NOT_CONFIRMED,
+        ErrorCode.SESSION_UNKNOWN,
+        ErrorCode.SESSION_UNREADABLE,
+        ErrorCode.IMPORT_SESSIONS_FULL,
+        ErrorCode.IMPORT_TOO_LARGE,
+        ErrorCode.REQUEST_ID_REUSED,
+    ),
+    run=_parse,
+    queues=_parse_queue,
+    own_answers=True,
+    use_for=("import.read_file",),
+)
+
+DRAFTS: Final[Op[Any, Any]] = Op(
+    kind="query",
+    name=DRAFTS_LIST,
+    version=1,
+    scope="ledger",
+    summary=(
+        "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting "
+        "and the category still to give."
+    ),
+    input=ListDrafts,
+    output=DraftsPage,
+    errors=(
+        ErrorCode.SESSION_UNKNOWN,
+        ErrorCode.SOURCE_UNKNOWN,
+        ErrorCode.SESSION_UNREADABLE,
+        ErrorCode.CURSOR_MISMATCH,
+    ),
+    run=_drafts,
+    use_for=("import.lines",),
+)
+
+
 LIST: Final[Op[Any, Any]] = Op(
     kind="query",
     name="import.sessions.list",
@@ -230,4 +1175,4 @@ DISCARD: Final[Op[Any, Any]] = Op(
     not_for=("change.undo",),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, GET, DISCARD)
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (PARSE_FILE, DRAFTS, LIST, GET, DISCARD)

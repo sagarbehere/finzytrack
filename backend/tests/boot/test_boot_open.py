@@ -200,9 +200,11 @@ class _Ticket:
 @dataclass
 class Listener:
     told: list[str] = field(default_factory=lambda: [])
+    ledgers: list[OpenedLedger] = field(default_factory=lambda: [])
 
     def workspace_opened(self, key: str, ledger: OpenedLedger, /) -> None:
         self.told.append(f"opened {key}")
+        self.ledgers.append(ledger)
 
     def workspace_closed(self) -> None:
         self.told.append("closed")
@@ -340,6 +342,16 @@ def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, pub
     ]  # the folder, then the app's own folders (RT-F6)
     assert jobs.ctx.calls[3][1]["workspace_key"] == NEW  # the open ran with the key the registry then records
     assert jobs.ctx.calls[3][1]["root"] == str(rig.workspace / "main.beancount")
+
+
+def test_S1509_the_opened_container_is_told_the_workspaces_canonical_folder(rig: Rig) -> None:
+    """S1509 verifier F3: the workspace container reads `.finzytrack/rules/` under the folder the open identified (its
+    canonical spelling), told with the open's root and lineage."""
+    rig.replies["open"] = [loaded()]
+    rig.run()
+    assert [(x.root, x.folder) for x in rig.listener.ledgers] == [
+        (str(rig.workspace / "main.beancount"), str(rig.workspace))
+    ]
 
 
 def test_S0212_the_opened_workspace_carries_the_kinds_of_drive_the_open_found(rig: Rig) -> None:

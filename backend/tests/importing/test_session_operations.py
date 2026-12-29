@@ -17,11 +17,12 @@ from typing import Any
 import pytest
 
 from app.platform.callers import Caller
-from app.platform.sessions import Answered, Step
+from app.platform.sessions import Answered
 from tests.api.support import AGENT_KEY_ID, body
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
 from tests.mcp.support import data_of, error_of
 from tests.mcp.test_tools import tools
+from tests.platform.steps import Step
 
 pytestmark = [
     pytest.mark.op("import.sessions.list"),
@@ -224,7 +225,7 @@ def test_a_discard_the_store_cannot_read_or_remove_says_so_and_leaves_the_sessio
 
 def test_a_damaged_last_answer_lists_the_session_as_damaged_and_the_window_removes_it(rig: SessionRig) -> None:
     """RT-9: one rule for damage: what a write refuses, the list shows as damaged."""
-    mine = rig.session(WINDOW)
+    mine = rig.session(WINDOW, n=30)  # large enough that the edit does not fold (its line would go: S1515)
     rid = uid()
     assert isinstance(rig.store.stage(WINDOW, mine, rid, Step("edited", echo)), Answered)
     (rig.sessions_dir / mine / "answers" / f"{rid}.json").write_bytes(b"{")

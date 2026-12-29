@@ -127,6 +127,20 @@ class ErrorCode(StrEnum):
     SESSION_HELD = "SESSION_HELD"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
     REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
+    FILE_UNREADABLE = "FILE_UNREADABLE"
+    IMPORT_SESSIONS_FULL = "IMPORT_SESSIONS_FULL"
+    IMPORT_TOO_LARGE = "IMPORT_TOO_LARGE"
+    ANCHOR_NEEDED = "ANCHOR_NEEDED"
+    ANCHOR_WRONG_KIND = "ANCHOR_WRONG_KIND"
+    ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
+    ANCHOR_WRONG_CURRENCY = "ANCHOR_WRONG_CURRENCY"
+    CURRENCY_NEEDED = "CURRENCY_NEEDED"
+    RULE_NONE_FITS = "RULE_NONE_FITS"
+    RULE_SEVERAL_FIT = "RULE_SEVERAL_FIT"
+    RULE_UNKNOWN = "RULE_UNKNOWN"
+    RULE_INVALID = "RULE_INVALID"
+    COLUMNS_NOT_CONFIRMED = "COLUMNS_NOT_CONFIRMED"
+    SOURCE_UNKNOWN = "SOURCE_UNKNOWN"
     DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
     DRAFT_STALE = "DRAFT_STALE"
     DRAFTS_FULL = "DRAFTS_FULL"
@@ -142,6 +156,21 @@ class ErrorCode(StrEnum):
     TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
     IDENTITY_KEY = "IDENTITY_KEY"
     NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
+    SIGN_INS_UNAVAILABLE = "SIGN_INS_UNAVAILABLE"
+    SIGN_IN_NOT_SAVED = "SIGN_IN_NOT_SAVED"
+    SIGN_INS_FULL = "SIGN_INS_FULL"
+    AI_NOT_SET_UP = "AI_NOT_SET_UP"
+    AI_FAILED = "AI_FAILED"
+    PROVIDER_URL_INSECURE = "PROVIDER_URL_INSECURE"
+    HEADER_NAME_INVALID = "HEADER_NAME_INVALID"
+    AI_HEADERS_FULL = "AI_HEADERS_FULL"
+    AI_ADDRESS_QUESTION = "AI_ADDRESS_QUESTION"
+    AI_SETTINGS_UNAVAILABLE = "AI_SETTINGS_UNAVAILABLE"
+    AI_SETTINGS_NOT_SAVED = "AI_SETTINGS_NOT_SAVED"
+    AI_KEYS_UNAVAILABLE = "AI_KEYS_UNAVAILABLE"
+    AI_KEY_NOT_SAVED = "AI_KEY_NOT_SAVED"
+    AI_KEY_NOT_MOVED = "AI_KEY_NOT_MOVED"
+    SETTINGS_CHANGED = "SETTINGS_CHANGED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     RECIPE_TOO_LARGE = "RECIPE_TOO_LARGE"
@@ -176,6 +205,71 @@ class AgentKeysUnavailableDetails:
     it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22)."""
 
     why: AgentKeysUnavailableWhy
+
+
+type SignInsUnavailableWhy = Literal["damaged", "newer", "unreadable", "shared"]
+
+
+@dataclass(frozen=True, slots=True)
+class SignInsUnavailableDetails:
+    """Why the workspace's secrets file cannot be used (S1506, `app.platform.adapters.secrets_file`): `damaged` (not a
+    file of ours: its content, a link, not a regular file), `newer` (made by a newer Finzytrack, INV-17), `unreadable`
+    (the system refused the read), `shared` (another user account may change it). It is never rewritten meanwhile, and a
+    rule that needs a password from it is disabled (INV-22, ADR-0021)."""
+
+    why: SignInsUnavailableWhy
+
+
+type AiFailWhy = Literal[
+    "cannot_read_images",
+    "cannot_use_tools",
+    "address_refused",
+    "key_refused",
+    "rate_limited",
+    "provider_error",
+    "unreachable",
+    "timed_out",
+    "bad_answer",
+    "too_many_steps",
+    "bad_history",
+    "tool_failed",
+    "key_unreadable",
+    "setup_failed",
+]
+"""`app.platform.llm.FailWhy`, the `Llm` port's failure kinds (a test holds the two equal)."""
+
+
+@dataclass(frozen=True, slots=True)
+class AiFailedDetails:
+    """A call to the AI service failed (S1508; `app.platform.llm.LlmFailed`): `why` in one word, `words` the user's
+    fixed words for it, never the service's own text (which may echo the key)."""
+
+    why: AiFailWhy
+    words: str
+
+
+@dataclass(frozen=True, slots=True)
+class AiAddressQuestionDetails:
+    """The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):
+    `host`, the address's host they would be kept for ("keep them for api.example.net?"); `saved_for`, the host they are
+    saved for now; `can_keep`, whether Keep is offered: only when they are saved for that one host (round 1, RT3: Keep
+    never moves a key the question did not name, so with two or more hosts only Remove is offered)."""
+
+    host: str
+    saved_for: str
+    can_keep: bool
+
+
+type AiFileUnavailableWhy = Literal["newer", "unreadable", "shared", "damaged"]
+
+
+@dataclass(frozen=True, slots=True)
+class AiFileUnavailableDetails:
+    """Why the AI provider's settings file or its keys file cannot be used (S1508): `damaged` (keys only: not a file of
+    ours), `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read), `shared`
+    (another user account may change it). It is never rewritten meanwhile, and no AI call is made."""
+
+    why: AiFileUnavailableWhy
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,6 +351,13 @@ class DraftStaleDetails:
 class DraftsFullDetails:
     """How many drafts the caller may keep in this workspace (S1012; shared-layer §2.8: the window one, an AI app
     one)."""
+
+    bound: int
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTooLargeDetails:
+    """An import's byte bound (S1510 fix round 2; owner, 2026-12-27: "Same 64 MiB cap (Rec.)"), in bytes."""
 
     bound: int
 
@@ -444,6 +545,100 @@ class AccountUnknownDetails:
     (S0325). Compared exactly as written: no case folding, no Unicode normalizing."""
 
     accounts: tuple[str, ...]
+
+
+type FileUnreadableWhy = Literal[
+    "not_local", "not_absolute", "missing", "not_a_file", "link_out", "extension", "unreadable", "changed"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class FileUnreadableDetails:
+    """Why a file named by its path was not read (shared-layer §4.3's one code; `app.platform.file_read`; S1500):
+    `why` one word; `reason` the reader's own words when it read the file and refused it (`unreadable`), which quote
+    nothing of the file."""
+
+    why: FileUnreadableWhy
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorWrongKindDetails:
+    """The account given for a statement is not an Assets or Liabilities account (A-import F8; S1500)."""
+
+    account: str
+    account_kind: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorNotOpenDetails:
+    """The statement's account is not open on every line's date (CAP-IMP-ANCHOR-CHECK; S1500): the lines' first and
+    last dates and the account's `open` and `close` dates (`close_date` None while open)."""
+
+    account: str
+    first: str
+    last: str
+    open_date: str | None
+    close_date: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CurrencyNeededDetails:
+    """No currency was given, the rule states none and the account's `open` lists not exactly one (S1509)."""
+
+    account: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuleNoneFitsDetails:
+    """No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,
+    is given to the window only (T15: an AI caller gets null), to help the user make a rule."""
+
+    first_line: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RuleSeveralFitDetails:
+    """More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`)."""
+
+    rules: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RuleUnknownDetails:
+    """No rule file in the workspace's `.finzytrack/rules/` gives this name (S1509)."""
+
+    rule: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuleInvalidDetails:
+    """The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509)."""
+
+    rule: str
+    key: str
+    why: str
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnsNotConfirmedDetails:
+    """The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
+    number of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when
+    the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none)."""
+
+    rule: str
+    proposal: int | None
+    title_row: int | None
+    titles: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorWrongCurrencyDetails:
+    """The statement's currency is not among those the account's `open` lists (Beancount refuses a posting in another;
+    S1500 fix round 2, finance red team RF-4)."""
+
+    account: str
+    currency: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1512,6 +1707,154 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Send this request again with a new request id.",
             details=None,
         ),
+        # S1500 (shared-layer §4.3, B-J15; BL-0498 part 4): the one code of the read-by-path port
+        ErrorSpec(
+            ErrorCode.FILE_UNREADABLE,
+            ErrorClass.INVALID,
+            retryable=False,  # the same path is refused the same way until the file changes
+            message="Finzytrack could not read this file.",
+            data_safe=True,  # nothing was read into an import and nothing was written beside the file
+            next_step=(
+                "Check that the full path names a statement file (OFX, QFX, CSV, XLS or XLSX) you can open, then try "
+                "again."
+            ),
+            details=FileUnreadableDetails,
+        ),
+        # S1500 (A-import B.2, shared-layer §2.8): the caller holds as many open imports as its bound allows
+        ErrorSpec(
+            ErrorCode.IMPORT_SESSIONS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until one of them is saved or discarded
+            message="You have as many open imports as Finzytrack keeps for you.",
+            data_safe=True,  # nothing was changed
+            next_step="Finish or discard one of your open imports first.",
+            details=None,
+        ),
+        # S1510 fix round 2 (owner, 2026-12-27: "Same 64 MiB cap (Rec.)"): a fixed byte bound per import
+        ErrorSpec(
+            ErrorCode.IMPORT_TOO_LARGE,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the import is saved or discarded
+            message="This import has reached its size limit of 64 MB, so this file was not added.",
+            data_safe=True,  # nothing was changed
+            next_step="Save or discard this import first, then read the file into a new import.",
+            details=ImportTooLargeDetails,
+        ),
+        # S1500 (A-import Flow 1 step 2; CAP-IMP-OFX-DETECT): no account was given and none holds the file's id
+        ErrorSpec(
+            ErrorCode.ANCHOR_NEEDED,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Finzytrack cannot tell which account this statement is for.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the statement's account (an Assets or Liabilities account) and read the file again.",
+            details=None,
+            see="accounts_list",
+        ),
+        # S1500 (A-import F8; CAP-IMP-ANCHOR-CHECK): a statement belongs to an account of the balance sheet
+        ErrorSpec(
+            ErrorCode.ANCHOR_WRONG_KIND,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="A statement's account must be an Assets or Liabilities account.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose the bank or card account this statement is for.",
+            details=AnchorWrongKindDetails,
+            see="accounts_list",
+        ),
+        # S1500 (CAP-IMP-ANCHOR-CHECK): Beancount refuses a posting outside the account's open and close dates
+        ErrorSpec(
+            ErrorCode.ANCHOR_NOT_OPEN,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This account is not open on every date of the statement's lines.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose another account, or change this account's open or close date first.",
+            details=AnchorNotOpenDetails,
+            see="accounts_list",
+        ),
+        # S1500 fix round 2 (RF-4): Beancount refuses a posting in a currency the account's `open` does not list
+        ErrorSpec(
+            ErrorCode.ANCHOR_WRONG_CURRENCY,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This account does not take the statement's currency.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose the account this statement is for, or add the currency to this account's open first.",
+            details=AnchorWrongCurrencyDetails,
+            see="accounts_list",
+        ),
+        # S1509 (BL-1500): the statement's currency cannot be told
+        ErrorSpec(
+            ErrorCode.CURRENCY_NEEDED,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Finzytrack cannot tell the statement's currency.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the statement's currency, or add default_currency to the parsing rule, and read it again.",
+            details=CurrencyNeededDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2, IC1): no parsing rule fits the file
+        ErrorSpec(
+            ErrorCode.RULE_NONE_FITS,
+            ErrorClass.INVALID,
+            retryable=False,  # until a rule fits or one is named
+            message="No parsing rule fits this file.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the parsing rule that reads this file, or make one, and read it again.",
+            details=RuleNoneFitsDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2): several rules fit; never a guess between them
+        ErrorSpec(
+            ErrorCode.RULE_SEVERAL_FIT,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="More than one parsing rule fits this file.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the parsing rule to use and read the file again.",
+            details=RuleSeveralFitDetails,
+        ),
+        # S1509: the rule named is in no rule file of the workspace
+        ErrorSpec(
+            ErrorCode.RULE_UNKNOWN,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="There is no parsing rule with this name.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Check the rule's name (its name key) and read the file again.",
+            details=RuleUnknownDetails,
+        ),
+        # S1509: the rule named cannot be used as it is written
+        ErrorSpec(
+            ErrorCode.RULE_INVALID,
+            ErrorClass.INVALID,
+            retryable=False,  # until the rule file is fixed
+            message="This parsing rule cannot be used as it is written.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Fix the rule's key named in the details, then read the file again.",
+            details=RuleInvalidDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2b): the rule does not yet state the export's number of columns
+        ErrorSpec(
+            ErrorCode.COLUMNS_NOT_CONFIRMED,
+            ErrorClass.INVALID,
+            retryable=False,  # until the rule states its column_count
+            message="The parsing rule does not yet say how many columns this bank's file has.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Check the proposed number of columns, add it to the rule as column_count, and read it again.",
+            details=ColumnsNotConfirmedDetails,
+        ),
+        # S1500 fix round 1 (V-7): `import.drafts.list` names a source the import does not hold (a wrong id is told
+        # apart from a source with no lines)
+        ErrorSpec(
+            ErrorCode.SOURCE_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This import holds no file with that source id.",
+            data_safe=True,  # a read
+            next_step="Use a source_id from this import's files, or leave it out to list every line.",
+            details=None,
+        ),
         # S1012 (A-transactions B.2.2, shared-layer §2.8): no draft of this caller has that id (never there, discarded,
         # released, or another caller's: its existence is not told)
         ErrorSpec(
@@ -1877,6 +2220,148 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step=(
                 "Revoke the key again now. If it keeps failing, check that Finzytrack's app data folder can be written."
             ),
+            details=None,
+        ),
+        # S1506 (A-email-import EM0; B.5 row "Secrets"): `secrets.set` and `secrets.clear`, the window's alone
+        ErrorSpec(
+            ErrorCode.SIGN_INS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays damaged, newer, unreadable or shared until the user acts
+            message="Not saved: Finzytrack cannot use the passwords it keeps for this workspace on this computer.",
+            data_safe=True,  # the file is never rewritten in this state; no ledger byte is touched
+            next_step="Copy the diagnostics and report a problem.",
+            details=SignInsUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.SIGN_IN_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the password. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk; no ledger byte is touched
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.SIGN_INS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # S1506 round 1 (F-3): the file keeps at most 256 entries and 64 KiB
+            message="Not saved: Finzytrack keeps no more passwords for this workspace on this computer.",
+            data_safe=True,  # refused before anything was written
+            next_step="Remove a password no rule uses any more, then try again.",
+            details=None,
+        ),
+        # S1508 (L-assistant AI0a2; ADR-0021 amendment of 2026-12-19): the AI provider's settings and calls, the
+        # window's alone
+        ErrorSpec(
+            ErrorCode.AI_NOT_SET_UP,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the window sets the provider up
+            message="The AI Assistant is not set up.",
+            data_safe=True,  # refused before anything was sent or written
+            next_step="Choose a provider, its address and a model in Settings, AI Assistant.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_FAILED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # the service may answer on another try
+            message="The AI service did not answer as expected. Nothing was changed.",
+            data_safe=True,  # a provider call writes nothing; the caps are recorded only on a success
+            next_step="Read the reason, check the provider's address, key and model, then try again.",
+            details=AiFailedDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.PROVIDER_URL_INSECURE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Not saved: Finzytrack sends to an http address only on this computer.",
+            data_safe=True,  # refused before anything was written or sent
+            next_step="Use https, or http to 127.0.0.1 or localhost for a model on this computer.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.HEADER_NAME_INVALID,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Not saved: this is not a request header Finzytrack can send.",
+            data_safe=True,  # refused before anything was written
+            next_step="Use a header name of letters, digits and dashes that Finzytrack does not set itself.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_HEADERS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # at most 16 request headers per address
+            message="Not saved: Finzytrack keeps at most 16 request headers.",
+            data_safe=True,  # refused before anything was written
+            next_step="Remove a request header you no longer need, then try again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_ADDRESS_QUESTION,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the window answers the question
+            message="The key and request headers are saved for another address. Nothing was saved or sent.",
+            data_safe=True,  # refused before anything was written or sent
+            next_step="Choose whether to remove the key and request headers or keep them for the new address.",
+            details=AiAddressQuestionDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_SETTINGS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays newer, unreadable or shared until the user acts
+            message="Not saved: Finzytrack cannot use the AI Assistant's settings file on this computer.",
+            data_safe=True,  # the file is never rewritten in this state
+            next_step="Copy the diagnostics and report a problem.",
+            details=AiFileUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_SETTINGS_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the AI Assistant's settings. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEYS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays damaged, newer, unreadable or shared until the user acts
+            message="Finzytrack cannot use the AI key it keeps on this computer. Nothing was saved or sent.",
+            data_safe=True,  # the file is never rewritten in this state, and no AI call is made
+            next_step="Copy the diagnostics and report a problem.",
+            details=AiFileUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEY_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the key or request header. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEY_NOT_MOVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # saving the address again with the same answer may pass
+            message=(
+                "The address is saved, but the key and request headers could not be changed. They stay with the old "
+                "address and are not sent to the new one."
+            ),
+            data_safe=True,  # the keys file is as it was; the AI is not used until the question is answered
+            next_step="Save the address again and answer the question about the key.",
+            details=AiAddressQuestionDetails,
+        ),
+        # S1508 round 1 (F-5; L-assistant §B.5, T28): a section's save never overwrites another window's
+        ErrorSpec(
+            ErrorCode.SETTINGS_CHANGED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the section is read again
+            message="Not saved: changed elsewhere since you opened this section.",
+            data_safe=True,  # refused before anything was written
+            next_step="Revert to see the saved settings, then make your change again.",
             details=None,
         ),
         ErrorSpec(

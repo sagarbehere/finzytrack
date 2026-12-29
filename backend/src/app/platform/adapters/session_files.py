@@ -5,7 +5,8 @@ Three kinds of file, each with one rule, under `<app_local_data>/local/<key>/<fa
 - **written once** (`write_new`: a source's drafts and their index, an answer, an ended session's answer): the bytes
   go to `<name>.part`, made new (`O_EXCL`, no link followed, mode 0600), written, synced and renamed to `<name>`, then
   the folder synced; a stop asked for meanwhile removes the temporary and writes nothing (`Stopped`);
-- **appended** (`append`: the edits): one `write` of whole lines at the end (`O_APPEND`), then synced; a crash may
+- **appended** (`append`: the edits): one `write` of whole lines at the end (`O_APPEND`), then synced, and its folder
+  synced (a rewrite of the file whose folder was not synced would take the new lines with it, S1515 RT-3); a crash may
   leave the last line torn, which the store drops whole (`cut`: the file cut back to its last line break); a write or
   sync that fails cuts the file back to its length before, so a raised append added nothing;
 - **replaced** (`replace`: the snapshot `session.json`, and a fold's new drafts and edits): as written once, but
@@ -13,8 +14,8 @@ Three kinds of file, each with one rule, under `<app_local_data>/local/<key>/<fa
 
 **In place, not synced** (`NotDurable`, S0307 fix round 1, F1/RT-1): when the rename (or the append, and its cut back
 then failed too) has happened and only the sync after it fails, the call raises `NotDurable`: the new bytes are at
-the name and every later read sees them, so its caller treats the change as made (it never removes what it just put
-in place); only a power loss before the next sync could still undo it.
+the name and every later read sees them, so its caller never removes what it just put in place; only a power loss
+before the next sync (`sync` asks for one) could still undo it.
 
 A session's folder is made under a temporary name and renamed into place (`publish_folder`), so a session appears
 whole with its first call; one being removed is renamed out first (`retire_folder`), so a crash never shows half of
@@ -76,6 +77,7 @@ __all__ = [
     "size",
     "size_of",
     "sweep",
+    "sync",
     "write_new",
 ]
 
@@ -292,10 +294,10 @@ def write_new(folder: Path, name: str, chunks: Iterable[bytes], stop: Callable[[
     _synced(folder)
 
 
-def replace(folder: Path, name: str, data: bytes) -> None:
+def replace(folder: Path, name: str, chunks: Iterable[bytes]) -> None:
     """`name` replaced whole (the module's docstring): the old bytes or the new at every moment; `NotDurable` when the
     new bytes are in place but the folder's sync failed."""
-    part = _write_part(folder, name, (data,), _never)
+    part = _write_part(folder, name, chunks, _never)
     _rename(part, folder / name, replacing=True)
     _synced(folder)
 
@@ -327,8 +329,9 @@ def remove(folder: Path, name: str) -> None:
 
 
 def append(path: Path, data: bytes) -> None:
-    """Whole lines `data` added at the end in one write, then synced. A failed write or sync cuts the file back to its
-    length before and raises (nothing added); when the cut fails too, `NotDurable` (the lines are in place)."""
+    """Whole lines `data` added at the end in one write, then the file and its folder synced. A failed write or sync
+    cuts the file back to its length before and raises (nothing added); when the cut fails too, `NotDurable` (some or
+    all of `data` is in place)."""
     fd = _open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"))
     try:
         st = os.fstat(fd)
@@ -339,6 +342,7 @@ def append(path: Path, data: bytes) -> None:
             while view:
                 view = view[os.write(fd, view) :]
             full_sync(fd)
+            sync_folder(path.parent)
         except OSError as e:
             try:
                 os.ftruncate(fd, st.st_size)  # one writer per session: the length before is this call's start
@@ -349,6 +353,16 @@ def append(path: Path, data: bytes) -> None:
             raise
     finally:
         os.close(fd)
+
+
+def sync(path: Path) -> None:
+    """The file and its folder synced: what a read finds at the name now survives a power loss."""
+    fd = _open(path, os.O_WRONLY | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"))
+    try:
+        full_sync(fd)
+    finally:
+        os.close(fd)
+    sync_folder(path.parent)
 
 
 def cut(path: Path, length: int) -> None:

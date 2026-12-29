@@ -171,6 +171,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ops/ai.provider.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The AI provider of this computer, whether a key is saved and the request headers' names (the window). */
+        get: operations["ai_provider_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.header.clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a request header of the AI provider from this computer (the window). */
+        post: operations["ai_provider_header_clear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.header.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a request header for the AI provider's address on this computer (the window). */
+        post: operations["ai_provider_header_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.key.clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove the AI provider's key from this computer (the window). */
+        post: operations["ai_provider_key_clear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.key.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save the AI provider's key for its address on this computer (the window). */
+        post: operations["ai_provider_key_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The model names the AI provider offers (the window). */
+        post: operations["ai_provider_models"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save the AI provider of this computer: its preset, address, model and Advanced settings (the window). */
+        post: operations["ai_provider_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test the connection to the AI provider and record what its model can do (the window). */
+        post: operations["ai_provider_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ops/dashboards.catalog": {
         parameters: {
             query?: never;
@@ -528,6 +664,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/import.drafts.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. */
+        get: operations["import_drafts_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.parse_file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open import. */
+        post: operations["import_parse_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/import.sessions.discard": {
         parameters: {
             query?: never;
@@ -658,6 +828,40 @@ export interface paths {
         get: operations["reconcile_status"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/secrets.clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a mailbox sign-in's password for this workspace from this computer (the window only). */
+        post: operations["secrets_clear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/secrets.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep a mailbox sign-in's password for this workspace on this computer (the window only). */
+        post: operations["secrets_set"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1323,6 +1527,48 @@ export interface components {
             /** Tags */
             tags?: string[];
         };
+        /** AdvancedData */
+        AdvancedData: {
+            /** Answer Tokens */
+            answer_tokens: number | null;
+            /** Extra */
+            extra: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Steps */
+            steps: number;
+            /** Temperature */
+            temperature: number | null;
+            /** Wait */
+            wait: number;
+        };
+        /**
+         * AdvancedInput
+         * @description The Advanced settings (§B.5's table); a field left out takes its default.
+         */
+        AdvancedInput: {
+            /** Answer Tokens */
+            answer_tokens?: number | null;
+            /** Extra */
+            extra?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Steps
+             * @default 12
+             */
+            steps: number;
+            /**
+             * Temperature
+             * @default 0.1
+             */
+            temperature: number | null;
+            /**
+             * Wait
+             * @default 120
+             */
+            wait: number;
+        };
         /** AgentAccessOffError */
         AgentAccessOffError: {
             /**
@@ -1877,6 +2123,318 @@ export interface components {
             desktop_config: string;
         };
         /**
+         * AiAddressQuestionDetails
+         * @description The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):
+         *     `host`, the address's host they would be kept for ("keep them for api.example.net?"); `saved_for`, the host they are
+         *     saved for now; `can_keep`, whether Keep is offered: only when they are saved for that one host (round 1, RT3: Keep
+         *     never moves a key the question did not name, so with two or more hosts only Remove is offered).
+         */
+        AiAddressQuestionDetails: {
+            /** Can Keep */
+            can_keep: boolean;
+            /** Host */
+            host: string;
+            /** Saved For */
+            saved_for: string;
+        };
+        /** AiAddressQuestionError */
+        AiAddressQuestionError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_ADDRESS_QUESTION";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiAddressQuestionDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        AiFailWhy: "cannot_read_images" | "cannot_use_tools" | "address_refused" | "key_refused" | "rate_limited" | "provider_error" | "unreachable" | "timed_out" | "bad_answer" | "too_many_steps" | "bad_history" | "tool_failed" | "key_unreadable" | "setup_failed";
+        /**
+         * AiFailedDetails
+         * @description A call to the AI service failed (S1508; `app.platform.llm.LlmFailed`): `why` in one word, `words` the user's
+         *     fixed words for it, never the service's own text (which may echo the key).
+         */
+        AiFailedDetails: {
+            why: components["schemas"]["AiFailWhy"];
+            /** Words */
+            words: string;
+        };
+        /** AiFailedError */
+        AiFailedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_FAILED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiFailedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AiFileUnavailableDetails
+         * @description Why the AI provider's settings file or its keys file cannot be used (S1508): `damaged` (keys only: not a file of
+         *     ours), `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read), `shared`
+         *     (another user account may change it). It is never rewritten meanwhile, and no AI call is made.
+         */
+        AiFileUnavailableDetails: {
+            why: components["schemas"]["AiFileUnavailableWhy"];
+        };
+        /** @enum {string} */
+        AiFileUnavailableWhy: "newer" | "unreadable" | "shared" | "damaged";
+        /** AiHeadersFullError */
+        AiHeadersFullError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_HEADERS_FULL";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiKeyNotMovedError */
+        AiKeyNotMovedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_KEY_NOT_MOVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiAddressQuestionDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiKeyNotSavedError */
+        AiKeyNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_KEY_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiKeysUnavailableError */
+        AiKeysUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_KEYS_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiFileUnavailableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiNotSetUpError */
+        AiNotSetUpError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_NOT_SET_UP";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiSettingsNotSavedError */
+        AiSettingsNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_SETTINGS_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiSettingsUnavailableError */
+        AiSettingsUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_SETTINGS_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiFileUnavailableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * AllScope
          * @description Every transaction matching `filters` but the `excluded` ones (S.7, "Select all N matching").
          */
@@ -1902,6 +2460,178 @@ export interface components {
              * @enum {string}
              */
             kind: "all";
+        };
+        /** AnchorNeededError */
+        AnchorNeededError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "ANCHOR_NEEDED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AnchorNotOpenDetails
+         * @description The statement's account is not open on every line's date (CAP-IMP-ANCHOR-CHECK; S1500): the lines' first and
+         *     last dates and the account's `open` and `close` dates (`close_date` None while open).
+         */
+        AnchorNotOpenDetails: {
+            /** Account */
+            account: string;
+            /** Close Date */
+            close_date: string | null;
+            /** First */
+            first: string;
+            /** Last */
+            last: string;
+            /** Open Date */
+            open_date: string | null;
+        };
+        /** AnchorNotOpenError */
+        AnchorNotOpenError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "ANCHOR_NOT_OPEN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AnchorNotOpenDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AnchorPosting */
+        AnchorPosting: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Currency */
+            currency: string;
+        };
+        /**
+         * AnchorWrongCurrencyDetails
+         * @description The statement's currency is not among those the account's `open` lists (Beancount refuses a posting in another;
+         *     S1500 fix round 2, finance red team RF-4).
+         */
+        AnchorWrongCurrencyDetails: {
+            /** Account */
+            account: string;
+            /** Currency */
+            currency: string;
+        };
+        /** AnchorWrongCurrencyError */
+        AnchorWrongCurrencyError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "ANCHOR_WRONG_CURRENCY";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AnchorWrongCurrencyDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AnchorWrongKindDetails
+         * @description The account given for a statement is not an Assets or Liabilities account (A-import F8; S1500).
+         */
+        AnchorWrongKindDetails: {
+            /** Account */
+            account: string;
+            /** Account Kind */
+            account_kind: string | null;
+        };
+        /** AnchorWrongKindError */
+        AnchorWrongKindError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "ANCHOR_WRONG_KIND";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AnchorWrongKindDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * AppBoot
@@ -2348,6 +3078,40 @@ export interface components {
                 readonly __ftBrand: 'Money';
             }) | null;
         };
+        /**
+         * BucketCounts
+         * @description Every row of each bucket counted by its reason (`why`), listed or not.
+         */
+        BucketCounts: {
+            /** Not Transactions */
+            not_transactions: {
+                [key: string]: number;
+            };
+            /** Rejected */
+            rejected: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * Buckets
+         * @description Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows `counts` counts in each bucket. A run
+         *     of consecutive rows of one kind is one entry, covering `row` through `through` (or the one row `row` when `through`
+         *     is null; S1509 RT-2); each bucket lists at most 1,000 entries (owner, 2026-12-26, BL-1528: "Cap now, page later"),
+         *     so the rows its listed entries cover plus `unlisted` are the bucket's count. The rows past the cap are listed by
+         *     I4c's paged list, which replaces the cap.
+         */
+        Buckets: {
+            counts: components["schemas"]["BucketCounts"];
+            /** Lines */
+            lines: number;
+            /** Not Transactions */
+            not_transactions: components["schemas"]["NotTransactionRow"][];
+            /** Rejected */
+            rejected: components["schemas"]["RejectedRow"][];
+            /** Rows */
+            rows: number;
+            unlisted: components["schemas"]["Unlisted"];
+        };
         /** BusyError */
         BusyError: {
             /**
@@ -2409,6 +3173,16 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * CapsData
+         * @description What Test connection found the model can do.
+         */
+        CapsData: {
+            /** Images */
+            images: boolean;
+            /** Tools */
+            tools: boolean;
         };
         /**
          * CardParams
@@ -3151,6 +3925,33 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** ClearHeader */
+        ClearHeader: {
+            /** Name */
+            name: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
+             */
+            request_id: string;
+        };
+        /** ClearKey */
+        ClearKey: {
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
+             */
+            request_id: string;
+        };
+        /** ClearPassword */
+        ClearPassword: {
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
+             */
+            request_id: string;
+            sign_in: components["schemas"]["SignInInput"];
+        };
         /**
          * CloseLine
          * @description The account's latest `close`, with its `reason` as written (null: none).
@@ -3199,6 +4000,52 @@ export interface components {
          * @enum {string}
          */
         Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST";
+        /**
+         * ColumnsNotConfirmedDetails
+         * @description The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
+         *     number of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when
+         *     the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none).
+         */
+        ColumnsNotConfirmedDetails: {
+            /** Proposal */
+            proposal: number | null;
+            /** Rule */
+            rule: string;
+            /** Title Row */
+            title_row: number | null;
+            /** Titles */
+            titles: string[];
+        };
+        /** ColumnsNotConfirmedError */
+        ColumnsNotConfirmedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "COLUMNS_NOT_CONFIRMED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ColumnsNotConfirmedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * CommodityBalance
          * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,
@@ -3428,6 +4275,44 @@ export interface components {
             key: string;
         };
         /**
+         * CurrencyNeededDetails
+         * @description No currency was given, the rule states none and the account's `open` lists not exactly one (S1509).
+         */
+        CurrencyNeededDetails: {
+            /** Account */
+            account: string;
+        };
+        /** CurrencyNeededError */
+        CurrencyNeededError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CURRENCY_NEEDED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["CurrencyNeededDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * CurrentData
          * @description The open workspace: its key (`null`: none is open), and whether a switch is under way.
          */
@@ -3541,6 +4426,17 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** Dates */
+        Dates: {
+            /** First */
+            first: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Last */
+            last: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+        };
         /** DeleteAction */
         DeleteAction: {
             /**
@@ -3593,6 +4489,59 @@ export interface components {
          * @description Nothing: the session is gone (or was never the caller's).
          */
         Discarded: Record<string, never>;
+        /**
+         * Draft
+         * @description One line of an import (A-import B.2 "The Draft"; `app.importing.reading.draft_of`).
+         */
+        Draft: {
+            anchor: components["schemas"]["AnchorPosting"];
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Draft Id */
+            draft_id: string;
+            /** Flag */
+            flag: string;
+            /**
+             * Keys
+             * @description The import key elements the line is saved with (I5, I7).
+             */
+            keys: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Memo */
+            memo: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Narration */
+            narration: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Other */
+            other: components["schemas"]["OtherPosting"][];
+            /** Payee */
+            payee: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Reference */
+            reference: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Row */
+            row: number;
+            /** Source Id */
+            source_id: string;
+            status: components["schemas"]["DraftStatus"];
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+        };
         /**
          * DraftAnswer
          * @description The draft (null: the caller has none here) and, to the window only, the ids of drafts that do not read.
@@ -3650,6 +4599,31 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * DraftMatch
+         * @description The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: "Show, don't pair (Rec.)"): every
+         *     ledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;
+         *     the line needs review and nothing is decided for the user (owner, 2026-12-27: "1. A").
+         */
+        DraftMatch: {
+            /** Candidates */
+            candidates: components["schemas"]["MatchEntry"][];
+            /**
+             * Strongest
+             * @enum {string}
+             */
+            strongest: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
+            /**
+             * Total
+             * @description How many candidates the line has; `candidates` lists at most 5 of them.
+             */
+            total: number;
+            /**
+             * Total Exact
+             * @description False when `total` is a lower bound (one id on hundreds of entries).
+             */
+            total_exact: boolean;
         };
         /** DraftNewerError */
         DraftNewerError: {
@@ -3779,6 +4753,12 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /** DraftStatus */
+        DraftStatus: {
+            match: components["schemas"]["DraftMatch"] | null;
+            /** Needs */
+            needs: ("category" | "review")[];
         };
         /**
          * DraftTooLargeDetails
@@ -3955,6 +4935,22 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * DraftsPage
+         * @description A page of an import's drafts and the import's revision, the one its decisions carry (B.2).
+         */
+        DraftsPage: {
+            /** Items */
+            items: components["schemas"]["Draft"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Session Revision */
+            session_revision: number;
+            /** Total */
+            total: number | null;
         };
         /**
          * DriveNotice
@@ -4423,6 +5419,11 @@ export interface components {
             data: components["schemas"]["DraftDiscarded"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[DraftsPage] */
+        Envelope_DraftsPage_: {
+            data: components["schemas"]["DraftsPage"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[GetOutput] */
         Envelope_GetOutput_: {
             data: components["schemas"]["GetOutput"];
@@ -4453,6 +5454,11 @@ export interface components {
             data: components["schemas"]["MarkedReviewed"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[ModelsData] */
+        Envelope_ModelsData_: {
+            data: components["schemas"]["ModelsData"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Page[AccountItem]] */
         Envelope_Page_AccountItem__: {
             data: components["schemas"]["Page_AccountItem_"];
@@ -4473,9 +5479,24 @@ export interface components {
             data: components["schemas"]["Page_TransactionBlock_"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Parsed] */
+        Envelope_Parsed_: {
+            data: components["schemas"]["Parsed"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[PasswordState] */
+        Envelope_PasswordState_: {
+            data: components["schemas"]["PasswordState"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Proposal] */
         Envelope_Proposal_: {
             data: components["schemas"]["Proposal"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[ProviderData] */
+        Envelope_ProviderData_: {
+            data: components["schemas"]["ProviderData"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[QuerySchema] */
@@ -4516,6 +5537,11 @@ export interface components {
         /** Envelope[SwitchData] */
         Envelope_SwitchData_: {
             data: components["schemas"]["SwitchData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[TestData] */
+        Envelope_TestData_: {
+            data: components["schemas"]["TestData"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[ThemesOutput] */
@@ -4561,7 +5587,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -4647,6 +5673,57 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /** FileRef */
+        FileRef: {
+            /**
+             * Path
+             * @description The statement file's full path on this computer, such as /Users/me/Downloads/march.ofx.
+             */
+            path: string;
+        };
+        /**
+         * FileUnreadableDetails
+         * @description Why a file named by its path was not read (shared-layer §4.3's one code; `app.platform.file_read`; S1500):
+         *     `why` one word; `reason` the reader's own words when it read the file and refused it (`unreadable`), which quote
+         *     nothing of the file.
+         */
+        FileUnreadableDetails: {
+            /** Reason */
+            reason: string | null;
+            why: components["schemas"]["FileUnreadableWhy"];
+        };
+        /** FileUnreadableError */
+        FileUnreadableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "FILE_UNREADABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["FileUnreadableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        FileUnreadableWhy: "not_local" | "not_absolute" | "missing" | "not_a_file" | "link_out" | "extension" | "unreadable" | "changed";
         /**
          * FiltersAnswer
          * @description The list's filters as a scope step answers them (`TransactionFilters`): every field written.
@@ -4780,6 +5857,37 @@ export interface components {
             /** Tool */
             tool: string;
         };
+        /** HeaderNameInvalidError */
+        HeaderNameInvalidError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "HEADER_NAME_INVALID";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** HealthData */
         HealthData: {
             engine: components["schemas"]["EngineStatus"];
@@ -4831,6 +5939,75 @@ export interface components {
             data_safe: boolean;
             /** Details */
             details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** ImportSessionsFullError */
+        ImportSessionsFullError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "IMPORT_SESSIONS_FULL";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * ImportTooLargeDetails
+         * @description An import's byte bound (S1510 fix round 2; owner, 2026-12-27: "Same 64 MiB cap (Rec.)"), in bytes.
+         */
+        ImportTooLargeDetails: {
+            /** Bound */
+            bound: number;
+        };
+        /** ImportTooLargeError */
+        ImportTooLargeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "IMPORT_TOO_LARGE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ImportTooLargeDetails"];
             /** Issues */
             issues: components["schemas"]["Issue"][];
             /** Message */
@@ -5466,6 +6643,77 @@ export interface components {
             /** Not Marked */
             not_marked: number;
         };
+        /**
+         * MatchEntry
+         * @description One candidate of a line (A-import B.2 "The Draft"; `app.domain.match.find`): a ledger transaction (`target`,
+         *     `against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,
+         *     payee, amount and account, and the evidence it is found by.
+         */
+        MatchEntry: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /**
+             * Against
+             * @enum {string}
+             */
+            against: "ledger" | "session";
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Days Apart */
+            days_apart: number;
+            /** Draft Id */
+            draft_id: string | null;
+            /**
+             * Evidence
+             * @description identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.
+             * @enum {string}
+             */
+            evidence: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
+            /**
+             * Id Repeated
+             * @description True when the bank repeats the shared id (so it does not tell lines apart).
+             */
+            id_repeated: boolean;
+            /**
+             * Id Source
+             * @description Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.
+             */
+            id_source: ("bank" | "content" | "other") | null;
+            /** Payee */
+            payee: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Payee Likeness */
+            payee_likeness: number;
+            /** Same Amount */
+            same_amount: boolean;
+            /**
+             * Shared Id
+             * @description The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.
+             */
+            shared_id: ("key" | "legacy" | "reference") | null;
+            target: components["schemas"]["MatchTarget"] | null;
+        };
+        /**
+         * MatchTarget
+         * @description A ledger transaction as a draft names it (B-J25): its id and content hash.
+         */
+        MatchTarget: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
         /** @enum {string} */
         May: "read" | "change";
         /** Meta */
@@ -5649,6 +6897,11 @@ export interface components {
         };
         /** @enum {string} */
         MirrorUnavailableReason: "busy" | "gone";
+        /** ModelsData */
+        ModelsData: {
+            /** Models */
+            models: string[];
+        };
         /**
          * Moved
          * @description Where a transaction is after the plan is saved: its id (null when only the next read can tell it), content hash
@@ -5892,6 +7145,16 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** NotCheckedRow */
+        NotCheckedRow: {
+            /** Row */
+            row: number;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "opening" | "after_last_balance";
+        };
         /** @constant */
         NotReadyPhase: "WARMING";
         /** @enum {string} */
@@ -5945,6 +7208,22 @@ export interface components {
             next_step: string;
             /** Template */
             template: string;
+        };
+        /**
+         * NotTransactionRow
+         * @description A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one
+         *     row `row`; S1509 RT-2).
+         */
+        NotTransactionRow: {
+            /** Row */
+            row: number;
+            /** Through */
+            through: number | null;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "header" | "footer" | "blank" | "no_amount";
         };
         /** NothingToChangeError */
         NothingToChangeError: {
@@ -6081,6 +7360,19 @@ export interface components {
             id: string;
             /** Version */
             version: number;
+        };
+        /** OtherPosting */
+        OtherPosting: {
+            /** Account */
+            account: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Currency */
+            currency: string;
         };
         /**
          * OutsideChange
@@ -6236,6 +7528,17 @@ export interface components {
             /** Total */
             total: number | null;
         };
+        /** Page[Draft] */
+        Page_Draft_: {
+            /** Items */
+            items: components["schemas"]["Draft"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
         /** Page[StepAnswer] */
         Page_StepAnswer_: {
             /** Items */
@@ -6257,6 +7560,49 @@ export interface components {
             prev_cursor: string | null;
             /** Total */
             total: number | null;
+        };
+        /** ParseFile */
+        ParseFile: {
+            /**
+             * Anchor Account
+             * @description The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id or its parsing rule.
+             */
+            anchor_account?: string | null;
+            /**
+             * Currency
+             * @description The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its account do not tell it.
+             */
+            currency?: string | null;
+            file: components["schemas"]["FileRef"];
+            /**
+             * Reason
+             * @description Why you read this file, kept with the import.
+             */
+            reason?: string | null;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+            /**
+             * Rule
+             * @description The parsing rule that reads a CSV, XLS or XLSX file, by its name; leave it out to use the one rule that fits the file.
+             */
+            rule?: string | null;
+            /**
+             * Session Id
+             * @description Your open import to add the file to; leave it out to start a new import.
+             */
+            session_id?: string | null;
+        };
+        /** Parsed */
+        Parsed: {
+            drafts_page: components["schemas"]["Page_Draft_"];
+            /** Session Id */
+            session_id: string;
+            /** Session Revision */
+            session_revision: number;
+            source: components["schemas"]["SourceFacts"];
         };
         /**
          * Party
@@ -6283,6 +7629,17 @@ export interface components {
              * @enum {string}
              */
             kind: "window" | "agent" | "assistant";
+        };
+        /**
+         * PasswordState
+         * @description Whether a password is kept now for the sign-in; never its value.
+         */
+        PasswordState: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "saved" | "needed";
         };
         /** @enum {string} */
         PausedReason: "unfinished_save" | "earlier_unfinished";
@@ -6598,6 +7955,16 @@ export interface components {
             /** Units */
             units: string | null;
         };
+        /** PresetData */
+        PresetData: {
+            /** Address */
+            address: string | null;
+            id: components["schemas"]["PresetId"];
+            /** Label */
+            label: string;
+        };
+        /** @enum {string} */
+        PresetId: "anthropic" | "openai" | "lm_studio" | "ollama" | "other";
         /** PreviewStaleError */
         PreviewStaleError: {
             /**
@@ -6824,6 +8191,64 @@ export interface components {
             change_id: string;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * ProviderData
+         * @description The provider as the window shows it (the module's docstring); never a key or header value.
+         */
+        ProviderData: {
+            /** Address */
+            address: string | null;
+            advanced: components["schemas"]["AdvancedData"] | null;
+            caps: components["schemas"]["CapsData"] | null;
+            /** Elsewhere */
+            elsewhere: string | null;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Has Key */
+            has_key: boolean;
+            /** Header Names */
+            header_names: string[];
+            /** Keys Problem */
+            keys_problem: ("damaged" | "newer" | "unreadable" | "shared") | null;
+            /** Model */
+            model: string | null;
+            preset: components["schemas"]["PresetId"] | null;
+            /** Presets */
+            presets: components["schemas"]["PresetData"][];
+            /** Problem */
+            problem: ("damaged" | "newer" | "unreadable" | "shared") | null;
+        };
+        /** ProviderUrlInsecureError */
+        ProviderUrlInsecureError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "PROVIDER_URL_INSECURE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * QueryRefusedDetails
@@ -7293,6 +8718,23 @@ export interface components {
         /** @enum {string} */
         Refused: "not_applied" | "not_settled" | "newer" | "an_undo" | "undone" | "newer_after" | "cannot_tell";
         /**
+         * RejectedRow
+         * @description A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`
+         *     through `through` (null: the one row `row`; S1509 RT-2).
+         */
+        RejectedRow: {
+            /** Column */
+            column: number;
+            /** Message */
+            message: string;
+            /** Row */
+            row: number;
+            /** Through */
+            through: number | null;
+            /** Why */
+            why: string;
+        };
+        /**
          * ReplaceAccount
          * @description The postings on `from_account` (or, without it, the one posting the window's action names) moved to
          *     `to_account`.
@@ -7411,6 +8853,163 @@ export interface components {
             data_safe: boolean;
             /** Details */
             details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * RuleInvalidDetails
+         * @description The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509).
+         */
+        RuleInvalidDetails: {
+            /** Key */
+            key: string;
+            /** Rule */
+            rule: string;
+            /** Why */
+            why: string;
+        };
+        /** RuleInvalidError */
+        RuleInvalidError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_INVALID";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RuleInvalidDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * RuleNoneFitsDetails
+         * @description No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,
+         *     is given to the window only (T15: an AI caller gets null), to help the user make a rule.
+         */
+        RuleNoneFitsDetails: {
+            /** First Line */
+            first_line: string | null;
+        };
+        /** RuleNoneFitsError */
+        RuleNoneFitsError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_NONE_FITS";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RuleNoneFitsDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * RuleSeveralFitDetails
+         * @description More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`).
+         */
+        RuleSeveralFitDetails: {
+            /** Rules */
+            rules: string[];
+        };
+        /** RuleSeveralFitError */
+        RuleSeveralFitError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_SEVERAL_FIT";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RuleSeveralFitDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * RuleUnknownDetails
+         * @description No rule file in the workspace's `.finzytrack/rules/` gives this name (S1509).
+         */
+        RuleUnknownDetails: {
+            /** Rule */
+            rule: string;
+        };
+        /** RuleUnknownError */
+        RuleUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RuleUnknownDetails"];
             /** Issues */
             issues: components["schemas"]["Issue"][];
             /** Message */
@@ -7667,6 +9266,292 @@ export interface components {
             /** Value */
             value: string | string[] | null;
         };
+        /** SetHeader */
+        SetHeader: {
+            /** Name */
+            name: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
+             */
+            request_id: string;
+            /**
+             * Value
+             * Format: password
+             */
+            value: string;
+        };
+        /** SetKey */
+        SetKey: {
+            /**
+             * Key
+             * Format: password
+             */
+            key: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
+             */
+            request_id: string;
+        };
+        /** SetPassword */
+        SetPassword: {
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
+             */
+            request_id: string;
+            sign_in: components["schemas"]["SignInInput"];
+        };
+        /** SetProvider */
+        SetProvider: {
+            /** Address */
+            address?: string | null;
+            advanced?: components["schemas"]["AdvancedInput"];
+            /** Expected Fingerprint */
+            expected_fingerprint: string;
+            /** Model */
+            model?: string | null;
+            preset: components["schemas"]["PresetId"];
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
+             */
+            request_id: string;
+            /** Secrets */
+            secrets?: ("remove" | "keep") | null;
+        };
+        /** SettingsChangedError */
+        SettingsChangedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SETTINGS_CHANGED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * SignInInput
+         * @description A mailbox sign-in as a rule names it: its server, port and user name (Q16).
+         */
+        SignInInput: {
+            /**
+             * Port
+             * @description The mail server's port.
+             */
+            port: number;
+            /**
+             * Server
+             * @description The mail server's name.
+             */
+            server: string;
+            /**
+             * User
+             * @description The user name, exactly as the server knows it.
+             */
+            user: string;
+        };
+        /** SignInNotSavedError */
+        SignInNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SIGN_IN_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** SignInsFullError */
+        SignInsFullError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SIGN_INS_FULL";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * SignInsUnavailableDetails
+         * @description Why the workspace's secrets file cannot be used (S1506, `app.platform.adapters.secrets_file`): `damaged` (not a
+         *     file of ours: its content, a link, not a regular file), `newer` (made by a newer Finzytrack, INV-17), `unreadable`
+         *     (the system refused the read), `shared` (another user account may change it). It is never rewritten meanwhile, and a
+         *     rule that needs a password from it is disabled (INV-22, ADR-0021).
+         */
+        SignInsUnavailableDetails: {
+            why: components["schemas"]["SignInsUnavailableWhy"];
+        };
+        /** SignInsUnavailableError */
+        SignInsUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SIGN_INS_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["SignInsUnavailableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        SignInsUnavailableWhy: "damaged" | "newer" | "unreadable" | "shared";
+        /**
+         * SourceFacts
+         * @description One statement read into an import (`app.importing.reading`).
+         */
+        SourceFacts: {
+            /** Anchor Account */
+            anchor_account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /**
+             * Anchor From
+             * @enum {string}
+             */
+            anchor_from: "detected" | "given" | "rule";
+            buckets: components["schemas"]["Buckets"];
+            /** Currency */
+            currency: string;
+            dates: components["schemas"]["Dates"] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ofx" | "csv" | "xlsx" | "xls";
+            /** Ledger Ends */
+            ledger_ends: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Rule */
+            rule: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Source Id */
+            source_id: string;
+            statement: components["schemas"]["StatementCheck"];
+        };
+        /** SourceUnknownError */
+        SourceUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SOURCE_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** SqlInput */
         SqlInput: {
             /** Params */
@@ -7720,6 +9605,111 @@ export interface components {
             draft_id: string;
             /** Revision */
             revision: number;
+        };
+        /**
+         * StatementBreak
+         * @description Where the file's balance and its lines disagree (`app.importing.core.statement.Break`).
+         */
+        StatementBreak: {
+            /** Day */
+            day: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Expected */
+            expected: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Message */
+            message: string | null;
+            /** Off By */
+            off_by: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Row */
+            row: number | null;
+            /** Stated */
+            stated: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Why */
+            why: string | null;
+        };
+        /**
+         * StatementCheck
+         * @description The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.
+         */
+        StatementCheck: {
+            /** As Of */
+            as_of: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Breaks */
+            breaks: components["schemas"]["StatementBreak"][];
+            /** Checked Rows */
+            checked_rows: number;
+            /** Closed Day */
+            closed_day: boolean | null;
+            /** Closing */
+            closing: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Closing Ledger Sign */
+            closing_ledger_sign: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            counts: components["schemas"]["StatementCounts"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "balance_column" | "ofx" | "none";
+            /** Lines After */
+            lines_after: number | null;
+            /** Lines On Day */
+            lines_on_day: number | null;
+            /** Lines Sum */
+            lines_sum: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Not Checked */
+            not_checked: components["schemas"]["NotCheckedRow"][];
+            /** Opening */
+            opening: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Sign Reversed */
+            sign_reversed: boolean;
+            /** Stated Time */
+            stated_time: string | null;
+            unlisted: components["schemas"]["StatementUnlisted"];
+            /** Zones Differ */
+            zones_differ: boolean | null;
+        };
+        /**
+         * StatementCounts
+         * @description Every break counted by its kind (`differs`: the balance and the lines disagree; else an unreadable balance
+         *     cell's reason) and every row not checked by its reason, listed or not (BL-1528).
+         */
+        StatementCounts: {
+            /** Breaks */
+            breaks: {
+                [key: string]: number;
+            };
+            /** Not Checked */
+            not_checked: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * StatementUnlisted
+         * @description The breaks and the rows not checked past the first 1,000 of each, counted and not listed (owner, 2026-12-26,
+         *     BL-1528: "Same cap (Rec.)"; I4c's paged list replaces the cap).
+         */
+        StatementUnlisted: {
+            /** Breaks */
+            breaks: number;
+            /** Not Checked */
+            not_checked: number;
         };
         /**
          * StepAnswer
@@ -8027,6 +10017,25 @@ export interface components {
             kind: "targets";
             /** Targets */
             targets: components["schemas"]["HeldTargetAnswer"][];
+        };
+        /** TestData */
+        TestData: {
+            /** Images */
+            images: boolean;
+            /** Recorded */
+            recorded: boolean;
+            /** Seconds */
+            seconds: number;
+            /** Tools */
+            tools: boolean;
+        };
+        /** TestInput */
+        TestInput: {
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
+             */
+            request_id: string;
         };
         /**
          * ThemeItem
@@ -8627,6 +10636,16 @@ export interface components {
             summary: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+        };
+        /**
+         * Unlisted
+         * @description The rows of each bucket that no listed entry covers (0: every row is listed).
+         */
+        Unlisted: {
+            /** Not Transactions */
+            not_transactions: number;
+            /** Rejected */
+            rejected: number;
         };
         /**
          * UnpromotedDetails
@@ -9524,6 +11543,262 @@ export interface operations {
             };
         };
     };
+    ai_provider_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_header_clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearHeader"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_header_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetHeader"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_key_clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_key_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_models: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ModelsData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProvider"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TestData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     dashboards_catalog: {
         parameters: {
             query?: {
@@ -10233,6 +12508,78 @@ export interface operations {
             };
         };
     };
+    import_drafts_list: {
+        parameters: {
+            query: {
+                cursor?: string | null;
+                limit?: number;
+                session_id: string;
+                /** @description One source's drafts; leave it out for every source. */
+                source_id?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftsPage_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_parse_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParseFile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Parsed_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     import_sessions_discard: {
         parameters: {
             query?: never;
@@ -10493,6 +12840,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Page_AccountMark__"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    secrets_clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearPassword"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_PasswordState_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    secrets_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPassword"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_PasswordState_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

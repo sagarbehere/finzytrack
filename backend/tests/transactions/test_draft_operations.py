@@ -603,7 +603,7 @@ def test_the_draft_familys_byte_bound_is_64_mib_fixed() -> None:
 
     assert MAX_DRAFT_BYTES == 64 * 1024 * 1024
     assert bytes_bound(NAME) == MAX_DRAFT_BYTES
-    assert bytes_bound("import") is None  # Import's sessions keep their rule
+    assert bytes_bound("import") == MAX_DRAFT_BYTES  # an import's too, since S1510 fix round 2 (owner, 2026-12-27)
 
 
 @pytest.mark.error_code("DRAFT_TOO_LARGE")
