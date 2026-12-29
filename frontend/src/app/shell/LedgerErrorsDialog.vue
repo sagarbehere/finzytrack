@@ -11,7 +11,7 @@ import type { LedgerErrorsData } from '../../api/schemas'
 import DialogShell from '../../components/app/DialogShell.vue'
 import { showToast } from '../../components/app/useToasts'
 import { Button } from '../../components/ui/button'
-import { copyText } from '../../platform/clipboard'
+import { useClipboard } from '../../components/app/clipboard'
 import { errorPlace, errorsText, loadErrorsSummary } from '../notices/ledgerErrors'
 
 const props = defineProps<{
@@ -28,6 +28,7 @@ const summary = computed(() =>
   props.errors === null ? '' : loadErrorsSummary(props.errors.total, props.errors.errors.length),
 )
 
+const copyText = useClipboard()
 async function copy(): Promise<void> {
   if (await copyText(errorsText(listed.value))) showToast({ tone: 'info', title: 'Errors copied' })
   else

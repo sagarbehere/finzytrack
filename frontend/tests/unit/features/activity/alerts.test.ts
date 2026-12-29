@@ -121,8 +121,9 @@ describe('the band and the bell', () => {
     expect(v.band).toEqual({
       title: ALERT_TITLE,
       body:
-        'Claude Desktop (agent), 2026-12-02 14:32: Liabilities:Shop at the end of 2026-11-30: after this change, to ' +
-        'agree, your ledger would need +100.35 EUR.',
+        // S1027 (UX-12): who and when end with a full stop; one colon in the balance's part
+        'Claude Desktop (agent), 2026-12-02 14:32. Liabilities:Shop at the end of 2026-11-30: after this change your ' +
+        'ledger would need +100.35 EUR to agree.',
       changeId: 'a', // S0263 (BL-0448): its Review opens this change's page
     })
     expect(v.entries).toEqual([
@@ -143,11 +144,11 @@ describe('the band and the bell', () => {
     ])
     // must not pass: the server's off_by sign kept (after − statement), a magnitude with no sign, or a kind's words
     expect(v.band?.body).toBe(
-      'Claude Desktop (agent), 2026-12-02 14:32: Assets:Cash:Main at the end of 2026-11-30: after this change, to ' +
-        'agree, your ledger would need −1,234.50 EUR; Assets:Cash:Spare at the end of 2026-11-30: after this change, ' +
-        'to agree, your ledger would need +1,23,456.00 INR; Liabilities:Shop at the end of 2026-11-30: after this ' +
+      'Claude Desktop (agent), 2026-12-02 14:32. Assets:Cash:Main at the end of 2026-11-30: after this change your ' +
+        'ledger would need −1,234.50 EUR to agree; Assets:Cash:Spare at the end of 2026-11-30: after this change ' +
+        'your ledger would need +1,23,456.00 INR to agree; Liabilities:Shop at the end of 2026-11-30: after this ' +
         'change your ledger no longer agrees with the statement; Income:Other at the end of 2026-11-30: after this ' +
-        'change, to agree, your ledger would need +4.20 EUR.',
+        'change your ledger would need +4.20 EUR to agree.',
     )
   })
 
@@ -176,19 +177,19 @@ describe('the band and the bell', () => {
       alertView(told([row('a', over)]), ZONE, [brk('Liabilities:Shop', '-100.35')])
     // the Status column's own words (`rows.ts` `markers`), after the time, in the band and in the bell
     expect(view({ status: 'unknown' }).band?.body).toMatch(
-      /^Claude Desktop \(agent\), 2026-12-02 14:32 \(Cannot tell whether it was saved\): /,
+      /^Claude Desktop \(agent\), 2026-12-02 14:32 \(Cannot tell whether it was saved\)\. /,
     )
-    expect(view({ status: 'pending' }).band?.body).toMatch(/^Claude Desktop \(agent\), 2026-12-02 14:32 \(Saving\): /)
-    expect(view({ status: 'queued' }).band?.body).toMatch(/^Claude Desktop \(agent\), 2026-12-02 14:32 \(Saving\): /)
+    expect(view({ status: 'pending' }).band?.body).toMatch(/^Claude Desktop \(agent\), 2026-12-02 14:32 \(Saving\)\. /)
+    expect(view({ status: 'queued' }).band?.body).toMatch(/^Claude Desktop \(agent\), 2026-12-02 14:32 \(Saving\)\. /)
     const undone = view({ undone: true, undone_by: 'u1', undo_refused: 'undone' })
-    expect(undone.band?.body).toMatch(/^Claude Desktop \(agent\), 2026-12-02 14:32 \(Undone\): /)
+    expect(undone.band?.body).toMatch(/^Claude Desktop \(agent\), 2026-12-02 14:32 \(Undone\)\. /)
     expect(undone.entries[0]?.body).toBe(
       'Claude Desktop (agent), 2026-12-02 14:32 (Undone): Add 3 transactions dated 2026-11-28 to 2026-11-30.',
     )
     expect(view({ undone: null }).band?.body).toMatch(
-      /^Claude Desktop \(agent\), 2026-12-02 14:32 \(Cannot tell whether undone\): /,
+      /^Claude Desktop \(agent\), 2026-12-02 14:32 \(Cannot tell whether undone\)\. /,
     )
-    expect(view({}).band?.body).toMatch(/^Claude Desktop \(agent\), 2026-12-02 14:32: Liabilities:Shop /)
+    expect(view({}).band?.body).toMatch(/^Claude Desktop \(agent\), 2026-12-02 14:32\. Liabilities:Shop /)
   })
 
   it('S1015 fix round 1 (V-1, INV-22): must not pass: a line that is false for the change’s state', () => {
@@ -197,14 +198,14 @@ describe('the band and the bell', () => {
     // saved: it broke the balance; the figure is anchored "after this change" (balanceWords: never "now")
     const saved = view({})
     expect(saved.band?.title).toBe('An AI’s change broke a reconciled balance.')
-    expect(saved.band?.body).toContain(': after this change, to agree, your ledger would need +100.35 EUR.')
+    expect(saved.band?.body).toContain(': after this change your ledger would need +100.35 EUR to agree.')
     // cannot tell or still saving: conditional, as the change's page says ("If this change was saved, …")
     for (const status of ['unknown', 'pending', 'queued'] as const) {
       const v = view({ status })
       expect(v.band?.title).toBe(IF_SAVED_TITLE)
       expect(IF_SAVED_TITLE).toBe('If an AI’s change was saved, it broke a reconciled balance.')
       expect(v.entries[0]?.title).toBe(IF_SAVED_TITLE)
-      expect(v.band?.body).toContain(': after this change, to agree, your ledger would need +100.35 EUR.')
+      expect(v.band?.body).toContain(': after this change your ledger would need +100.35 EUR to agree.')
     }
     // undone by an AI, or cannot tell whether undone: it broke the balance, its state is said, and no gap is told as
     // if the ledger still had it (the undo may have put it back)
@@ -212,7 +213,7 @@ describe('the band and the bell', () => {
       for (const b of [brk('Liabilities:Shop', '-100.35'), brk('Liabilities:Shop', null)]) {
         const v = view(over, b)
         expect(v.band?.title).toBe(ALERT_TITLE)
-        expect(v.band?.body).toMatch(/: Liabilities:Shop at the end of 2026-11-30\.$/)
+        expect(v.band?.body).toMatch(/\. Liabilities:Shop at the end of 2026-11-30\.$/)
         expect(v.band?.body).not.toMatch(/would need|no longer agrees/)
       }
     }

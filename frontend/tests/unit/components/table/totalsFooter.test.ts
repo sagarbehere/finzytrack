@@ -40,20 +40,25 @@ const text = (w: VueWrapper) =>
     .join(' | ')
 
 describe("[BL-0396] the footer draws the server's totals exactly", () => {
-  it("every total digit for digit, grouped by its currency, signed, in the server's order of roots", () => {
+  it("every total digit for digit, grouped by its currency, in the server's order of roots (R2-D35's words)", () => {
     const w = footer({ totals: { data: TOTALS, ledgerVersion: v(3) }, failed: false, rowsVersion: v(3), account: null })
     const roots = w.findAll('.ft-totals-root').map((r) => r.text().replace(/\s+/g, ' '))
+    // S1046 (conventions §3, A-J16): "+" only on a change or a difference, never on a total
     expect(roots).toEqual([
-      'Assets −8,214.20 EUR +12.50000000 VTI',
+      'Assets −8,214.20 EUR 12.50000000 VTI',
       'Liabilities −1,050.40 EUR −12.00 USD',
-      'Expenses +9,264.60 EUR +1,23,45,67,89,01,23,45,67,89,01,234.567891 INR +12.00 USD',
+      'Expenses 9,264.60 EUR 1,23,45,67,89,01,23,45,67,89,01,234.567891 INR 12.00 USD',
       'Income 0.00 EUR',
     ])
-    expect(w.get('.ft-totals-count').text()).toBe('Totals for all 4,213 matching transactions, exact:')
+    expect(w.get('.ft-totals-roots-label').text()).toBe('All lines of these transactions, by account type:')
+    expect(w.get('.ft-totals-count').text()).toBe('4,213 transactions')
     const unbalanced = w.get('.ft-totals-unbalanced')
     expect(unbalanced.text()).toBe('1 unbalanced')
+    // J-D8: red only for what fails or blocks: "Unbalanced" (the red that keeps 4.5:1 on the footer in both modes)
     expect(unbalanced.classes()).toContain('text-amount-negative')
     expect(w.find('.ft-totals-account').exists()).toBe(false)
+    // R2-D42: amounts are neutral
+    for (const r of w.findAll('.ft-totals-root')) expect(r.html()).not.toMatch(/text-amount|text-destructive/)
   })
 
   it('verifier F6: a total of -0.00 is drawn as written without a sign or a colour (never "−0.00")', () => {
@@ -69,7 +74,7 @@ describe("[BL-0396] the footer draws the server's totals exactly", () => {
     expect(root.html()).not.toMatch(/amount-(positive|negative)/)
   })
 
-  it('with an account filter: its headline first, from `account` (subtree and exact)', () => {
+  it('R2-D35: with an account filter, its headline and the help line first (subtree and exact)', () => {
     const subtree = footer({
       totals: { data: TOTALS, ledgerVersion: v(3) },
       failed: false,
@@ -77,7 +82,10 @@ describe("[BL-0396] the footer draws the server's totals exactly", () => {
       account: { name: 'Expenses', match: 'subtree' },
     })
     expect(subtree.get('.ft-totals-account').text().replace(/\s+/g, ' ')).toBe(
-      'Expenses and sub-accounts, matching postings, whole filter: +38,912.45 EUR +1,204.10 USD',
+      'Expenses and sub-accounts: 38,912.45 EUR 1,204.10 USD',
+    )
+    expect(subtree.get('.ft-totals-help').text()).toBe(
+      'Only this account’s lines, in every transaction these filters find (not only the rows on screen).',
     )
     const exact = footer({
       totals: { data: TOTALS, ledgerVersion: v(3) },
@@ -85,7 +93,47 @@ describe("[BL-0396] the footer draws the server's totals exactly", () => {
       rowsVersion: v(3),
       account: { name: 'Expenses:Food', match: 'exact' },
     })
-    expect(exact.get('.ft-totals-account').text()).toMatch(/^Expenses:Food, matching postings, whole filter:/)
+    expect(exact.get('.ft-totals-account').text()).toMatch(/^Expenses:Food: 38,912.45 EUR/)
+    // must not pass: no headline and no help line without an account filter
+    const none = footer({
+      totals: { data: TOTALS, ledgerVersion: v(3) },
+      failed: false,
+      rowsVersion: v(3),
+      account: null,
+    })
+    expect(none.find('.ft-totals-help').exists()).toBe(false)
+  })
+
+  it('R2-D35: "N unbalanced" is a button that asks for the Unbalanced chip, when the page offers it and N > 0', async () => {
+    const onUnbalanced = vi.fn()
+    const w = footer({
+      totals: { data: TOTALS, ledgerVersion: v(3) },
+      failed: false,
+      rowsVersion: v(3),
+      account: null,
+      onUnbalanced,
+    })
+    const button = w.get('button.ft-totals-unbalanced')
+    await button.trigger('click')
+    expect(onUnbalanced).toHaveBeenCalledTimes(1)
+    // must not pass: none unbalanced is plain text, never a button that adds a chip selecting nothing
+    const zero = footer({
+      totals: { data: { ...TOTALS, unbalanced: 0 }, ledgerVersion: v(3) },
+      failed: false,
+      rowsVersion: v(3),
+      account: null,
+      onUnbalanced,
+    })
+    expect(zero.find('button.ft-totals-unbalanced').exists()).toBe(false)
+    // a page that offers no chip (the gallery's) draws the count as text
+    const plain = footer({
+      totals: { data: TOTALS, ledgerVersion: v(3) },
+      failed: false,
+      rowsVersion: v(3),
+      account: null,
+    })
+    expect(plain.find('button.ft-totals-unbalanced').exists()).toBe(false)
+    expect(plain.get('.ft-totals-unbalanced').text()).toBe('1 unbalanced')
   })
 
   it('no unbalanced transaction: "0 unbalanced", muted; one or none matching', () => {
@@ -95,7 +143,7 @@ describe("[BL-0396] the footer draws the server's totals exactly", () => {
       rowsVersion: v(1),
       account: null,
     })
-    expect(one.get('.ft-totals-count').text()).toBe('Totals for the one matching transaction, exact:')
+    expect(one.get('.ft-totals-count').text()).toBe('1 transaction')
     expect(one.get('.ft-totals-unbalanced').classes()).toContain('text-muted-foreground')
     const none = footer({
       totals: { data: { by_root: [], account: null, transactions: 0, unbalanced: 0 }, ledgerVersion: v(1) },

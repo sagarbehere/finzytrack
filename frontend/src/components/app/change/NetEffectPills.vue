@@ -15,7 +15,12 @@ import { Button } from '../../ui/button'
 import MoneyText from '../MoneyText.vue'
 import type { ShownDelta } from './types'
 
-const props = defineProps<{ lines: readonly ShownDelta[] }>()
+const props = defineProps<{
+  lines: readonly ShownDelta[]
+  /** S1027 (the UX red team's UX-3): the words before the pills when the change's outcome is not "saved" ("Would have
+   * changed:", "If saved:"); null for none. */
+  lead?: string | null
+}>()
 
 /** How many pills show before "N more". */
 const FIRST = 4
@@ -30,20 +35,23 @@ const rest = computed(() => Math.max(0, props.lines.length - FIRST))
       No balance changes: only text, dates or tags changed.
     </p>
     <template v-else>
-      <ul class="flex flex-wrap items-center gap-2" aria-label="Net effect">
-        <li
-          v-for="(line, i) in shown"
-          :key="i"
-          class="border-block-line rounded-md border px-2 py-1 text-sm [overflow-wrap:anywhere]"
-        >
-          {{ line.account }} <MoneyText :amount="line.delta" :commodity="line.commodity" signed />
-        </li>
-        <li v-if="rest > 0">
-          <Button variant="outline" size="sm" :aria-expanded="open ? 'true' : 'false'" @click="open = !open">
-            {{ open ? 'Show fewer' : `${formatCount(rest)} more` }}
-          </Button>
-        </li>
-      </ul>
+      <div class="flex flex-wrap items-center gap-2">
+        <span v-if="props.lead != null" class="text-sm font-semibold">{{ props.lead }}</span>
+        <ul class="flex flex-wrap items-center gap-2" aria-label="Net effect">
+          <li
+            v-for="(line, i) in shown"
+            :key="i"
+            class="border-block-line rounded-md border px-2 py-1 text-sm [overflow-wrap:anywhere]"
+          >
+            {{ line.account }} <MoneyText :amount="line.delta" :commodity="line.commodity" signed />
+          </li>
+          <li v-if="rest > 0">
+            <Button variant="outline" size="sm" :aria-expanded="open ? 'true' : 'false'" @click="open = !open">
+              {{ open ? 'Show fewer' : `${formatCount(rest)} more` }}
+            </Button>
+          </li>
+        </ul>
+      </div>
       <p class="text-muted-foreground text-sm">+ means the balance goes up, − means it goes down.</p>
     </template>
   </div>

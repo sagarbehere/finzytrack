@@ -10,8 +10,8 @@
 //   rule, `ChangeView.vue` and `balanceWords.ts`: "after this change", "would need", never "now"), so a bell entry,
 //   kept as the history of what was told, stays true whatever happens to the change after:
 //   - saved (`applied`): "An AI’s change broke a reconciled balance." and each broken balance in the band's short form
-//     (`balanceWords.breakNeed`, S0306, BL-0520: "Liabilities:Card at the end of 2026-11-30: after this change, to
-//     agree, your ledger would need +100.35 EUR"; EP-23: nothing added, compared or rounded);
+//     (`balanceWords.breakNeed`, S0306, BL-0520: "Liabilities:Card at the end of 2026-11-30: after this change your
+//     ledger would need +100.35 EUR to agree"; EP-23: nothing added, compared or rounded);
 //   - its save cannot be told, or still saving: "If an AI’s change was saved, it broke a reconciled balance." (the
 //     page's "If this change was saved, …", in the past so it stays true after a later undo), the balances alike;
 //   - undone by an AI, or cannot tell whether undone (only a person's undo unflags it): the saved title, and only the
@@ -19,8 +19,11 @@
 //   After who and when (the computer's time, ADR-0023) the line names a state that is not plainly saved in the Status
 //   column's words (`rows.ts` `markers`: "(Undone)", "(Cannot tell whether it was saved)", "(Saving)", "(Cannot tell
 //   whether undone)"). Without the record's balances (its read failed, or it holds none) the line says who, when and
-//   the state only. Two or more: "N AI changes broke reconciled balances.", or "… broke, or may have broken, …" when
-//   one listed is not saved for certain or the server counts more than the page holds.
+//   the state only. S1027 (the UX red team's UX-12): the band's line ends who, when and the state with a full stop, so
+//   its balance part holds the line's one colon ("Claude Desktop (agent), <when>. Liabilities:Card at the end of
+//   2026-11-30: after this change your ledger would need +100.35 EUR to agree."). Two or more: "N AI changes broke
+//   reconciled balances.", or "… broke, or may have broken, …" when one listed is not saved for certain or the server
+//   counts more than the page holds.
 // - **The bell:** one entry per change of the page: its title, then who, when, the state and the change's summary.
 // Every name and account is ledger or caller text, drawn as text (INV-09); who is `whoText`: the notices take text, so
 // an agent's name is followed by the agent mark's words "(agent)" (S0269, BL-0444).
@@ -94,6 +97,6 @@ export function alertView(flagged: Flagged, timeZone: string, breaks: readonly R
   }
   if (only === undefined) return { band: null, entries }
   const words = (breaks ?? []).map((b) => breakWords(only, b))
-  const body = words.length === 0 ? `${lead(only)}.` : `${lead(only)}: ${words.join('; ')}.`
+  const body = words.length === 0 ? `${lead(only)}.` : `${lead(only)}. ${words.join('; ')}.`
   return { band: { title: title(only), body, changeId: only.change_id }, entries }
 }

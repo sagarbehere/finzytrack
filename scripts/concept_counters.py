@@ -27,7 +27,9 @@ that home per side. The check fails when:
     (`"Assets"`, …, or `"Assets:"`, written or through a name) compared, matched in a `case`, given to
     `startswith`/`endswith`/`removeprefix`; a root name listed in a tuple, list or set, a key or a value of a dict
     literal, a member of an `Enum`, or in a regex.
-  - `tolerance` (`beancount_port`: `check_transaction`, `balance_tolerance`, `quantize_fill`): a number made from a
+  - `tolerance` (`beancount_port`: `check_transaction`, `balance_tolerance`, `quantize_fill`; in the main sidecar,
+    `app.domain.tolerance.balance_tolerance`, ADR-0024's amendment of 2026-12-14, pinned by the `balance` vectors and
+    Beancount's own function, S0328): a number made from a
     scale: `scaleb` with an argument that is not a whole-number literal, `10 ** e` or `pow(10, e)` (with `10`,
     `Decimal(10)` or `Decimal("10")`) unless `e` is a non-negative literal, `Decimal((sign, digits, exponent))`,
     `Decimal(f"1e{e}")`, `Decimal("1e%d" % e)`, `Decimal("1e{}".format(e))`; a number's `.as_tuple().exponent`
@@ -66,8 +68,9 @@ markers only (`//`, `/* */` or `<!-- -->` comments in every script and `.vue` su
 (`frontend/eslint.config.js`, `[EP-23]` in `tests/unit/gates.test.ts`). The frontend's homes are the wire's Money
 grammar (`src/domain/money.ts`, `number-parsing`) and the display formatter (`src/domain/format.ts`, `number-format`;
 S0222), each let off its own concept's lint bans; for the other concepts the frontend asks the backend (ADR-0024)
-and the main sidecar asks the engine (ADR-0054); a planned port (the frontend tolerance indicator, L3-09) adds its
-home here and its exemption there.
+and the main sidecar asks the engine (ADR-0054), save the main sidecar's balance-check tolerance port
+(`app.domain.tolerance`, S0328); a planned port (the frontend tolerance indicator, L3-09) adds its home here and its
+exemption there.
 
 Other EP-23 concepts have their own checks: "today" (`scripts/check_money_dates.py`, the frontend's lint), the SQL
 runner (`backend/tests/architecture/test_one_query_runner.py`); `EP23_COVERAGE` maps each.
@@ -128,7 +131,10 @@ CONCEPTS: dict[str, Concept] = {
         "an account's canonical kind from its root (the mirror computes it; ADR-0024)",
         {"engine": "ledger_engine.kernel.values"},
     ),
-    "tolerance": Concept("the tolerance Beancount infers or allows", {"engine": "ledger_engine.ledger.beancount_port"}),
+    "tolerance": Concept(
+        "the tolerance Beancount infers or allows; in the main sidecar, a balance check's (`get_balance_tolerance`)",
+        {"engine": "ledger_engine.ledger.beancount_port", "backend": "app.domain.tolerance"},
+    ),
     "balance-check": Concept(
         "whether a transaction balances or a balance assertion holds", {"engine": "ledger_engine.kernel.grammar"}
     ),
@@ -222,6 +228,13 @@ REVIEWED: dict[Site, str] = {
     ): "a posting's cost `{per # total CUR, date, \"label\"}`, its lot date and label (S1010), not a transaction's "
     "first line; the builder's `text_of` writes it through `postings.Add` (S1021)",
     Site(
+        "ledger_engine.ledger.core.account_edit",
+        "_open_head",
+        "transaction-text",
+        "a dated line with a Beancount string put together by hand",
+    ): "an `open` entry's own date and booking string, each spliced in place on the line Beancount read (S0326, "
+    "lane/accounts; placed at its merge of `next`), not a transaction's first line",
+    Site(
         "app.content.demo.ledger_text",
         "transaction",
         "transaction-text",
@@ -243,6 +256,11 @@ REVIEWED: dict[Site, str] = {
         "`_LONG_RUN` only picks the lines worth lexing; the numbers on them are read by Beancount's own lexer "
         "(`beancount_port.written_numbers`)"
     ),
+    Site("app.mirror.listing", "searched_amount", "number-parsing", "a number's grouping removed by hand"): (
+        "reads the Transactions search's own text, which a person typed as the app writes numbers (ADR-0023: `,` "
+        "groups), into the decimal text one SQL bound compares with posting amounts (S1045, R2-D9); no number is "
+        "read from ledger text and nothing is written"
+    ),
     Site(
         "ledger_engine.mirror.core.rows",
         "account_balance_rows",
@@ -254,6 +272,15 @@ REVIEWED: dict[Site, str] = {
     ),
     Site("app.platform.errors.registry", "<module>", "currency-grammar", "a regex on commodity codes"): (
         "`CODE` is the shape of our error codes (`UPPER_SNAKE`), not of a commodity"
+    ),
+    Site(
+        "app.accounts.checks",
+        "pad_advice",
+        "number-format",
+        "an amount written into text by hand (f-string)",
+    ): (
+        "names a pad's fill in its advice with the engine's amount text as sent (`PreviewPad.amount`, the mirror's "
+        "plain notation), a sign added before a positive one; never formatted from a number (S2000 round 3)"
     ),
     Site(
         "app.content.demo.ledger_text",

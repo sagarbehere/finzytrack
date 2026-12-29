@@ -4,6 +4,9 @@
 // one, and a screen reader hears "was 45.00, now 105.00"; a removed transaction, or a posting the change took away, is
 // struck through whole. Every text is drawn as text (INV-09); amounts by MoneyText as the server sent them (EP-23).
 // ⌘C copies the values as they are now.
+// S1027 (the UX red team's UX-7, UX-17): a table of one currency names it in the Amount header ("Amount (EUR)") and has
+// no Currency column (conventions §3, MR2-3: "Header when one, inline when mixed"); Payee and Narration take a smaller
+// share, so the amounts show in the review dialog at a normal window width.
 import { h, type FunctionalComponent, type VNode } from 'vue'
 
 import { formatAmount, groupingFor } from '../../../domain/format'
@@ -93,7 +96,7 @@ const line = (
   ...extra,
 })
 
-export const CHANGE_COLUMNS: readonly Col[] = [
+const COLUMNS = (currency: string | null): readonly Col[] => [
   block(
     'n',
     '#',
@@ -117,14 +120,14 @@ export const CHANGE_COLUMNS: readonly Col[] = [
   block(
     'payee',
     'Payee',
-    180,
+    150,
     (r) => textOf(r.payee, r.removed),
     (r) => r.payee.now,
   ),
   block(
     'narration',
     'Narration',
-    260,
+    200,
     (r) =>
       h('span', { class: 'flex flex-col' }, [
         h('span', [textOf(r.narration, r.removed)]),
@@ -143,7 +146,7 @@ export const CHANGE_COLUMNS: readonly Col[] = [
   ),
   line(
     'amount',
-    'Amount',
+    currency === null ? 'Amount' : `Amount (${currency})`,
     130,
     (l, r) => amountOf(l, r.removed),
     (l) => l.amount.now ?? '',
@@ -152,11 +155,19 @@ export const CHANGE_COLUMNS: readonly Col[] = [
       align: 'end',
     },
   ),
-  line(
-    'currency',
-    'Currency',
-    90,
-    (l, r) => textOf(l.commodity, r.removed || l.gone),
-    (l) => l.commodity.now,
-  ),
+  ...(currency === null
+    ? [
+        line(
+          'currency',
+          'Currency',
+          90,
+          (l, r) => textOf(l.commodity, r.removed || l.gone),
+          (l) => l.commodity.now,
+        ),
+      ]
+    : []),
 ]
+
+/** The columns for a change of one currency (its code) or of several (null). A new array each call: the caller keeps
+ * it (a computed over the currency). */
+export const changeColumns = (currency: string | null): readonly Col[] => COLUMNS(currency)

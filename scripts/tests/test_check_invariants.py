@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -652,8 +653,62 @@ class FixmeMarkers(unittest.TestCase):
         self.assertEqual(re.findall(r"\b(?:it|test|describe)\.\w+\(", vitest), ["it.fails("])
         e2e = code("frontend/e2e/fixme.ts")
         self.assertIn("ANNOTATION_TYPE = 'fixme'", e2e)
-        self.assertEqual(re.findall(r"\b(?:it|test|describe)\.\w+\(", e2e), [])
+        # S1029: its one runner call is the Linux WebKit condition, and only that condition
+        self.assertEqual(re.findall(r"\b(?:it|test|describe)\.\w+\(", e2e), ["test.fixme("])
+        self.assertIn("test.fixme(\n    process.platform === 'linux' && browserName === 'webkit',", e2e)
         self.assertEqual(ci.FIXME_HELPERS, {"frontend/tests/fixme.ts", "frontend/e2e/fixme.ts"})
+
+    # S1029 (owner, 2026-12-20: "B now"; IMP-0144): the one conditional marker, a test known to fail only in WebKit
+    # on Linux. TODAY pins the date the `until` rule reads.
+    TODAY = date(2026, 12, 20)
+    def linux(self, i: str = "L4-01", d: str = "L-A", u: str = "2026-12-27", r: str = "fails on Linux",
+              b: str = "browserName", head: str = "// [CAP-X] a flow\n", rel: str = "frontend/e2e/gallery/x.spec.ts",
+              today: date | None = None) -> list[str]:
+        text = (head + "import { fixmeOnLinuxWebkit } from '../fixme'\n\n"
+                "test('t', async ({ page, browserName }) => {\n  fixmeOnLinuxWebkit(\n    {\n"
+                f"      id: '{i}',\n      due: '{d}',\n      until: '{u}',\n      reason: '{r}',\n    }},\n"
+                f"    {b},\n  )\n}})\n")
+        self.put(rel, text)
+        return ci.check_fixme(self.root, FIXME_BACKLOG, None, today=today or self.TODAY)
+
+    def test_the_linux_webkit_fixme_in_its_one_form_passes(self) -> None:
+        self.assertEqual(self.linux(), [])
+        self.assertEqual(self.linux(u="2026-12-20"), [])  # due today is not past
+
+    def test_linux_webkit_fixmes_that_must_not_pass(self) -> None:
+        bad = {
+            "unknown row": dict(i="L4-99"),
+            "closed row": dict(i="L1-06", d="M0"),
+            "other milestone": dict(d="L-B"),
+            "no until": dict(u=""),
+            "until not a date": dict(u="next week"),
+            "until past": dict(u="2026-12-19"),
+            "until more than 7 days ahead": dict(u="2026-12-28"),
+            "empty reason": dict(r=""),
+            "another condition than the fixture": dict(b="'webkit'"),
+            "a computed condition": dict(b="process.platform === 'linux'"),
+            "another variable": dict(b="engine"),
+            "an INV-tagged file": dict(head="// [INV-33] [CAP-X] a flow\n"),
+            "an invariant named anywhere in the file": dict(head="// keeps INV-16 in view\n"),
+        }
+        for name, kw in bad.items():
+            with self.subTest(name):
+                self.assertTrue(self.linux(**kw), name)
+                (self.root / "frontend/e2e/gallery/x.spec.ts").unlink()
+
+    def test_the_linux_webkit_helper_is_never_aliased_or_called_otherwise(self) -> None:
+        for name, text in {
+            "aliased": "import { fixmeOnLinuxWebkit } from '../fixme'\nconst later = fixmeOnLinuxWebkit\n",
+            "computed meta": "test('t', async ({ browserName }) => {\n  fixmeOnLinuxWebkit(META, browserName)\n})\n",
+            "raw conditional on linux": "test('t', async ({ browserName }) => {\n"
+                                        "  test.fixme(process.platform === 'linux', 'BL-1075')\n})\n",
+        }.items():
+            with self.subTest(name):
+                self.assertTrue(self.ts(text, rel="frontend/e2e/gallery/y.spec.ts"), name)
+                (self.root / "frontend/e2e/gallery/y.spec.ts").unlink()
+
+    def test_a_file_with_a_linux_webkit_fixme_enforces_nothing(self) -> None:
+        self.assertTrue(ci._has_fixme("frontend/e2e/x.spec.ts", "fixmeOnLinuxWebkit({ id: 'L4-01' }, browserName)\n"))
 
     def test_e2e_specs_are_scanned_at_any_depth(self) -> None:
         self.assertTrue(self.ts("test.fixme('title', async () => {})\n", rel="frontend/e2e/a/b/flow.spec.ts"))

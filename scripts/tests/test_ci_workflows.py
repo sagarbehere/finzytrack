@@ -1,5 +1,6 @@
-"""The manual CI workflows (ADR-0060; S0036): job time limits are hang backstops, not budgets, and the frontend job
-does not download the Playwright browsers again when the Playwright version has not changed.
+"""The manual CI workflows (ADR-0060; S0036): job time limits are hang backstops, not budgets; the frontend-e2e job
+does not download the Playwright browsers again when the Playwright version has not changed, and runs the Playwright
+flows in shards on separate runners, each test once (S1050).
 
 The workflows are read as text: the meta-tests run on the system Python, which has no YAML parser. The job blocks
 are the lines between two job keys (two-space indent under `jobs:`), which is how every workflow here is written.
@@ -10,7 +11,7 @@ from __future__ import annotations
 import re
 import sys
 import unittest
-from collections.abc import Callable
+from collections.abc import Collection
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -104,41 +105,57 @@ def matrix_shards(block: str) -> dict[str, str]:
     return out
 
 
-def shard_problems(shards: dict[str, str], exists: Callable[[str], bool]) -> list[str]:
-    """Why the shards would not run each test once: every shard but one names its paths; the one catch-all is `tests`
-    with an `--ignore=` for exactly the paths the others name (so a folder no shard names runs there, and none twice);
-    each named path exists (`exists`, relative to `backend/`)."""
+def under(path: str, root: str) -> bool:
+    """`path` is `root` or lies inside the folder `root` (paths relative to `backend/`, `/`-separated)."""
+    return path == root or path.startswith(root + "/")
+
+
+def shard_problems(shards: dict[str, str], files: Collection[str]) -> list[str]:
+    """Why the shards would not run each test file once. `files` is every `.py` file under `backend/tests` (relative
+    to `backend/`). A shard's paths are files or folders under tests/, then `--ignore=` paths, each inside one of that
+    shard's own paths (S1053: a folder's slowest file may run in another shard, ignored where its folder runs). The one
+    catch-all runs `tests` with `--ignore=` paths only, so a new folder or file no shard names runs there. Every path
+    exists; every file runs in exactly one shard, as pytest picks it (a path given, no `--ignore=` around it); no shard
+    name is given twice (`matrix_shards` keys a repeat as `name#n`), since the job's name says which shard failed."""
     problems: list[str] = []
-    named: list[str] = []
-    catch_alls: list[set[str]] = []
+    catch_alls = 0
+    runs: dict[str, list[str]] = {f: [] for f in files}
     for name, paths in shards.items():
-        words = paths.split()
-        if words[:1] == ["tests"]:
-            rest = words[1:]
-            ignored = {w.removeprefix("--ignore=") for w in rest if w.startswith("--ignore=")}
-            if len(ignored) != len(rest):
-                problems.append(f"{name}: the catch-all takes only --ignore= after tests: {paths}")
-            catch_alls.append(ignored)
-            continue
-        for w in words:
-            if w.startswith("-") or not w.startswith("tests/"):
+        words = [w.rstrip("/") for w in paths.split()]
+        given = [w for w in words if not w.startswith("--ignore=")]
+        ignored = [w.removeprefix("--ignore=") for w in words if w.startswith("--ignore=")]
+        if given == ["tests"]:
+            catch_alls += 1
+        elif "tests" in given:
+            problems.append(f"{name}: the catch-all takes only --ignore= after tests: {paths}")
+        for w in given + ignored:
+            if w != "tests" and (w.startswith("-") or not w.startswith("tests/")):
                 problems.append(f"{name}: {w} is not a path under tests/")
-            named.append(w.rstrip("/"))
-    if len(catch_alls) != 1:
-        problems.append(f"{len(catch_alls)} catch-all shards (exactly one runs `tests` with the others ignored)")
-    dupes = sorted({p for p in named if named.count(p) > 1})
-    if dupes:
-        problems.append(f"named by two shards: {dupes}")
-    for p in sorted(set(named)):
-        if not exists(p):
-            problems.append(f"{p} does not exist")
-    if catch_alls:
-        ignored = {p.rstrip("/") for p in catch_alls[0]}
-        if ignored - set(named):
-            problems.append(f"ignored by the catch-all but run by no shard: {sorted(ignored - set(named))}")
-        if set(named) - ignored:
-            problems.append(f"run twice (named and not ignored by the catch-all): {sorted(set(named) - ignored)}")
+            elif not any(under(f, w) for f in files):
+                problems.append(f"{name}: {w} does not exist")
+        for w in ignored:
+            if not any(under(w, g) and w != g for g in given):
+                problems.append(f"{name}: --ignore={w} lies inside none of the shard's own paths")
+        for f in files:
+            if any(under(f, g) for g in given) and not any(under(f, x) for x in ignored):
+                runs[f].append(name)
+    repeated = sorted({name.split("#")[0] for name in shards if "#" in name})
+    if repeated:
+        problems.append(f"shard names given twice (each job's name must say which shard failed): {repeated}")
+    if catch_alls != 1:
+        problems.append(f"{catch_alls} catch-all shards (exactly one runs `tests` with the others ignored)")
+    none = sorted(f for f, by in runs.items() if not by)
+    if none:
+        problems.append(f"run by no shard: {none}")
+    twice = sorted(f"{f} ({', '.join(by)})" for f, by in runs.items() if len(by) > 1)
+    if twice:
+        problems.append(f"run by two or more shards: {twice}")
     return problems
+
+
+def test_files(backend: Path) -> list[str]:
+    """Every `.py` file under `backend/tests`, relative to `backend/` and `/`-separated."""
+    return sorted(f.relative_to(backend).as_posix() for f in (backend / "tests").rglob("*.py"))
 
 
 class BackendJobsTest(unittest.TestCase):
@@ -165,13 +182,21 @@ class BackendJobsTest(unittest.TestCase):
 
     def test_the_shards_run_each_test_folder_once(self) -> None:
         backend = REPO / "backend"
-        problems = shard_problems(matrix_shards(self.windows), lambda p: (backend / p).exists())
+        problems = shard_problems(matrix_shards(self.windows), test_files(backend))
         self.assertEqual(problems, [])
 
     def test_the_windows_job_keeps_its_slow_test_trail(self) -> None:
         [command] = pytest_commands(self.windows)
         for flag in (" -v ", " -rs ", " --durations="):
             self.assertIn(flag, f" {command} ")
+
+    def test_the_windows_shards_say_when_to_add_one(self) -> None:
+        # S1053: the job's comment carries the growth rule, as frontend-e2e's does (S1050), so the next shard is added
+        # long before one nears the backstop, never the backstop raised.
+        comment = " ".join(
+            line.strip().lstrip("#").strip() for line in self.windows.splitlines() if line.strip().startswith("#")
+        )
+        self.assertIn("Add a shard when a shard nears 25 minutes", comment)
 
     def test_the_parser_sees_a_serial_command(self) -> None:  # @regression-guard
         # Must not pass: a serial command, workers switched off, or a folded command whose flags are on another line.
@@ -192,22 +217,43 @@ class BackendJobsTest(unittest.TestCase):
         self.assertTrue(runs_serial("pytest -v -rs --durations=25 --no-header tests"))
 
     def test_shards_that_lose_or_repeat_a_folder_are_refused(self) -> None:  # @regression-guard
-        # Must not pass: a folder run twice, a folder run by none, no or two catch-alls, a missing path, a flag as a
-        # path, a shard named twice.
-        def problems(**shards: str) -> list[str]:
-            return shard_problems(shards, lambda p: p != "tests/gone")
+        # Must not pass: a file run twice or by none (a folder or a file moved to another shard and not ignored where
+        # its folder runs), no or two catch-alls, a missing path, a flag as a path, an ignore outside the shard's own
+        # paths, a shard named twice.
+        files = [
+            "tests/test_top.py",
+            "tests/x/test_a.py",
+            "tests/y/test_b.py",
+            "tests/z/test_c.py",
+            "tests/z/test_d.py",
+        ]
 
-        good = {"a": "tests/x tests/y", "b": "tests/z", "rest": "tests --ignore=tests/x --ignore=tests/y --ignore=tests/z"}
+        def problems(**shards: str) -> list[str]:
+            return shard_problems(shards, files)
+
+        good = {
+            "a": "tests/x tests/y",
+            "b": "tests/z",
+            "rest": "tests --ignore=tests/x --ignore=tests/y --ignore=tests/z",
+        }
         self.assertEqual(problems(**good), [])
+        moved = {**good, "b": "tests/z --ignore=tests/z/test_d.py", "c": "tests/z/test_d.py"}
+        self.assertEqual(problems(**moved), [])  # a folder's slow file in a shard of its own (S1053)
         cases = {
             "run twice": {**good, "rest": "tests --ignore=tests/x --ignore=tests/y"},
-            "run by none": {**good, "rest": good["rest"] + " --ignore=tests/w"},
+            "run by none": {**good, "rest": good["rest"] + " --ignore=tests/test_top.py"},
             "named twice": {**good, "b": "tests/z tests/x"},
+            "a file moved, its folder still running it": {**good, "c": "tests/z/test_d.py"},
+            "a file ignored and run nowhere": {**good, "b": "tests/z --ignore=tests/z/test_d.py"},
+            "an ignore outside the shard's paths": {**moved, "a": "tests/x tests/y --ignore=tests/z/test_c.py"},
+            "an ignore of the shard's own path": {**good, "b": "tests/z --ignore=tests/z"},
             "no catch-all": {"a": "tests/x", "b": "tests/z"},
             "two catch-alls": {**good, "rest2": good["rest"]},
             "missing path": {**good, "b": "tests/gone", "rest": good["rest"].replace("tests/z", "tests/gone")},
+            "a missing ignore": {**good, "rest": good["rest"] + " --ignore=tests/gone"},
             "a flag as a path": {**good, "b": "tests/z -n auto"},
             "the catch-all with a path": {**good, "rest": good["rest"] + " tests/x"},
+            "a shard name given twice": {"a": "tests/x", "a#1": "tests/y", "b": "tests/z", "rest": good["rest"]},
         }
         for label, shards in cases.items():
             with self.subTest(case=label):
@@ -215,10 +261,176 @@ class BackendJobsTest(unittest.TestCase):
         block = "          - shard: a\n            paths: tests/x\n          - shard: a\n            paths: tests/y\n"
         self.assertEqual(len(matrix_shards(block)), 2)  # a name given twice is not merged away
 
+    def test_a_repeated_shard_name_in_the_workflow_is_refused(self) -> None:  # @regression-guard
+        # S1053 verifier F2: end to end, from the workflow's text through `matrix_shards` to `shard_problems`, so the
+        # refusal does not hang on one function's key format alone.
+        files = ["tests/x/test_a.py", "tests/y/test_b.py", "tests/z/test_c.py"]
+        block = (
+            "          - shard: a\n            paths: tests/x\n"
+            "          - shard: a\n            paths: tests/y\n"
+            "          - shard: rest\n            paths: tests --ignore=tests/x --ignore=tests/y\n"
+        )
+        found = shard_problems(matrix_shards(block), files)
+        self.assertTrue(any("given twice" in p for p in found), found)
+        unique = block.replace("shard: a\n            paths: tests/y", "shard: b\n            paths: tests/y")
+        self.assertEqual(shard_problems(matrix_shards(unique), files), [])
+
+
+E2E_COMMAND = re.compile(r"(?m)^        run: pnpm -s e2e(.*)$")
+SHARD_OPTION = " --shard=${{ matrix.shard }}/${{ strategy.job-total }}"
+# Any line that starts the flows through pnpm, in any spelling (`pnpm e2e`, `pnpm run e2e`, `pnpm -C frontend e2e`)
+PNPM_E2E = re.compile(r"(?m)^.*\bpnpm\b.*\be2e\b.*$")
+# The `if:` conditions the e2e job may hold, each once: the browser cache's hit and miss, and the failure upload
+E2E_CONDITIONS = sorted(["steps.pw-cache.outputs.cache-hit != 'true'", "steps.pw-cache.outputs.cache-hit == 'true'",
+                         "failure()"])
+
+
+def e2e_shard_problems(block: str) -> list[str]:
+    """Why the e2e job's matrix would not run each Playwright test once, or would hide a shard's failure (S1050): its
+    matrix is the one key `shard`, a list exactly 1..N (no `include`, `exclude` or second key, so the job total is N);
+    the one e2e command runs `--shard=${{ matrix.shard }}/${{ strategy.job-total }}` and nothing else; one shard's
+    failure never cancels the others; no `continue-on-error` and no `if:` but the cache's two and the upload's plain
+    `failure()`; each shard keeps its own failure report under its own artifact name. Playwright splits the tests of
+    every project among N shards by itself, so 1..N of N runs each test once."""
+    problems: list[str] = []
+    lines = block.splitlines()
+    at = [i for i, line in enumerate(lines) if line == "      matrix:"]
+    if len(at) != 1:
+        return [f"{len(at)} `matrix:` keys (exactly one)"]
+    under = []
+    for line in lines[at[0] + 1:]:
+        if line.strip() and len(line) - len(line.lstrip(" ")) <= 6:
+            break
+        under.append(line)
+    if len(under) != 1 or not (m := re.fullmatch(r"        shard: \[([^\]]*)\]", under[0])):
+        return [f"the matrix is not the one line `shard: [1, ..., N]`: {under}"]
+    shards = [x.strip() for x in m.group(1).split(",")]
+    numbered = all(re.fullmatch(r"[1-9]\d*", x) for x in shards)
+    if not numbered or [int(x) for x in shards] != list(range(1, len(shards) + 1)):
+        problems.append(f"the shards are not 1..N in order: {shards}")
+    commands = E2E_COMMAND.findall(block)
+    if len(commands) != 1 or len(PNPM_E2E.findall(block)) != 1:
+        problems.append(f"{len(PNPM_E2E.findall(block))} lines start the flows (exactly one, `run: pnpm -s e2e ...`)")
+    elif commands[0] != SHARD_OPTION:
+        problems.append(f"the e2e command does not run shard i of the job total, and only that: {commands[0]!r}")
+    if "      fail-fast: false\n" not in block:
+        problems.append("fail-fast is not false (a failed shard would cancel the others)")
+    if "continue-on-error" in block:
+        problems.append("continue-on-error hides a shard's failure")
+    conditions = sorted(c.strip() for c in re.findall(r"(?m)^\s+if: (.*)$", block))
+    if conditions != E2E_CONDITIONS:
+        problems.append(f"the job's conditions are not only the cache's and the upload's: {conditions}")
+    upload = [st for st in re.split(r"(?m)^(?=      - )", block) if "uses: actions/upload-artifact@" in st]
+    if len(upload) != 1 or "        if: failure()\n" not in upload[0]:
+        problems.append("the failure report is not one upload on a plain `if: failure()`")
+    if not re.search(r"(?m)^    name: \S.*\$\{\{ matrix\.shard \}\}", block):
+        problems.append("the job's name does not carry its shard")
+    if not re.search(r"(?m)^          name: playwright-failures-\$\{\{ matrix\.shard \}\}$", block):
+        problems.append("the failure report's artifact name does not carry its shard")
+    return problems
+
+
+def whole_flow_problems(text: str) -> list[str]:
+    """Why a workflow would run the flows outside the shards: a second line that starts them through pnpm in any
+    spelling, or a direct `playwright test`, anywhere in the file."""
+    problems: list[str] = []
+    starts = PNPM_E2E.findall(text)
+    if len(starts) != 1:
+        problems.append(f"{len(starts)} lines start the flows through pnpm (exactly one): {starts}")
+    if re.search(r"playwright\s+test", text):
+        problems.append("a direct `playwright test`")
+    return problems
+
+
+class PlaywrightShardTest(unittest.TestCase):
+    """S1050: the Playwright flows run in shards on separate runners. On one runner, with 2 workers, they took 35 to
+    52 minutes of the frontend job's 38 to 60 (one run was cut at the 60-minute hang backstop, which is not raised:
+    owner rule, S0034). The frontend job keeps the static checks and the unit tests."""
+
+    def setUp(self) -> None:
+        self.text = (REPO / ".github/workflows/ci.yml").read_text()
+        self.jobs = jobs(self.text)
+
+    def test_the_flows_run_once_each_in_shards(self) -> None:
+        block = self.jobs["frontend-e2e"]
+        self.assertEqual(e2e_shard_problems(block), [])
+        self.assertNotRegex(block, r"(?m)^        shard: \[1\]$")  # more than one runner
+
+    def test_no_other_job_runs_the_flows_whole(self) -> None:
+        self.assertEqual(whole_flow_problems(self.text), [])
+
+    def test_no_job_hides_its_result(self) -> None:
+        self.assertNotIn("continue-on-error", self.text)
+
+    def test_the_frontend_job_keeps_its_static_checks_and_unit_tests(self) -> None:
+        block = self.jobs["frontend"]
+        for command in ("pnpm -s typecheck", "pnpm -s lint", "pnpm -s format:check", "pnpm -s test", "pnpm -s knip"):
+            with self.subTest(command=command):
+                self.assertEqual(block.count(f"run: {command}\n"), 1)
+
+    def test_the_parser_refuses_shards_that_lose_or_repeat_a_test(self) -> None:  # @regression-guard
+        # Must not pass: a shard left out or given twice, a shard 0, a fixed total, a missing or fixed shard, an extra
+        # option (one project), a second or multi-line e2e command, a second matrix key, `include` or `exclude`, a
+        # matrix in block form, fail-fast on, `continue-on-error` on the job or a step, an `if:` that skips the job,
+        # the flows or a cache step for some shard, an upload kept for one shard, one artifact name for every shard,
+        # a job name without its shard.
+        good = (
+            "    name: frontend-e2e (${{ matrix.shard }})\n    strategy:\n      fail-fast: false\n      matrix:\n"
+            "        shard: [1, 2, 3]\n    runs-on: x\n    steps:\n"
+            "      - name: miss\n        if: steps.pw-cache.outputs.cache-hit != 'true'\n        run: a\n"
+            "      - name: hit\n        if: steps.pw-cache.outputs.cache-hit == 'true'\n        run: b\n"
+            "      - name: flows\n        run: pnpm -s e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n"
+            "      - name: keep\n        if: failure()\n        uses: actions/upload-artifact@v4\n        with:\n"
+            "          name: playwright-failures-${{ matrix.shard }}\n"
+        )
+        self.assertEqual(e2e_shard_problems(good), [])
+        flows = "      - name: flows\n"
+        command = "        run: pnpm -s e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n"
+        cases = {
+            "a shard left out": good.replace("[1, 2, 3]", "[1, 3]"),
+            "a shard twice": good.replace("[1, 2, 3]", "[1, 2, 2, 3]"),
+            "a shard 0": good.replace("[1, 2, 3]", "[0, 1, 2]"),
+            "a fixed total": good.replace("${{ strategy.job-total }}", "3"),
+            "no shard option": good.replace(" --shard=${{ matrix.shard }}/${{ strategy.job-total }}", ""),
+            "a fixed shard": good.replace("${{ matrix.shard }}/", "1/"),
+            "one project": good.replace("job-total }}\n", "job-total }} --project=chromium\n"),
+            "two e2e commands": good + "        run: pnpm -s e2e\n",
+            "a multi-line command": good.replace(command, "        run: |\n" + command.replace("run: ", "  ")),
+            "no matrix": good.replace("      matrix:\n        shard: [1, 2, 3]\n", ""),
+            "a second matrix key": good.replace("[1, 2, 3]\n", "[1, 2, 3]\n        node: [a, b]\n"),
+            "exclude": good.replace("[1, 2, 3]\n", "[1, 2, 3]\n        exclude:\n          - shard: 3\n"),
+            "include": good.replace("[1, 2, 3]\n", "[1, 2, 3]\n        include:\n          - shard: 1\n"),
+            "a matrix in block form": good.replace("        shard: [1, 2, 3]\n", "        shard:\n          - 1\n"),
+            "fail-fast on": good.replace("fail-fast: false", "fail-fast: true"),
+            "the job continues on error": good.replace("    runs-on: x\n", "    runs-on: x\n    continue-on-error: true\n"),
+            "the flows continue on error": good.replace(flows, flows + "        continue-on-error: true\n"),
+            "the job skipped": good.replace("    runs-on: x\n", "    runs-on: x\n    if: false\n"),
+            "the flows skipped for a shard": good.replace(flows, flows + "        if: matrix.shard != 3\n"),
+            "a cache step skipped for a shard": good.replace("!= 'true'\n", "!= 'true' && matrix.shard != 2\n"),
+            "the upload for one shard": good.replace("if: failure()\n", "if: failure() && matrix.shard == 1\n"),
+            "the upload always": good.replace("if: failure()\n", "if: always()\n"),
+            "one artifact name": good.replace("playwright-failures-${{ matrix.shard }}", "playwright-failures"),
+            "a job name without its shard": good.replace(" (${{ matrix.shard }})", ""),
+        }
+        for label, block in cases.items():
+            with self.subTest(case=label):
+                self.assertNotEqual(block, good)
+                self.assertNotEqual(e2e_shard_problems(block), [])
+
+    def test_the_parser_refuses_the_flows_run_outside_the_shards(self) -> None:  # @regression-guard
+        # Must not pass: another job starting the flows as `pnpm e2e`, `pnpm run e2e`, `pnpm -C frontend e2e`, or
+        # `playwright test` directly.
+        one = "      - name: flows\n        run: pnpm -s e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n"
+        self.assertEqual(whole_flow_problems(one), [])
+        for extra in ("pnpm e2e", "pnpm run e2e", "pnpm -s run e2e", "pnpm -C frontend e2e", "pnpm exec playwright test",
+                      "npx playwright  test"):
+            with self.subTest(extra=extra):
+                self.assertNotEqual(whole_flow_problems(one + f"        run: {extra}\n"), [])
+
 
 class PlaywrightCacheTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.block = jobs((REPO / ".github/workflows/ci.yml").read_text())["frontend"]
+        self.block = jobs((REPO / ".github/workflows/ci.yml").read_text())["frontend-e2e"]
 
     def step(self, needle: str) -> str:
         """The step (from its `- ` line to the next) that contains *needle*; exactly one."""

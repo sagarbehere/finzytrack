@@ -1,13 +1,13 @@
 // The shell's keyboard map (INV-33, ADR-0071; S0175), as the owner reviewed it on the board `Shortcuts.dc.html`
 // (2026-11-29): ⌘1-⌘8 the pages, ⌘, Settings, ⌘K search, ⌘[ and ⌘] back and forward, ⌘R refresh, ⌘O the workspace,
 // `?` the shortcut list, Esc closes; Ctrl instead of ⌘ on Windows and Linux. ⌥T (Alt+T) moves focus to the newest
-// toast (S0198; the owner's pick D5a on the toasts canvas, 2026-12-01). Shortcuts are silent while the user types
-// in a field, except ⌘K (Esc belongs to each field, menu and dialog) and ⌘R, and silent inside an open dialog except
-// ⌘R (S0203). The keys are the key registry's shell actions (`KEYS.shell`, ADR-0075, S0295): this map asks the
+// toast (S0198; the owner's pick D5a on the toasts canvas, 2026-12-01). ⌘/ also opens the shortcut list (S1046,
+// A-transactions R2-D1). Shortcuts are silent while the user types in a field, except ⌘K, ⌘/ (Esc belongs to each
+// field, menu and dialog) and ⌘R, and silent inside an open dialog except ⌘R (S0203). The keys are the key registry's shell actions (`KEYS.shell`, ADR-0075, S0295): this map asks the
 // registry which action a press is and never compares a key itself. Pure: a key press's facts in, the shell's action
 // (or nothing) out; `useShortcuts` listens and runs the action.
 import { KEYS } from '../../components/app/keyActions'
-import { actionFor, pressIs, type KeyAction, type KeyChord } from '../../components/app/keyGroups'
+import { actionFor, matchesChord, pressIs, type KeyAction, type KeyChord } from '../../components/app/keyGroups'
 import { ALL_PAGES, type PageId } from './pages'
 
 export type ShortcutAction =
@@ -66,8 +66,10 @@ export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null 
     apple,
   )
   if (found === null) return null
-  // silent while typing, but ⌘K (⌥T would type a character on a Mac)
-  if (e.inField && found !== S.search) return null
+  // silent while typing, but ⌘K and ⌘/ (S1046, R2-D1: the key list everywhere; `?` types there) (⌥T would type a
+  // character on a Mac)
+  const listInField = found === S.help && S.help.chords.some((c) => c.mod === true && matchesChord(c, e, apple))
+  if (e.inField && found !== S.search && !listInField) return null
   return ACTIONS.find(([a]) => a === found)?.[1] ?? null
 }
 

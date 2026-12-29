@@ -3,12 +3,10 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel, Field
 
 from app.ops.fields import Untrusted
-from app.platform.plans import PlanCaller
+from app.platform.callers import Caller, CallerKind
 
 __all__ = ["Party", "party_of"]
 
@@ -18,7 +16,7 @@ class Party(BaseModel, frozen=True, extra="forbid"):
     conversation, if any. An AI app's name is its key's at the change (S1006, K1c; before keys, the name it claimed),
     and `key` the key's id: who it is, whatever its name (`changes.list`'s `key` filter finds its changes)."""
 
-    kind: Literal["window", "agent", "assistant"]
+    kind: CallerKind
     client: Untrusted | None
     conversation: Untrusted | None
     key: str | None = Field(
@@ -27,5 +25,5 @@ class Party(BaseModel, frozen=True, extra="forbid"):
     )
 
 
-def party_of(c: PlanCaller) -> Party:
+def party_of(c: Caller) -> Party:
     return Party(kind=c.kind, client=c.client, conversation=c.conversation, key=c.key)

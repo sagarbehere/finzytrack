@@ -6,93 +6,95 @@ that entry once per error, twice (`rows.error_rows` and the error keys), so 2,00
 Relative, never a fixed number of seconds or bytes (the owner's rule: relative hang detection): four times the postings
 take at most 8 times the time and 6 times the memory (linear is about 4, quadratic 16). Every producer that can add
 such a transaction is here: `txn.add` and `txn.batch`'s adds (`import.commit` is not built; it will reach the same
-contract through `txn_build`)."""
+contract through `txn_build`). The timing runs in a process of its own, with the rule and its odds in
+`tests.ledger.scaling` (S1037, BL-1130)."""
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import time
-import tracemalloc
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from ledger_engine.ledger import contract
-from ledger_engine.ledger.core import semantic_diff as sd
-from ledger_engine.ledger.core import source_edit as se
-from ledger_engine.ledger.core import txn_add, txn_batch
-from ledger_engine.ledger.policy import DESKTOP
-from tests.ledger.test_contract import baseline
-from tests.ledger.test_txn_batch import Ledger
+from tests.ledger import scaling
+from tests.ledger.scaling import CASES, PREVIEWS, measured
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
 
-HEAD = 'option "operating_currency" "USD"\n2024-01-01 open Assets:Cash USD\n2024-01-01 open Expenses:Food USD\n'
+
+@pytest.mark.parametrize("producer", PREVIEWS)
+def test_s1022_the_preview_of_per_posting_errors_grows_linearly(tmp_path: Path, producer: str) -> None:
+    out = measured(producer, tmp_path)
+    assert out["linear"], f"four times the postings cost 8 times the time or more on every try: {out['tries']}"
+    small, large = out["peak"]
+    assert large < 6 * small, ("peak bytes", small, large)
 
 
-def legs(k: int, amount: str) -> list[dict[str, Any]]:
-    pairs = [
-        [
-            {"account": "Expenses:Food", amount: "1", "commodity": "ZZZ"},
-            {"account": "Assets:Cash", amount: "-1", "commodity": "ZZZ"},
-        ]
-        for _ in range(k // 2)
-    ]
-    return [leg for pair in pairs for leg in pair]
+def test_the_cost_rule_fails_a_quadratic_preview(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """BL-1130's must-not-pass: the preview with S1022's regression put back (an error's entry serialised again for
+    every 4th error), measured in processes of its own, is failed by the rule in at least two of three. The rule is
+    probabilistic per run (`tests.ledger.scaling`'s docstring; owner, 2026-12-26, on BL-0521's: "Test states odds
+    (Rec.)"): one noisy try among six can pass a quadratic, so one run of three may. It stops at the second run
+    caught."""
+    outs: list[dict[str, Any]] = []
+    for _ in range(3):
+        outs.append(measured("txn.add", tmp_path_factory.mktemp("quadratic"), "quadratic"))
+        if sum(not out["linear"] for out in outs) >= 2:
+            break
+    assert sum(not out["linear"] for out in outs) >= 2, outs
 
 
-def by_txn_add(folder: Path, k: int) -> Callable[[], contract.Prepared | contract.Refused]:
-    root = folder / "main.beancount"
-    root.write_text(HEAD, encoding="utf-8")
-    current = {str(root): root.read_bytes()}
-    request: dict[str, Any] = {
-        "date": "2024-02-03",
-        "flag": "*",
-        "payee": None,
-        "narration": "split",
-        "tags": [],
-        "links": [],
-    }
-    made = txn_add.produce(se.Snapshot(current), {**request, "postings": legs(k, "amount")}, str(root))
-    assert isinstance(made, sd.Produced), made
-    base = baseline(str(root))
-    return lambda: contract.prepare(current, made, str(root), base, DESKTOP, baseline_sums={})
+def test_the_scaling_rules_bounds_are_the_specified_ones() -> None:
+    """The sizes and bounds `tests.ledger.scaling` checks are S1022's (four times the postings under 8 times the time
+    and 6 times the peak memory) and B.2.8's (ten times the deletes under 40 times the time). The must-not-pass above
+    guards only a bound below its own ratio (11-16), so a bound loosened to 11 is caught here, not there (S1037's
+    verifier, F2)."""
+    pinned = {name: (c.small, c.large, c.bound, c.peak_bound) for name, c in CASES.items()}
+    assert pinned == {"txn.add": (200, 800, 8, 6), "txn.batch": (200, 800, 8, 6), "deletes": (200, 2_000, 40, None)}
 
 
-def by_txn_batch(folder: Path, k: int) -> Callable[[], contract.Prepared | contract.Refused]:
-    lg = Ledger.make(folder, {"main.beancount": HEAD})
-    add = {"date": "2024-02-03", "flag": "*", "narration": "split", "postings": legs(k, "units")}
-    made = txn_batch.produce(se.Snapshot(lg.files), {"adds": [add]}, lg.root, lg.mirror().lookup)
-    assert isinstance(made, sd.Produced), made
-    base = baseline(lg.root)
-    return lambda: contract.prepare(lg.files, made, lg.root, base, DESKTOP, baseline_sums={})
+def test_time_the_process_does_not_run_adds_nothing_to_a_calls_cost() -> None:
+    """The rule's cost is this process's CPU time (S1037, fix round 1): a call that waits for a child process doing
+    the work costs a small part of its wall time, where the wall clock would count all of it (a process the machine's
+    load holds back is in the same state: not running). With no window, `_cost` makes its two calls. On Windows the
+    CPU clock moves in ticks of about 15.6 ms; a call there takes far longer than a tick."""
+
+    def wait_for_a_child() -> None:
+        subprocess.run([sys.executable, "-c", "sum(range(3_000_000))"], check=True)
+
+    began = time.perf_counter()
+    cost = scaling._cost(wait_for_a_child, 0.0)  # pyright: ignore[reportPrivateUsage]
+    wall = (time.perf_counter() - began) / 2
+    assert cost < wall / 2, (cost, wall)
 
 
-def cost(prepare: Callable[[], contract.Prepared | contract.Refused], k: int) -> tuple[float, int]:
-    """The fastest of two runs, and the peak memory Python's allocator traced in a third."""
-    seconds: list[float] = []
-    for _ in range(2):
-        start = time.perf_counter()
-        out = prepare()
-        seconds.append(time.perf_counter() - start)
-        assert isinstance(out, contract.Prepared), out
-        assert len(out.new_errors) == k  # one per posting: the commodity, never a balance error
-    tracemalloc.start()
-    try:
-        prepare()
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-    return min(seconds), peak
+class _CoarseClock:
+    """A CPU clock that moves in Windows' 15.625 ms ticks: each call of the measured work spends `work` seconds, each
+    reading a microsecond (the loop around it), and a reading shows only the whole ticks spent. It starts just short
+    of a tick, the worst place for a window's first reading."""
+
+    TICK = 0.015625
+
+    def __init__(self, work: float) -> None:
+        self.spent, self.work = self.TICK - 0.0001, work
+
+    def __call__(self) -> float:
+        self.spent += 1e-6
+        return (self.spent // self.TICK) * self.TICK
+
+    def call(self) -> None:
+        self.spent += self.work
 
 
-@pytest.mark.parametrize("producer", [by_txn_add, by_txn_batch], ids=["txn.add", "txn.batch"])
-def test_s1022_the_preview_of_per_posting_errors_grows_linearly(
-    tmp_path_factory: pytest.TempPathFactory, producer: Callable[[Path, int], Callable[[], Any]]
-) -> None:
-    small_k, large_k = 200, 800
-    small = cost(producer(tmp_path_factory.mktemp("small"), small_k), small_k)
-    large = cost(producer(tmp_path_factory.mktemp("large"), large_k), large_k)
-    assert large[0] < 8 * small[0], ("seconds", small[0], large[0])
-    assert large[1] < 6 * small[1], ("peak bytes", small[1], large[1])
+def test_a_coarse_cpu_clock_still_gives_a_calls_cost_within_4_percent() -> None:
+    """On Windows the CPU clock moves in ticks of about 15.6 ms, longer than the small preview's call (S1037, fix round
+    1): a per-call reading would be 0 or a tick. Summed over a window of at least 25 observed ticks, the cost of a
+    3 ms call is within 5% (4.2% here; a window of 0.2 s alone would be off by 7.5%, a window of two calls by 100%)."""
+    tick = scaling._tick(_CoarseClock(0.003))  # pyright: ignore[reportPrivateUsage]
+    assert tick == _CoarseClock.TICK
+    clock = _CoarseClock(0.003)  # a fresh one: `_tick` leaves its clock just past a tick, the best place
+    cost = scaling._cost(clock.call, scaling._window(tick), clock)  # pyright: ignore[reportPrivateUsage]
+    assert abs(cost - 0.003) < 0.05 * 0.003, cost

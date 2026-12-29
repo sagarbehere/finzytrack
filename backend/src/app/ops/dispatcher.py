@@ -76,10 +76,12 @@ from app.ops.encoding import chunked_json
 from app.ops.envelope import Envelope, Meta
 from app.ops.fields import request_digest
 from app.ops.gate import served
-from app.ops.op import Caller, Kind, Op
+from app.ops.op import Kind, Op
+from app.ops.ports import AppPorts
 from app.ops.registry import Registry
 from app.platform.agent_keys import May
 from app.platform.ai_provider import AiProvider
+from app.platform.callers import Caller, is_ai_app, is_ai_caller
 from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
@@ -121,8 +123,9 @@ def http_json(envelope: Envelope[Any]) -> bytes:
     return chunked_json(envelope)
 
 
-class OpsHost(Protocol):
-    """What the dispatcher needs from the user container (`app.main.UserContainer`; the API's `ApiContainer`)."""
+class OpsHost(AppPorts, Protocol):
+    """What the dispatcher needs from the user container (`app.main.UserContainer`; the API's `ApiContainer`): the app's
+    ports too, handed to every run as `OpContext.app` (S1038)."""
 
     @property
     def workspaces(self) -> WorkspaceAccess: ...
@@ -232,6 +235,7 @@ class Dispatcher:
             caller,
             admitted,
             self.host.current_workspace,
+            self.host,
             stopped=partial(self._stopped, admitted),
             ai_provider=self.host.ai_provider,
         )
@@ -255,9 +259,8 @@ class Dispatcher:
         request = inp.model_dump(include={"request_id"}).get("request_id")  # every registered stage has one
         if not isinstance(request, str):  # pragma: no cover (a test's unchecked registry): run as any call
             return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
-        caller = ctx.caller
-        # S1006: the caller's identity (kind, key, conversation), never its name (design S-K §10)
-        key = (caller.kind, caller.key or "", caller.conversation or "", op.name, request)
+        # S1006: the caller's identity (kind, key, conversation), never its name (design S-K §10; one `identity`, S1035)
+        key = (*ctx.caller.identity(), op.name, request)
         work = partial(self.offload, partial(self._envelope, op, admitted, ctx, inp, rid))
         try:
             body = await self.offload(partial(request_digest, inp))  # a sha256 of the input: a worker thread's
@@ -291,7 +294,7 @@ class Dispatcher:
         and only with a key the list admits now (`AGENT_NO_KEY`, S1006); answers that key's level now (S1008), None
         for the window and the assistant. The MCP adapter asks it too for a tool name no operation has, so a refused
         agent learns nothing of the names."""
-        if caller.kind != "agent":
+        if not is_ai_app(caller):
             return None
         if not self.host.agents_allowed():
             raise error(ErrorCode.AGENT_ACCESS_OFF)
@@ -380,7 +383,7 @@ class Dispatcher:
 def _offered(op: Op[Any, Any], caller: Caller) -> None:
     """Step 1's rule on the operation (the module's docstring): not offered to this caller, so not there for it (T7).
     An AI caller's apply is offered since S0317 (ADR-0076)."""
-    if caller.kind != "window" and not op.agents:
+    if is_ai_caller(caller) and not op.agents:
         raise error(ErrorCode.OPERATION_UNKNOWN)
 
 
@@ -394,7 +397,7 @@ def _allowed(op: Op[Any, Any], caller: Caller, may: May | None) -> None:
     """Step 1's rule on the key's level (S1008): an AI app whose key may not run this kind is `AGENT_READ_ONLY`, the
     key's name and level as details, before the address, the input and the gate. The window and the assistant have
     no key (`may` None) and no level."""
-    if caller.kind == "agent" and (may is None or not level_allows(may, op.kind)):
+    if is_ai_app(caller) and (may is None or not level_allows(may, op.kind)):
         raise error(ErrorCode.AGENT_READ_ONLY, AgentReadOnlyDetails(name=caller.client or "", may="read"))
 
 

@@ -40,12 +40,13 @@ nothing; one inside the job before the save ends it `INTERNAL` (the scheduler's 
 
 **The promotion guard** (ADR-0014). `PROMOTED` names the mutators the owner has cleared for real ledgers; it is code,
 changed only with the owner's one-line approval quoted in the slice journal (ADR-0014 as amended on 2026-12-03), never a
-setting or a request field: `txn.add` and `data.undo` since S0281. Promotion lifts only the refusal on a workspace with
-no test-copy mark: an unpromoted mutator's plan is confirmed only on a test copy (`WriteTarget.copy`), and on a test
-copy every plan, promoted or not, is confirmed only when every file the plan writes, resolved through links as the save
-resolves them (ADR-0008 step 5: a linked file is written at its real path), lies inside the copy's folder as the mark
-recorded it. The sidecar never resolves that folder: the mark holds its real path and identity, taken when the copy was
-made (S0117 round 2). A test copy's save is confined to that folder whatever the mutator (S0281 round 1, V1, RT-F2).
+setting or a request field: `txn.add` and `data.undo` since S0281, `balance.add` since S2001. Promotion lifts only the
+refusal on a workspace with no test-copy mark: an unpromoted mutator's plan is confirmed only on a test copy
+(`WriteTarget.copy`), and on a test copy every plan, promoted or not, is confirmed only when every file the plan writes,
+resolved through links as the save resolves them (ADR-0008 step 5: a linked file is written at its real path), lies
+inside the copy's folder as the mark recorded it. The sidecar never resolves that folder: the mark holds its real path
+and identity, taken when the copy was made (S0117 round 2). A test copy's save is confined to that folder whatever the
+mutator (S0281 round 1, V1, RT-F2).
 **No workspace carries the mark yet:** the manifest's
 format 1 has no such field (an unknown field written by hand is ignored, EP-14), and the mark comes with the test copy
 (CAP-WS-TEST-COPY, M3), so no product code builds a `WriteTarget` with one, and every confirm of an unpromoted
@@ -87,7 +88,7 @@ from app.domain.errors import DomainError
 from app.mirror.files import generation_number, pin
 from app.platform import windows_paths
 from app.platform.clock import Clock
-from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewSplice
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewPad, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared, Prepared, PreviewOrder, PreviewTarget
 from app.platform.engine_jobs.preview import submit_preview as submit_preview_job
 from app.platform.engine_jobs.rebuild import rebuild_submitter
@@ -118,9 +119,10 @@ from app.platform.windows_paths import ordinal_upper
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.records import keeps_list
 
-PROMOTED: Final[frozenset[str]] = frozenset({"txn.add", "data.undo"})
-"""The mutators promoted for real ledgers (ADR-0014), by intent-table id: `txn.add` and `data.undo`, on the owner's
-one line (2026-12-09: "Promote (Recommended)"; S0281, shared-layer §8 W2e)."""
+PROMOTED: Final[frozenset[str]] = frozenset({"txn.add", "data.undo", "balance.add"})
+"""The mutators promoted for real ledgers (ADR-0014), by intent-table id, each on the owner's one line: `txn.add` and
+`data.undo` (2026-12-09: "Promote (Recommended)"; S0281, shared-layer §8 W2e); `balance.add` (2026-12-17: "Clear
+balance.add now (Recommended)"; S2001, after its old-app oracle comparison)."""
 
 ENCRYPTED_SUFFIXES: Final = (".gpg", ".asc")
 """ADR-0059 (the engine's `kernel.paths.ENCRYPTED_SUFFIXES`, any case): never written."""
@@ -198,6 +200,8 @@ class Previewed:
     """The reconciled balances the plan breaks (S0239; the guard's, bound in the plan), or None: made with no guard."""
     expires_at: datetime | None = None
     """The latest the store keeps the plan (`PlanStore.expires_at`; S0236, the `Proposal`'s)."""
+    pads: tuple[PreviewPad, ...] = ()
+    """Protocol v7 (S2000): what the plan's pads fill (what `advise` was asked with)."""
 
 
 # -- rule 5: the plan's own files -------------------------------------------------------------------------------------
@@ -297,13 +301,21 @@ type Guard = Callable[[tuple[PreviewError, ...]], tuple[BrokenBalance, ...] | Do
 reader of the generation it pinned, the preview's baseline): the balances the new errors break, or the refusal of a
 baseline that cannot be read. This layer never imports the rule (`app.ops` is above it)."""
 
+type Advise = Callable[[tuple[PreviewPad, ...]], tuple[PreviewError, ...] | DomainError]
+"""A propose's own advice on its plan (S2000; owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)", "Ask
+Beancount, then refuse/advise (Recommended)" and, round 3, "Warn from Beancount's own pad entries (Recommended)"):
+given what the plan's pads fill in the engine's load of the plan (protocol v7, `PreviewPad`), Finzytrack's advice
+(each `PreviewError.advice` true), listed after the engine's new errors so its key is bound in the hash and the apply
+asks for it as for any new error; or a refusal, which keeps no plan (a pad that would fill a security)."""
+
 type Kinds = Callable[[tuple[str, ...]], tuple[tuple[str, AccountKind], ...] | DomainError]
-type Summary = Callable[[tuple[PreviewEntry, ...] | None], str]
-"""A propose's summary from the entries the kept plan lists (S1013 round 1, V1: what the engine changes, never what
-was asked), bound into the plan's hash in place of `Binding.summary`."""
 """The accounts' kinds an operation hands the preview (S0256; the mirror of the generation it pinned, as the guard's):
 for the names asked, each one's canonical kind (ADR-0024) by name, a name of no known kind left out, or the refusal of
 a mirror that cannot be read. Kept in the plan for the trail's record."""
+
+type Summary = Callable[[tuple[PreviewEntry, ...] | None], str]
+"""A propose's summary from the entries the kept plan lists (S1013 round 1, V1: what the engine changes, never what
+was asked), bound into the plan's hash in place of `Binding.summary`."""
 
 
 def submit_preview(
@@ -315,6 +327,7 @@ def submit_preview(
     binding: Binding = NO_BINDING,
     guard: Guard | None = None,
     kinds: Kinds | None = None,
+    advise: Advise | None = None,
     summary: Summary | None = None,
 ) -> JobTicket | Failed:
     """Queue the preview of `mutator`'s `request`, resolved on the published generation `generation`. Its value is
@@ -326,13 +339,19 @@ def submit_preview(
     engine's new errors before the plan is kept, its list bound in the plan; its refusal keeps no plan; with none the
     plan's list is None ("not checked", never answered as a `Proposal`). `kinds` (S0256): run after the guard on the
     accounts of the net effect and of the broken balances, its answer kept beside the plan (`WritePlan.account_kinds`)
-    with the new errors' texts; its refusal keeps no plan; with none no kind is kept. `summary` (S1013 round 1): the
-    summary made from the entries the kept plan lists (with none, `binding.summary`)."""
+    with the new errors' texts; its refusal keeps no plan; with none no kind is kept. `advise` (S2000): run on what the
+    plan's pads fill (protocol v7), its advice listed after the engine's new errors (`Advise`); its refusal keeps no
+    plan. `summary` (S1013 round 1): the summary made from the entries the kept plan lists (with none,
+    `binding.summary`)."""
 
     def keep(prepared: Prepared) -> Previewed | NotPrepared:
-        breaks = None if guard is None else guard(prepared.new_errors)
+        breaks = None if guard is None else guard(prepared.new_errors)  # Beancount's errors only
         if isinstance(breaks, DomainError):
             return NotPrepared(breaks)
+        advice = () if advise is None else advise(prepared.pads)
+        if isinstance(advice, DomainError):
+            return NotPrepared(advice)
+        new_errors = (*prepared.new_errors, *advice)  # the propose's advice, acknowledged as the errors are (S2000)
         names = tuple(sorted({d.account for d in prepared.net_effect} | {b.account for b in breaks or ()}))
         kept_kinds = () if kinds is None else kinds(names)
         if isinstance(kept_kinds, DomainError):
@@ -350,7 +369,7 @@ def submit_preview(
                 generation=generation,
                 fingerprint=prepared.fingerprint,
                 files=files,
-                new_error_keys=tuple(e.key for e in prepared.new_errors),
+                new_error_keys=tuple(e.key for e in new_errors),
                 made_at=made_at,
                 binding=Binding(
                     op=binding.op,
@@ -365,7 +384,7 @@ def submit_preview(
                     undoing=binding.undoing,
                     review_reasons=binding.review_reasons,  # S1013 round 1: the reasons the propose bound
                 ),
-                new_errors=prepared.new_errors,
+                new_errors=new_errors,
                 account_kinds=kept_kinds,
             )
 
@@ -381,7 +400,7 @@ def submit_preview(
             plan.plan_id,
             plan.preview_hash,
             files,
-            prepared.new_errors,
+            new_errors,
             prepared.errors,
             large,
             tuple(f.splices for f in prepared.files),
@@ -389,6 +408,7 @@ def submit_preview(
             plan.binding.entries,
             breaks,
             services.plans.expires_at(plan),
+            prepared.pads,
         )
 
     where = PreviewTarget(target.workspace, target.root, target.lineage, target.app_local_data)
@@ -427,23 +447,25 @@ class WorkspacePreviews:
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
         summary: Summary | None = None,
     ) -> Previewed | DomainError:
         """Queue the preview on `generation` and wait for it (blocking: a worker thread, EP-25): the kept plan, or the
         refusal (`NotPrepared`'s, the queue's, `BUSY` for an AI caller while another AI preview runs, or `INTERNAL` for
         an answer that is neither). `binding`: what the propose shows, bound into the plan's hash (S0238); `guard`: the
-        reconciled-balance guard (S0239, `submit_preview`); `kinds`: the accounts' kinds (S0256, `submit_preview`)."""
+        reconciled-balance guard (S0239, `submit_preview`); `kinds`: the accounts' kinds (S0256, `submit_preview`);
+        `advise`: the propose's own advice (S2000, `submit_preview`)."""
         if ledger.lineage is None:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
         if not ai:
             return self._preview(
-                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, summary
+                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, advise, summary
             )
         if not self.ai_slot.acquire(blocking=False):
             return error(ErrorCode.BUSY)
         try:
             return self._preview(
-                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, summary
+                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, advise, summary
             )
         finally:
             self.ai_slot.release()
@@ -459,10 +481,13 @@ class WorkspacePreviews:
         binding: Binding,
         guard: Guard | None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
         summary: Summary | None = None,
     ) -> Previewed | DomainError:
         target = WriteTarget(key, root, lineage, self.app_local_data, self.app_cache)
-        ticket = submit_preview(self.services, target, generation, mutator, request, binding, guard, kinds, summary)
+        ticket = submit_preview(
+            self.services, target, generation, mutator, request, binding, guard, kinds, advise, summary
+        )
         if isinstance(ticket, Failed):
             return ticket.error
         out = ticket.wait()

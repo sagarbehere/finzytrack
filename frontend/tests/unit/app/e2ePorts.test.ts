@@ -153,7 +153,7 @@ describe('[BL-0481] the run`s origin', () => {
 // folder of its own under the run's temp folder (S0305 fix round 1, verifier F2). A Vite started from a test must not
 // use the checkout's `node_modules/.vite`: under vitest its config hash differs (NODE_ENV=test), so it removes that
 // cache and rebuilds it, and one stopped half-way leaves none (S0305's first full e2e run: every gallery page blank).
-const started: { child: ChildProcess; folder: string }[] = []
+const started: { child: ChildProcess; folder: string; output: string[] }[] = []
 afterEach(async () => {
   for (const { child, folder } of started.splice(0)) {
     if (child.exitCode === null) {
@@ -195,10 +195,13 @@ function serve(args: readonly string[], pattern: RegExp, group: string): Promise
     env: { ...process.env, FORCE_COLOR: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
-  started.push({ child, folder })
+  const output: string[] = []
+  started.push({ child, folder, output })
+  child.stderr.on('data', (d: Buffer) => output.push(stripVTControlCharacters(d.toString())))
   return new Promise((resolve, reject) => {
     let out = ''
     child.stdout.on('data', (d: Buffer) => {
+      output.push(stripVTControlCharacters(d.toString()))
       out += stripVTControlCharacters(d.toString())
       // the wrapper's ready line, whole: the pattern must read the port from it (a line it misses fails here, never
       // waits; a Vite Local line the wrapper cannot read ends the wrapper, which fails below)
@@ -213,6 +216,28 @@ function serve(args: readonly string[], pattern: RegExp, group: string): Promise
       reject(new Error(`the server ended (${String(code)}) before naming its port:\n${out}`))
     })
   })
+}
+
+/** The status `url` answers. BL-1021 (S1031): a failed ask is reported with what the k-th server was doing then (ended
+ * or not, and all it printed), so a sighting says whether the server had ended or another listener answered. */
+async function answer(k: number, url: string): Promise<number> {
+  try {
+    return (await fetch(url)).status
+  } catch (e) {
+    const server = started[k]
+    // undici's SocketError names the socket's ends: which address answered (Vite listens on one of localhost's)
+    const cause = (e as { cause?: { code?: unknown; message?: unknown; socket?: unknown } }).cause
+    const state =
+      server === undefined
+        ? 'no server'
+        : `exit code ${String(server.child.exitCode)}, signal ${String(server.child.signalCode)}`
+    throw new Error(
+      `asking ${url} failed (${String(cause?.code)}: ${String(cause?.message)}; socket ${JSON.stringify(cause?.socket)}); ` +
+        `the server then: ${state}; ` +
+        `its output:\n${server?.output.join('') ?? ''}`,
+      { cause: e },
+    )
+  }
 }
 
 describe('[BL-0481] two runs at once: each server on its own port', () => {
@@ -234,7 +259,24 @@ describe('[BL-0481] two runs at once: each server on its own port', () => {
     for (const [k, port] of ports.entries()) {
       expect(port).toBeGreaterThan(1024)
       expect(port).not.toBe(OWNER_PORT)
-      expect((await fetch(`http://localhost:${String(port)}${runs[k]?.path ?? ''}`)).status).toBe(200)
+      expect(await answer(k, `http://localhost:${String(port)}${runs[k]?.path ?? ''}`)).toBe(200)
     }
+  })
+})
+
+describe('[BL-1021] a failed ask names what its server was doing', () => {
+  it('must not pass: a server that has ended is asked: the failure names its ending and its output, never only "fetch failed"', async () => {
+    const preview = servers(await config('playwright.config.ts', PORTS))[0]
+    const pattern = preview?.wait?.stdout
+    if (preview === undefined || pattern === undefined) throw new Error('no preview server')
+    const port = await serve(serverArgs(preview.command), pattern, PREVIEW_PORT.toLowerCase())
+    const server = started[0]
+    if (server === undefined) throw new Error('not started')
+    const gone = new Promise((r) => server.child.once('exit', r))
+    server.child.kill()
+    await gone
+    await expect(answer(0, `http://localhost:${String(port)}/`)).rejects.toThrow(
+      /asking http:\/\/localhost:\d+\/ failed \(.*\); the server then: exit code \d+, signal \S+; its output:\n.*e2e-serve ready/s,
+    )
   })
 })

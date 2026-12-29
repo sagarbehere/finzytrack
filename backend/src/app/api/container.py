@@ -16,7 +16,8 @@ from app.boot.listing import Listing
 from app.boot.sequence import BootStatus
 from app.boot.switching import SwitchView
 from app.mcp.bridge import BridgeCommand
-from app.platform.agent_keys import KeyEntry, KeysState, May, Outcome
+from app.ops.ports import AgentKeysPort, AgentSwitchPort
+from app.platform.agent_keys import May
 from app.platform.ai_provider import AiProvider
 from app.platform.engine_jobs.queue import QuitFacts
 from app.platform.engine_jobs.text import QuitView
@@ -60,46 +61,6 @@ class ListingPort(Protocol):
     """What the switcher's list needs (`app.api.workspaces`; `app.boot.listing.WorkspaceLister`, S0196)."""
 
     def listing(self) -> Listing: ...
-
-
-class AgentSwitchPort(Protocol):
-    """What the switch's routes need (`app.api.agents`; `app.platform.agent_access.AgentSwitch`, S0248)."""
-
-    def allowed(self) -> bool: ...
-
-    def turn(self, *, on: bool) -> bool: ...
-
-
-class AgentKeysPort(Protocol):
-    """What the AI app keys' routes need (`app.api.agent_keys`; `app.platform.agent_keys.AgentKeys`, S0323)."""
-
-    def state(self) -> KeysState: ...
-
-    def blocked(self, key_id: str) -> bool: ...
-
-    def check(self, text: str) -> KeyEntry | None:
-        """S0331: the key's entry when the list admits it now; in memory, no wait (the MCP route, on the loop)."""
-        ...
-
-    def admits(self, key_id: str) -> bool:
-        """S1006: whether the list admits the key now, by its id; in memory, no wait (the dispatcher's re-check)."""
-        ...
-
-    def note_use(self, key_id: str, seen_as: str | None) -> bool:
-        """S0331: an admitted call's use, in memory; True when `save_uses` should run (on a worker)."""
-        ...
-
-    def save_uses(self) -> bool: ...
-
-    def create(self, name: str, may: May, per_hour: int = ...) -> Outcome: ...
-
-    def change(
-        self, key_id: str, *, name: str | None = None, may: May | None = None, per_hour: int | None = None
-    ) -> Outcome: ...
-
-    def revoke(self, key_id: str) -> Outcome: ...
-
-    def remove(self, key_id: str) -> Outcome: ...
 
 
 class ApiContainer(Protocol):

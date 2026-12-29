@@ -23,6 +23,10 @@ export function reasonLine(r: ReviewReason): string {
       return r.count === 1
         ? 'This save adds a new ledger error.'
         : `This save adds ${formatCount(r.count)} new ledger errors.`
+    case 'advice':
+      return r.count === 1
+        ? 'This save has advice to read first.'
+        : `This save has ${formatCount(r.count)} pieces of advice to read first.`
     case 'offscreen':
       if (r.total === null || r.unseen === null) return 'This save may change transactions that are not on screen.'
       if (r.unseen === 0) return 'This save changes transactions that are not on screen.'
@@ -37,12 +41,17 @@ export function reasonLine(r: ReviewReason): string {
  * count the why-lines and ChangeView say too). */
 export function warningCount(p: Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled'>): number {
   const w = warningsOf(p)
-  return w.breaks + w.errors
+  return w.breaks + w.errors + w.advice
 }
 
-/** The primary button's words, before its key: "Save" or "Save with 2 warnings". */
-function saveLabel(warnings: number): string {
-  return warnings === 0 ? 'Save' : `Save with ${plural(warnings, 'warning', 'warnings')}`
+/** The primary button's words, before its key, in the counted form (S1027, the UX red team's UX-17; conventions §1,
+ * R2-D37): "Save 42 transactions", "Save 42 transactions, 1 warning"; a plan that lists no transactions: "Save" or
+ * "Save with 2 warnings". */
+function saveLabel(warnings: number, transactions: number | null): string {
+  const w = plural(warnings, 'warning', 'warnings')
+  if (transactions === null) return warnings === 0 ? 'Save' : `Save with ${w}`
+  const t = `Save ${plural(transactions, 'transaction', 'transactions')}`
+  return warnings === 0 ? t : `${t}, ${w}`
 }
 
 /** ⌘↵ on Apple systems, Ctrl+Enter elsewhere (the key registry's `review.confirm`). */
@@ -72,19 +81,17 @@ export const STILL_CHECKING = 'Still checking your last save.'
 export const KEEPS_CHECKING = 'Finzytrack keeps checking.'
 
 /** The stale state's sentence: why the plan no longer holds (the cause best effort), then the outcome. `PLAN_UNKNOWN`
- * says no outcome (fix round 1, red team RT-5): the server does not know the plan, and its registry words say an earlier
- * confirm may have saved it, so the line under it (its next step) asks to check the ledger first. */
+ * never reaches it since S1052 (its outcome is `unknown`: Cannot tell, red team RT-5's concern kept). */
 function staleLine(error: AppError): string {
-  if (error.code === 'PLAN_UNKNOWN') return 'This preview is no longer available.'
   const gone = staleCause(error) === 'gone'
   return `${gone ? 'This preview is no longer available.' : 'The ledger changed since this preview.'} ${NOTHING_SAVED}`
 }
 
 /** Why a plan no longer holds, by its code (the stale state's one rule, shared by the undo chain since S0300, BL-0489):
- * `gone`, the server no longer holds the plan (`PLAN_EXPIRED`, `PLAN_UNKNOWN`); `changed`, the ledger changed since
- * (every other stale code). */
+ * `gone`, the server no longer holds the plan (`PLAN_EXPIRED`); `changed`, the ledger changed since (every other stale
+ * code). `PLAN_UNKNOWN` is never stale since S1052. */
 export function staleCause(error: AppError): 'gone' | 'changed' {
-  return error.code === 'PLAN_EXPIRED' || error.code === 'PLAN_UNKNOWN' ? 'gone' : 'changed'
+  return error.code === 'PLAN_EXPIRED' ? 'gone' : 'changed'
 }
 
 /** A refusal's reason: the registry's words, or one generic text for a status with none. */
@@ -145,8 +152,12 @@ export type FlowKind = 'save' | 'undo'
 export interface FlowWords {
   readonly title: string
   reason(r: ReviewReason): string
-  /** The primary button before its key: "Save", "Save with 2 warnings", "Undo", "Undo with 1 warning". */
-  action(warnings: number): string
+  /** The primary button before its key: "Save 3 transactions", "Save 3 transactions, 2 warnings", "Undo", "Undo with
+   * 1 warning"; `transactions` is the plan's count (null: it lists none). */
+  action(warnings: number, transactions: number | null): string
+  /** The dialog's title once the outcome is known or lost (S1027, the UX red team's UX-4): never "before saving" or
+   * "preview" after the act; in the Status column's words ("Cannot tell", "Not saved"). */
+  readonly outcomeTitle: { readonly unknown: string; readonly notDone: string; readonly checking: string }
   /** The primary button while the apply runs. */
   readonly busy: string
   /** A refusal that proves nothing was saved: its title. */
@@ -163,6 +174,11 @@ const SAVE_WORDS: FlowWords = {
   title: 'Review before saving',
   reason: reasonLine,
   action: saveLabel,
+  outcomeTitle: {
+    unknown: 'Cannot tell whether it was saved',
+    notDone: 'Not saved',
+    checking: 'Checking the last save',
+  },
   busy: 'Saving…',
   notDone: 'Not saved.',
   notDoneReason: notSavedReason,
@@ -182,6 +198,10 @@ function undoReasonLine(r: ReviewReason): string {
       return r.count === 1
         ? 'This undo adds a new ledger error.'
         : `This undo adds ${formatCount(r.count)} new ledger errors.`
+    case 'advice':
+      return r.count === 1
+        ? 'This undo has advice to read first.'
+        : `This undo has ${formatCount(r.count)} pieces of advice to read first.`
     case 'offscreen':
       return 'This undo changes transactions that are not on screen.'
   }
@@ -191,11 +211,16 @@ const UNDO_WORDS: FlowWords = {
   title: 'Undo preview',
   reason: undoReasonLine,
   action: (warnings) => (warnings === 0 ? 'Undo' : `Undo with ${plural(warnings, 'warning', 'warnings')}`),
+  outcomeTitle: {
+    unknown: 'Cannot tell whether it was undone',
+    notDone: 'Not undone',
+    // an undo is never held, so it has no check (S0280)
+    checking: 'Checking the last undo',
+  },
   busy: 'Undoing…',
   notDone: 'Not undone.',
   notDoneReason: (error) => error?.message ?? 'Finzytrack did not undo this change.',
-  stale: (error) =>
-    error.code === 'PLAN_UNKNOWN' ? staleLine(error) : staleLine(error).replace(NOTHING_SAVED, 'Nothing was undone.'),
+  stale: (error) => staleLine(error).replace(NOTHING_SAVED, 'Nothing was undone.'),
   cannotTell: 'Finzytrack cannot tell whether this change was undone.',
   cannotTellLine: 'Open Activity to check whether it was undone.',
 }

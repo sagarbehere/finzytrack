@@ -4,7 +4,7 @@
 
 What each ledger-writing mutator may change. Column meanings and rules: [README.md](README.md). Edit `intent-table.toml`, then run `python3 scripts/gen_intent_table.py`.
 
-45 mutators: 28 decided, 17 draft; kinds 7 add, 17 change-one, 21 many; 17 with no old-app counterpart.
+48 mutators: 28 decided, 20 draft; kinds 8 add, 18 change-one, 22 many; 19 with no old-app counterpart.
 
 ## Summary
 
@@ -15,7 +15,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `account.create` | add | POST /api/accounts | insert | decided | M4 |
 | `account.edit` | change-one | PUT /api/accounts/{name} (without new_name) | replace | decided | M4 |
 | `account.rename` | many | PUT /api/accounts/{name} with new_name | replace_token; replace | decided | M4 |
-| `account.merge` | many | n/a | replace_token; delete | decided | M4 |
+| `account.merge` | many | n/a | replace_token; delete; insert | decided | M4 |
 | `account.delete-reassign` | many | n/a (the legacy delete cannot reassign) | replace_token; delete | decided | M4 |
 | `account.delete-with-transactions` | many | DELETE /api/accounts/{name} (delete_transactions=true, the default) | delete | decided | M4 |
 | `account.close` | add | POST /api/accounts/{name}/close | insert | decided | M4 |
@@ -38,9 +38,12 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `import.settle-pending` | change-one | n/a | replace | decided | M6 |
 | `import.link-element` | change-one | n/a | replace | decided | M6 |
 | `recon.proceed` | many | n/a | insert; replace | draft | M6 |
-| `budget.create` | add | POST /api/budgets | insert | draft | M7 |
+| `budget.set` | add | POST /api/budgets | insert | draft | M7 |
+| `budget.end` | add | POST /api/budgets | insert | draft | M7 |
 | `budget.edit` | change-one | PUT /api/budgets/{budget_id} | replace | draft | M7 |
 | `budget.delete` | change-one | DELETE /api/budgets/{budget_id} | delete | draft | M7 |
+| `budget.delete-copy` | change-one | n/a | delete | draft | M7 |
+| `budget.merge-carry` | many | n/a | insert | draft | M7 |
 | `inv.events` | many | POST /api/investments/assemble, then POST /api/import/commit; POST /api/investments/open-deposit | insert; replace; delete | draft | M8 |
 | `inv.commodity-metadata` | change-one | PUT /api/commodities/metadata | replace; insert | draft | M8 |
 | `inv.booking-method` | change-one | n/a | replace | decided | M8 |
@@ -113,10 +116,10 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Old endpoint:** PUT /api/accounts/{name} (without new_name)
 - **Edits:** replace
 - **Files:** the file holding the account's `open` (and its `close`, for a close-date edit)
-- **Intended change:** the `open` (or `close`) replaced by the same entry with exactly the requested metadata set/removed, currencies, open date or booking method, and an `ofx-bank-id` set appended to or reduced by exactly the listed ids (A-accounts JA-13, ADR-0026 amendment of 2026-12-11); untouched keys keep their value and type; a metadata line is spliced into the entry's own text, never re-printed (ADR-0009 amendment 2026-11-28)
+- **Intended change:** the `open` (or `close`) replaced by the same entry with exactly the requested metadata set/removed, currencies, open date or booking method, and an `ofx-bank-id` set appended to or reduced by exactly the listed ids (A-accounts JA-13, ADR-0026 amendment of 2026-12-11); the target found by its key digest (A-accounts T32); keys kept under the spelling found, a new key under the given one, never two spellings of a key it sets (A-accounts T18); no value overwritten unless the request says so (T34); no identity key set or removed (INV-21); untouched keys keep their value and type; a metadata line is spliced into the entry's own text, never re-printed (ADR-0009 amendment 2026-11-28); built by `ledger_engine.ledger.core.account_edit` (S0326)
 - **Metadata written:** the vocabulary keys of account.create
-- **The preview may list (never a refusal, ADR-0067):** ValidationError on a posting dated before the new open date; ValidationError on a posting whose currency the edited `open` no longer allows
-- **Refused when:** consent: a booking-method change without the re-booking preview confirmed (ADR-0031)
+- **The preview may list (never a refusal, ADR-0067):** ValidationError on a posting dated before the new open date; ValidationError on a posting whose currency the edited `open` no longer allows; ValidationError on a posting dated after the new close date (Invalid reference to inactive account); ValidationError on a close dated before the account's open (Unopened account is being closed)
+- **Refused when:** consent: a booking-method change without the re-booking preview confirmed (ADR-0031); integrity: the target's key digest names no entry of the account, or two (`target_changed`, `target_ambiguous`); integrity: a key renamed from one spelling to another of the spellings the request lists (INV-21 (c); only the consented cleanup renames, BL-0232); the caller (AC3) must always list every spelling from `app.domain.account_keys`, as the engine knows no registry; integrity: a set key already holds another value and the request does not overwrite (`meta_conflict`); integrity: an identity key set or removed (`identity_key`)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); FIX-L3-15 (legacy stringifies typed metadata)
 - **Status:** decided
 - **Milestone:** M4
@@ -133,7 +136,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Metadata written:** —
 - **The preview may list (never a refusal, ADR-0067):** —
 - **Refused when:** integrity: a target name already exists (use account.merge); grammar: a target name breaks the account grammar; not-editable: an encrypted file references a renamed account (not editable, ADR-0009)
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins)
+- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)
 - **Status:** decided
 - **Milestone:** M4
 - **ADRs:** ADR-0049; ADR-0009
@@ -143,9 +146,9 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Capabilities:** CAP-ACCT-MERGE
 - **Kind of edit:** many
 - **Old endpoint:** n/a
-- **Edits:** replace_token; delete
-- **Files:** every file of the set with a posting, `note`, `document`, `pad` or `balance` naming A
-- **Intended change:** move_postings(A → B): every posting of A, A's `note` and `document` directives, and every `pad` whose source is A re-pointed to B; a transaction with legs on both keeps two B postings; A's own `balance` and `pad` directives and A's `custom "budget"` directives dropped (listed in the preview); A's `open` and `close` stay, leaving an empty A (ADR-0049 and its amendment)
+- **Edits:** replace_token; delete; insert
+- **Files:** every file of the set with a posting, `note`, `document`, `pad` or `balance` naming A; the routed insert file for the budget entries budget.merge-carry inserts
+- **Intended change:** move_postings(A → B): every posting of A, A's `note` and `document` directives, and every `pad` whose source is A re-pointed to B; a transaction with legs on both keeps two B postings; A's own `balance` and `pad` directives dropped (listed in the preview); A's budget ends on the merge day (Move and Add continue it on B), written by budget.merge-carry in the same plan, so no `custom "budget"` entry is rewritten or deleted; A's `open` and `close` stay, leaving an empty A (ADR-0049 and its amendments, the last of 2026-12-25)
 - **Metadata written:** —
 - **The preview may list (never a refusal, ADR-0067):** BalanceError on a `balance` assertion of B that newly fails (listed in the preview); ValidationError on a moved posting dated outside B's `open` and `close`; ValidationError on a moved posting whose currency B's `open` does not allow
 - **Refused when:** consent: holdings at cost and A and B book differently (warning plus refusal until confirmed); policy: A has subaccounts (ADR-0049)
@@ -273,11 +276,11 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Old endpoint:** POST /api/accounts/{name}/balance-directives
 - **Edits:** insert
 - **Files:** the routed insert file
-- **Intended change:** one `balance` for the account, date, amount and currency; with the pad option, also one `pad` dated the day before from the chosen source account
+- **Intended change:** one `balance` per listed commodity for the account and date, each amount exactly as sent (the operation sends it at the commodity's scale, A-accounts Finance meaning 8); with the pad option, also one `pad` dated the day before from the chosen source account (A-accounts B.4 [T3]; S2000)
 - **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** BalanceError on the inserted assertion (the user records a balance that does not match yet); PadError on the inserted `pad` (unused because the balance already matches); ValidationError on the inserted `balance` (the account is not open on its date); ValidationError on the inserted `pad` (its source account is not open on its date)
-- **Refused when:** —
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins)
+- **The preview may list (never a refusal, ADR-0067):** BalanceError on an inserted assertion (the user records a balance that does not match yet); BalanceError on an existing assertion a new `pad` or check now makes fail (the reconciled-balance guard names it); PadError on the inserted `pad` (unused because the balance already matches); ValidationError on the inserted `balance` (the account is not open on its date); ValidationError on the inserted `pad` (its source account is not open on its date)
+- **Refused when:** target: the account or the pad's source is not an account the ledger declares (ACCOUNT_UNKNOWN; INV-15); policy: a pad on an account with a sub-account the pad could reach (one not closed by the pad's day, or one with postings or checks but no `open`; VALIDATION_FAILED at /pad_from, "<account> has accounts under it. Check and pad the sub-account the difference belongs to."; conventions §1, A-accounts §2); policy: a pad on an account that holds or allows a security, counting its closed sub-accounts, or for a check that names one, or a pad (new or earlier) that would fill a security (PAD_NOT_OFFERED, EARLIER_PAD_FILLS_SECURITY; conventions §1, BL-0645); grammar: an amount that is not a plain number, a commodity checked twice, a name Beancount does not read back exactly (VALIDATION_FAILED)
+- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26); non-comparable: a ledger that routes inserts with `insert-entry` (the harness does not model the routed file); non-comparable: a check of more than one commodity (the old endpoint takes one)
 - **Status:** decided
 - **Milestone:** M4
 - **ADRs:** ADR-0009; ADR-0008
@@ -389,7 +392,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Metadata written:** memo; document*; note; user keys typed in the drawer
 - **The preview may list (never a refusal, ADR-0067):** BalanceError on a `balance` assertion of an account whose postings changed (amount, date or account); ValidationError on the edited transaction (it does not balance, or names an account not open on its date); BookingError on the edited transaction's reduction; ReductionError on the edited transaction's reduction; AmbiguousMatchError on the edited transaction's reduction
 - **Refused when:** target: entry_hash mismatch (the entry changed since it was read); not-editable: the entry is plugin-generated or in an encrypted file; identity: the edit removes or changes a read-forever identity key (`id`, `transaction_id`, `import-key`, `external_id`, `external_id_type`, `ofx_id`, `source_account`): only the consented cleanup may (INV-21 c, INV-14)
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); FIX-L3-02 (legacy refuses priced and cost edits; drops lot dates and labels); FIX-L3-05 (legacy rewrites the written scale); FIX-L3-15 (legacy stringifies typed metadata); M28; non-comparable: entries without a legacy `id`
+- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); FIX-L3-02 (legacy refuses priced and cost edits; drops lot dates and labels); FIX-L3-05 (legacy rewrites the written scale); FIX-L3-15 (legacy stringifies typed metadata); M28; CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26); non-comparable: entries without a legacy `id`
 - **Status:** decided
 - **Milestone:** M5
 - **ADRs:** ADR-0009; ADR-0026; ADR-0008
@@ -453,7 +456,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Metadata written:** import-key; txn-date; memo
 - **The preview may list (never a refusal, ADR-0067):** BalanceError on a `balance` assertion of the anchor account ("Register anyway"); ValidationError on a draft dated outside the anchor account's `open` and `close`
 - **Refused when:** identity: a draft whose import-key element is already in the ledger, unless the user forced it (`~dup<n>`) (INV-14); user-choice: an open slot left empty (the draft is not complete)
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28 (legacy writes id, content_hash, source_account); FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
+- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28 (legacy writes id, content_hash, source_account); FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale); CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)
 - **Status:** decided
 - **Milestone:** M6
 - **ADRs:** ADR-0027; ADR-0026; ADR-0009
@@ -492,7 +495,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `recon.proceed`
 
-- **Capabilities:** CAP-RECON-STATEMENT; CAP-AI-LEDGER-WRITES; CAP-AI-ATTACH-INTENT; CAP-RECON-TICKOFF; CAP-RECON-WRITE-OFF; CAP-RECON-MCP
+- **Capabilities:** CAP-RECON-STATEMENT; CAP-AI-LEDGER-WRITES; CAP-AI-ATTACH-INTENT; CAP-RECON-TICKOFF; CAP-RECON-WRITE-OFF; CAP-RECON-MCP; CAP-RECON-AI-READ
 - **Kind of edit:** many
 - **Old endpoint:** n/a
 - **Edits:** insert; replace
@@ -506,21 +509,37 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Milestone:** M6
 - **ADRs:** ADR-0028; ADR-0027; ADR-0026
 
-### `budget.create`
+### `budget.set`
 
 - **Capabilities:** CAP-BUD-VIEW; CAP-BUD-HISTORY
 - **Kind of edit:** add
 - **Old endpoint:** POST /api/budgets
 - **Edits:** insert
 - **Files:** the routed insert file
-- **Intended change:** one `custom "budget"` directive (date, account, interval, amount, currency); an "end as of" is the same insert with amount 0
+- **Intended change:** exactly one `custom "budget"` entry (date, account, interval, amount as typed, currency), then `goal` and `counts` as answered in the same draft, else copied from the entry in effect for that account and currency on that date (an invalid `goal` not copied), as two-space metadata lines in the file's own newline style; a root is written quoted (B-dashboards-part2 B.3)
 - **Metadata written:** —
 - **The preview may list (never a refusal, ADR-0067):** Warning: the account is not open on the date (a quoted root is allowed, as Beancount and Fava read it)
-- **Refused when:** —
+- **Refused when:** identity: an entry for that account, currency and day already exists (DUPLICATE_ENTRY)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins)
 - **Status:** draft
 - **Milestone:** M7
-- **ADRs:** ADR-0009
+- **ADRs:** ADR-0009; ADR-0029
+
+### `budget.end`
+
+- **Capabilities:** CAP-BUD-HISTORY
+- **Kind of edit:** add
+- **Old endpoint:** POST /api/budgets
+- **Edits:** insert
+- **Files:** the routed insert file
+- **Intended change:** exactly one end entry `custom "budget" <account> "none" 0 <CCY>` (v0.3's form: the interval `none`, the amount only naming the currency), with `goal` and `counts` copied from the entry it ends
+- **Metadata written:** —
+- **The preview may list (never a refusal, ADR-0067):** —
+- **Refused when:** target: the account and currency have no budget in effect on that date
+- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins)
+- **Status:** draft
+- **Milestone:** M7
+- **ADRs:** ADR-0009; ADR-0029
 
 ### `budget.edit`
 
@@ -553,6 +572,38 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Status:** draft
 - **Milestone:** M7
 - **ADRs:** ADR-0009
+
+### `budget.delete-copy`
+
+- **Capabilities:** CAP-BUD-HISTORY
+- **Kind of edit:** change-one
+- **Old endpoint:** n/a
+- **Edits:** delete
+- **Files:** the file holding the copy it deletes
+- **Intended change:** of N identical `custom "budget"` entries (one key, so one shared `key_digest`), the whole span of the last copy in the load's order (date, then line number, whatever the file: Beancount's `entry_sortkey`) removed, after an intent check on every copy's bytes; the other N − 1 copies unchanged
+- **Metadata written:** —
+- **The preview may list (never a refusal, ADR-0067):** —
+- **Refused when:** target: a copy was added or removed since it was read (TARGET_CHANGED); not-editable: the copy is made by a plugin or kept in a file Finzytrack does not write
+- **v0.3 oracle expectation:** none: no old endpoint
+- **Status:** draft
+- **Milestone:** M7
+- **ADRs:** ADR-0009
+
+### `budget.merge-carry`
+
+- **Capabilities:** CAP-BUD-HISTORY; CAP-ACCT-MERGE
+- **Kind of edit:** many
+- **Old endpoint:** n/a
+- **Edits:** insert
+- **Files:** the routed insert file
+- **Intended change:** per currency of the merged account A's budget in effect on the merge day, inserts dated that day, called by account.merge in its one plan: Move, A's end entry and B's entry with A's interval and amount; Add, A's end entry and one B entry with B's amount plus A's (same interval and currency, B not an ancestor of A); Drop, A's end entry only; `goal` and `counts` copied (A's on Move and on the end entry, B's on Add); no existing entry rewritten or deleted (ADR-0049 amendment of 2026-12-25)
+- **Metadata written:** —
+- **The preview may list (never a refusal, ADR-0067):** —
+- **Refused when:** user-choice: Add when B's budget on the merge day has another interval or currency, or B is an ancestor of A (BAD_VALUE)
+- **v0.3 oracle expectation:** none: no old endpoint
+- **Status:** draft
+- **Milestone:** M7
+- **ADRs:** ADR-0049; ADR-0009; ADR-0029
 
 ### `inv.events`
 
@@ -604,12 +655,12 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `price.write`
 
-- **Capabilities:** CAP-PRICE-UPDATE; CAP-PRICE-ADD; CAP-PRICE-SIDECAR; CAP-DASH-ACTION-PRICES; CAP-DASH-SEED-OVERVIEW; CAP-INV-HOLDINGS-VIEW; CAP-INV-COMPARE-BROKER
+- **Capabilities:** CAP-PRICE-UPDATE; CAP-PRICE-ADD; CAP-PRICE-SIDECAR; CAP-PRICE-FX; CAP-DASH-ACTION-PRICES; CAP-DASH-SEED-OVERVIEW; CAP-INV-HOLDINGS-VIEW; CAP-INV-COMPARE-BROKER
 - **Kind of edit:** many
 - **Old endpoint:** POST /api/prices/update (fetch); PUT /api/prices (add)
 - **Edits:** insert; replace
 - **Files:** the price sidecar `<stem>.prices.beancount` only (a contract member file)
-- **Intended change:** one `price` per (date, commodity, quote) fetched, read from a statement or added, in one merge with one precedence per commodity, quote and day: typed > statement > fetched (`source` written on fetched and statement prices; a price without it was typed); on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched; month-end back-fill for every month a commodity was held, sold holdings included (I-investments, ADR-0026 and ADR-0047 as amended 2026-12-15)
+- **Intended change:** one `price` per (date, commodity, quote) fetched, read from a statement or added, exchange rates between the ledger's currencies included (each a price of one currency in another, `price USD 84.20 INR`; ADR-0025 amendment of 2026-12-20), in one merge with one precedence per commodity, quote and day: typed > statement > fetched (`source` written on fetched and statement prices; a price without it was typed); on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched; month-end back-fill for every month a commodity was held, sold holdings included (I-investments, ADR-0026 and ADR-0047 as amended 2026-12-15)
 - **Metadata written:** source
 - **The preview may list (never a refusal, ADR-0067):** —
 - **Refused when:** not-editable: a price for a date the ledger file already prices (read-only); policy: a fetch that would replace a manual price (CAP-PRICE-UPDATE: manual prices are never overwritten); grammar: a number written with an exponent (never; `format(d, "f")`)
@@ -764,15 +815,15 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `ws.refresh-demo`
 
-- **Capabilities:** CAP-DATA-SEED-REFRESH; CAP-WS-DEMO
+- **Capabilities:** CAP-WS-DEMO
 - **Kind of edit:** many
 - **Old endpoint:** n/a
 - **Edits:** replace_file
-- **Files:** the demo workspace folder only (INV-25: `kind: demo` and the realpath of the app's demo path, no symlinks)
-- **Intended change:** the demo's files replaced as a whole by the generator's output for the new build anchor (the one replacement in the system, INV-25, ADR-0022); if the demo was edited, one previous copy is kept in a hidden folder inside the app data dir first
+- **Files:** the demo workspace folder only, and its aside folder `<app_local_data>/demo.old-<build>/` (INV-25 as amended 2026-12-19: manifest `kind: demo` and the realpath exactly the app's demo path, no link)
+- **Intended change:** the demo's files replaced as a whole by the generator's output for the new build anchor (the one removal of a folder in the system, INV-25 as amended 2026-12-19, ADR-0022 as amended): the old folder renamed aside, the new demo made, the aside folder removed; a left-over aside folder removed at start under the same checks; nothing of the old demo is kept, the notice says so. (Forget's removal of the workspace's secrets file is an app file, not this mutator's; INV-25.)
 - **Metadata written:** —
 - **The preview may list (never a refusal, ADR-0067):** —
-- **Refused when:** policy: the folder is not the app's demo path, is not `kind: demo`, or is reached through a symlink (INV-25)
+- **Refused when:** policy: the folder is not the app's demo path, is not `kind: demo`, or is reached through a link; the aside folder is linked or not the app data folder's aside name (INV-25); policy: an unfinished save journal names a file in the demo (recovery runs first; INV-25 as amended 2026-12-19)
 - **v0.3 oracle expectation:** none: no old endpoint
 - **Status:** draft
 - **Milestone:** M3
@@ -791,10 +842,7 @@ Capability rows that write the ledger and that no row above cites, with why (BL-
 | `CAP-DATA-BACKUPS` | machinery: ADR-0012 (the backup before each write and the save's rollback; the restore of a run's backup is ADR-0019's) |
 | `CAP-DATA-NEWER-REFUSE` | machinery: ADR-0019 ("restore backup of run X" puts back the bytes that run backed up) |
 | `CAP-AI-PROPOSALS` | machinery: ADR-0038 (an AI proposal is previewed and confirmed through the one plan store; its ledger write is the mutator of what it proposes, CAP-AI-LEDGER-WRITES) |
-| `CAP-WS-MULTI-ROOT-COPY` | pending: BL-0311 (a copied workspace for another root ledger of the folder) |
 | `CAP-WS-SETTINGS` | pending: BL-0311 (whether its documents-folder field writes `option "documents"` through doc.documents-option is not specified) |
-| `CAP-DATA-CURRENCY-UPGRADE` | pending: BL-0311 (the ISO-codes-are-cash migration: what it writes is not specified) |
-| `CAP-NOTIFY-STARTUP` | pending: BL-0311 (the startup gate runs consented migrations; whether one writes the ledger is not specified) |
 
 ## Legacy mutators
 
@@ -812,7 +860,7 @@ Capability rows that write the ledger and that no row above cites, with why (BL-
 | `reopen_account_directive` | account.reopen |
 | `delete_account_directive` | account.delete-with-transactions |
 | `delete_account` | account.delete-with-transactions; not built: ADR-0049 (delete_transactions=false removed the account but left its postings, a broken ledger; v0.4 offers reassign instead) |
-| `create_budget_directive` | budget.create |
+| `create_budget_directive` | budget.set; budget.end |
 | `update_budget_directive` | budget.edit |
 | `delete_budget_directive` | budget.delete |
 | `upsert_commodity_metadata` | inv.commodity-metadata |

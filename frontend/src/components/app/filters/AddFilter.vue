@@ -12,6 +12,8 @@ import { computed, nextTick, ref, useId } from 'vue'
 import type { MenuInput } from '../../../domain/filters'
 import { Button } from '../../ui/button'
 import { usePopupLayer } from '../popupLayer'
+import { rovingIndex } from '../roving'
+import { isTypingTarget } from '../typing'
 import type { MenuEntry } from './types'
 
 const props = defineProps<{ entries: readonly MenuEntry[] }>()
@@ -68,13 +70,12 @@ function add(entry: MenuEntry): void {
   onOpen(false)
 }
 function onListKey(e: KeyboardEvent): void {
-  // eslint-disable-next-line ft/keys-through-registry -- native: a menu list moves on ↑ ↓
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   const list = e.currentTarget instanceof HTMLElement ? e.currentTarget : null
   const items = [...(list?.querySelectorAll<HTMLElement>('button') ?? [])]
   const at = items.findIndex((el) => el === document.activeElement)
-  // eslint-disable-next-line ft/keys-through-registry -- native: ↑ or ↓
-  const next = items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]
+  // eslint-disable-next-line ft/keys-through-registry -- native: a menu list moves on ↑ ↓ Home End
+  const to = rovingIndex(at, e.key, items.length, isTypingTarget(e.target))
+  const next = to === null ? undefined : items[to]
   if (next === undefined) return
   e.preventDefault()
   next.focus()

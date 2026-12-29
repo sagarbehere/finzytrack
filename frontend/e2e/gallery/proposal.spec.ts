@@ -88,7 +88,7 @@ test.describe('[INV-33] [CAP-TXN-SAVE] the window save by the keyboard alone', (
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await tabTo(page, `Save ${mod === 'Meta' ? '⌘S' : 'Ctrl+S'}`)
     await page.keyboard.press('Enter')
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText('This save breaks a balance that matched your statement.')
     await expect.poll(() => inTable(page)).toBe(true)
@@ -99,7 +99,7 @@ test.describe('[INV-33] [CAP-TXN-SAVE] the window save by the keyboard alone', (
     // Tab reaches Cancel, then the primary button with its key
     await tabTo(page, 'Cancel')
     await page.keyboard.press('Tab')
-    expect(await focusedName(page)).toBe(`Save with 1 warning ${mod === 'Meta' ? '⌘↵' : 'Ctrl+Enter'}`)
+    expect(await focusedName(page)).toBe(`Save 1 transaction, 1 warning ${mod === 'Meta' ? '⌘↵' : 'Ctrl+Enter'}`)
     await page.keyboard.press(`${mod}+Enter`)
     await expect(dialog).toHaveCount(0)
     await expect(page.getByText('Saved 1 transaction.')).toBeVisible()
@@ -125,14 +125,14 @@ test.describe('[INV-33] [CAP-TXN-SAVE] the window save by the keyboard alone', (
     await queueApply(page, { error: 'PREVIEW_STALE' })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect.poll(() => inTable(page)).toBe(true)
     await page.keyboard.press(`${mod}+Enter`)
     await expect(dialog).toContainText('The ledger changed since this preview. Nothing was saved.')
     await expect.poll(() => focusedName(page)).toBe('Preview again')
     await page.keyboard.press('Enter')
     // the new plan is drawn when Save is offered again (while it is proposed, "Previewing again…" and Save disabled)
-    await expect(dialog.getByRole('button', { name: /^Save with 1 warning/ })).toBeEnabled()
+    await expect(dialog.getByRole('button', { name: /^Save 1 transaction, 1 warning/ })).toBeEnabled()
     await expect(dialog).not.toContainText('Nothing was saved.')
     await expect.poll(() => inTable(page)).toBe(true)
     await page.keyboard.press(`${mod}+Enter`)
@@ -147,8 +147,10 @@ test.describe('[INV-33] [CAP-TXN-SAVE] the window save by the keyboard alone', (
     await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
+    // S1027 (UX-4): titled by the outcome, never "before saving" after the save
+    await expect(page.getByRole('dialog', { name: 'Cannot tell whether it was saved' })).toBeVisible()
     await expect(dialog).not.toContainText('Not saved')
     await expect(dialog.getByRole('button', { name: /^Save/ })).toHaveCount(0)
     await expect.poll(() => focusedName(page)).toBe('Open in Activity')
@@ -167,7 +169,7 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 1: the hold, and focus
     await queueApply(page, { network: true, saved: true })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
@@ -186,13 +188,13 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 1: the hold, and focus
     await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Your next save checks it first.')
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await page.keyboard.press(`${mod}+KeyS`)
     await expect(dialog).toContainText('Check Activity before saving again.')
-    await expect(dialog.getByRole('button', { name: /^Save ⌘↵|^Save Ctrl\+Enter/ })).toBeEnabled()
+    await expect(dialog.getByRole('button', { name: /^Save 1 transaction (⌘↵|Ctrl\+Enter)/ })).toBeEnabled()
     await expect.poll(() => inTable(page)).toBe(true)
     await page.keyboard.press('Enter')
     expect(await applies(page)).toBe(2)
@@ -210,7 +212,7 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 1: the hold, and focus
     await queueApply(page, { error: 'ENGINE_QUEUE_FULL' })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect.poll(() => inTable(page)).toBe(true)
     await page.keyboard.press(`${mod}+Enter`)
     await expect(dialog).toContainText('Not saved.')
@@ -234,7 +236,7 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 2: the first save stil
     await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
@@ -263,7 +265,7 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 2: the first save stil
     await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
     await page.keyboard.press('Escape')
     await settleChange(page, 'plan-plain-1', 'pending')
@@ -290,7 +292,7 @@ test.describe('[INV-22] [CAP-TXN-SAVE] fix round 3: only the server’s answer e
     await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
     await page.keyboard.press('Escape')
     await settleChange(page, 'plan-plain-1', 'pending')
@@ -328,7 +330,7 @@ test.describe('[INV-22] [CAP-TXN-SAVE] fix round 4: a first check asks again; th
     await queueApply(page, { network: true, saved: true })
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
@@ -364,7 +366,7 @@ test.describe('[INV-18] [CAP-TXN-SAVE] the review in both themes (board 4)', () 
       const { mod } = await shortcutKeys(page)
       await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
       await page.keyboard.press(`${mod}+KeyS`)
-      const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+      const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
       await expect(dialog).toContainText('Liabilities:Card')
       await checkA11y(page)
       await queueApply(page, { error: 'TRAIL_UNAVAILABLE' })
@@ -382,7 +384,7 @@ test.describe('[INV-18] [CAP-TXN-SAVE] the review in both themes (board 4)', () 
       await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
       await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
       await page.keyboard.press(`${mod}+KeyS`)
-      const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+      const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
       await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
       await page.keyboard.press('Escape')
       await settleChange(page, 'plan-plain-1', 'pending')
@@ -405,7 +407,7 @@ test.describe('[EP-31] [CAP-TXN-SAVE] the review at 400 px', () => {
     const { mod } = await shortcutKeys(page)
     await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
     await page.keyboard.press(`${mod}+KeyS`)
-    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Liabilities:Card')
     await settled(page)
     const fits = await page.evaluate(() => {
@@ -418,7 +420,36 @@ test.describe('[EP-31] [CAP-TXN-SAVE] the review at 400 px', () => {
       return { page: document.documentElement.scrollWidth <= width, past: past.map((e) => e.tagName).slice(0, 3) }
     })
     expect(fits).toEqual({ page: true, past: [] })
-    await expect(dialog.getByRole('button', { name: /^Save with 1 warning/ })).toBeInViewport()
+    await expect(dialog.getByRole('button', { name: /^Save 1 transaction, 1 warning/ })).toBeInViewport()
     await checkA11y(page)
+  })
+})
+
+// S1027 (the UX red team's UX-7, UX-17): at a normal window width the review shows the posting amounts without
+// scrolling sideways, and the table of one currency names it in its header (conventions §3, MR2-3). Must not pass: the
+// Amount column cut off at the dialog's right edge (the base: 770 px wide, Amount behind the table's own scroll), or a
+// Currency column on a one-currency table.
+test.describe('[CAP-TXN-SAVE] the review at 1400 px shows the amounts (S1027)', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+  test('the Amount column is inside the table’s visible box; its header names the currency', async ({ page }) => {
+    await openForm(page, 'case=breaks')
+    const { mod } = await shortcutKeys(page)
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
+    await expect(dialog).toContainText('Liabilities:Card')
+    await settled(page)
+    const region = dialog.getByRole('region', { name: 'Transactions in this change' })
+    const amount = region.getByRole('columnheader', { name: 'Amount (EUR)' })
+    await expect(amount).toBeVisible()
+    await expect(region.getByRole('columnheader', { name: 'Currency' })).toHaveCount(0)
+    const inside = await amount.evaluate((cell) => {
+      const box = cell.closest('[role="region"]')?.getBoundingClientRect()
+      const r = cell.getBoundingClientRect()
+      return box !== undefined && r.left >= box.left && r.right <= box.right + 0.5
+    })
+    expect(inside).toBe(true)
+    // the amount itself, not only its header
+    await expect(region.getByRole('gridcell', { name: '70.00' }).first()).toBeInViewport({ ratio: 1 })
   })
 })

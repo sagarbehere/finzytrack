@@ -251,24 +251,40 @@ jobs:
     # (S0131, BL-0290). Each test passes or skips with a reason from `tests/windows_pending.py` (POSIX-only rules, with
     # their Windows tests named, or the open row); the engine's write path runs there since S0150 (BL-0087). Lint and types run in the
     # `backend` job (pyright for all three platforms).
-    # S0293: the suite runs in three shards, each a serial run on a runner of its own. Serial on one runner it took 31
+    # S0293: the suite runs in shards, each a serial run on a runner of its own. Serial on one runner it took 31
     # to 60 minutes, and one run was cut at the backstop; xdist workers on one runner did not help (4 workers: 46 min,
     # the same as serial: the in-process tests that write many small files ran 5 to 7 times slower each, the
     # process-heavy ones 1.5 times, so something the workers share on one runner, such as its disk, was the limit,
-    # not its 4 CPUs). Separate runners share nothing. The shards are balanced by
-    # the serial per-folder times (about 15 minutes each); `rest` runs every folder the others do not name, so a new
+    # not its 4 CPUs). Separate runners share nothing. `rest` runs every folder the others do not name, so a new
     # folder is never left out (`scripts/tests/test_ci_workflows.py` holds the split: each named path runs once).
+    # S1053: seven shards, from three, sized on the slowest of the seven Windows runs of 2026-12-28 for each folder or
+    # file (serial times from the `-v` log's stamps; runners differ up to about 1.8 times). Per shard, fastest to
+    # slowest run: changes 15.4 to 21.8 min, accounts (with `test_propose_undo.py`) 14.8 to 23.7, transactions (with
+    # ops and query) 11.2 to 22.2, api (with contract and content) 11.3 to 20.5, large-files (the two slowest files:
+    # 6.8 to 13.4 and 4.2 to 7.5 alone) 11.0 to 20.9, mcp-importing (with platform; three runs) 16.2 to 17.8, rest
+    # (three runs) 11.2 to 16.3. A file runs in another shard when its folder is too large for one, and is ignored
+    # where its folder runs (the meta-test checks that each test file runs in exactly one shard). Each runner adds
+    # about a minute of setup (uv sync, the scratch volumes). Add a shard when a shard nears 25 minutes; the 60-minute
+    # backstop stays.
     name: backend-windows (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: changes
-            paths: tests/changes tests/query tests/accounts
-          - shard: transactions-api
-            paths: tests/transactions tests/api tests/ops tests/contract tests/content
+            paths: tests/changes --ignore=tests/changes/test_propose_undo.py
+          - shard: accounts
+            paths: tests/accounts tests/changes/test_propose_undo.py --ignore=tests/accounts/test_reconcile_status.py
+          - shard: transactions
+            paths: tests/transactions tests/ops tests/query --ignore=tests/transactions/test_transactions_list.py
+          - shard: api
+            paths: tests/api tests/contract tests/content
+          - shard: large-files
+            paths: tests/transactions/test_transactions_list.py tests/accounts/test_reconcile_status.py
+          - shard: mcp-importing
+            paths: tests/mcp tests/importing tests/platform
           - shard: rest
-            paths: tests --ignore=tests/changes --ignore=tests/query --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/api --ignore=tests/ops --ignore=tests/contract --ignore=tests/content
+            paths: tests --ignore=tests/changes --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/ops --ignore=tests/query --ignore=tests/api --ignore=tests/contract --ignore=tests/content --ignore=tests/mcp --ignore=tests/importing --ignore=tests/platform
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
@@ -323,7 +339,7 @@ jobs:
           .venv\Scripts\python.exe -m pytest -v -rs --durations=25 -p no:cacheprovider ${{ matrix.paths }}
   frontend:
     # The Vue frontend (S0009; ARCHITECTURE.md §3, §10; ADR-0053): types, lint, format, unit tests (incl. the
-    # pinned tsconfig and the lint bans), unused code, and the Playwright flows through the acceptance harness (S0030).
+    # pinned tsconfig and the lint bans) and unused code. The Playwright flows run in `frontend-e2e` (S1050).
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -350,6 +366,35 @@ jobs:
         run: pnpm -s test
       - name: knip
         run: pnpm -s knip
+  frontend-e2e:
+    # The Playwright flows through the acceptance harness (S0030), in shards on separate runners (S1050). On one
+    # runner, with 2 workers, they took 35 to 52 minutes of the frontend job's 38 to 60 (2026-12-28; one run was cut at
+    # the hang backstop). Playwright splits the tests of every project (Chromium and WebKit west of UTC, Chromium in
+    # Kolkata, the gallery's) among the shards by their count, so shards 1 to N of N run each test once. N is the
+    # length of the shard list (the job total: the matrix has no other key, include or exclude), and no step is
+    # skipped or allowed to fail for a shard (`scripts/tests/test_ci_workflows.py` holds this). Each shard builds the
+    # bundle, starts its own servers and keeps its own failure report. Add a shard when a shard nears 25 minutes.
+    name: frontend-e2e (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.21.0"
+      - name: Install pnpm
+        run: npm install -g pnpm@12.12.0
+      - name: Environment from the lockfile
+        run: pnpm install --frozen-lockfile
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -376,8 +421,16 @@ jobs:
       - name: Playwright system packages (cache hit)
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium webkit
-      - name: acceptance flows through the harness (Chromium and WebKit west of UTC, Chromium in Kolkata)
-        run: pnpm -s e2e
+      - name: acceptance flows through the harness, this shard's share of every project
+        run: pnpm -s e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # S1029: the traces, screenshots and videos of failed flows (invented gallery and demo data only), kept a week
+      - name: Keep the failed flows' traces for a week
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failures-${{ matrix.shard }}
+          path: frontend/test-results/
+          retention-days: 7
   shell:
     # The Tauri desktop shell (S0010; ADR-0007; ARCHITECTURE.md §5): format, pedantic clippy and unit tests on
     # Linux. Packaged builds and --smoke-test on three OSes: packaged.yml (S0012).

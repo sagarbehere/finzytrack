@@ -97,6 +97,19 @@ export function fakeServer(routes: Record<string, Answer[]>) {
   return { fetch, sent, urls, posts, gets }
 }
 
+/** An Activity list with no change (`changes.list`), as the sidecar answers an empty trail, at ledger version `v`. */
+const noChanges = (v: string) => ({
+  items: [],
+  next_cursor: null,
+  prev_cursor: null,
+  total: 0,
+  total_changes: 0,
+  set_aside: 0,
+  clients: [],
+  clients_more: 0,
+  ledger_version: `1/sha256:${v.repeat(64)}`,
+})
+
 export function routes(over: Record<string, Answer[]>): Record<string, Answer[]> {
   return {
     'GET /api/boot': [readyAnswer],
@@ -109,6 +122,9 @@ export function routes(over: Record<string, Answer[]>): Record<string, Answer[]>
     // the load errors of the fixtures' workspaces (S0207): none
     'GET /api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors': [{ total: 0, errors: [] }],
     'GET /api/w/bbbbbbbbbbbbbbbb/ops/ledger.errors': [{ total: 0, errors: [] }],
+    // the band's read of the AI changes that need a look (S0257): none. Since S1027 (UX-2) a failed read shows a line
+    'GET /api/w/aaaaaaaaaaaaaaaa/ops/changes.list': [noChanges('a')],
+    'GET /api/w/bbbbbbbbbbbbbbbb/ops/changes.list': [noChanges('b')],
     ...over,
   }
 }
@@ -138,7 +154,8 @@ export async function mountShell(server: ReturnType<typeof fakeServer>) {
     },
   })
   mounted.push(wrapper)
-  await wrapper.vm.$router.push('/accounts')
+  // a page that reads nothing yet (S0329: Accounts, the page these tests opened, now reads the ledger)
+  await wrapper.vm.$router.push('/assistant')
   await settle()
   return wrapper
 }
@@ -171,5 +188,6 @@ export const CHANGED = {
     retry_after_ms: null,
     details: null,
     correlation_id: 'c1',
+    outcome: null, // S1052: the server's outcome for the code
   },
 }

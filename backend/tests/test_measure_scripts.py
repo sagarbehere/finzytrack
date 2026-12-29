@@ -252,3 +252,34 @@ def test_measure_write_reports_an_unsampled_peak_as_none_never_zero() -> None:
         assert module.peak_mb({"save": 123_456_789}, "save") == 123.5
     finally:
         del sys.modules[spec.name]
+
+
+def test_measure_health_writes_a_count_whole_or_not_at_all(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """BL-1020's must-not-pass: the reads' count file is never seen created but empty. A reader that looks at the
+    count's name at the moment its number is being written finds no file (the number goes to a temporary name),
+    never "" (`int("")` failed the measuring process, the flake of 2026-12-18)."""
+    spec = importlib.util.spec_from_file_location("measure_health", SCRIPTS / "measure_health.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    target = tmp_path / "count-1"
+    seen: list[str | None] = []
+    real = Path.write_text
+
+    def write_text(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        seen.append(target.read_text() if target.exists() else None)  # the reader's look, between create and write
+        with self.open("w") as handle:  # created: the window the reader once fell into
+            seen.append(target.read_text() if target.exists() else None)
+            return handle.write(data)
+
+    try:
+        spec.loader.exec_module(module)
+        monkeypatch.setattr(Path, "write_text", write_text)
+        module.write_whole(target, "17")
+        monkeypatch.setattr(Path, "write_text", real)
+        assert seen == [None, None]
+        assert target.read_text() == "17"
+        assert [p.name for p in tmp_path.iterdir()] == ["count-1"]  # no temporary name left behind
+    finally:
+        del sys.modules[spec.name]

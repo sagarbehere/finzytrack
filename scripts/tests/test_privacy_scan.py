@@ -605,5 +605,154 @@ class SecretEntropy(unittest.TestCase):
         self.assertLess(seen[0].index("--no-verify"), seen[0].index("--"))
 
 
+class RunLinks(unittest.TestCase):
+    """BL-1023 (R-44; owner, 2026-12-18, OQ-6 B (3)): the IDs of GitHub's own run-link shapes (run, then job, attempt
+    or artifact; at most 12 digits), and the run ID right after `gh run view`, are not account numbers; every other
+    number on the line still is (S1044 verifier V1, V2)."""
+
+    RUN, JOB = j("1234", "5678", "901"), j("2345", "6789", "012")
+    ACCOUNT = j("9876", "5432", "101")
+
+    def test_run_links_and_gh_run_view_pass(self) -> None:
+        url = f"https://github.com/acme/finzy-track.app/actions/runs/{self.RUN}"
+        for text in (url, f"{url}/job/{self.JOB}", f"{url}/job/{self.JOB}?pr=4", f"{url}/attempts/2",
+                     f"see <{url}>.", f"CI red: {url} (bank import job)",
+                     f"github.com/acme/bankapp/actions/runs/{self.RUN}", f"{url}/", f"{url}/job/{self.JOB}/",
+                     f"{url}/artifacts/{self.JOB}", f"{url}/job/{self.JOB}#step:4:12",
+                     f"gh run view {self.RUN}", f"`gh run view --log-failed {self.RUN}`", f"gh run view -v {self.RUN}",
+                     f"gh run view --log-failed --exit-status -w {self.RUN} on the bank job",
+                     f"gh run view {j('1234', '5678', '9012')}",
+                     f"{url[:-len(self.RUN)]}{j('1234', '5678', '9012')}/job/1"):
+            with self.subTest(text):
+                self.assertEqual(rules(text), [])
+
+    def test_other_numbers_on_the_line_are_still_account_numbers(self) -> None:  # must-not-pass
+        url = f"https://github.com/acme/repo/actions/runs/{self.RUN}"
+        for text in (f"{url} account {self.ACCOUNT}", f"{url} {self.ACCOUNT}", f"{self.ACCOUNT} {url}",
+                     f"gh run view {self.RUN} {self.ACCOUNT}", f"gh run view {self.RUN}; acct {self.ACCOUNT}",
+                     f"{url}/job/{self.JOB} and a/c no {j('7392', '0481')}"):
+            with self.subTest(text):
+                self.assertEqual(rules(text), ["account-number"])
+
+    def test_near_shapes_are_still_account_numbers(self) -> None:  # must-not-pass: only the exact shapes
+        for text in (f"https://example.com/acme/repo/actions/runs/{self.ACCOUNT}",
+                     f"https://github.com.evil.example/acme/repo/actions/runs/{self.ACCOUNT}",
+                     f"https://notgithub.com/acme/repo/actions/runs/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/runs/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/x/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}x/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}?acct={self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}/job/{self.ACCOUNT}-{self.ACCOUNT}",
+                     f"https://github.com/acme/{self.ACCOUNT}/actions/runs/{self.RUN}",
+                     f"https://github.com/{self.ACCOUNT}/repo/actions/runs/{self.RUN}",
+                     f"https://github.com/acme/repo/blob/main/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN} /{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}/logs/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}/attempts/2/x/{self.ACCOUNT}",
+                     f"gh run list {self.ACCOUNT}", f"gh run viewer {self.ACCOUNT}", f"gh run view x {self.ACCOUNT}",
+                     f"gh run view --repo acme/repo {self.ACCOUNT}", f"agh run view {self.ACCOUNT}",
+                     f"gh run view --job {self.ACCOUNT}", f"gh run view --logs {self.ACCOUNT}",
+                     f"gh run view -vw {self.ACCOUNT}", f"gh run view {self.ACCOUNT}-{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.ACCOUNT}-{self.ACCOUNT}"):
+            with self.subTest(text):
+                # each account number found, and nothing else (the run ID of a real link stays excused)
+                found = [f.sample for f in ps.scan_text("x.md", text, []) if f.rule == "account-number"]
+                self.assertEqual(found, [ps.redact(self.ACCOUNT)] * text.count(self.ACCOUNT))
+
+    def test_a_digit_segment_after_github_s_shape_is_not_a_run_link(self) -> None:  # must-not-pass (V2)
+        """A digit segment where GitHub has none: the link is not GitHub's shape, so every number in it is read."""
+        for text in (f"https://github.com/acme/repo/actions/runs/{self.RUN}/{self.ACCOUNT}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}/job/{self.JOB}/{self.ACCOUNT}"):
+            with self.subTest(text):
+                found = [f.sample for f in ps.scan_text("x.md", text, []) if f.rule == "account-number"]
+                self.assertIn(ps.redact(self.ACCOUNT), found)
+                # the shape then ends earlier (the run alone), so the next segment is read as a number again
+                self.assertIn(ps.redact(self.RUN if "/job/" not in text else self.JOB), found)
+
+    def test_an_id_longer_than_12_digits_is_read(self) -> None:  # must-not-pass (V2: the stated bound)
+        long = j("9876", "5432", "1012", "3")
+        for text in (f"https://github.com/acme/repo/actions/runs/{self.RUN}/job/{long}",
+                     f"https://github.com/acme/repo/actions/runs/{self.RUN}/artifacts/{long}",
+                     f"https://github.com/acme/repo/actions/runs/{long}", f"gh run view {long}"):
+            with self.subTest(text):
+                found = [f.sample for f in ps.scan_text("x.md", text, []) if f.rule == "account-number"]
+                self.assertEqual(found, [ps.redact(long)])
+
+    def test_a_card_number_in_a_run_link_is_still_a_card(self) -> None:  # must-not-pass: only account-number
+        card = j("4539", "1488", "0343", "6467")
+        self.assertIn("card-number", rules(f"https://github.com/acme/repo/actions/runs/{card}"))
+        self.assertIn("card-number", rules(f"gh run view {card}"))
+
+
+# The S1044 verifier's round-1 tests (V1, V2), as written.
+CARD_V = "4539" "1488" "0343" "6467"  # Luhn-valid test-shaped card number
+ACCOUNT_V = "9876" "5432" "101"
+
+
+def rule_set(text: str) -> list[str]:
+    return sorted({f.rule for f in ps.scan_text("x.md", text, [])})
+
+
+class CardInRunLink(unittest.TestCase):
+    """V1: a card number after a short digit segment of a run link is refused."""
+
+    def test_card_after_a_short_segment_is_refused(self) -> None:
+        for text in (f"https://github.com/acme/repo/actions/runs/1/{CARD_V}",
+                     f"https://github.com/acme/repo/actions/runs/12/{CARD_V}",
+                     f"https://github.com/acme/repo/actions/runs/123/attempts/2/{CARD_V}"):
+            with self.subTest(text):
+                self.assertNotEqual(rule_set(text), [])
+
+
+class OnlyRealRunLinkShapes(unittest.TestCase):
+    """V2: digits in a position no GitHub run link has, or longer than a GitHub ID, are still account numbers."""
+
+    def test_non_github_shapes_are_refused(self) -> None:
+        for text in (f"https://github.com/acme/repo/actions/runs/1/{ACCOUNT_V}",
+                     f"https://github.com/acme/repo/actions/runs/1/x/y/{ACCOUNT_V}",
+                     "https://github.com/acme/repo/actions/runs/" + j("98765432", "1012345678"),
+                     "gh run view " + j("98765432", "1012345678")):
+            with self.subTest(text):
+                self.assertEqual(rule_set(text), ["account-number"])
+
+
+
+# The S1044 verifier's round-2 tests (R2-1 to R2-3), as written.
+U_V = "https://github.com/acme/repo/actions/runs/"
+
+
+class SplitCardInRunIds(unittest.TestCase):
+    """R2-1: a Luhn-valid card whose first 11-12 digits sit in an excused ID slot (the rest after a space, a dash or in
+    the job slot) is refused."""
+
+    def test_split_card_is_refused(self) -> None:
+        for text in (f"{U_V}{CARD_V[:12]} {CARD_V[12:]}", f"{U_V}{CARD_V[:11]} {CARD_V[11:]}",
+                     f"{U_V}{CARD_V[:12]}/job/{CARD_V[12:]}", f"gh run view {CARD_V[:12]} {CARD_V[12:]}",
+                     f"gh run view {CARD_V[:11]}-{CARD_V[11:]}",
+                     f"{U_V}{CARD_V[:4]}/job/{CARD_V[4:]}"):  # the card's start before the job ID (S1044)
+            with self.subTest(text):
+                self.assertNotEqual(rule_set(text), [])
+
+
+class FlagWordsAreGhFlags(unittest.TestCase):
+    """R2-2: only gh's own value-less flags of `gh run view` may come before the run ID."""
+
+    def test_account_word_as_flag_is_refused(self) -> None:
+        for text in (f"gh run view --acct {ACCOUNT_V}", f"gh run view --account-no {ACCOUNT_V}9"):
+            with self.subTest(text):
+                self.assertEqual(rule_set(text), ["account-number"])
+
+
+class HostShape(unittest.TestCase):
+    """R2-3: a subdomain host, and the case of host and path, are not GitHub's run link."""
+
+    def test_subdomain_is_not_github(self) -> None:
+        self.assertEqual(rule_set(f"https://x.github.com/acme/repo/actions/runs/{ACCOUNT_V}"), ["account-number"])
+
+    def test_case_is_exact(self) -> None:
+        self.assertEqual(rule_set(f"https://GITHUB.COM/acme/repo/ACTIONS/RUNS/{ACCOUNT_V}"), ["account-number"])
+
+
 if __name__ == "__main__":
     unittest.main()

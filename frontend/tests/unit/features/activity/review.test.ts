@@ -91,9 +91,14 @@ describe('Mark all', () => {
   })
 
   it('the button names the list’s count', () => {
-    expect(markAllLabel(37)).toBe('Mark all reviewed (37)')
-    expect(markAllLabel(1234)).toBe('Mark all reviewed (1,234)')
-    expect(markAllLabel(null)).toBe('Mark all reviewed')
+    expect(markAllLabel(37, 0)).toBe('Mark all reviewed (37)')
+    expect(markAllLabel(1234, 0)).toBe('Mark all reviewed (1,234)')
+    expect(markAllLabel(null, 0)).toBe('Mark all reviewed')
+    // S1027 (UX-11): it counts what it marks, and says how many it leaves; with that count unknown, no number at all
+    // (must not pass: the list's total, which counts the changes it leaves)
+    expect(markAllLabel(5, 2)).toBe('Mark 3 reviewed (2 need a look)')
+    expect(markAllLabel(1235, 1)).toBe('Mark 1,234 reviewed (1 needs a look)')
+    expect(markAllLabel(5, null)).toBe('Mark all reviewed')
   })
 })
 

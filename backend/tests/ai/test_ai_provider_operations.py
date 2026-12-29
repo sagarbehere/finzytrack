@@ -26,12 +26,12 @@ from app.domain.errors import DomainError
 from app.domain.text import Secret
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller
 from app.platform.adapters.app_files import ReplaceFailedError
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.llm import PydanticAiLlm
 from app.platform.adapters.secrets_file import APP_FILE, SECRETS_FOLDER, SecretStore
 from app.platform.ai_provider import FILE, AiProvider
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode
 from app.platform.origin import Origin
 from app.platform.secrets import AppEntries, encode_app
@@ -569,6 +569,8 @@ def test_every_ai_provider_operation_is_the_windows_alone() -> None:
     ops = [op for op in REGISTRY.ops if op.name.startswith("ai.")]
     assert sorted(op.name for op in ops) == sorted(NAMES)
     assert all(not op.agents and op.scope == "app" for op in ops)
+    # S1038's rule (S1513): a window-only write with no plan says so; the two queries write nothing
+    assert all(op.writes == ("config" if op.kind == "stage" else "none") for op in ops)
 
 
 def test_no_log_line_holds_a_key_header_or_address(rig: Rig, caplog: pytest.LogCaptureFixture) -> None:

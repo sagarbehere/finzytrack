@@ -25,7 +25,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Final
 
-from app.platform.plans import PlanCaller, WritePlan
+from app.platform.callers import Caller
+from app.platform.plans import WritePlan
 from app.platform.trail import (
     MAX_RECORD_BYTES,
     MAX_SEQ,
@@ -53,7 +54,7 @@ def pending_record(
     change_id: str,
     workspace: str,
     lineage: str,
-    applier: PlanCaller,
+    applier: Caller,
     acknowledged: frozenset[str],
     at: datetime,
     journal_tag: str,

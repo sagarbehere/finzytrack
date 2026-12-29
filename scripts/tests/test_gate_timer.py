@@ -84,12 +84,13 @@ class Limits(unittest.TestCase):
         self.assertGreater(gt.K, 1)
         self.assertGreater(gt.FLOOR_S, 0)
 
-    def test_the_numbers_are_pinned_and_process_md_says_them(self) -> None:  # @regression-guard (S0034 verifier F2)
+    def test_the_numbers_are_pinned_and_gates_md_says_them(self) -> None:  # @regression-guard (S0034 verifier F2)
+        # Since S1047 the numbers are stated only in GATES.md; PROCESS.md §6.3 points there (its 20,000-byte budget).
         self.assertEqual((gt.K, gt.N, gt.MIN_SAMPLES, gt.FLOOR_S), (8, 5, 3, 60.0))
-        process = (REPO / "design/process/PROCESS.md").read_text(encoding="utf-8")
+        gates = (REPO / "design/process/GATES.md").read_text(encoding="utf-8")
         self.assertIn(f"over {gt.K}\u00d7 the median of its last {gt.N} green runs in the clone (at least "
-                      f"{gt.FLOOR_S:.0f} s)", process)
-        self.assertIn(f"with fewer than {gt.MIN_SAMPLES} green runs it has no limit", process)
+                      f"{gt.FLOOR_S:.0f} s)", gates)
+        self.assertIn(f"with fewer than {gt.MIN_SAMPLES} green runs it has no limit", gates)
 
     def test_bad_history_values_are_ignored(self) -> None:
         self.assertIsNone(gt.limit({"x": "fast"}, "x"))

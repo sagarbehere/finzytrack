@@ -10,11 +10,13 @@ import { ChevronDown, ChevronRight, CircleCheck, CircleX, Info, TriangleAlert } 
 import { RovingFocusGroup, RovingFocusItem } from 'reka-ui'
 import { nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue'
 
-import { clockTime } from '../../components/app/clockTime'
+import { useTimeZone } from '../../components/app/timeZone'
 import { Button } from '../../components/ui/button'
+import { localClock } from '../../domain/dates'
 import { useNotices, type Notification, type NotificationTone } from '../notices'
 
 const notices = useNotices()
+const zone = useTimeZone()
 const uid = useId()
 const items = notices.items
 const open = shallowRef<ReadonlySet<string>>(new Set())
@@ -107,7 +109,7 @@ watch(
               :class="toneClass[n.tone]"
             />
             <span class="min-w-0 flex-1" :class="n.read ? '' : 'font-semibold'">{{ n.title }}</span>
-            <time class="text-muted-foreground shrink-0 text-xs">{{ clockTime(n.at) }}</time>
+            <time class="text-muted-foreground shrink-0 text-xs">{{ localClock(n.at, zone()) }}</time>
             <template v-if="hasDetails(n)">
               <ChevronDown v-if="open.has(n.id)" aria-hidden="true" class="mt-0.5 size-3.5 shrink-0" />
               <ChevronRight v-else aria-hidden="true" class="mt-0.5 size-3.5 shrink-0" />

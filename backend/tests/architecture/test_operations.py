@@ -105,7 +105,15 @@ def op_path(op: Op[Any, Any]) -> str:
 
 OPERATIONS = [
     "accounts.balances",
+    "accounts.get",
     "accounts.list",
+    "agents.allow",
+    "agents.get",
+    "agents.keys.change",
+    "agents.keys.create",
+    "agents.keys.list",
+    "agents.keys.remove",
+    "agents.keys.revoke",
     "ai.provider.get",  # S1508
     "ai.provider.header.clear",  # S1508
     "ai.provider.header.set",  # S1508
@@ -127,8 +135,11 @@ OPERATIONS = [
     "import.sessions.get",
     "import.sessions.list",
     "ledger.errors",
+    "metadata.vocabulary",
     "query.schema",
     "query.sql",
+    "reconcile.propose_check",
+    "reconcile.status",
     "secrets.clear",  # S1506
     "secrets.set",  # S1506
     "transactions.add",
@@ -163,7 +174,15 @@ def test_the_lists_are_the_registrys() -> None:
     "name",
     [
         "accounts.balances",
+        "accounts.get",
         "accounts.list",
+        "agents.allow",
+        "agents.get",
+        "agents.keys.change",
+        "agents.keys.create",
+        "agents.keys.list",
+        "agents.keys.remove",
+        "agents.keys.revoke",
         "ai.provider.get",  # S1508
         "ai.provider.header.clear",  # S1508
         "ai.provider.header.set",  # S1508
@@ -185,8 +204,11 @@ def test_the_lists_are_the_registrys() -> None:
         "import.sessions.get",
         "import.sessions.list",
         "ledger.errors",
+        "metadata.vocabulary",
         "query.schema",
         "query.sql",
+        "reconcile.propose_check",
+        "reconcile.status",
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
         "transactions.add",
@@ -227,7 +249,15 @@ def test_every_operation_has_its_http_route(name: str) -> None:
     "name",
     [
         "accounts.balances",
+        "accounts.get",
         "accounts.list",
+        "agents.allow",
+        "agents.get",
+        "agents.keys.change",
+        "agents.keys.create",
+        "agents.keys.list",
+        "agents.keys.remove",
+        "agents.keys.revoke",
         "ai.provider.get",  # S1508
         "ai.provider.header.clear",  # S1508
         "ai.provider.header.set",  # S1508
@@ -249,8 +279,11 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "import.sessions.get",
         "import.sessions.list",
         "ledger.errors",
+        "metadata.vocabulary",
         "query.schema",
         "query.sql",
+        "reconcile.propose_check",
+        "reconcile.status",
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
         "transactions.add",

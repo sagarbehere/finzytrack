@@ -23,7 +23,7 @@ from anyio import to_thread
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller
+from app.platform.callers import Caller
 from app.platform.sessions import SessionStore
 from app.workspaces.containers import WorkspaceContainer
 from tests.transactions.draft_support import DraftRig, step, uid
@@ -80,7 +80,7 @@ def test_a_stage_whose_caller_leaves_while_it_runs_is_applied_whole(
         await _until(started.is_set)
         call.cancel()  # the caller leaves
         release.set()
-        await _until(lambda: rig.store.view(WINDOW.as_plan(), draft_id).revision == 2)  # type: ignore[union-attr]
+        await _until(lambda: rig.store.view(WINDOW, draft_id).revision == 2)  # type: ignore[union-attr]
         return (await dispatcher.call("transactions.drafts.stage", K, payload, WINDOW)).envelope.data.model_dump(
             mode="json"
         )
@@ -120,7 +120,7 @@ def test_a_stage_whose_caller_leaves_while_it_waits_its_turn_is_applied_whole(
         second.cancel()  # its caller leaves while it waits
         release.set()
         await first
-        await _until(lambda: rig.store.view(WINDOW.as_plan(), draft_id).revision == 3)  # type: ignore[union-attr]
+        await _until(lambda: rig.store.view(WINDOW, draft_id).revision == 3)  # type: ignore[union-attr]
 
     asyncio.run(scenario())
     assert [s["label"] for s in rig.draft()["draft"]["steps"]["items"]] == ["a", "b", "c"]

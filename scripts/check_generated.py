@@ -144,9 +144,10 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "keys"],
         ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
     ),
+    # S1052 (BL-1041): also each code's outcomes, and its guard reads `changes.apply`'s codes from the catalogue.
     "frontend/src/api/generated/errors.gen.ts": (
         ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "errors"],
-        ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
+        ["contracts/openapi.json", "contracts/operations.json", "frontend/scripts/gen-api-extras.mjs"],
     ),
     # Its decoders' table: every `x-ft-type` field of `meta` and of each operation's `data` (ADR-0038, BL-0107; S0206).
     "frontend/src/api/generated/decode.gen.ts": (

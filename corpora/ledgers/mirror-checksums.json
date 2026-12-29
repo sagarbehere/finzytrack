@@ -219,7 +219,7 @@
       "meta": {"rows": 9, "sha256": "91ee41ad1ae6a8ce5ff9bf53f063703b290c1d0430dc23c5205cb0143ccbc777"}
     },
     "inv21/source-account": {
-      "postings": {"rows": 31, "sha256": "7357e4eca7da38c210451ced1d70d3c360f41aa160390f4fc9a039925207d9a5"},
+      "postings": {"rows": 31, "sha256": "4c0f6629e806a9900a0873d4fbf5159079b41617e2c7bf6a62dabe72a4c300f3"},
       "accounts": {"rows": 8, "sha256": "d02e415b38eca9c8aca5ce5a860a867f56674cb950f6d4a570de958b947e108f"},
       "account_parents": {"rows": 4, "sha256": "12d6f4ea31f1b7eebe735fa31c92d0b72d2e703bf0f4f7427421a82852c5e2a6"},
       "running_balances": {"rows": 62, "sha256": "74950fca1c990ec773fc51de7fe35fe86fe185eca00d9e41c4afddc82ef44935"},

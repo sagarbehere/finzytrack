@@ -13,8 +13,8 @@ from typing import Any, cast
 
 from app.importing.core.session import SOURCE_NAME
 from app.importing.session_family import FAMILY
+from app.platform.callers import Caller
 from app.platform.clock import FrozenClock
-from app.platform.plans import PlanCaller
 from app.platform.sessions import Answered, NewSource, SessionStore, View
 from app.workspaces.containers import Checks, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -23,8 +23,8 @@ from tests.mcp.support import Agent
 from tests.platform.steps import Step
 from tests.transactions.support import GEN1, GEN2, K, Rig, T
 
-WINDOW = PlanCaller("window")
-AGENT = PlanCaller("agent", "Tests", None, AGENT_KEY_ID)  # S1006: the test key's app, as `tests.mcp.support.Agent` is
+WINDOW = Caller("window")
+AGENT = Caller("agent", "Tests", None, AGENT_KEY_ID)  # S1006: the test key's app, as `tests.mcp.support.Agent` is
 T0 = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
 ROOT = "/books/main.beancount"
 
@@ -77,7 +77,7 @@ class SessionRig(Rig):
     def sessions_dir(self) -> Path:
         return self.app_local / "local" / K / "import-sessions"
 
-    def session(self, owner: PlanCaller = WINDOW, n: int = 2) -> str:
+    def session(self, owner: Caller = WINDOW, n: int = 2) -> str:
         session_id = uid()
         drafts = ({"draft_id": f"d{i}", "payee": f"P{i}"} for i in range(n))
         out = self.store.create(

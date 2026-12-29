@@ -255,7 +255,7 @@ def test_each_filter_selects_whole_transactions(rig: Rig, params: dict[str, Any]
         ("main.beancount", []),  # never Beancount's location keys
         ("books", []),
         ("%", ["100% cashback_offer"]),  # taken literally
-        ("work", []),  # tags are not searched by text (SQ6)
+        ("work", ["salary"]),  # a tag (S1045, R2-D9: tags, links, accounts and amounts are searched too)
     ],
 )
 def test_text_searches_payee_narration_and_metadata_values_never_the_location(
@@ -444,7 +444,7 @@ def test_V2_a_metadata_boolean_compares_as_written(tmp_path: Path) -> None:
 
 def test_V3_an_entrys_line_number_is_never_matched(rig: Rig) -> None:
     """Verifier V3 (Low, c): `lineno` is Beancount's location, like `filename`. Line 30 is salary's, 41 a posting's."""
-    assert listed(rig, text="30") == []
+    assert listed(rig, text="30") == ["groceries"]  # S1045 (R2-D9): its 30.00 posting, never salary's line 30
     assert listed(rig, text="41") == []
     assert listed(rig, meta_key="lineno") == []
     assert listed(rig, meta_key="filename") == []

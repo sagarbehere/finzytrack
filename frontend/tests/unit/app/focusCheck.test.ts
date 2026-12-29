@@ -16,6 +16,7 @@ import { createVersionTracker } from '../../../src/api/versions'
 import { createErrorSink } from '../../../src/app/errors'
 import { createNotices } from '../../../src/app/notices'
 import { createFocusCheck } from '../../../src/app/focusCheck'
+import { outcomeOf } from '../../../src/app/gallery/errorOutcome'
 
 const A = 'aaaaaaaaaaaaaaaa'
 const B = 'bbbbbbbbbbbbbbbb'
@@ -56,6 +57,7 @@ function setup() {
             retry_after_ms: null,
             details: null,
             correlation_id: 'c',
+            outcome: outcomeOf(code), // S1052: the server's outcome for the code
           }
           resolve(new Response(JSON.stringify({ error }), { status }))
         },

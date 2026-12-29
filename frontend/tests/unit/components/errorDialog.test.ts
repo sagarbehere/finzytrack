@@ -6,13 +6,15 @@
 // the copy key and claims nothing. Must not pass: focus on Copy or Reload at open; a success toast after a refusal.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, shallowRef, type VNodeChild } from 'vue'
+import { defineComponent, h, nextTick, shallowRef, type App, type VNodeChild } from 'vue'
 
+import { provideClipboard, type CopyText } from '../../../src/components/app/clipboard'
 import { provideDiagnostics, type DiagnosticsPort } from '../../../src/components/app/diagnostics'
 import type { ErrorFacts } from '../../../src/components/app/errorFacts'
 import ErrorHost from '../../../src/components/app/ErrorHost.vue'
 import ErrorState from '../../../src/components/app/ErrorState.vue'
 import QueryState from '../../../src/components/app/QueryState.vue'
+import { provideTimeZone } from '../../../src/components/app/timeZone'
 import { useQueryState } from '../../../src/components/app/useQueryState'
 import { closeErrorDialog, showErrorDialog } from '../../../src/components/app/useErrorDialog'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
@@ -45,7 +47,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function port(allow: boolean): DiagnosticsPort & { copied: string[] } {
+function port(allow: boolean): DiagnosticsPort & { copied: string[]; copy: CopyText } {
   const copied: string[] = []
   return {
     copied,
@@ -60,13 +62,26 @@ function port(allow: boolean): DiagnosticsPort & { copied: string[] } {
 }
 
 const component = (setup: () => () => VNodeChild) => defineComponent({ setup })
-function mountHost(p: DiagnosticsPort, extra: () => VNodeChild = () => null): void {
+function mountHost(p: DiagnosticsPort & { copy: CopyText }, extra: () => VNodeChild = () => null): void {
   const wrapper = mount(
     component(() => {
       provideDiagnostics(p)
+      provideClipboard(p.copy)
       return () => h('div', [h('button', { id: 'opener' }, 'Open'), extra(), h(ErrorHost)])
     }),
-    { attachTo: document.body },
+    {
+      attachTo: document.body,
+      // the app's time zone port (BL-1048): the stale strip writes the time it was read in it
+      global: {
+        plugins: [
+          {
+            install: (app: App) => {
+              provideTimeZone(app, () => 'UTC')
+            },
+          },
+        ],
+      },
+    },
   )
   mounted.push(wrapper)
 }

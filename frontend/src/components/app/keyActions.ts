@@ -41,7 +41,9 @@ export const KEYS = {
     /** A plain Esc nothing else took: the shell gives it to its screen (Stay while a switch offers it; S0195). */
     escape: act('shell.escape', 'Stay in the current workspace while switching', 'shell', 'app', [plain('Escape')]),
     toasts: act('shell.toasts', 'Go to the newest message', 'shell', 'app', [alt('t')]),
-    help: act('shell.help', 'Show this list', 'shell', 'app', [plain('?')]),
+    /** S1046 (A-transactions R2-D1, conventions §5): `?` off an editable cell (on one it types), ⌘/ everywhere, also
+     * while typing in a field. */
+    help: act('shell.help', 'Show this list', 'shell', 'app', [plain('?'), mod('/')]),
   },
   /** Esc in an open dialog, menu or popover, and the `?` list itself: Reka's own. */
   layer: {
@@ -98,8 +100,9 @@ export const KEYS = {
     extend_down: act('table.extend_down', 'Extend the selection down', 'table', 'table', [shift('ArrowDown')]),
     select_all: act('table.select_all', 'Select all loaded rows', 'table', 'table', [mod('a')]),
     copy: act('table.copy', 'Copy rows as text for a spreadsheet', 'table', 'table', [mod('c')]),
-    filter: act('table.filter', 'Go to the filter bar', 'table', 'table', [plain('/')]),
-    menu: act('table.menu', 'Open the row’s menu', 'table', 'table', [plain('.'), shift('F10')]),
+    // S1027 (the UX red team's UX-13; JA-24, conventions §5): ⌘F, never `/`; Shift+F10, never `.`
+    filter: act('table.filter', 'Go to the filter bar', 'table', 'table', [mod('f')]),
+    menu: act('table.menu', 'Open the row’s menu', 'table', 'table', [shift('F10')]),
     clear: act('table.clear', 'Clear the selection', 'table', 'table', [plain('Escape')]),
     /** S0313: a tree's `*` (WAI-ARIA tree; A-accounts.md keyboard map, conventions §5 JA-37). */
     expand_siblings: act('table.expand_siblings', 'Open every row beside it', 'table', 'table', [plain('*')]),
@@ -117,10 +120,9 @@ export const KEYS = {
   columns: {
     move_up: act('columns.move_up', 'Move the column up', 'dialog', 'columns', [{ key: 'ArrowUp', alt: true }]),
     move_down: act('columns.move_down', 'Move the column down', 'dialog', 'columns', [{ key: 'ArrowDown', alt: true }]),
-    narrower: act('columns.narrower', 'Make the column narrower', 'dialog', 'columns', [
-      { key: 'ArrowLeft', alt: true },
-    ]),
-    wider: act('columns.wider', 'Make the column wider', 'dialog', 'columns', [{ key: 'ArrowRight', alt: true }]),
+    // S1046 (R2-D33): the width stepper's ← and → on a column's item (− and + for a pointer), 16 px a step
+    narrower: act('columns.narrower', 'Make the column narrower', 'dialog', 'columns', [plain('ArrowLeft')]),
+    wider: act('columns.wider', 'Make the column wider', 'dialog', 'columns', [plain('ArrowRight')]),
   },
   /** The save or undo review (`features/changes/ProposalReview.vue`), caught before any page's listener. */
   review: {
@@ -128,11 +130,38 @@ export const KEYS = {
     /** A page's ⌘S does nothing while the review is open: the review takes it first. */
     hold_save: act('review.hold_save', 'Save does nothing while the review is open', 'dialog', 'review', [mod('s')]),
   },
+  /** The Transactions page's keys (`features/transactions/TransactionsPage.vue`; S1046, A-transactions TS12; the
+   * keyboard map, conventions §5), on its table. */
+  transactions: {
+    next_unbalanced: act('transactions.next_unbalanced', 'Next unbalanced transaction', 'page', 'transactions', [
+      alt('u'),
+    ]),
+    activity: act('transactions.activity', 'Show Activity', 'page', 'transactions', [alt('h')]),
+  },
   /** The Activity list's page keys (`features/activity/ActivityPage.vue`; S-U2, S0294), on its table and menus. */
   activity: {
     looks_right: act('activity.looks_right', 'Looks right: mark the change reviewed', 'page', 'activity', [alt('r')]),
     next_not_reviewed: act('activity.next_not_reviewed', 'Next change not reviewed', 'page', 'activity', [alt('j')]),
     undo: act('activity.undo', 'Undo the change', 'page', 'activity', [alt('z')]),
+  },
+  /** The Accounts page's keys (`features/accounts/AccountsPage.vue`; A-accounts.md "Keyboard maps"), on its tree. */
+  accounts: {
+    /** S0329 fix round 1 (INV-33): the "incl." words' list by keyboard (MR3-1's "Enter on those words": Enter is the
+     * row's Show Transactions, and the words are no Tab stop in a one-stop table). */
+    incl: act('accounts.incl', 'Show what the balance includes', 'page', 'accounts', [alt('i')]),
+    /** S0337 (A-accounts UI1b; conventions §5's one ⌥J meaning, MR3-27): a failing check, expanding its branch. Board
+     * 11's words; "or a reconciliation you left open" joins them with RC2a (BL-0601; fix round 1, V7). */
+    next_needing_you: act(
+      'accounts.next_needing_you',
+      'Next account that needs you: a failing check',
+      'page',
+      'accounts',
+      [alt('j')],
+    ),
+    /** S0337: the row's ⋯ menu item Show Activity (this account and its sub-accounts; JA-37). */
+    activity: act('accounts.activity', 'Show Activity', 'page', 'accounts', [alt('h')]),
+    /** S0337 (INV-33): "+3 more"'s list, every commodity of the balance (MR3-23; the words are no Tab stop). */
+    breakdown: act('accounts.breakdown', 'Show every commodity of the balance', 'page', 'accounts', [alt('e')]),
   },
   /** A change's page (`features/activity/ChangeDetailPage.vue`). */
   change: {

@@ -42,7 +42,7 @@ import { partyName } from '../../components/app/party'
 import { useConfirm } from '../../components/app/useConfirm'
 import { showToast } from '../../components/app/useToasts'
 import { localMinute } from '../../domain/dates'
-import { systemTimeZone } from '../../platform/timeZone'
+import { useTimeZone } from '../../components/app/timeZone'
 import { outcomeOfAnswer, outcomeOfError, type ApplyOutcome } from './applyOutcome'
 import { decideUndo } from './decideSave'
 import { chainOf, type ChainItem } from './undoChain'
@@ -86,7 +86,7 @@ export function useUndo(ws: string): UndoFlow {
   const api = useApi()
   const client = useQueryClient()
   const confirm = useConfirm()
-  const zone = systemTimeZone()
+  const zone = useTimeZone()()
   const undoing = shallowRef<UndoProposal['undoing'] | null>(null)
   /** The change asked for, and its plan before the flow takes it (handed over once). */
   let target: string | null = null

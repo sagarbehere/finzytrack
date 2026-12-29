@@ -23,7 +23,9 @@ the rules they keep are `app.platform.ai_provider`'s.
 `OPERATION_UNKNOWN`, and no MCP tool exists, so neither can read the provider, its address or its model, nor set a
 key. **Outside the answer book** (`answer_book=False`): an app operation has no workspace's answer book, and every one
 of these is idempotent by its effect (the same settings or the same value written again; a test run again), so a
-repeat runs again; a key or header value is a `Secret` from the field on and is in no answer, digest or log.
+repeat runs again; a key or header value is a `Secret` from the field on and is in no answer, digest or log. **Every
+stage declares `writes="config"`** (`x-ft-writes`; S1038's rule for a window-only write with no plan, met at S1513):
+the settings or the keys file, and for `test` the caps it records in the settings file.
 """
 
 from __future__ import annotations
@@ -333,6 +335,7 @@ SET: Final[Op[Any, Any]] = Op(
     run=_set,
     agents=False,
     answer_book=False,
+    declared_writes="config",
 )
 
 KEY_SET: Final[Op[Any, Any]] = Op(
@@ -352,6 +355,7 @@ KEY_SET: Final[Op[Any, Any]] = Op(
     run=_set_key,
     agents=False,
     answer_book=False,
+    declared_writes="config",
 )
 
 KEY_CLEAR: Final[Op[Any, Any]] = Op(
@@ -366,6 +370,7 @@ KEY_CLEAR: Final[Op[Any, Any]] = Op(
     run=_clear_key,
     agents=False,
     answer_book=False,
+    declared_writes="config",
 )
 
 HEADER_SET: Final[Op[Any, Any]] = Op(
@@ -387,6 +392,7 @@ HEADER_SET: Final[Op[Any, Any]] = Op(
     run=_set_header,
     agents=False,
     answer_book=False,
+    declared_writes="config",
 )
 
 HEADER_CLEAR: Final[Op[Any, Any]] = Op(
@@ -401,6 +407,7 @@ HEADER_CLEAR: Final[Op[Any, Any]] = Op(
     run=_clear_header,
     agents=False,
     answer_book=False,
+    declared_writes="config",
 )
 
 TEST: Final[Op[Any, Any]] = Op(
@@ -415,6 +422,7 @@ TEST: Final[Op[Any, Any]] = Op(
     run=_test,
     agents=False,
     answer_book=False,
+    declared_writes="config",
 )
 
 MODELS: Final[Op[Any, Any]] = Op(

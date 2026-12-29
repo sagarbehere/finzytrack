@@ -394,7 +394,7 @@ def run_user_sql(sql: UserSql, params: Params, limits: QueryLimits) -> Frame: ..
 - Every dependency is pinned exactly in a lockfile (`uv.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `formal/tla/tools.lock`). A version is adopted only once it is at least 14 days old. Each upgrade is its own slice, with the full T1 suite.
 - **Security exception** (owner, 2026-10-25): a release that fixes a published security advisory affecting us may be adopted before it is 14 days old, with a one-line reason in the journal naming the advisory. Only that package (and what it strictly requires) moves early.
 - Beancount upgrades also re-run the D2 equivalence suite (ADR-0010, guardrail 2).
-- portalocker stays on the legacy apps' lock semantics, used only to detect a held legacy lock (ADR-0005, ADR-0062).
+- portalocker stays on the legacy apps' lock semantics, used only to detect a held legacy lock (ADR-0005, ADR-0062); since ADR-0062's amendment of 2026-12-18 Copy tries no legacy lock, so no planned use is left, and its removal is L-Workspaces WS4's (BL-0026).
 
 **Why.** Owner rule (review:13 §4; recorded in ADR-0050, item 12). Fresh releases carry the most regressions, and a wrapped Beancount loader replica must move only deliberately.
 
@@ -530,9 +530,8 @@ The verifier prompt includes this list. **Every finding cites at least one ID**:
 **Who uses it, and how.**
 - **Implementer.** The `orient` skill returns the EPs relevant to the slice (by touched package and capability) with the capability rows, ADRs and invariants. The slice brief lists those EPs. Any intended deviation is declared up front in the brief (`Deviates: EP-nn — reason`), or recorded in the slice record when found during the work.
 - **Verifier** (every slice). It receives `ENGINEERING.md` with the invariants and ADRs. It runs the §3 checklist, and **every finding cites INV/EP IDs**. A deviation without a recorded reason is a finding. A recorded deviation whose reason doesn't hold is escalated as an implementer–verifier disagreement (`PROCESS.md` (escalation rubric, #7)) when it is High.
-- **Area reviews and lens reviews** (`PROCESS.md` (review altitudes)). They check adherence across the whole area or lens, especially what diffs hide: EP-02 (deep modules), EP-11 (slice edges), EP-21 (brand coverage), EP-23 (concept duplication).
-- **Drift auditor** (weekly, run locally in Claude Code on the owner's machine; CI runs only the deterministic checks, `PROCESS.md` (agents)). It runs every automated check in §0 against the whole repo, lists the recorded deviations that have aged past their slice (a deviation that keeps recurring should become an ADR or an EP change), and opens fix slices (`PROCESS.md` (self-healing)).
-- **Red teams** (`PROCESS.md` (red teams)). They cite EP-18/19 for data safety, EP-21/26 for security and privacy, and EP-13/27 for UX errors.
+- **Broad review** (`PROCESS.md` §4.4: every fourth weekly lane merge and each milestone exit). Its reviewers check adherence across each area, especially what diffs hide: EP-02 (deep modules), EP-11 (slice edges), EP-21 (brand coverage), EP-23 (concept duplication). The automated checks of §0 run in every full push (`design/process/GATES.md`); recorded deviations that keep recurring become an ADR or an EP change at the reflection (`PROCESS.md` §9.3).
+- **Red teams** (`PROCESS.md` §4.3). They cite EP-18/19 for data safety, EP-21/26 for security and privacy, and EP-13/27 for UX errors.
 - **Reflection agent.** It reviews EP finding rates and escapes per EP, and proposes edits.
 
 **Governance (as for `PROCESS.md`).**

@@ -47,7 +47,7 @@ export function keyProblems(v: KeyValues): Partial<Record<keyof KeyValues, strin
   return { name: nameProblem(v.name), perHour: perHourProblem(v.perHour) }
 }
 
-/** The request for values that passed `keyProblems`. */
-export function keyRequest(v: KeyValues): NewAgentKey {
-  return { name: v.name.trim(), may: v.may, per_hour: Number(v.perHour.trim()) }
+/** The `agents.keys.create` request for values that passed `keyProblems`, with the press's request id (S1038). */
+export function keyRequest(v: KeyValues, requestId: string): NewAgentKey {
+  return { request_id: requestId, name: v.name.trim(), may: v.may, per_hour: Number(v.perHour.trim()) }
 }

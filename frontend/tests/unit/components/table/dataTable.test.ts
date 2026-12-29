@@ -13,6 +13,7 @@ import DataTable from '../../../../src/components/app/table/DataTable.vue'
 import DataTableBlock from '../../../../src/components/app/table/DataTableBlock.vue'
 import { createKeyRegistry, provideKeyGroups, type KeyRegistry } from '../../../../src/components/app/keyGroups'
 import { RENDER_PROBE } from '../../../../src/components/app/table/probe'
+import { provideClipboard, type CopyText } from '../../../../src/components/app/clipboard'
 import { provideTablePort, type TablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
@@ -37,7 +38,7 @@ interface Mounted {
 
 function mountTable(
   props: Record<string, unknown> = {},
-  port: Partial<TablePort> = {},
+  port: Partial<TablePort> & { copy?: CopyText } = {},
   registry: KeyRegistry | null = null,
   slots: Record<string, () => unknown> = {},
   errors: unknown[] | null = null,
@@ -48,14 +49,15 @@ function mountTable(
     props: { tableProps: { type: Object, required: true } },
     setup(hostProps) {
       if (registry !== null) provideKeyGroups(registry)
-      provideTablePort({
-        copy: (text) => {
-          copied.push(text)
-          return Promise.resolve(true)
-        },
-        apple: true,
-        ...port,
-      })
+      const { copy, ...rest } = port
+      provideClipboard(
+        copy ??
+          ((text) => {
+            copied.push(text)
+            return Promise.resolve(true)
+          }),
+      )
+      provideTablePort({ apple: true, ...rest })
       // A generic component's props through `h`: the test passes them whole, as a page's template would.
       // the ⋯ button's tooltip needs the provider the shell gives
       return () => h(TooltipProvider, null, () => h(DataTable as never, hostProps.tableProps, slots))
@@ -459,7 +461,8 @@ describe('S0233: the ⋯ menu', () => {
     await settle()
     const buttons = wrapper.findAll('button[aria-haspopup="menu"]')
     expect(buttons.length).toBe(bodies(wrapper).length)
-    expect(buttons[0]?.attributes('aria-label')).toBe('Actions for Market Hall (.)')
+    // S1046 (R2-D1): Shift+F10 opens the menu; `.` is no key since S1027
+    expect(buttons[0]?.attributes('aria-label')).toBe('Actions for Market Hall (⇧F10)')
     expect(buttons[0]?.attributes('tabindex')).toBe('-1')
     expect(wrapper.findAll('th').at(-1)?.text()).toBe('Actions')
     expect(wrapper.find('table').attributes('aria-colcount')).toBe(String(SHOWN + 2))
@@ -473,7 +476,7 @@ describe('S0233: the ⋯ menu', () => {
     cell.focus()
     key(cell, { key: 'ArrowDown' })
     await settle()
-    expect(key(active() as HTMLElement, { key: '.' }).defaultPrevented).toBe(true)
+    expect(key(active() as HTMLElement, { key: 'F10', shiftKey: true }).defaultPrevented).toBe(true)
     await settle()
     expect(menu()?.textContent).toContain('Details')
     expect(menu()?.textContent).toContain('⌥O')
@@ -503,7 +506,7 @@ describe('S0233: the ⋯ menu', () => {
     await settle()
     const cell = tabStops(wrapper)[0]?.element as HTMLElement
     cell.focus()
-    key(cell, { key: '.' })
+    key(cell, { key: 'F10', shiftKey: true })
     await settle()
     expect(menu()).not.toBeNull()
     await wrapper.setProps({ tableProps: { ...base, rowMenu: items([]), blocks: makeBlocks(20).slice(1) } })
@@ -515,19 +518,19 @@ describe('S0233: the ⋯ menu', () => {
     await settle()
     const cell = tabStops(wrapper)[0]?.element as HTMLElement
     cell.focus()
-    key(cell, { key: '.' })
+    key(cell, { key: 'F10', shiftKey: true })
     await settle()
     await wrapper.setProps({ tableProps: { ...base, rowMenu: items([]), blocks: makeBlocks(20) } })
     await settle()
     expect(menu()).not.toBeNull()
   })
-  it('must not pass: a table with no row menu takes neither `.` nor a right-click, and draws no ⋯', async () => {
+  it('must not pass: a table with no row menu takes neither Shift+F10 nor a right-click, and draws no ⋯', async () => {
     const { wrapper } = mountTable()
     await settle()
     expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false)
     const cell = tabStops(wrapper)[0]?.element as HTMLElement
     cell.focus()
-    expect(key(cell, { key: '.' }).defaultPrevented).toBe(false)
+    expect(key(cell, { key: 'F10', shiftKey: true }).defaultPrevented).toBe(false)
     const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
     cell.dispatchEvent(e)
     expect(e.defaultPrevented).toBe(false)
@@ -613,12 +616,23 @@ describe('S0233: the page’s keys and the `?` group "This table"', () => {
     expect(rows['Previous or next row']).toBe('↑ ↓')
     expect(rows['Select or clear the row']).toBe('Space')
     expect(rows['Select all loaded rows']).toBe('⌘A')
-    expect(rows['Open the row’s menu']).toBe('. ⇧F10')
+    expect(rows['Open the row’s menu']).toBe('⇧F10')
     expect(rows['Open the row']).toBe('Enter')
     expect(rows['Open the details']).toBe('⌥O')
     expect(rows['Go to the filter bar']).toBeUndefined() // no filter bar on this page
     wrapper.unmount()
     expect(registry.groups.value.map((g) => g.name)).toEqual(['Go to'])
+  })
+  it('a page may name the group after itself (S0337 BL-0633: board 11 lists the Accounts keys under "Accounts")', async () => {
+    const registry = shellRegistry()
+    const keys = [{ key: { key: 'o', alt: true }, label: 'Open the details', run: () => undefined }]
+    const { wrapper } = mountTable({ keys, keysTitle: 'Accounts' }, {}, registry)
+    await settle()
+    expect(registry.groups.value.map((g) => g.name)).toEqual(['Go to', 'Accounts'])
+    const rows = registry.groups.value.find((g) => g.name === 'Accounts')?.rows ?? []
+    expect(rows.map((r) => r.what)).toContain('Previous or next row')
+    expect(rows.map((r) => r.what)).toContain('Open the details')
+    wrapper.unmount()
   })
   it('must not pass (O4): a page key equal to a shell chord or a table key throws in development and tests', () => {
     for (const chord of [{ key: 'k', mod: true }, { key: '?' }, { key: ' ' }, { key: 'c', mod: true }]) {
@@ -761,7 +775,7 @@ describe('S0224: focus restore by row id (B.1.5; the neighbour rule, B.1.16 Q2)'
     const { wrapper, base } = mountTable({ rowMenu })
     await settle()
     await focusBlock(wrapper, 1)
-    key(active() as HTMLElement, { key: '.' })
+    key(active() as HTMLElement, { key: 'F10', shiftKey: true })
     await settle()
     expect(document.querySelector('[role="menu"]')).not.toBeNull()
     expect(tbodyOf(active())).toBeNull()
@@ -776,7 +790,7 @@ describe('S0224: focus restore by row id (B.1.5; the neighbour rule, B.1.16 Q2)'
     const { wrapper, base } = mountTable({ rowMenu, blocks, total: 1 })
     await settle()
     await focusBlock(wrapper, 0)
-    key(active() as HTMLElement, { key: '.' })
+    key(active() as HTMLElement, { key: 'F10', shiftKey: true })
     await settle()
     expect(document.querySelector('[role="menu"]')).not.toBeNull()
     await wrapper.setProps({ tableProps: { ...base, rowMenu, blocks: [] } })
@@ -986,21 +1000,58 @@ describe('S0225: per-table settings, the column menu, resize and density (B.1.4;
     expect((s.writes.at(-1)?.[1] as { order: string[] }).order.indexOf('payee')).toBe(4)
   })
 
-  it('⌥→ widens the focused column by 16 px and reads the width out; ⌥← narrows it, never below its minimum', async () => {
+  it('R2-D33: → widens the focused column by 16 px and reads the width out; ← narrows it, never below its minimum', async () => {
     const s = store()
     const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
     await settle()
     await openMenu(wrapper)
     const payee = item('Payee') as HTMLElement
     payee.focus()
-    expect(key(payee, { key: 'ArrowRight', altKey: true }).defaultPrevented).toBe(true)
+    expect(key(payee, { key: 'ArrowRight' }).defaultPrevented).toBe(true)
     await settle()
     expect(colWidth(wrapper, 'Payee')).toBe('186px')
     expect(wrapper.text()).toContain('Payee, 186 pixels')
-    for (let i = 0; i < 12; i++) key(active() as HTMLElement, { key: 'ArrowLeft', altKey: true })
+    // the stepper shows the width on the item
+    expect(item('Payee')?.querySelector('.ft-col-width')?.textContent.trim()).toBe('186')
+    for (let i = 0; i < 12; i++) key(active() as HTMLElement, { key: 'ArrowLeft' })
     await settle()
     expect(colWidth(wrapper, 'Payee')).toBe('80px')
-    expect(wrapper.text()).toContain('Payee, 80 pixels')
+    // must not pass: at its minimum it says so and stays
+    expect(wrapper.text()).toContain('Payee is at its narrowest, 80 pixels.')
+    // the menu stays open and focus stays on the item
+    expect(active()?.textContent.trim().startsWith('Payee')).toBe(true)
+  })
+
+  it('R2-D33: the − and + of a column’s stepper change its width by pointer, without showing or hiding it', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(wrapper)
+    const plus = item('Payee')?.querySelector<HTMLElement>('.ft-step-wider')
+    const minus = item('Payee')?.querySelector<HTMLElement>('.ft-step-narrower')
+    expect(plus?.getAttribute('aria-hidden')).toBe('true') // the keys are ← → on the item; these are for a pointer
+    plus?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+    plus?.click()
+    await settle()
+    expect(colWidth(wrapper, 'Payee')).toBe('186px')
+    expect(item('Payee')?.getAttribute('aria-checked')).toBe('true') // still shown: the press is not the check's
+    minus?.click()
+    minus?.click()
+    await settle()
+    expect(colWidth(wrapper, 'Payee')).toBe('154px')
+    expect(item('Payee')).toBeDefined() // the menu is still open
+  })
+
+  it('R2-D33: a column that cannot be resized has no stepper; ← → on it say so', async () => {
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => store().settings })
+    await settle()
+    await openMenu(wrapper)
+    const n = item('#') as HTMLElement
+    expect(n.querySelector('.ft-step-wider, .ft-step-narrower')).toBeNull()
+    n.focus()
+    key(n, { key: 'ArrowRight' })
+    await settle()
+    expect(wrapper.text()).toContain('# cannot be resized.')
   })
 
   it('density: Compact sets the compact tokens on the table and is stored; only with densityToggle', async () => {
@@ -1281,10 +1332,11 @@ describe('S0225: per-table settings, the column menu, resize and density (B.1.4;
     const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => store().settings })
     await settle()
     await openMenu(wrapper)
+    // S1046 (R2-D33): the width's keys are ← → on the item; the order's stay ⌥↑ ⌥↓
     const press = async (name: string, k: string) => {
       const el = item(name) as HTMLElement
       el.focus()
-      expect(key(el, { key: k, altKey: true }).defaultPrevented).toBe(true)
+      expect(key(el, { key: k, altKey: k === 'ArrowUp' || k === 'ArrowDown' }).defaultPrevented).toBe(true)
       await settle()
     }
     await press('#', 'ArrowRight')
@@ -1785,10 +1837,21 @@ describe('S0237 verifier round 1 (V1-V5), adopted', () => {
   }
   const editor = () => document.querySelector<HTMLInputElement>('table input')
 
-  it('V1: `?` on an editable cell passes on to the shell (B.1.5: `?` works from the table); no edit starts', async () => {
+  it('S1046 (R2-D1, replacing V1): `?` on an editable cell types it, and the shell never sees it (no key list)', async () => {
     const { wrapper } = editing()
     await settle()
     cellOf(wrapper, 't0', 0, PAYEE).focus()
+    await settle()
+    const e = key(active() as HTMLElement, { key: '?', shiftKey: true })
+    await settle()
+    expect(editor()?.value).toBe('?')
+    expect(e.defaultPrevented).toBe(true)
+  })
+
+  it('S1046 (R2-D1): `?` on a cell that is not editable passes on to the shell (B.1.5: `?` works from the table)', async () => {
+    const { wrapper } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 0, 1).focus() // #, not editable
     await settle()
     const e = key(active() as HTMLElement, { key: '?', shiftKey: true })
     await settle()
@@ -2343,7 +2406,7 @@ describe('S0249: the card layout under a width (D7, EP-31, board 3)', () => {
     expect(blockIdOf(wrapper.find('tr[aria-selected="true"]').element)).toBe('t1')
     key(active() as HTMLElement, { key: 'Enter' })
     expect(opened).toEqual([2])
-    key(active() as HTMLElement, { key: '.' })
+    key(active() as HTMLElement, { key: 'F10', shiftKey: true })
     await settle()
     expect(document.querySelector('[role="menu"]')?.textContent).toContain('Details')
   })
@@ -2402,7 +2465,7 @@ describe('S0249: the card layout under a width (D7, EP-31, board 3)', () => {
     await settle()
     expect(active()?.classList.contains('ft-card')).toBe(true)
     expect(blockIdOf(active())).toBe('t2')
-    key(active() as HTMLElement, { key: '.' })
+    key(active() as HTMLElement, { key: 'F10', shiftKey: true })
     await settle()
     expect(document.querySelector('[role="menu"]')).not.toBeNull()
     await wrapper.setProps({ tableProps: { ...base, cards: { ...CARDS, below: 500 } } })

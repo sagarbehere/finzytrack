@@ -1,5 +1,5 @@
 // [INV-33] [CAP-MCP-AGENT-SWITCH] Settings' "Allow AI agents" by the keyboard alone (S0248, BL-0392; shared-layer
-// §4.2): off by default; Space turns it on through the real sidecar (`POST /api/app/agents`), the one-time Claude
+// §4.2): off by default; Space turns it on through the real sidecar (`agents.allow`, S1038), the one-time Claude
 // Desktop setup shows the config the sidecar built for this install, Enter on Copy copies exactly it and says so;
 // turning it off hides the setup. A failed save shows the server's words and the box off. Both themes pass axe; the
 // section fits a 360 px window. The clipboard is the page's own stub (no real clipboard is touched); the run's
@@ -49,7 +49,9 @@ async function tabToBox(page: Page): Promise<void> {
 
 test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone', () => {
   test.afterEach(async ({ request, run }) => {
-    const r = await request.post(`${run.backend}/api/app/agents`, { data: { allowed: false } })
+    const r = await request.post(`${run.backend}/api/ops/agents.allow`, {
+      data: { request_id: crypto.randomUUID(), allowed: false },
+    })
     expect(r.status()).toBe(200)
   })
 
@@ -72,7 +74,7 @@ test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone
     const shown = (await config.textContent()) ?? ''
     const parsed = JSON.parse(shown) as { mcpServers: { finzytrack: { command: string; args: string[] } } }
     expect(parsed.mcpServers.finzytrack.args.slice(0, 4)).toEqual(['-I', '-m', 'app.mcp.bridge', '--app-local-data'])
-    const served = (await (await request.get(`${run.backend}/api/app/agents`)).json()) as {
+    const served = (await (await request.get(`${run.backend}/api/ops/agents.get`)).json()) as {
       data: { allowed: boolean; desktop_config: string }
     }
     expect(served.data).toEqual({ allowed: true, desktop_config: shown })
@@ -96,7 +98,9 @@ test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone
     await page.keyboard.press('Space')
     await expect(box).not.toBeChecked()
     await expect(config).toHaveCount(0)
-    const after = (await (await request.get(`${run.backend}/api/app/agents`)).json()) as { data: { allowed: boolean } }
+    const after = (await (await request.get(`${run.backend}/api/ops/agents.get`)).json()) as {
+      data: { allowed: boolean }
+    }
     expect(after.data.allowed).toBe(false)
   })
 
@@ -113,7 +117,7 @@ test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone
   })
 
   test("a save that failed shows the server's words and the box stays off", async ({ page, problems }) => {
-    await page.route('**/api/app/agents', async (route) => {
+    await page.route('**/api/ops/agents.allow', async (route) => {
       if (route.request().method() !== 'POST') {
         await route.fallback()
         return
@@ -132,6 +136,7 @@ test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone
             retry_after_ms: null,
             details: null,
             correlation_id: 'req-1',
+            outcome: null, // S1052: the server's outcome for the code
           },
           meta: { request_id: 'req-1', workspace_id: null, ledger_version: null, config_version: null },
         },
@@ -144,7 +149,7 @@ test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone
     await expect(page.getByRole('checkbox', BOX)).not.toBeChecked()
     await expect(page.getByRole('region', { name: 'Claude Desktop config' })).toHaveCount(0)
     // the refused save's own 503, and nothing else
-    expect(problems.filter((p) => !p.includes('/api/app/agents') && !p.includes('503'))).toEqual([])
+    expect(problems.filter((p) => !p.includes('/api/ops/agents.allow') && !p.includes('503'))).toEqual([])
     problems.length = 0
   })
 
@@ -167,7 +172,7 @@ test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone
 
 // [INV-33] [CAP-MCP-KEYS] "Connect an AI app" by the keyboard alone (S0323, BL-0518 K1a;
 // `design/specs/verticals/S-K-ai-app-keys.md` §3, §9 boards 4 and 5): the form makes a key through the real sidecar
-// (`POST /api/app/agents/keys`), the key is shown once with Claude Desktop's config holding it in `env`, Copy key
+// (`agents.keys.create`, S1038), the key is shown once with Claude Desktop's config holding it in `env`, Copy key
 // copies exactly it, Esc closes and drops it (the form opens empty again), and the list the sidecar answers never
 // holds the key. The run's sidecar is shared by the worker's tests, so each test names its key uniquely.
 test.describe('[INV-33] [CAP-MCP-KEYS] Connect an AI app by keyboard alone', () => {
@@ -216,7 +221,7 @@ test.describe('[INV-33] [CAP-MCP-KEYS] Connect an AI app by keyboard alone', () 
     await expect(shown.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible()
     expect(await copied(page)).toEqual([key])
     await checkA11y(page)
-    const listed = await request.get(`${run.backend}/api/app/agents/keys`)
+    const listed = await request.get(`${run.backend}/api/ops/agents.keys.list`)
     const text = await listed.text()
     expect(text).not.toContain(key)
     const keys = (JSON.parse(text) as { data: { keys: { name: string; may: string; per_hour: number }[] } }).data.keys
@@ -268,7 +273,9 @@ test.describe('[INV-33] [CAP-MCP-KEYS] Connect an AI app by keyboard alone', () 
     problems,
   }, info) => {
     const name = `Taken ${String(info.workerIndex)}-${String(info.repeatEachIndex)}-${info.project.name}`
-    const first = await request.post(`${run.backend}/api/app/agents/keys`, { data: { name, may: 'read' } })
+    const first = await request.post(`${run.backend}/api/ops/agents.keys.create`, {
+      data: { request_id: crypto.randomUUID(), name, may: 'read' },
+    })
     expect(first.status()).toBe(200)
     await openSettings(page)
     await page.getByRole('button', { name: 'Connect an AI app…' }).click()
@@ -282,7 +289,7 @@ test.describe('[INV-33] [CAP-MCP-KEYS] Connect an AI app by keyboard alone', () 
     await expect(field).toHaveAttribute('aria-invalid', 'true')
     await expect(page.getByText(/ftk_/)).toHaveCount(0)
     // the refused create's own 409, and nothing else
-    expect(problems.filter((p) => !p.includes('/api/app/agents/keys') && !p.includes('409'))).toEqual([])
+    expect(problems.filter((p) => !p.includes('/api/ops/agents.keys.create') && !p.includes('409'))).toEqual([])
     problems.length = 0
   })
 })

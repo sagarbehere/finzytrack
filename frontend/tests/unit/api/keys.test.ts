@@ -76,16 +76,50 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true })
 })
 
-function generate(doc: unknown, which: 'keys' | 'errors') {
+/** The catalogue a generated table is checked against (S1052): `changes.apply` declaring `applyErrors`. */
+const catalogue = (applyErrors: string[]) => ({ operations: [{ name: 'changes.apply', errors: applyErrors }] })
+
+function generate(doc: unknown, which: 'keys' | 'errors', operations: unknown = catalogue(['INTERNAL'])) {
   const file = join(scratch, `contract-${String(Math.random()).slice(2)}.json`)
+  const ops = join(scratch, `operations-${String(Math.random()).slice(2)}.json`)
   writeFileSync(file, JSON.stringify(doc))
-  return spawnSync(process.execPath, [generator, '--contract', file, '--stdout', which], { encoding: 'utf8' })
+  writeFileSync(ops, JSON.stringify(operations))
+  return spawnSync(process.execPath, [generator, '--contract', file, '--operations', ops, '--stdout', which], {
+    encoding: 'utf8',
+  })
 }
 
+/** An outcome as the contract writes it: the code's values beside null (any other operation's answer; S1052). */
+const beside = (values: unknown) => ({ anyOf: [values, { type: 'null' }] })
+
 const errorUnion = {
-  ErrorEnvelope: { properties: { error: { oneOf: [{ $ref: '#/components/schemas/InternalError' }] } } },
-  InternalError: { properties: { code: { const: 'INTERNAL' }, class: { const: 'internal' } } },
+  ErrorEnvelope: {
+    properties: {
+      error: {
+        oneOf: [
+          { $ref: '#/components/schemas/InternalError' },
+          { $ref: '#/components/schemas/WritesPausedError' },
+          { $ref: '#/components/schemas/BusyError' },
+        ],
+      },
+    },
+  },
+  InternalError: {
+    properties: { code: { const: 'INTERNAL' }, class: { const: 'internal' }, outcome: beside({ const: 'unknown' }) },
+  },
+  WritesPausedError: {
+    properties: {
+      code: { const: 'WRITES_PAUSED' },
+      class: { const: 'conflict' },
+      outcome: beside({ enum: ['unknown', 'not_saved'], type: 'string' }),
+    },
+  },
+  BusyError: { properties: { code: { const: 'BUSY' }, class: { const: 'unavailable' }, outcome: { type: 'null' } } },
 }
+const withOutcome = (outcome: unknown) => ({
+  ...errorUnion,
+  InternalError: { properties: { code: { const: 'INTERNAL' }, class: { const: 'internal' }, outcome } },
+})
 const op = (scope: unknown, writes: unknown) => ({ 'x-ft-scope': scope, 'x-ft-writes': writes })
 
 describe('[L2-03] the generated tables', () => {
@@ -115,6 +149,45 @@ describe('[L2-03] the generated tables', () => {
     const out = generate({ paths: {}, components: { schemas: errorUnion } }, 'errors')
     expect(out.status).toBe(0)
     expect(out.stdout).toContain("  INTERNAL: 'internal',")
+  })
+
+  // S1052 (BL-1041): what each code's refusal proves about the save it was asked for, sorted; none for a code no
+  // save answers
+  it('carry each error code with the outcomes it may carry', () => {
+    const out = generate({ paths: {}, components: { schemas: errorUnion } }, 'errors', catalogue(['WRITES_PAUSED']))
+    expect(out.status, out.stderr).toBe(0)
+    expect(out.stdout).toContain("  INTERNAL: ['unknown'],")
+    expect(out.stdout).toContain("  WRITES_PAUSED: ['not_saved', 'unknown'],")
+    expect(out.stdout).toContain('  BUSY: [],')
+  })
+
+  // must-not-pass (the guard): a code the one save declares that states no outcome, or a code it declares that the
+  // contract does not have, or an outcome the window does not know
+  it.each([
+    ['a code changes.apply declares with none', errorUnion, catalogue(['INTERNAL', 'BUSY'])],
+    ['a code changes.apply declares that the contract lacks', errorUnion, catalogue(['NO_SUCH_CODE'])],
+    ['a catalogue without changes.apply', errorUnion, { operations: [] }],
+    ['an outcome of another word', withOutcome(beside({ const: 'saved' })), catalogue(['INTERNAL'])],
+    ['an enum holding another word', withOutcome(beside({ enum: ['unknown', 'done'] })), catalogue(['INTERNAL'])],
+    ['an empty enum', withOutcome(beside({ enum: [] })), catalogue(['INTERNAL'])],
+    ['no outcome', withOutcome(undefined), catalogue(['INTERNAL'])],
+    ['an outcome of another shape', withOutcome(beside({ type: 'string' })), catalogue(['INTERNAL'])],
+    ['an outcome without null beside it', withOutcome({ const: 'unknown' }), catalogue(['INTERNAL'])],
+    ['a union of the outcome alone', withOutcome({ anyOf: [{ const: 'unknown' }] }), catalogue(['INTERNAL'])],
+    [
+      'a union with null twice',
+      withOutcome({ anyOf: [{ const: 'unknown' }, { type: 'null' }, { type: 'null' }] }),
+      catalogue(['INTERNAL']),
+    ],
+    [
+      'two outcomes beside null',
+      withOutcome({ anyOf: [{ const: 'unknown' }, { const: 'stale' }, { type: 'null' }] }),
+      catalogue(['INTERNAL']),
+    ],
+  ])('refuse %s', (_label, schemas, operations) => {
+    const out = generate({ paths: {}, components: { schemas } }, 'errors', operations)
+    expect(out.status).not.toBe(0)
+    expect(out.stdout).toBe('')
   })
 
   // must-not-pass: the generator stops rather than leave an operation or a code out

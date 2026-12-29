@@ -91,7 +91,7 @@ test.describe('[INV-33] [CAP-DATA-UNDO] Undo on Activity by the keyboard alone',
   }) => {
     await openActivity(page, 'agent=Claude+Desktop&')
     await toRow(page, 'c10')
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     const item = page.getByRole('menuitem', { name: /Undo this and every later change by Claude Desktop/ })
     await expect(item).toBeVisible()
     await item.focus()

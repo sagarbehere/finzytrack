@@ -26,7 +26,7 @@ from anyio import to_thread
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller
+from app.platform.callers import Caller
 from app.platform.sessions import ANSWERS, EDITS, SESSION
 from tests.api.support import AGENT_KEY_ID, body
 from tests.mcp.test_tools import tools
@@ -663,7 +663,7 @@ def test_rt3_a_page_of_a_large_draft_holds_the_page_not_the_draft(rig: DraftRig)
     its size)."""
     import tracemalloc
 
-    from app.platform.plans import WINDOW
+    from app.platform.callers import WINDOW
     from app.platform.sessions import Answered
     from app.platform.sessions import Step as Call
     from app.transactions.drafts import TARGET, line_ops, page_of
@@ -743,7 +743,7 @@ def test_a_repeated_discard_whose_answer_an_earlier_build_stored_is_answered_unk
     """S1013 round 3 (V3-5): a discard answered `{}` by a build before `last_save` existed; its repeat reads that
     answer, which does not say what the last save did: `unknown`, never a crash."""
     from app.ops.fields import request_digest
-    from app.platform.plans import PlanCaller
+    from app.platform.callers import Caller
     from app.platform.sessions import Answered
     from app.platform.sessions import Step as Call
     from app.transactions.draft_operations import DiscardDraft
@@ -751,7 +751,7 @@ def test_a_repeated_discard_whose_answer_an_earlier_build_stored_is_answered_unk
     draft_id = rig.staged(append=[step()])["draft_id"]
     rid = uid()
     body_digest = request_digest(DiscardDraft(request_id=rid, draft_id=draft_id))
-    out = rig.store.stage(PlanCaller("window"), draft_id, rid, Call("discarded", lambda _v: {}, body=body_digest))
+    out = rig.store.stage(Caller("window"), draft_id, rid, Call("discarded", lambda _v: {}, body=body_digest))
     assert isinstance(out, Answered)
     again = rig.ok("transactions.drafts.discard", {"request_id": rid, "draft_id": draft_id})
     assert again == {"last_save": "unknown"}

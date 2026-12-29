@@ -82,6 +82,7 @@ describe('[L2-06] a call through the API layer', () => {
         retry_after_ms: null,
         details: null,
         correlation_id: 'req-1',
+        outcome: null, // S1052: the server's outcome for the code
       },
       meta: meta(null),
     }
@@ -169,6 +170,7 @@ describe('[L2-06] a write through the API layer (S0195)', () => {
       retry_after_ms: null,
       details: null,
       correlation_id: 'c',
+      outcome: null, // S1052: the server's outcome for the code
     }
     const refused = stub(() => json(409, { error, meta: meta(null) }))
     const api = createApi({ baseUrl: base, token: null, fetch: refused.fetch })

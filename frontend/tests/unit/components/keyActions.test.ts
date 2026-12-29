@@ -100,7 +100,8 @@ describe('must not pass: the clash rules over the whole registry (conventions §
     expect(problems[0]).toMatch(text)
   })
   it('the same chord on two pages, or in two scopes, is no clash (⌥J on the list and on a change’s page; Esc)', () => {
-    expect(registryProblems([...base, act('accounts.next', 'page', 'accounts', { key: 'j', alt: true })])).toEqual([])
+    // S0337: Accounts has its own ⌥J now, so the planted one is on a page that has none yet
+    expect(registryProblems([...base, act('budgets.next', 'page', 'budgets', { key: 'j', alt: true })])).toEqual([])
   })
 })
 
@@ -121,7 +122,10 @@ describe('the matcher (ADR-0075 decision 3; conventions §5)', () => {
     expect(matchesChord({ key: 'r', alt: true, shift: true }, press('‰', { code: 'KeyR', alt: true }), true)).toBe(
       false,
     )
-    expect(matchesChord({ key: '1', mod: true }, press('1', { meta: true, shift: true }), true)).toBe(false)
+    // (a ⌘ chord on a digit or another character that is not a letter reads the layout's Shift: S1046 Q1 below)
+    expect(matchesChord({ key: 'ArrowDown', mod: true }, press('ArrowDown', { meta: true, shift: true }), true)).toBe(
+      false,
+    )
   })
   it('⌥+letter by its place; ⌘+letter by its letter, by its place only when the key is not a Latin letter', () => {
     expect(pressIs(KEYS.activity.next_not_reviewed, press('∆', { code: 'KeyJ', alt: true }), true)).toBe(true)
@@ -131,7 +135,7 @@ describe('the matcher (ADR-0075 decision 3; conventions §5)', () => {
   })
   it('without ⌘ or ⌥ a printable key carries its own Shift; a named key’s Shift is exact, Space’s too', () => {
     expect(pressIs(KEYS.shell.help, press('?', { shift: true }), true)).toBe(true)
-    expect(pressIs(KEYS.table.filter, press('/', { shift: true }), true)).toBe(true) // Shift+7 on German
+    expect(pressIs(KEYS.table.expand_siblings, press('*', { shift: true }), true)).toBe(true) // Shift+8 on US
     expect(pressIs(KEYS.table.select, press(' ', { shift: true }), true)).toBe(false)
     expect(pressIs(KEYS.table.down, press('ArrowDown', { shift: true }), true)).toBe(false)
     expect(pressIs(KEYS.table.extend_down, press('ArrowDown', { shift: true }), true)).toBe(true)
@@ -139,7 +143,7 @@ describe('the matcher (ADR-0075 decision 3; conventions §5)', () => {
   })
   it('actionFor gives the first action the press is, and chordIndex which of an action’s chords', () => {
     const choices = KEYS.switch.choice
-    expect(actionFor(press('.'), [KEYS.table.filter, KEYS.table.menu], true)).toBe(KEYS.table.menu)
+    expect(actionFor(press('f', { meta: true }), [KEYS.table.filter, KEYS.table.menu], true)).toBe(KEYS.table.filter)
     expect(actionFor(press('F10', { shift: true }), [KEYS.table.filter, KEYS.table.menu], true)).toBe(KEYS.table.menu)
     expect(actionFor(press('x'), [KEYS.table.filter, KEYS.table.menu], true)).toBeNull()
     expect(chordIndex(choices, press('2'), true)).toBe(1)
@@ -161,7 +165,8 @@ describe('labels are written from the registry', () => {
     expect(keysText(KEYS.shell.search, false)).toBe('Ctrl+K')
     expect(keysText(KEYS.activity.next_not_reviewed, true)).toBe('⌥J')
     expect(keysText(KEYS.activity.next_not_reviewed, false)).toBe('Alt+J')
-    expect(keysText(KEYS.table.menu, true)).toBe('. ⇧F10')
+    expect(keysText(KEYS.table.menu, true)).toBe('⇧F10')
+    expect(keysText(KEYS.table.filter, false)).toBe('Ctrl+F')
     expect(keysText(KEYS.switch.choice, false)).toBe('1–4')
     expect(keysText(KEYS.review.confirm, true)).toBe('⌘↵')
     expect(keysText(KEYS.review.confirm, false)).toBe('Ctrl+Enter')
@@ -170,8 +175,8 @@ describe('labels are written from the registry', () => {
     expect(ariaKeys(KEYS.shell.go.dashboards, true)).toBe('Meta+1')
     expect(ariaKeys(KEYS.shell.go.settings, false)).toBe('Control+,')
     expect(ariaKeys(KEYS.change.looks_right, true)).toBe('Alt+R')
-    expect(ariaKeys(KEYS.table.filter, true)).toBe('/')
-    expect(ariaKeys(KEYS.table.menu, true)).toBe('. Shift+F10')
+    expect(ariaKeys(KEYS.table.filter, true)).toBe('Meta+F')
+    expect(ariaKeys(KEYS.table.menu, true)).toBe('Shift+F10')
     expect(ariaKeys(KEYS.switch.choice, true, 2)).toBe('3')
   })
   it('@regression-guard: the `?` list’s shell groups keep their words, keys and order', () => {
@@ -202,7 +207,7 @@ describe('labels are written from the registry', () => {
         ],
       ],
       ['Messages', ['Go to the newest message: ⌥T', 'Leave the messages: Esc']],
-      ['Help', ['Show this list: ?', 'Close a dialog, menu or this list: Esc']],
+      ['Help', ['Show this list: ? ⌘/', 'Close a dialog, menu or this list: Esc']],
     ])
     expect(rows(false)[1]).toEqual([
       'Find and move',
@@ -250,5 +255,61 @@ describe('must not pass (verifier V3): ⌘+letter by place on a Latin layout', (
   it('a non-Latin layout still matches by place (Cyrillic ⌘С is ⌘C, Greek ⌘Κ is ⌘K)', () => {
     expect(matchesChord({ key: 'c', mod: true }, mac('с', 'KeyC'), true)).toBe(true)
     expect(matchesChord({ key: 'k', mod: true }, mac('κ', 'KeyK'), true)).toBe(true)
+  })
+})
+
+// S1027 (the UX red team's UX-13; JA-24, conventions §5): the keys the design names. Must not pass: `/` or `.` still an
+// action of the registry (they would still work and still show in the `?` list).
+describe('S1027: the retired `/` and `.`', () => {
+  it('the filter bar is ⌘F and the row menu Shift+F10 only', () => {
+    expect(KEYS.table.filter.chords).toEqual([{ key: 'f', mod: true }])
+    expect(KEYS.table.menu.chords).toEqual([{ key: 'F10', shift: true }])
+    expect(actionFor(press('/'), [KEYS.table.filter, KEYS.table.menu], true)).toBeNull()
+    expect(actionFor(press('.'), [KEYS.table.filter, KEYS.table.menu], true)).toBeNull()
+  })
+})
+
+// S1046 Q1 (the owner: Finzytrack is never English-only): a ⌘ chord on a character that is not a letter (`/`, `,`, a
+// digit) is matched by the character the layout makes, whatever Shift that took: ⌘/ is ⌘⇧7 on a German keyboard, and
+// the digits take Shift on a French one. Letters and named keys keep their exact Shift (conventions §5).
+describe('S1046 (Q1): ⌘ with a character the layout makes, on every layout', () => {
+  it('⌘/ on a US layout (no Shift) and on a German one (⇧7 makes "/"), on a Mac and with Ctrl elsewhere', () => {
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Slash', meta: true }), true)).toBe(true)
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', meta: true, shift: true }), true)).toBe(true)
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', ctrl: true, shift: true }), false)).toBe(true)
+    // a French layout's digits take Shift: ⌘⇧& makes "1"
+    expect(pressIs(KEYS.shell.go.dashboards, press('1', { code: 'Digit1', meta: true, shift: true }), true)).toBe(true)
+  })
+  it('must not pass: another character, an extra ⌥ or the other platform’s modifier is still not the chord', () => {
+    // US ⌘⇧/ makes "?": not ⌘/
+    expect(pressIs(KEYS.shell.help, press('?', { code: 'Slash', meta: true, shift: true }), true)).toBe(false)
+    // German ⇧7 with no ⌘ types "/": not the key list's ⌘/
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', shift: true }), true)).toBe(false)
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', meta: true, alt: true, shift: true }), true)).toBe(
+      false,
+    )
+    expect(pressIs(KEYS.shell.help, press('/', { code: 'Digit7', ctrl: true, shift: true }), true)).toBe(false)
+  })
+  it('⌥ chords keep their exact Shift: ⌥ makes another character, so the rule is ⌘’s only', () => {
+    expect(matchesChord({ key: '[', alt: true }, press('[', { code: 'BracketLeft', alt: true }), true)).toBe(true)
+    expect(
+      matchesChord({ key: '[', alt: true }, press('[', { code: 'BracketLeft', alt: true, shift: true }), true),
+    ).toBe(false)
+  })
+  it('letters and named keys keep their exact Shift (⌘⇧K is not ⌘K; ⇧F10 is not F10)', () => {
+    expect(pressIs(KEYS.shell.search, press('K', { code: 'KeyK', meta: true, shift: true }), true)).toBe(false)
+    expect(pressIs(KEYS.table.menu, press('F10'), true)).toBe(false)
+    expect(pressIs(KEYS.table.menu, press('F10', { shift: true }), true)).toBe(true)
+  })
+  it('the clash rules and the labels read it the same way: such a chord’s Shift is no Shift', () => {
+    const slash: KeyChord = { key: '/', mod: true }
+    const slashShift: KeyChord = { key: '/', mod: true, shift: true }
+    expect(chordId(slashShift)).toBe(chordId(slash))
+    expect(chordText(slashShift, true)).toBe('⌘/')
+    expect(matchesChord(slashShift, press('/', { meta: true }), true)).toBe(true)
+    // must not pass: a page key ⌘⇧/ beside the shell's ⌘/ is the same press, so a clash
+    expect(
+      registryProblems([...KEY_ACTIONS, act('activity.slash_shift', 'page', 'activity', slashShift)]),
+    ).toHaveLength(1)
   })
 })

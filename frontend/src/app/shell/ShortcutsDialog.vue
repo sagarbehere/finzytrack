@@ -6,7 +6,7 @@
 import { computed } from 'vue'
 
 import DialogShell from '../../components/app/DialogShell.vue'
-import { useKeyRegistry } from '../../components/app/keyGroups'
+import { chordText, useKeyRegistry } from '../../components/app/keyGroups'
 import { Kbd } from '../../components/ui/kbd'
 import { KEYS } from '../../components/app/keyActions'
 import { usePlatform } from './platform'
@@ -16,6 +16,19 @@ const open = defineModel<boolean>('open', { default: false })
 const { apple, hint } = usePlatform()
 const registry = useKeyRegistry() ?? shellKeyRegistry(apple)
 const groups = computed(() => registry.groups.value)
+/** S1027 (the UX red team's UX-13; conventions §5): the keys that act from a field as built, in the platform's words:
+ * the shell's ⌘K, ⌘/ (S1046, R2-D1: the key list; `?` types there) and ⌘R (`keymap.ts`), Esc, and a dialog's ⌘↵ (the
+ * review's, `KEYS.review.confirm`). Conventions §5's ⌘S and ⌘F from a field join this sentence when a page builds
+ * them. */
+const listChord = KEYS.shell.help.chords
+  .filter((c) => c.mod === true)
+  .map((c) => chordText(c, apple))
+  .join(' ')
+const typingRule = computed(
+  () =>
+    `While you type in a field, ${hint(KEYS.shell.search)}, ${listChord}, ${hint(KEYS.shell.refresh)} and Esc ` +
+    `still act, and ${hint(KEYS.review.confirm)} in a dialog; other shortcuts do nothing.`,
+)
 </script>
 
 <template>
@@ -44,8 +57,7 @@ const groups = computed(() => registry.groups.value)
     </div>
     <p class="text-muted-foreground border-hairline border-t pt-2.5 text-sm">
       Tab moves through the sidebar, then the top bar, then the page. In the sidebar, ↑ and ↓ move between the pages.
-      Shortcuts do nothing while you type in a field, except {{ hint(KEYS.shell.search) }} and Esc. While Finzytrack
-      switches workspaces or quits, page shortcuts do nothing.
+      {{ typingRule }} While Finzytrack switches workspaces or quits, page shortcuts do nothing.
     </p>
   </DialogShell>
 </template>

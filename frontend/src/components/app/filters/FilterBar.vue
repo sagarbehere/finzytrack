@@ -11,7 +11,9 @@
 // it for every change; the URL and the read follow after its pause. User text in a chip is drawn as text.
 // S0252 (the Activity page): `search: false` leaves the text field out (Activity has no free-text filter, S-U2 B.8), and
 // the `fields` slot, after the account field, holds a page's own choice fields (Who ▾, Reviewed ▾); `/` then focuses the
-// bar's first control.
+// bar's first control. S0329 (the Accounts page): `searchLabel` and `searchPlaceholder` name the text field for a page
+// that searches something else ("Find an account (name, account number…)"); Transactions' words by default; and
+// `add-filter: false` leaves "+ Filter" out (A-accounts MR2: each of its filters has a plainer home there).
 import { Search, X } from '@lucide/vue'
 import { computed, nextTick, ref, useId } from 'vue'
 
@@ -19,6 +21,7 @@ import type { Period } from '../../../domain/dates'
 import IconButton from '../IconButton.vue'
 import { KEYS } from '../keyActions'
 import { ariaKeys, keysText } from '../keyGroups'
+import { useTablePort } from '../table/tablePort'
 import AddFilter from './AddFilter.vue'
 import type { MenuChoice } from '../../../domain/filters'
 import type { BarValues, MenuEntry } from './types'
@@ -33,8 +36,20 @@ const props = withDefaults(
     search?: boolean
     /** The choices of the forms whose choices the page gives (`pageChoices`), by field id. */
     choices?: Readonly<Record<string, readonly MenuChoice[]>>
+    /** The text field's name and placeholder (S0329: the Accounts page finds accounts); Transactions' by default. */
+    searchLabel?: string
+    searchPlaceholder?: string
+    /** "+ Filter" is drawn (S0329: the Accounts page has none, A-accounts MR2). */
+    addFilter?: boolean
   }>(),
-  { label: 'Filters', search: true, choices: () => ({}) },
+  {
+    label: 'Filters',
+    search: true,
+    choices: () => ({}),
+    searchLabel: 'Search payee, narration, memo and metadata',
+    searchPlaceholder: 'Payee, narration, memo, metadata…',
+    addFilter: true,
+  },
 )
 const emit = defineEmits<{ submit: [] }>()
 defineSlots<{
@@ -74,9 +89,11 @@ const set = (patch: Record<string, unknown>, options?: { typing?: boolean }) => 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- vue-tsc needs it (see above)
   props.filters.set(patch as Partial<Vs>, options)
 }
-// The table's `/` (the key registry's `table.filter`): a plain key, so the platform does not change how it is written.
-const FILTER_KEY = keysText(KEYS.table.filter, true)
-const FILTER_ARIA = ariaKeys(KEYS.table.filter, true)
+// The table's ⌘F (the key registry's `table.filter`; S1027: `/` retired, JA-24), in the platform's words (the table
+// port says which: the page's table and this bar share it).
+const port = useTablePort()
+const FILTER_KEY = keysText(KEYS.table.filter, port.apple)
+const FILTER_ARIA = ariaKeys(KEYS.table.filter, port.apple)
 /** Enter in the search field submits the filter (a field's own Enter). */
 function onTextKey(e: KeyboardEvent): void {
   // eslint-disable-next-line ft/keys-through-registry -- native: Enter in a one-line field submits it
@@ -149,9 +166,9 @@ defineExpose({ focusText })
         :id="textId"
         ref="text"
         type="search"
-        aria-label="Search payee, narration, memo and metadata"
+        :aria-label="props.searchLabel"
         :aria-keyshortcuts="FILTER_ARIA"
-        placeholder="Payee, narration, memo, metadata…"
+        :placeholder="props.searchPlaceholder"
         autocomplete="off"
         :value="values.search ?? ''"
         class="border-input bg-card placeholder:text-muted-foreground h-8 w-full min-w-0 rounded-lg border pr-8 pl-8.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -182,7 +199,7 @@ defineExpose({ focusText })
         ><X aria-hidden="true"
       /></IconButton>
     </span>
-    <span :id="addId" class="contents"><AddFilter :entries="entries" @add="onAdd" /></span>
+    <span v-if="props.addFilter" :id="addId" class="contents"><AddFilter :entries="entries" @add="onAdd" /></span>
     <slot name="end" />
   </div>
 </template>

@@ -31,17 +31,18 @@ const d = (wire: string): CivilDate => {
 }
 
 describe('[CAP-UI-MONEY-FORMAT] MoneyText', () => {
-  it('draws a positive amount green, grouped by its currency, with the commodity', () => {
+  // S1046 (A-transactions R2-D42, J-D8; conventions §2): no colour on an amount by itself, on every page; the sign is
+  // in the text
+  it('draws a positive amount in the text colour, grouped by its currency, with the commodity', () => {
     const w = mount(MoneyText, { props: { amount: m('123456789.50'), commodity: 'INR' } })
     expect(w.text()).toBe('12,34,56,789.50 INR')
-    expect(w.classes()).toContain('text-amount-positive')
-    expect(w.classes()).not.toContain('text-amount-negative')
+    expect(w.html()).not.toMatch(/text-amount|text-destructive|green|red/)
   })
 
-  it('draws a negative amount red, with the real minus sign in the text (WCAG 1.4.1)', () => {
+  it('draws a negative amount in the text colour, with the real minus sign in the text (WCAG 1.4.1)', () => {
     const w = mount(MoneyText, { props: { amount: m('-1450.00'), commodity: 'EUR' } })
     expect(w.text()).toBe(`${MINUS}1,450.00 EUR`)
-    expect(w.classes()).toContain('text-amount-negative')
+    expect(w.html()).not.toMatch(/text-amount|text-destructive|green|red/)
   })
 
   it('leaves zero and minus zero uncoloured and unsigned', () => {
@@ -76,7 +77,7 @@ describe('[CAP-UI-MONEY-FORMAT] MoneyText', () => {
 })
 
 describe('[CAP-UI-MONEY-FORMAT] MoneyCell', () => {
-  it('draws one line per currency, right-aligned, never wrapping, each coloured by its own sign', () => {
+  it('draws one line per currency, right-aligned, never wrapping, in the text colour (R2-D42)', () => {
     const w = mount(MoneyCell, {
       props: {
         amounts: [
@@ -90,8 +91,7 @@ describe('[CAP-UI-MONEY-FORMAT] MoneyCell', () => {
     const lines = w.findAllComponents(MoneyText)
     expect(lines.map((l) => l.text())).toEqual([`${MINUS}1,050.40 EUR`, '+12.00 USD'])
     expect(lines.map((l) => l.classes().includes('block'))).toEqual([true, true])
-    expect(lines[0]?.classes()).toContain('text-amount-negative')
-    expect(lines[1]?.classes()).toContain('text-amount-positive')
+    expect(w.html()).not.toMatch(/text-amount/)
   })
 
   it('draws nothing for no amounts', () => {

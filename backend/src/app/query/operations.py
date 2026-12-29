@@ -40,6 +40,7 @@ from app.mirror.files import MirrorUnavailable
 from app.mirror.query import QueryRefused, UserSql
 from app.ops.context import OpContext, unavailable
 from app.ops.op import NoInput, Op
+from app.platform.callers import is_ai_caller
 from app.platform.errors import ErrorCode, QueryRefusedDetails, error
 from app.query.surface_gen import SURFACE_VERSION, TABLES
 
@@ -186,7 +187,7 @@ once held the event loop up to 160 ms (BL-0384). `truncated: "rows"` tells it to
 
 
 def sql(ctx: OpContext, inp: SqlInput) -> SqlRows:
-    window = ctx.caller.kind == "window"
+    window = not is_ai_caller(ctx.caller)
     read = ctx.read().runner.run_user_sql(
         UserSql(inp.sql),
         inp.params,

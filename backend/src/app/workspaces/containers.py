@@ -45,6 +45,7 @@ from app.mirror.files import MirrorUnavailable, generation_name, generation_numb
 from app.mirror.query import QueryRunner
 from app.mirror.reader import MirrorInfo, Reader
 from app.platform.adapters.secrets_file import SecretStore, WorkspaceSecrets
+from app.platform.callers import Caller
 from app.platform.clock import Clock
 from app.platform.engine_jobs.rebuild import (
     Loaded,
@@ -62,7 +63,7 @@ from app.platform.errors import (
     WritesPausedDetails,
     error,
 )
-from app.platform.plans import NO_BINDING, Binding, PlanCaller
+from app.platform.plans import NO_BINDING, Binding
 from app.platform.sessions import Family, SessionStore
 from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
@@ -70,7 +71,7 @@ from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
-from app.workspaces.writes import Guard, Kinds, Previewed, Summary
+from app.workspaces.writes import Advise, Guard, Kinds, Previewed, Summary
 
 LOCAL: Final = "local"
 """The folder of the workspaces' machine-local state under the app's folder (as the trail's, `trail_files.LOCAL`)."""
@@ -93,6 +94,7 @@ class Previews(Protocol):
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
         summary: Summary | None = None,
     ) -> Previewed | DomainError: ...
 
@@ -108,7 +110,7 @@ class Applies(Protocol):
         plan_id: str,
         preview_hash: str,
         acknowledged: frozenset[str],
-        applier: PlanCaller,
+        applier: Caller,
     ) -> Applied | DomainError: ...
 
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError: ...
@@ -284,7 +286,7 @@ class WorkspaceContainer:
         """`work` run in its turn on each of `keys` in this workspace (`app.workspaces.queues`)."""
         return await self.queues.run([f"{self.key}/{k}" for k in keys], work)
 
-    async def once[T](self, key: tuple[str, ...], body: str, work: Callable[[], Awaitable[T]]) -> T:
+    async def once[T](self, key: tuple[str | None, ...], body: str, work: Callable[[], Awaitable[T]]) -> T:
         """`work`'s result for a stage call's `key` and request `body` in this workspace, run once
         (`app.workspaces.answers`)."""
         return await self.answers.once((self.key, *key), body, work)
@@ -324,6 +326,7 @@ class WorkspaceContainer:
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
         summary: Summary | None = None,
     ) -> Previewed | DomainError:
         """Plan `mutator`'s `request` on the published generation `generation` of this open's ledger and keep the plan
@@ -332,7 +335,7 @@ class WorkspaceContainer:
         wiring bug (`NoOpenedLedger`, `INTERNAL`). `ai`: an agent's or the assistant's propose, which waits behind at
         most one other's and is otherwise answered `BUSY` (`WorkspacePreviews`). `binding`: what the propose shows,
         bound into the plan's preview hash (S0238); `guard`: the reconciled-balance guard on the pinned generation
-        (S0239); `kinds`: the accounts' kinds on it (S0256)."""
+        (S0239); `kinds`: the accounts' kinds on it (S0256); `advise`: the propose's own advice (S2000)."""
         if self.ledger is None or self.previews is None:
             raise NoOpenedLedger(self.key)
         return self.previews.preview(
@@ -345,11 +348,12 @@ class WorkspaceContainer:
             binding=binding,
             guard=guard,
             kinds=kinds,
+            advise=advise,
             summary=summary,
         )
 
     def apply(
-        self, plan_id: str, preview_hash: str, acknowledged: frozenset[str], applier: PlanCaller
+        self, plan_id: str, preview_hash: str, acknowledged: frozenset[str], applier: Caller
     ) -> Applied | DomainError:
         """Apply a kept plan of this open and wait for its save (S0238; `app.workspaces.applies.WorkspaceApplies`):
         the change's id and status, or the refusal. Blocking: run it on a worker thread (EP-25). A container built

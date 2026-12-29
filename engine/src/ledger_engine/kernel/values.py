@@ -57,11 +57,12 @@ def iso(value: date | None) -> str | None:
 
 
 def json_value(value: Any) -> Any:
-    """README "Metadata JSON": a Decimal is a string, a date an ISO string, a tuple (an Amount, a Beancount entry)
-    and a set arrays (a set's elements sorted by their JSON text, so the text is the same on every build: `{9, 10}`
-    gives `[10, 9]`), anything else not native to JSON its Python text."""
+    """README "Metadata JSON": a Decimal is a string in the mirror's plain notation (`number`: `0.00000001`, never
+    v0.2.2's `1E-8`; S1024, owner 2026-12-19: "Option 2"), a date an ISO string, a tuple (an Amount, a Beancount
+    entry) and a set arrays (a set's elements sorted by their JSON text, so the text is the same on every build:
+    `{9, 10}` gives `[10, 9]`), anything else not native to JSON its Python text."""
     if isinstance(value, Decimal):
-        return str(value)
+        return number(value)
     if isinstance(value, date | datetime):
         return value.isoformat()
     if value is None or isinstance(value, str | int | float | bool):

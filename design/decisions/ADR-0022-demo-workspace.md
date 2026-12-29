@@ -37,3 +37,10 @@ Every release should ship a demo that is recent and shows today's features. The 
 ## References
 
 review:22 §1; review:23 §4.4; review:F §2 item 11; ADR-0019, ADR-0026; INV-25; CAP-DATA-DEMO-GEN, CAP-WS-DEMO.
+
+## Amendment of 2026-12-19: no previous copy; where and how the replacement runs (L-Workspaces; INV-25 amended)
+Owner, 2026-12-17, in session, accepting the L-Workspaces defaults ("Accept all (Recommended)"): the demo is replaced on update, no previous copy. Owner, 2026-12-19, approving INV-25's amendment on the L-Workspaces re-read (Q-A): "As written + Forget (Rec.)". Recorded by S1026 with the L-Workspaces design.
+- **Replaces** "If the demo was edited, **one previous copy is kept** in a hidden folder inside the app data dir, and the notice says where.": nothing of the old demo is kept. The one-line notice reads "The demo was updated. Any changes you made to it were replaced." The rejected alternative's reason ("Keeping one edited copy costs one rename and avoids silent loss.") no longer applies: the loss is said, not silent.
+- **When:** the build check runs at every open of the demo (Try the demo, the workspace list, the start's last opened), in the switch's and the boot's open, not only from one entry. Try the demo after the demo was forgotten opens the kept demo folder (replaced first when it is of an older build) and lists it again.
+- **How** (INV-25 as amended 2026-12-19): refused while an unfinished save journal names a demo file (recovery runs first); the old folder is renamed aside to `<app_local_data>/demo.old-<build>/`, the new demo made, the aside folder removed; a left-over aside folder is removed at start under the same checks.
+- The demo pack ships ledger text only; documents with binary files wait on BL-0063.

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { PAGES, SETTINGS } from '../../../../src/app/shell/pages'
 import { matchPages } from '../../../../src/app/shell/search'
-import { rovingIndex } from '../../../../src/app/shell/roving'
+import { rovingIndex } from '../../../../src/components/app/roving'
 import {
   clampWidth,
   createSidebarWidth,

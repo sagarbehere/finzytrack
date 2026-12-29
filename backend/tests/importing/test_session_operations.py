@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from app.platform.plans import PlanCaller
+from app.platform.callers import Caller
 from app.platform.sessions import Answered
 from tests.api.support import AGENT_KEY_ID, body
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
@@ -54,6 +54,16 @@ def test_the_window_lists_its_own_and_the_agents_sessions_read_only(rig: Session
     assert (by_id[theirs]["files"], by_id[theirs]["created"]) == (["statement.csv"], "2026-12-12T09:00:00+00:00")
 
 
+def test_s1048_the_window_lists_the_assistants_session_read_only_with_its_recorded_name(rig: SessionRig) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M15): a session's recorded name is shown for every AI caller
+    (`is_ai_caller`), the built-in assistant included, and never for the window's own. The assistant's caller has no
+    name today (L-assistant B.3 item 1), so its row reads None; the name here pins the rule, not a shape it has."""
+    chat = rig.session(Caller("assistant", "AI Assistant", "chat-1"))
+    data = rig.get("import.sessions.list")["data"]
+    [row] = [s for s in data["sessions"] if s["session_id"] == chat]
+    assert (row["read_only"], row["client"]) == (True, "AI Assistant")
+
+
 def test_an_agent_sees_only_its_own(rig: SessionRig) -> None:
     rig.session(WINDOW)
     theirs = rig.session(AGENT)
@@ -66,9 +76,9 @@ def test_an_apps_session_stays_its_own_under_a_new_name_and_never_another_apps_o
     key made under its old name is the key's own (not read-only), its recorded name shown as it was; a session of an
     app without a key, or another key, under the very name the key has now is not. Must not pass: owners compared by
     name."""
-    old_name = rig.session(PlanCaller("agent", "Old name", None, AGENT_KEY_ID))
-    rig.session(PlanCaller("agent", "Tests", None, None))
-    rig.session(PlanCaller("agent", "Tests", None, "otherkey002"))
+    old_name = rig.session(Caller("agent", "Old name", None, AGENT_KEY_ID))
+    rig.session(Caller("agent", "Tests", None, None))
+    rig.session(Caller("agent", "Tests", None, "otherkey002"))
     data = data_of(rig.agent().call("import_sessions_list", {"workspace": "000000000000000a"}))
     assert [(s["session_id"], s["read_only"], s["client"]) for s in data["sessions"]] == [
         (old_name, False, {"untrusted": "Old name"})
@@ -253,7 +263,7 @@ def test_a_queued_call_whose_open_ended_is_refused_at_its_turn_and_applies_nothi
     from app.domain.errors import DomainError
     from app.main import REGISTRY
     from app.ops.dispatcher import Dispatcher
-    from app.ops.op import Caller
+    from app.platform.callers import Caller
     from app.platform.sessions import SessionStore
     from app.workspaces.containers import WorkspaceContainer
     from tests.transactions.support import K
@@ -316,7 +326,7 @@ def test_an_agents_call_queued_behind_the_windows_discard_never_applies_after_it
     from app.domain.errors import DomainError
     from app.main import REGISTRY
     from app.ops.dispatcher import Dispatcher
-    from app.ops.op import Caller
+    from app.platform.callers import Caller
     from app.platform.sessions import SessionStore
     from tests.transactions.support import K
 

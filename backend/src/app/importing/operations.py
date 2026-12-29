@@ -121,8 +121,9 @@ from app.mirror.files import MirrorUnavailable
 from app.mirror.reader import Reader
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import MAX_REASON, CivilDate, Money, RequestId, SessionId, Untrusted, request_digest
-from app.ops.op import Caller, NoInput, Op
+from app.ops.op import NoInput, Op
 from app.ops.paging import Page, PageInput
+from app.platform.callers import Caller, is_ai_caller
 from app.platform.errors import (
     AccountUnknownDetails,
     AnchorNotOpenDetails,
@@ -141,7 +142,6 @@ from app.platform.errors import (
     error,
 )
 from app.platform.file_read import FileUnreadable, read_by_path
-from app.platform.plans import PlanCaller
 from app.platform.sessions import (
     Answered,
     Damaged,
@@ -215,7 +215,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
             read_only=False,
             damaged=True,
         )
-    mine = v.owner.same(viewer.as_plan())  # S1006: the key, never the name (design S-K §10)
+    mine = v.owner.same(viewer)  # S1006: the key, never the name (design S-K §10)
     return SessionInfo(
         session_id=v.session_id,
         state=v.state,
@@ -225,7 +225,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
         sources=len(v.sources),
         drafts=sum(s.drafts for s in v.sources),
         files=[name for s in v.sources if isinstance(name := s.meta.get(SOURCE_NAME), str)],
-        client=None if v.owner.kind == "window" else v.owner.client,
+        client=v.owner.client if is_ai_caller(v.owner) else None,
         read_only=not mine,
         damaged=False,
     )
@@ -240,13 +240,13 @@ def _store(ctx: OpContext) -> SessionStore:
 
 def _list(ctx: OpContext, _inp: NoInput) -> SessionList:
     ctx.read()  # the answer's ledger_version
-    return SessionList(sessions=[_info(v, ctx.caller) for v in _store(ctx).views(ctx.caller.as_plan())])
+    return SessionList(sessions=[_info(v, ctx.caller) for v in _store(ctx).views(ctx.caller)])
 
 
 def _get(ctx: OpContext, inp: SessionRef) -> SessionInfo:
     ctx.read()
     try:
-        v = _store(ctx).view(ctx.caller.as_plan(), inp.session_id)
+        v = _store(ctx).view(ctx.caller, inp.session_id)
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
     if isinstance(v, Unknown):
@@ -261,7 +261,7 @@ def _discarded(_v: View) -> dict[str, Any]:
 def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
     ctx.read()
     store = _store(ctx)
-    owner = ctx.caller.as_plan()
+    owner = ctx.caller
     try:
         step = Step(event="discarded", answer=_discarded, body=request_digest(inp))
         out = store.discard(owner, inp.session_id, inp.request_id, step)
@@ -745,7 +745,7 @@ def _read_tabular(ctx: OpContext, reader: Reader, inp: ParseFile, at: _Open, rul
     except Stopped:  # the workspace's open ended: nothing read into an import, as a stopped write answers
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
     if isinstance(read, ColumnsNotConfirmed):
-        window = ctx.caller.kind == "window"  # the titles quote the file: the window only (T15)
+        window = not is_ai_caller(ctx.caller)  # the titles quote the file: the window only (T15)
         titles = tuple(t.text for t in read.titles) if window else ()
         raise error(
             ErrorCode.COLUMNS_NOT_CONFIRMED,
@@ -782,7 +782,7 @@ def _rule(ctx: OpContext, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) 
         case Chosen(rule=rule):
             return rule
         case NoneFits():
-            shown = first_line(at.file, at.kind) if ctx.caller.kind == "window" else None  # the file's text (T15)
+            shown = first_line(at.file, at.kind) if not is_ai_caller(ctx.caller) else None  # the file's text (T15)
             raise error(ErrorCode.RULE_NONE_FITS, RuleNoneFitsDetails(shown))
         case SeveralFit(rules=names):
             raise error(ErrorCode.RULE_SEVERAL_FIT, RuleSeveralFitDetails(names))
@@ -795,7 +795,7 @@ def _rule(ctx: OpContext, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) 
 def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
     reader = ctx.read().reader  # one generation for the detection, the anchor check and `ledger_ends`
     store = _store(ctx)
-    owner = ctx.caller.as_plan()
+    owner = ctx.caller
     body = request_digest(inp)
     first = store.earlier(owner, inp.session_id, inp.request_id, body)
     if first is not None:
@@ -866,7 +866,7 @@ def _matches(
     ctx: OpContext,
     reader: Reader,
     store: SessionStore,
-    owner: PlanCaller,
+    owner: Caller,
     session_id: str | None,
     read: _Read,
     ids: Sequence[str],
@@ -928,7 +928,7 @@ def _matches(
 
 
 def _earlier(
-    ctx: OpContext, store: SessionStore, owner: PlanCaller, session_id: str | None, anchor: str, currency: str
+    ctx: OpContext, store: SessionStore, owner: Caller, session_id: str | None, anchor: str, currency: str
 ) -> tuple[list[Earlier], list[int], list[int]]:
     """The lines of the import's earlier sources on `anchor` in `currency`, each kept as `Earlier` (never the drafts),
     read in one pass of the session (`SessionStore.drafts`: the edit log read once, a stop asked at each draft; S1510
@@ -973,7 +973,7 @@ def _window_of(meta: Mapping[str, Any]) -> int:
     return WINDOW_DAYS
 
 
-def _room(store: SessionStore, owner: PlanCaller, session_id: str | None) -> None:
+def _room(store: SessionStore, owner: Caller, session_id: str | None) -> None:
     """The session is checked before the file is read (V-8): the caller's own (`SESSION_UNKNOWN`), or room for a new
     one (`IMPORT_SESSIONS_FULL`). The store checks again when it writes."""
     if session_id is None:
@@ -1009,14 +1009,14 @@ def _parsed(out: Outcome) -> Parsed:
 def _parse_queue(caller: Caller, inp: ParseFile) -> tuple[str, ...]:
     if inp.session_id is not None:
         return (session_key(FAMILY.name, inp.session_id),)
-    kind, who = count_key(caller.as_plan())  # BL-1007: the creation turn by key, as the count (S1006)
+    kind, who = count_key(caller)  # BL-1007: the creation turn by key, as the count (S1006)
     return (creation_key(FAMILY.name, kind, who),)
 
 
 def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
     ctx.read()  # the answer's ledger_version
     store = _store(ctx)
-    viewer = ctx.caller.as_plan()
+    viewer = ctx.caller
     try:
         v = store.view(viewer, inp.session_id)
     except Unreadable:

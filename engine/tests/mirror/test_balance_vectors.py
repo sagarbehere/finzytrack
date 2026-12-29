@@ -56,5 +56,5 @@ def test_every_balance_vector(tmp_path_factory: pytest.TempPathFactory) -> None:
         if have != want:
             failures.append(f"{vector['id']}: {have} != {want}")
     assert failures == []
-    assert len(BALANCE) == 10
+    assert len(BALANCE) == 16  # 10, and S0328's six for T7's tolerance (A-accounts RC1)
     assert verdicts == {0, 1}  # both verdicts are shown, so neither can be hard-wired

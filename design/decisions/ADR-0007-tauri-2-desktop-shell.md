@@ -20,7 +20,7 @@ v0.2/v0.3 ship as PyInstaller + pywebview. There is no auto-updater, installers 
 - **Identifier:** `com.finzytrack.desktop` (permanent; it fixes the data dirs and how updates find the app). Product name "Finzytrack".
 - **Platforms for v0.4.0:** Apple-silicon macOS (ad-hoc signed, **not notarized**), Windows 10/11 x64 (unsigned; the SmartScreen first-run warning is documented), Linux x64 (Ubuntu 22.04 or newer; the updater updates the AppImage only). **Intel Macs are dropped.**
 - **Updates:** the Tauri updater with the project's own signing key pair (generated once, two offline backups; the key and its password are the only release secrets in CI). The signed manifest is on GitHub Releases. **Stable channel only** in v0.4.0 (beta deferred, ADR-0043). An update never runs migrations silently; rollback = install the previous version + "restore pre-upgrade backup". Install never proceeds while a write journal is open (ADR-0012).
-- **Headless mode** (`--headless --host … --port N`) keeps browser and phone access, with the LAN guard (ADR-0040).
+- **Headless mode** (`--headless --host … --port N`) keeps browser and phone access, with the headless access token (ADR-0040; its path rule as amended 2026-12-18: path fields admitted with the token).
 - Spike S1 verifies that on an ad-hoc-signed build the updater replaces the app without a new Gatekeeper prompt. If it does not, the behaviour is documented.
 
 ## Alternatives considered and rejected

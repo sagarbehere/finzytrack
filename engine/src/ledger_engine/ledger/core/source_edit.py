@@ -107,7 +107,9 @@ class Reason(StrEnum):
     CHANGED_OUTSIDE = "changed_outside"  # data.undo: the file was changed outside Finzytrack since the change
     ORDER_UNKNOWN = "order_unknown"  # data.undo: a put-back is tied: where it goes among later text cannot be told
     TARGET_CHANGED = "target_changed"  # no entry is the one asked: its id, content hash or key digest moved on (S0330)
-    TARGET_AMBIGUOUS = "target_ambiguous"  # two written entries answer the reference (BL-0059)
+    # (account.edit, S0326: no entry of its kind has the key digest asked)
+    TARGET_AMBIGUOUS = "target_ambiguous"  # two written entries answer the reference (BL-0059; account.edit: S0326)
+    META_CONFLICT = "meta_conflict"  # account.edit: a key set without `overwrite` already holds another value
     IDENTITY_KEY = "identity_key"  # an identity key (INV-21 (a)) asked to be set or removed
     NOT_EDITABLE = (
         "target_not_editable"  # the entry is not one a producer edits (a plugin's, a shape it does not splice)

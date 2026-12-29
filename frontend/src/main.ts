@@ -6,12 +6,18 @@ import { createApp, defineAsyncComponent } from 'vue'
 import '@fontsource-variable/inter/wght.css'
 import './app/theme.css'
 
+import { preloadFont } from './app/fontPreload'
+
 import { createWebHistory } from 'vue-router'
 
 import App from './App.vue'
 import { installFoundations, installShellApp } from './app/install'
 import { isApplePlatform } from './platform/os'
 import { shellToken } from './platform/shellToken'
+
+// S1030 (BL-1075): the web font's file is asked for now; rows can still be first laid out in the system font when
+// the file is slow (app/fontPreload.ts)
+preloadFont()
 
 // The app's foundations (S0166): one error sink, one API layer, one bounded QueryClient, the notices (S0207); for the
 // shell (S0175) also the router and the theme (app/install.ts). The backend's origin is the page's own: the sidecar serves the
@@ -30,6 +36,8 @@ import { shellToken } from './platform/shellToken'
 // Activity server.
 // S0264: `/dev/gallery/proposal/…` is the same harness with the gallery's add form, `useProposal` and ProposalReview.
 // S0312: `/dev/gallery/tree` is the same harness opened on Accounts, with invented accounts in the DataTable's tree rows.
+// S0329: `/dev/gallery/accounts/…` is the same harness with a web history and the real Accounts page over an invented
+// accounts server.
 const path = window.location.pathname
 const options = { api: { baseUrl: window.location.origin, token: shellToken() } }
 if (import.meta.env.DEV && path === '/dev/gallery') {
@@ -45,6 +53,10 @@ if (import.meta.env.DEV && path === '/dev/gallery') {
 } else if (import.meta.env.DEV && path.startsWith('/dev/gallery/activity/')) {
   void import('./app/gallery/galleryHarness').then((h) =>
     h.mountHarness('#app', options, isApplePlatform(), 'activity'),
+  )
+} else if (import.meta.env.DEV && path.startsWith('/dev/gallery/accounts/')) {
+  void import('./app/gallery/galleryHarness').then((h) =>
+    h.mountHarness('#app', options, isApplePlatform(), 'accounts'),
   )
 } else if (import.meta.env.DEV && path.startsWith('/dev/gallery/proposal/')) {
   void import('./app/gallery/galleryHarness').then((h) =>

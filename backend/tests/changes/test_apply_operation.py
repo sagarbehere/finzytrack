@@ -25,10 +25,10 @@ from app.changes.operations import AGENT_MAX_ENTRIES, AGENT_MAX_ENTRY_BYTES, Cha
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller
+from app.platform.callers import Caller
 from app.platform.engine import PreviewDelta, PreviewPosting
 from app.platform.errors import ErrorCode, error, spec_for
-from app.platform.plans import BrokenBalance, PlanCaller
+from app.platform.plans import BrokenBalance
 from app.platform.trail import AckedError, Newer, OldValues, PendingRecord, RecordedDiff, ReviewMarks, TrailEntry
 from app.platform.trail import decode_pending as decode
 from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan, summary_of
@@ -50,7 +50,7 @@ CID = "0193a8f0-1234-7abc-8def-0123456789ab"
 class FakeApplies:
     answer: Applied | DomainError = field(default_factory=lambda: Applied(CID, "applied"))
     state: ChangeStatus | DomainError = field(default_factory=lambda: ChangeStatus(CID, "not_applied", None, None))
-    applied: list[tuple[str, OpenedLedger, str, str, frozenset[str], PlanCaller]] = field(default_factory=lambda: [])
+    applied: list[tuple[str, OpenedLedger, str, str, frozenset[str], Caller]] = field(default_factory=lambda: [])
     asked: list[tuple[str, str]] = field(default_factory=lambda: [])
     ui_origin: str | None = None
     rows: tuple[Listed, ...] | DomainError = ()
@@ -63,7 +63,7 @@ class FakeApplies:
         plan_id: str,
         preview_hash: str,
         acknowledged: frozenset[str],
-        applier: PlanCaller,
+        applier: Caller,
     ) -> Applied | DomainError:
         self.applied.append((key, ledger, plan_id, preview_hash, acknowledged, applier))
         return self.answer
@@ -120,7 +120,7 @@ def test_an_apply_names_the_plan_its_hash_and_its_acknowledgements_and_answers_t
     assert answer["data"] == {"change_id": CID, "status": "applied", "link": None}
     assert answer["meta"]["ledger_version"].startswith("1/")
     assert rig.applies.applied == [
-        (K, OpenedLedger(ROOT, "lineage-1"), "plan-1", HASH, frozenset({"k1", "k2"}), PlanCaller("window"))
+        (K, OpenedLedger(ROOT, "lineage-1"), "plan-1", HASH, frozenset({"k1", "k2"}), Caller("window"))
     ]
 
 
@@ -144,7 +144,7 @@ def test_s0317_an_agents_apply_reaches_the_use_case_as_that_agent_and_answers_th
             "plan-1",
             HASH,
             frozenset({"k1"}),
-            PlanCaller("agent", "Tests", None, AGENT_KEY_ID),
+            Caller("agent", "Tests", None, AGENT_KEY_ID),
         )
     ]
 
@@ -888,7 +888,7 @@ def test_get_answers_the_changes_review_mark_by_the_lists_rule(
 ) -> None:
     """Must not pass: an agent's change with no marker answered reviewed (or not answered at all, so the page cannot
     tell a change missing from its list read)."""
-    record = pending(applier=PlanCaller(applier, "Claude Desktop" if applier == "agent" else None))  # pyright: ignore[reportArgumentType]
+    record = pending(applier=Caller(applier, "Claude Desktop" if applier == "agent" else None))  # pyright: ignore[reportArgumentType]
     rig.applies.state = ChangeStatus(CID, "applied", None, record, window=applier == "window", marker=marker)
     assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is reviewed
 

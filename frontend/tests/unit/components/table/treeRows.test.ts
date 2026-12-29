@@ -109,7 +109,7 @@ function mountTree(
   const Host = {
     setup() {
       if (registry !== null) provideKeyGroups(registry)
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true, settings: () => store })
+      provideTablePort({ apple: true, settings: () => store })
       return () => h(TooltipProvider, null, () => h(Page))
     },
   }
@@ -395,7 +395,7 @@ describe('[CAP-ACCT-TREE] refused combinations and P3', () => {
           busy: false,
           next: 'idle',
           previous: 'idle',
-          loadNext: () => undefined,
+          loadNext: () => false,
           loadPrevious: () => undefined,
         },
       },

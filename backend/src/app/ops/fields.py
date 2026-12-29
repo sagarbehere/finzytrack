@@ -13,7 +13,10 @@ brands; INV-06, INV-07, INV-09; S0231).
   zero (Beancount books `-0.00` as `0.00`, so the written amount would not be the booked one). The engine's
   `txn_add` holds the same rules (it is the authority; this check gives the caller its refusal at the field).
 - `RequestId`, `SessionId` (S0307): a stage call's request id and a staged session's id, lower-case UUIDs;
-  `request_digest`, the digest of a stage call's input kept with its answer (fix round 3, RT2-3).
+  `request_digest`, the digest of a stage call's input kept with its answer (fix round 3, RT2-3). `RerunRequestId`
+  (S1038, S1506): the request id of a stage no answer book keeps, of the same form, whose words say a repeat runs
+  again: an app stage (no answer book yet; L-workspaces WS1 builds one) and a window-only stage declared outside the
+  book (`Op.answer_book` false: `secrets.set`, `secrets.clear`, `ai.provider.*`).
 - `Untrusted`: ledger text (a payee, a narration, an account name, a metadata value): data, never markup (INV-09).
 - `SecretText` (S1506; A-email-import B.2 "Typing", T23, T26): a secret the window sends (a mailbox password), read
   into a `Secret` at the field (1 to `MAX_SECRET` characters, no control character), and written back as `"<secret>"`
@@ -121,11 +124,13 @@ RerunRequestId = Annotated[
         pattern=REQUEST_ID_PATTERN,
         description=(
             "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same "
-            "id runs again (S1506: these stages are outside the answer book)."
+            "id runs again, with whatever it now asks: the same id with another body is not refused."
         ),
     ),
 ]
-"""The `request_id` of a stage outside the answer book (`Op.answer_book` false; S1506 round 1, F-4)."""
+"""The `request_id` of a stage no answer book keeps (the module's docstring): an app stage (S1038, until L-workspaces
+WS1's app answer book) or one declared `Op.answer_book` false (S1506 round 1, F-4). A repeat runs again, a changed body
+included, since no book holds the first body to compare."""
 SessionId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN)]
 """A staged session's id (a lower-case UUID the store made; S0307)."""
 

@@ -71,7 +71,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switcher list, keyboard only', () =>
     await serve(page, 'GET', '**/api/workspaces', [W.FOUR], presses)
     await serve(page, 'GET', '**/api/switch', [S.IDLE, S.ASSESSING], presses)
     await serve(page, 'POST', '**/api/workspaces/*/open', [S.ASSESSING], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     await active(page)
     const { mod, hint } = await shortcutKeys(page)
     await expect(page.getByRole('button', { name: `Workspace: Personal (${hint('O')})` })).toBeVisible()
@@ -99,7 +99,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switcher list, keyboard only', () =>
     // The boot and the list agree (round 1, V4): the workspace button names the list's Open now row.
     await serve(page, 'GET', '**/api/boot', [readyAnswer], presses)
     await serve(page, 'GET', '**/api/workspaces', [W.FOUR], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     await active(page)
     const { mod, hint } = await shortcutKeys(page)
     const button = page.getByRole('button', { name: `Workspace: Personal (${hint('O')})` })
@@ -119,7 +119,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switcher list, keyboard only', () =>
   test("the app's problem shows its words in the list and no row", async ({ page }) => {
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/workspaces', [W.APP_PROBLEM], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     await active(page)
     const { mod } = await shortcutKeys(page)
     await page.keyboard.press(`${mod}+o`)
@@ -135,7 +135,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switcher list, keyboard only', () =>
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/boot', [bootAnswers.LEDGER_UNAVAILABLE], presses)
     await serve(page, 'GET', '**/api/workspaces', [W.NONE_OPEN], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const alert = page.getByRole('main').getByRole('alert')
     await expect(alert.getByRole('heading', { level: 1 })).toBeFocused()
     await page.keyboard.press('Tab')

@@ -63,7 +63,7 @@
         "type": "object"
       },
       "AccountBalances": {
-        "description": "A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the\nroots' figures (on every page) and the precision of each commodity the page shows.",
+        "description": "A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the\nroots' figures (on every page), the precision of each commodity the page shows and the ledger's operating\ncurrencies.",
         "properties": {
           "items": {
             "items": {
@@ -82,6 +82,14 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "operating_currencies": {
+            "description": "The ledger's operating currencies (option operating_currency), in its order (S0329).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Operating Currencies",
+            "type": "array"
           },
           "precision": {
             "items": {
@@ -126,13 +134,59 @@
           "prev_cursor",
           "total",
           "roots",
-          "precision"
+          "precision",
+          "operating_currencies"
         ],
         "title": "AccountBalances",
         "type": "object"
       },
-      "AccountItem": {
-        "description": "One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a\nposting's account.",
+      "AccountCounts": {
+        "description": "All time, in the account and its sub-accounts: postings (`lines`), transactions, and the first and last date.",
+        "properties": {
+          "first": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "transactions": {
+            "title": "Transactions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "transactions",
+          "first",
+          "last"
+        ],
+        "title": "AccountCounts",
+        "type": "object"
+      },
+      "AccountDetails": {
+        "description": "One account: its kind, `declared` (false: a parent no `open` names, with no `open`), its `open` and latest\n`close`, all-time counts with its sub-accounts, a page of its balance checks, notes and documents (newest first),\nits recognised metadata keys, and its newest `pad`.",
         "properties": {
           "account_kind": {
             "anyOf": [
@@ -144,6 +198,150 @@
               }
             ],
             "title": "Account Kind"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/Page_BalanceCheck_"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CloseLine"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/AccountCounts"
+          },
+          "declared": {
+            "title": "Declared",
+            "type": "boolean"
+          },
+          "documents": {
+            "$ref": "#/components/schemas/Page_AccountDocument_"
+          },
+          "last_pad": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastPad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/Page_AccountNote_"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenLine"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recognised": {
+            "items": {
+              "$ref": "#/components/schemas/RecognisedKey"
+            },
+            "title": "Recognised",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "account_kind",
+          "declared",
+          "open",
+          "close",
+          "counts",
+          "checks",
+          "notes",
+          "documents",
+          "recognised",
+          "last_pad"
+        ],
+        "title": "AccountDetails",
+        "type": "object"
+      },
+      "AccountDocument": {
+        "description": "A document of the account: `path` as Beancount has it; `source` `ledger` (a `document` line), `folder` (found\nin the ledger's documents folder: remove the file there to detach it) or null (made by a plugin).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ledger",
+                  "folder"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectiveRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "date",
+          "path",
+          "source"
+        ],
+        "title": "AccountDocument",
+        "type": "object"
+      },
+      "AccountItem": {
+        "description": "One account. `declared` false: a parent that no `open` names, with no dates, currencies or bank ids; use it only\nin filters, never as a posting's account. `currencies`: the commodities its `open` allows (null: any).\n`last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none). `parent` and\n`segment`: where it sits in the tree (S0329).",
+        "properties": {
+          "account_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Kind"
+          },
+          "bank_ids": {
+            "items": {
+              "$ref": "#/components/schemas/BankId"
+            },
+            "title": "Bank Ids",
+            "type": "array"
           },
           "close_date": {
             "anyOf": [
@@ -157,9 +355,35 @@
             ],
             "title": "Close Date"
           },
+          "currencies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currencies"
+          },
           "declared": {
             "title": "Declared",
             "type": "boolean"
+          },
+          "last_line": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Line"
           },
           "name": {
             "title": "Name",
@@ -177,14 +401,44 @@
               }
             ],
             "title": "Open Date"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account directly above it (null: a root), one of the names this list answers (S0329).",
+            "title": "Parent"
+          },
+          "reconciled_kind": {
+            "description": "Of a kind a bank or card statement reconciles (Assets, Liabilities): the Accounts page shows its reconciliation marker (S0337). Which of them has a marker is its checks' and bank ids'.",
+            "title": "Reconciled Kind",
+            "type": "boolean"
+          },
+          "segment": {
+            "description": "The part of the name after its parent (a root: its whole name).",
+            "title": "Segment",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           }
         },
         "required": [
           "name",
           "account_kind",
+          "reconciled_kind",
           "declared",
           "open_date",
-          "close_date"
+          "close_date",
+          "currencies",
+          "last_line",
+          "bank_ids",
+          "parent",
+          "segment"
         ],
         "title": "AccountItem",
         "type": "object"
@@ -199,8 +453,74 @@
         ],
         "type": "string"
       },
+      "AccountMark": {
+        "description": "One account with a balance check: `fails` when a commodity fails, `reconciled` when every commodity listed is,\nelse `not_reconciled` (a commodity it holds has no check).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "commodities": {
+            "items": {
+              "$ref": "#/components/schemas/CommodityMark"
+            },
+            "title": "Commodities",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AccountState"
+          }
+        },
+        "required": [
+          "account",
+          "state",
+          "commodities"
+        ],
+        "title": "AccountMark",
+        "type": "object"
+      },
+      "AccountNote": {
+        "properties": {
+          "comment": {
+            "title": "Comment",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectiveRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "date",
+          "comment"
+        ],
+        "title": "AccountNote",
+        "type": "object"
+      },
+      "AccountState": {
+        "enum": [
+          "fails",
+          "reconciled",
+          "not_reconciled"
+        ],
+        "type": "string"
+      },
       "AccountUnknownDetails": {
-        "description": "The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in\nthe order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing.",
+        "description": "The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in\nthe order the request gave them, or the one name `accounts.get` was asked for that the ledger does not have\n(S0325). Compared exactly as written: no case folding, no Unicode normalizing.",
         "properties": {
           "accounts": {
             "items": {
@@ -254,6 +574,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -280,7 +604,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AccountUnknownError",
         "type": "object"
@@ -340,6 +665,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -366,7 +703,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AckRequiredError",
         "type": "object"
@@ -410,6 +748,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -436,7 +786,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AckUnexpectedError",
         "type": "object"
@@ -904,6 +1255,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -930,7 +1285,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentAccessOffError",
         "type": "object"
@@ -997,6 +1353,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1023,7 +1391,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentChangeLimitError",
         "type": "object"
@@ -1067,6 +1436,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1093,15 +1466,19 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyBlockedError",
         "type": "object"
       },
       "AgentKeyChange": {
         "additionalProperties": false,
-        "description": "Any of the key's name, level and changes per hour.",
+        "description": "The key, and any of its name, level and changes per hour.",
         "properties": {
+          "id": {
+            "$ref": "#/components/schemas/KeyId"
+          },
           "may": {
             "anyOf": [
               {
@@ -1131,8 +1508,18 @@
                 "type": "null"
               }
             ]
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
           }
         },
+        "required": [
+          "request_id",
+          "id"
+        ],
         "title": "AgentKeyChange",
         "type": "object"
       },
@@ -1175,6 +1562,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1201,9 +1592,31 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyNameTakenError",
+        "type": "object"
+      },
+      "AgentKeyNamed": {
+        "additionalProperties": false,
+        "description": "The key to revoke or remove.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/KeyId"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "id"
+        ],
+        "title": "AgentKeyNamed",
         "type": "object"
       },
       "AgentKeyNotRevokedError": {
@@ -1245,6 +1658,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1271,7 +1688,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyNotRevokedError",
         "type": "object"
@@ -1315,6 +1733,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1341,7 +1763,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyRevokeNotSavedError",
         "type": "object"
@@ -1385,6 +1808,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1411,7 +1838,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyRevokedError",
         "type": "object"
@@ -1455,6 +1883,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1481,7 +1913,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeyUnknownError",
         "type": "object"
@@ -1620,6 +2053,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1646,7 +2083,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeysFullError",
         "type": "object"
@@ -1690,6 +2128,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1716,7 +2158,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeysNotSavedError",
         "type": "object"
@@ -1772,6 +2215,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1798,7 +2245,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentKeysUnavailableError",
         "type": "object"
@@ -1851,6 +2299,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1877,7 +2337,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentNoKeyError",
         "type": "object"
@@ -1940,6 +2401,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -1966,7 +2439,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentReadOnlyError",
         "type": "object"
@@ -2010,6 +2484,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2036,7 +2514,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AgentSwitchNotSavedError",
         "type": "object"
@@ -2048,9 +2527,16 @@
           "allowed": {
             "title": "Allowed",
             "type": "boolean"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
           }
         },
         "required": [
+          "request_id",
           "allowed"
         ],
         "title": "AgentsChoice",
@@ -2137,6 +2623,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2163,7 +2653,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiAddressQuestionError",
         "type": "object"
@@ -2243,6 +2734,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2269,7 +2764,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiFailedError",
         "type": "object"
@@ -2335,6 +2831,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2361,7 +2861,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiHeadersFullError",
         "type": "object"
@@ -2404,6 +2905,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2430,7 +2935,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiKeyNotMovedError",
         "type": "object"
@@ -2474,6 +2980,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2500,7 +3010,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiKeyNotSavedError",
         "type": "object"
@@ -2543,6 +3054,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2569,7 +3084,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiKeysUnavailableError",
         "type": "object"
@@ -2613,6 +3129,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2639,7 +3159,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiNotSetUpError",
         "type": "object"
@@ -2683,6 +3204,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2709,7 +3234,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiSettingsNotSavedError",
         "type": "object"
@@ -2752,6 +3278,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2778,7 +3308,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AiSettingsUnavailableError",
         "type": "object"
@@ -2883,6 +3414,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -2909,7 +3444,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AnchorNeededError",
         "type": "object"
@@ -3000,6 +3536,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3026,7 +3566,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AnchorNotOpenError",
         "type": "object"
@@ -3113,6 +3654,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3139,7 +3684,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AnchorWrongCurrencyError",
         "type": "object"
@@ -3208,6 +3754,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3234,7 +3784,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AnchorWrongKindError",
         "type": "object"
@@ -3357,6 +3908,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3383,7 +3938,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AppConfigInvalidError",
         "type": "object"
@@ -3516,6 +4072,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -3542,7 +4102,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "AppConfigUnreadableError",
         "type": "object"
@@ -3705,6 +4266,28 @@
         "title": "Applied",
         "type": "object"
       },
+      "AppliesTo": {
+        "description": "The accounts a field belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when `cash_only`, only an\naccount that holds or allows no security: every commodity its `open` names and every commodity it or an account\nunder it has a posting in is money (an `open` that names none counts until a security is posted). A commodity is\nmoney when the ledger marks it a currency; one with no record yet is money when it is an operating currency or a\ncode that was ever a country's money in ISO 4217 (EUR, or BEF), and a security otherwise (a fund's code, or gold:\nXAU).",
+        "properties": {
+          "cash_only": {
+            "title": "Cash Only",
+            "type": "boolean"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/AccountKind"
+            },
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "cash_only"
+        ],
+        "title": "AppliesTo",
+        "type": "object"
+      },
       "ApplyInput": {
         "additionalProperties": false,
         "description": "Which kept plan to save: its id, the preview hash the caller was shown, and the keys of the new errors it accepts\n(exactly the plan's, or none when it has none: `ACK_REQUIRED`, `ACK_UNEXPECTED`).",
@@ -3795,6 +4378,107 @@
           "units"
         ],
         "title": "BalanceAfter",
+        "type": "object"
+      },
+      "BalanceCheck": {
+        "description": "A balance check (`balance`): `day_end` is the day whose end it checks (its date is the day after), `amount` as\nwritten, `passes` Beancount's verdict, `off_by` Beancount's difference when it fails (the ledger's balance minus\nthe check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it, `tolerance` how far\nthe ledger may be off and still pass. `target` null: no file holds it (a plugin's), so nothing can edit it.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "day_end": {
+            "title": "Day End",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "off_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Off By"
+          },
+          "pad": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PadFill"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passes": {
+            "title": "Passes",
+            "type": "boolean"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectiveRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far the ledger may be off and still pass, as Beancount computes it: the check's own ~ tolerance, else 2 x the ledger's tolerance_multiplier x one unit of the amount's last written decimal (6992.00 EUR: 0.010), else 0 for an amount written with no decimals; null when the multiplier is no number (S0328).",
+            "title": "Tolerance"
+          }
+        },
+        "required": [
+          "target",
+          "day_end",
+          "commodity",
+          "amount",
+          "passes",
+          "off_by",
+          "pad",
+          "tolerance"
+        ],
+        "title": "BalanceCheck",
+        "type": "object"
+      },
+      "BankId": {
+        "description": "A bank id on the account's `open`, its key as found (`account_number`, `ofx-bank-id`); an `ofx-bank-id` that\nholds several ids, separated by spaces, gives one item per id.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "BankId",
         "type": "object"
       },
       "BatchProposal": {
@@ -3953,6 +4637,47 @@
           "kept"
         ],
         "title": "BlockedFile",
+        "type": "object"
+      },
+      "BookingItem": {
+        "description": "One of Beancount's booking methods: its name as written on an `open`, its label, one plain line, and whether it\ncan be used (`why_not` says why not; null when it can).",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "method",
+          "label",
+          "line",
+          "available",
+          "why_not"
+        ],
+        "title": "BookingItem",
         "type": "object"
       },
       "BootData": {
@@ -4251,6 +4976,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4277,7 +5006,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "BusyError",
         "type": "object"
@@ -4321,6 +5051,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4347,7 +5081,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "CallerNotAllowedError",
         "type": "object"
@@ -4423,6 +5158,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4449,7 +5188,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeAlreadyUndoneError",
         "type": "object"
@@ -4607,6 +5347,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4633,7 +5377,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeChangedOutsideError",
         "type": "object"
@@ -4677,6 +5422,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4703,7 +5452,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeFollowedByNewerError",
         "type": "object"
@@ -4747,6 +5497,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4773,7 +5527,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeIsAnUndoError",
         "type": "object"
@@ -4817,6 +5572,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4843,7 +5602,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeNotAppliedError",
         "type": "object"
@@ -4887,6 +5647,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -4913,7 +5685,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeNotFoundError",
         "type": "object"
@@ -5022,6 +5795,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5048,7 +5833,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeNotSavedError",
         "type": "object"
@@ -5105,6 +5891,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5131,7 +5921,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeNotSettledError",
         "type": "object"
@@ -5175,6 +5966,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5201,7 +6004,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeOutcomeUnknownError",
         "type": "object"
@@ -5466,6 +6270,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5492,7 +6300,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeRecordedByNewerError",
         "type": "object"
@@ -5552,6 +6361,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5578,7 +6391,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeTouchedLaterError",
         "type": "object"
@@ -5621,6 +6435,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5647,7 +6465,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ChangeTouchedLaterUndoneError",
         "type": "object"
@@ -5700,6 +6519,105 @@
         "title": "ChangedFile",
         "type": "object"
       },
+      "CheckAmount": {
+        "additionalProperties": false,
+        "description": "What the statement says the account held of one commodity, with its sign as the ledger stores it (MR14:\nnever read from the account's kind): `{number: \"-1212.65\", commodity: \"EUR\"}` for a card that owes 1,212.65.",
+        "properties": {
+          "commodity": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Commodity",
+            "type": "string"
+          },
+          "number": {
+            "maxLength": 128,
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "title": "Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "commodity"
+        ],
+        "title": "CheckAmount",
+        "type": "object"
+      },
+      "CheckDoesNotAgreeError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CHECK_DOES_NOT_AGREE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "CheckDoesNotAgreeError",
+        "type": "object"
+      },
       "ClearHeader": {
         "additionalProperties": false,
         "properties": {
@@ -5710,7 +6628,7 @@
             "type": "string"
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -5727,7 +6645,7 @@
         "additionalProperties": false,
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -5743,7 +6661,7 @@
         "additionalProperties": false,
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -5757,6 +6675,75 @@
           "sign_in"
         ],
         "title": "ClearPassword",
+        "type": "object"
+      },
+      "CloseLine": {
+        "description": "The account's latest `close`, with its `reason` as written (null: none).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "key_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Digest"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "date",
+          "reason",
+          "key_digest"
+        ],
+        "title": "CloseLine",
+        "type": "object"
+      },
+      "ClosedAccount": {
+        "description": "One closed account below, with the date of its `close` and what it holds itself, in each commodity it holds a\nnon-zero amount in (S0329, BL-0561): one term of `InClosedAccounts.units`.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "close_date": {
+            "title": "Close Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/ClosedUnits"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account",
+          "close_date",
+          "units"
+        ],
+        "title": "ClosedAccount",
         "type": "object"
       },
       "ClosedUnits": {
@@ -5862,6 +6849,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -5888,7 +6879,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ColumnsNotConfirmedError",
         "type": "object"
@@ -5938,6 +6930,118 @@
         "title": "CommodityBalance",
         "type": "object"
       },
+      "CommodityMark": {
+        "description": "One commodity of an account: its state and what the marker's detail says.",
+        "properties": {
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "failing_below": {
+            "description": "How many accounts below this one have a failing check in it (each makes it fail here too).",
+            "title": "Failing Below",
+            "type": "integer"
+          },
+          "newest_failing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailingCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "older_failing": {
+            "description": "How many older checks also fail.",
+            "title": "Older Failing",
+            "type": "integer"
+          },
+          "pending_after_through": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many of those are pending (!).",
+            "title": "Pending After Through"
+          },
+          "reconciled_through": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day the ledger agrees with a passing check (the day before the check's date): the oldest, over the accounts (this one or below it) that hold it, have a check in it or a line in it after that day, of the newest passing check on each or above it up to this one; null when one of them has none.",
+            "title": "Reconciled Through"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CommodityState"
+          },
+          "through_account": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account that check is on: this one, or one below it (null with reconciled_through).",
+            "title": "Through Account"
+          },
+          "through_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThroughCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transactions_since": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Transactions after reconciled_through, up to as_of, in this commodity, that no check has confirmed: a line on this account or below it on or after the newest passing check over that line's account.",
+            "title": "Transactions Since"
+          },
+          "unchecked_holders": {
+            "description": "How many accounts, this one or below it, hold it (or have a line in it after the date the checks give) with no check in it on themselves or on an account above them up to this one (each leaves it never_checked).",
+            "title": "Unchecked Holders",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "commodity",
+          "state",
+          "reconciled_through",
+          "through_account",
+          "through_check",
+          "newest_failing",
+          "older_failing",
+          "transactions_since",
+          "pending_after_through",
+          "failing_below",
+          "unchecked_holders"
+        ],
+        "title": "CommodityMark",
+        "type": "object"
+      },
       "CommodityPrecision": {
         "description": "How many decimals to show a commodity with: the ledger's display precision, else 2.",
         "properties": {
@@ -5956,6 +7060,14 @@
         ],
         "title": "CommodityPrecision",
         "type": "object"
+      },
+      "CommodityState": {
+        "enum": [
+          "fails",
+          "reconciled",
+          "never_checked"
+        ],
+        "type": "string"
       },
       "CommodityTotal": {
         "properties": {
@@ -6027,6 +7139,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6053,7 +7169,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ConfirmationChangedError",
         "type": "object"
@@ -6398,6 +7515,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6424,7 +7545,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "CurrencyNeededError",
         "type": "object"
@@ -6495,6 +7617,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6521,7 +7647,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "CursorMismatchError",
         "type": "object"
@@ -6578,6 +7705,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6604,7 +7735,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "CursorStaleError",
         "type": "object"
@@ -6656,6 +7788,42 @@
           "kind"
         ],
         "title": "DeleteActionAnswer",
+        "type": "object"
+      },
+      "DirectiveRef": {
+        "description": "A reference to a directive that is not a transaction (conventions §4): what an edit or delete targets.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "key_digest": {
+            "title": "Key Digest",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "balance",
+              "note",
+              "document"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "account",
+          "date",
+          "key_digest"
+        ],
+        "title": "DirectiveRef",
         "type": "object"
       },
       "DiscardDraft": {
@@ -6903,6 +8071,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -6929,7 +8101,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftHeldError",
         "type": "object"
@@ -7013,6 +8186,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7039,7 +8216,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftNewerError",
         "type": "object"
@@ -7082,6 +8260,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7108,7 +8290,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftProposedError",
         "type": "object"
@@ -7151,6 +8334,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7177,7 +8364,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftSavedError",
         "type": "object"
@@ -7234,6 +8422,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7260,7 +8452,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftStaleError",
         "type": "object"
@@ -7348,6 +8541,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7374,7 +8571,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftTooLargeError",
         "type": "object"
@@ -7418,6 +8616,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7444,7 +8646,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftUnknownError",
         "type": "object"
@@ -7487,6 +8690,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7513,7 +8720,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftUnreadableError",
         "type": "object"
@@ -7556,6 +8764,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7582,7 +8794,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftUnsettledError",
         "type": "object"
@@ -7661,6 +8874,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7687,7 +8904,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "DraftsFullError",
         "type": "object"
@@ -7797,6 +9015,109 @@
         "title": "DropsImportKey",
         "type": "object"
       },
+      "EarlierPadFillsSecurityDetails": {
+        "description": "The older pad that would fill a new balance check with a security's units, with no cost (S2000 fix round 3,\n`reconcile.propose_check`; owner, 2026-12-16: \"Refuse, same as a new pad (Recommended)\"): its date, the account it\npads (the checked account or one above it) and its source, and the security; the pad to change or remove first.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "pad_date": {
+            "title": "Pad Date",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pad_date",
+          "account",
+          "source",
+          "commodity"
+        ],
+        "title": "EarlierPadFillsSecurityDetails",
+        "type": "object"
+      },
+      "EarlierPadFillsSecurityError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "EARLIER_PAD_FILLS_SECURITY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/EarlierPadFillsSecurityDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "EarlierPadFillsSecurityError",
+        "type": "object"
+      },
       "EditSentToAddError": {
         "properties": {
           "class": {
@@ -7836,6 +9157,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7862,7 +9187,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EditSentToAddError",
         "type": "object"
@@ -7926,6 +9252,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -7952,7 +9290,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EncryptedFileNotEditableError",
         "type": "object"
@@ -7996,6 +9335,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -8022,7 +9373,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EngineQueueFullError",
         "type": "object"
@@ -8147,6 +9499,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -8173,7 +9537,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EngineStoppedError",
         "type": "object"
@@ -8279,6 +9644,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -8305,7 +9682,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "EngineUnavailableError",
         "type": "object"
@@ -8550,6 +9928,22 @@
           "meta"
         ],
         "title": "Envelope[AccountBalances]",
+        "type": "object"
+      },
+      "Envelope_AccountDetails_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountDetails"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AccountDetails]",
         "type": "object"
       },
       "Envelope_ActivityPage_": {
@@ -8872,6 +10266,22 @@
         "title": "Envelope[Page[AccountItem]]",
         "type": "object"
       },
+      "Envelope_Page_AccountMark__": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Page_AccountMark_"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Page[AccountMark]]",
+        "type": "object"
+      },
       "Envelope_Page_TransactionBlock__": {
         "properties": {
           "data": {
@@ -9160,6 +10570,22 @@
         "title": "Envelope[VersionData]",
         "type": "object"
       },
+      "Envelope_Vocabulary_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Vocabulary"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Vocabulary]",
+        "type": "object"
+      },
       "Envelope_WorkspacesData_": {
         "properties": {
           "data": {
@@ -9227,6 +10653,7 @@
                 "CHANGE_RECORDED_BY_NEWER": "#/components/schemas/ChangeRecordedByNewerError",
                 "CHANGE_TOUCHED_LATER": "#/components/schemas/ChangeTouchedLaterError",
                 "CHANGE_TOUCHED_LATER_UNDONE": "#/components/schemas/ChangeTouchedLaterUndoneError",
+                "CHECK_DOES_NOT_AGREE": "#/components/schemas/CheckDoesNotAgreeError",
                 "COLUMNS_NOT_CONFIRMED": "#/components/schemas/ColumnsNotConfirmedError",
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "CURRENCY_NEEDED": "#/components/schemas/CurrencyNeededError",
@@ -9242,6 +10669,7 @@
                 "DRAFT_UNKNOWN": "#/components/schemas/DraftUnknownError",
                 "DRAFT_UNREADABLE": "#/components/schemas/DraftUnreadableError",
                 "DRAFT_UNSETTLED": "#/components/schemas/DraftUnsettledError",
+                "EARLIER_PAD_FILLS_SECURITY": "#/components/schemas/EarlierPadFillsSecurityError",
                 "EDIT_SENT_TO_ADD": "#/components/schemas/EditSentToAddError",
                 "ENCRYPTED_FILE_NOT_EDITABLE": "#/components/schemas/EncryptedFileNotEditableError",
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
@@ -9265,6 +10693,7 @@
                 "NOTHING_TO_CHANGE": "#/components/schemas/NothingToChangeError",
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
+                "PAD_NOT_OFFERED": "#/components/schemas/PadNotOfferedError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_NOT_PROPOSED_BY_CALLER": "#/components/schemas/PlanNotProposedByCallerError",
@@ -9365,6 +10794,15 @@
               },
               {
                 "$ref": "#/components/schemas/AccountUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/PadNotOfferedError"
+              },
+              {
+                "$ref": "#/components/schemas/EarlierPadFillsSecurityError"
+              },
+              {
+                "$ref": "#/components/schemas/CheckDoesNotAgreeError"
               },
               {
                 "$ref": "#/components/schemas/EditSentToAddError"
@@ -9707,6 +11145,177 @@
         "title": "ErrorEnvelope",
         "type": "object"
       },
+      "FailingCheck": {
+        "description": "The newest failing check: the day whose end it checks, its amount (`expected`) and Beancount's difference\n(`off_by`, the ledger's balance minus the check: -157.00 means the ledger needs +157.00).",
+        "properties": {
+          "day_end": {
+            "title": "Day End",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "off_by": {
+            "title": "Off By",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectiveRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "day_end",
+          "expected",
+          "off_by"
+        ],
+        "title": "FailingCheck",
+        "type": "object"
+      },
+      "FieldItem": {
+        "description": "One account key Finzytrack knows. `spellings`: every spelling it reads, the kebab-case one first (write a new\nvalue under the spelling the account already has). `kind`: `list` (one of `values`), `text`, `date` (a Beancount\ndate), `percent` (written as typed, `4.50%`), `account` (an existing account of `account_kinds`), `commodity`.\n`values` is null for a field that is not a list, `requires` for one that needs no other key, `account_kinds` for\none that is not an account.",
+        "properties": {
+          "account_kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AccountKind"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Kinds"
+          },
+          "applies_to": {
+            "$ref": "#/components/schemas/AppliesTo"
+          },
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FieldKind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "requires": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldRequires"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spellings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Spellings",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldValue"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
+          }
+        },
+        "required": [
+          "key",
+          "spellings",
+          "label",
+          "hint",
+          "kind",
+          "values",
+          "requires",
+          "applies_to",
+          "account_kinds"
+        ],
+        "title": "FieldItem",
+        "type": "object"
+      },
+      "FieldKind": {
+        "enum": [
+          "list",
+          "text",
+          "date",
+          "percent",
+          "account",
+          "commodity"
+        ],
+        "type": "string"
+      },
+      "FieldRequires": {
+        "description": "The other key the field needs, and the values of it under which the field applies: compare the account's value\nwith spaces trimmed and the case folded (`Savings` and ` savings ` name `savings`).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "values"
+        ],
+        "title": "FieldRequires",
+        "type": "object"
+      },
+      "FieldValue": {
+        "description": "A known value of a list field, as Finzytrack writes it, and its label.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "FieldValue",
+        "type": "object"
+      },
       "FileDiff": {
         "additionalProperties": false,
         "description": "One ledger file's change: its path, and unified-diff hunks derived from the plan's splices (each hunk one\nstring, its `@@ -a,b +c,d @@` header line then its lines, as `diff -u` writes them).",
@@ -9812,6 +11421,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -9838,7 +11451,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "FileUnreadableError",
         "type": "object"
@@ -10251,6 +11865,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10277,7 +11895,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "HeaderNameInvalidError",
         "type": "object"
@@ -10395,6 +12014,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10421,7 +12044,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "IdentityKeyError",
         "type": "object"
@@ -10465,6 +12089,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10491,7 +12119,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ImportSessionsFullError",
         "type": "object"
@@ -10548,6 +12177,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10574,17 +12207,25 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ImportTooLargeError",
         "type": "object"
       },
       "InClosedAccounts": {
-        "description": "What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.\nClosed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this\nmay count money that was then in an open account.",
+        "description": "What closed accounts below the account hold themselves: how many hold money, the sums per commodity, and each\nof those accounts by name (`items`, by name). Closed means closed now: an account with a `close` at any date, also\none after `as_of` (its `close_date` then says so), so at a past `as_of` this may count money that was then in an\nopen account.",
         "properties": {
           "accounts": {
             "title": "Accounts",
             "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClosedAccount"
+            },
+            "title": "Items",
+            "type": "array"
           },
           "units": {
             "items": {
@@ -10596,7 +12237,8 @@
         },
         "required": [
           "accounts",
-          "units"
+          "units",
+          "items"
         ],
         "title": "InClosedAccounts",
         "type": "object"
@@ -10640,6 +12282,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10666,7 +12320,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "InternalError",
         "type": "object"
@@ -10793,6 +12448,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10819,7 +12486,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "JobCancelledError",
         "type": "object"
@@ -10922,8 +12590,33 @@
         "title": "KeptCopy",
         "type": "object"
       },
+      "KeyId": {
+        "pattern": "^[A-Za-z0-9_-]{11}$",
+        "type": "string"
+      },
       "KeyName": {
         "type": "string"
+      },
+      "LastPad": {
+        "description": "The account's newest `pad`: its date and the account it padded from.",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "date",
+          "source"
+        ],
+        "title": "LastPad",
+        "type": "object"
       },
       "LedgerChangingError": {
         "properties": {
@@ -10964,6 +12657,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -10990,7 +12687,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "LedgerChangingError",
         "type": "object"
@@ -11157,6 +12855,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "stale",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -11183,7 +12893,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "LedgerExternallyChangedError",
         "type": "object"
@@ -11227,6 +12938,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -11253,7 +12968,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "LedgerFileTooLargeError",
         "type": "object"
@@ -11326,6 +13042,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -11352,7 +13072,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "LedgerUnavailableError",
         "type": "object"
@@ -12282,28 +14003,6 @@
         "title": "MetaEditAnswer",
         "type": "object"
       },
-      "MetaItem": {
-        "additionalProperties": false,
-        "description": "A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).",
-        "properties": {
-          "key": {
-            "title": "Key",
-            "type": "string",
-            "x-ft-type": "UntrustedText"
-          },
-          "value": {
-            "title": "Value",
-            "type": "string",
-            "x-ft-type": "UntrustedText"
-          }
-        },
-        "required": [
-          "key",
-          "value"
-        ],
-        "title": "MetaItem",
-        "type": "object"
-      },
       "MetaValue": {
         "additionalProperties": false,
         "description": "One metadata value of a new transaction or posting, typed (ADR-0026).",
@@ -12446,6 +14145,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12472,7 +14175,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "MirrorNotUpdatedError",
         "type": "object"
@@ -12538,6 +14242,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12564,7 +14280,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "MirrorUnavailableError",
         "type": "object"
@@ -12672,9 +14389,16 @@
           "per_hour": {
             "$ref": "#/components/schemas/PerHour",
             "default": 60
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
           }
         },
         "required": [
+          "request_id",
           "name",
           "may"
         ],
@@ -12683,7 +14407,7 @@
       },
       "NewLedgerError": {
         "additionalProperties": false,
-        "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+        "description": "What a save must acknowledge (ADR-0067: never a block), keyed for the acknowledgement: either a ledger error the\nplan would add (`advice` false: Beancount's type and message), or Finzytrack's own advice on the plan (`advice`\ntrue, S2000: the ledger gets no error; its type is Finzytrack's, `BalanceCheckExists` \"this account already has a\ncheck of that commodity at the end of that day\", `PadFillsMore` \"the pad also fills a commodity or an account the\ncheck does not name\"), and the account and date of the entry it names when that entry has them (a balance\nassertion does; a transaction names no one account: null).",
         "properties": {
           "account": {
             "anyOf": [
@@ -12696,6 +14420,10 @@
               }
             ],
             "title": "Account"
+          },
+          "advice": {
+            "title": "Advice",
+            "type": "boolean"
           },
           "date": {
             "anyOf": [
@@ -12728,7 +14456,8 @@
           "type",
           "message",
           "account",
-          "date"
+          "date",
+          "advice"
         ],
         "title": "NewLedgerError",
         "type": "object"
@@ -12933,6 +14662,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -12959,7 +14692,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "NewerAppStateError",
         "type": "object"
@@ -13071,6 +14805,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -13097,7 +14835,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "NewerWorkspaceError",
         "type": "object"
@@ -13280,6 +15019,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -13306,9 +15049,72 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "NothingToChangeError",
+        "type": "object"
+      },
+      "OpenLine": {
+        "description": "The account's `open` (its earliest): `currencies` null allows any; `booking` null: the ledger's default;\n`key_digest` null: no file holds it (a plugin's), so nothing can edit it.",
+        "properties": {
+          "booking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking"
+          },
+          "currencies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currencies"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "key_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Digest"
+          },
+          "meta": {
+            "items": {
+              "$ref": "#/components/schemas/app__accounts__operations__MetaItem"
+            },
+            "title": "Meta",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "currencies",
+          "booking",
+          "meta",
+          "key_digest"
+        ],
+        "title": "OpenLine",
         "type": "object"
       },
       "OpenRequest": {
@@ -13374,6 +15180,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -13400,7 +15210,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "OpenUnderWayError",
         "type": "object"
@@ -13444,6 +15255,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -13470,7 +15285,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "OperationUnknownError",
         "type": "object"
@@ -13551,6 +15367,185 @@
         "title": "OutsideFile",
         "type": "object"
       },
+      "PadFill": {
+        "description": "The padding Beancount made for a check: the `pad`'s date and source account, and the amount it padded into\nthis account (null when it cannot be told).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          }
+        },
+        "required": [
+          "date",
+          "source",
+          "units"
+        ],
+        "title": "PadFill",
+        "type": "object"
+      },
+      "PadNotOfferedDetails": {
+        "description": "Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1): a\npad could add a security's units with no cost. `holds_security`: the account or an account under it holds or allows\na security; `checks_security`: the check names one (owner, 2026-12-16: \"Refuse Pad for a security\");\n`pads_security`: Beancount's own load of the plan shows the pad filling one, for a later check that fails today\n(owner, 2026-12-16: \"Ask Beancount, then refuse/advise\"; a pad fills the next failing check of every commodity on\nthe account and the accounts under it).",
+        "properties": {
+          "why": {
+            "enum": [
+              "holds_security",
+              "checks_security",
+              "pads_security"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "why"
+        ],
+        "title": "PadNotOfferedDetails",
+        "type": "object"
+      },
+      "PadNotOfferedError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PAD_NOT_OFFERED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/PadNotOfferedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "PadNotOfferedError",
+        "type": "object"
+      },
+      "Page_AccountDocument_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountDocument"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[AccountDocument]",
+        "type": "object"
+      },
       "Page_AccountItem_": {
         "properties": {
           "items": {
@@ -13601,6 +15596,162 @@
           "total"
         ],
         "title": "Page[AccountItem]",
+        "type": "object"
+      },
+      "Page_AccountMark_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountMark"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[AccountMark]",
+        "type": "object"
+      },
+      "Page_AccountNote_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountNote"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[AccountNote]",
+        "type": "object"
+      },
+      "Page_BalanceCheck_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceCheck"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[BalanceCheck]",
         "type": "object"
       },
       "Page_Draft_": {
@@ -14001,6 +16152,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -14027,7 +16190,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PlanAlreadyConfirmedError",
         "type": "object"
@@ -14071,6 +16235,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "stale",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -14097,7 +16273,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PlanExpiredError",
         "type": "object"
@@ -14141,6 +16318,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -14167,7 +16356,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PlanNotProposedByCallerError",
         "type": "object"
@@ -14211,6 +16401,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -14237,7 +16439,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PlanUnknownError",
         "type": "object"
@@ -14982,6 +17185,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "stale",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15008,7 +17223,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "PreviewStaleError",
         "type": "object"
@@ -15366,6 +17582,68 @@
         "title": "ProposeChanges",
         "type": "object"
       },
+      "ProposeCheck": {
+        "additionalProperties": false,
+        "description": "A balance check to record (the module's docstring, step 1). Example: the end of 2026-11-30, the bank says\n6,992.50 EUR, any difference padded from Equity:Adjustments: `{account: \"Assets:Bank:Checking\", day_end:\n\"2026-11-30\", amounts: [{number: \"6992.50\", commodity: \"EUR\"}], pad_from: \"Equity:Adjustments\"}`.",
+        "properties": {
+          "account": {
+            "description": "The account the statement is for.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Account",
+            "type": "string"
+          },
+          "amounts": {
+            "description": "What the account held at the end of that day, one amount per commodity, signed as the ledger stores it.",
+            "items": {
+              "$ref": "#/components/schemas/CheckAmount"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Amounts",
+            "type": "array"
+          },
+          "day_end": {
+            "description": "The day whose end the statement's balance is for (YYYY-MM-DD). The check is written dated the next day, as Beancount reads a balance at the start of its day.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Day End",
+            "type": "string"
+          },
+          "pad_from": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional: an account to fill any difference from (Beancount's pad), dated day_end. It hides where a difference came from; leave it out unless the user asked for it. Offered only on an account with no accounts under it; check and pad the sub-account the difference belongs to.",
+            "title": "Pad From"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "account",
+          "day_end",
+          "amounts"
+        ],
+        "title": "ProposeCheck",
+        "type": "object"
+      },
       "ProposeDelete": {
         "additionalProperties": false,
         "description": "The transactions to delete, each as the caller read it.",
@@ -15681,6 +17959,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15707,7 +17989,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ProviderUrlInsecureError",
         "type": "object"
@@ -15768,6 +18051,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -15794,7 +18081,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "QueryRefusedError",
         "type": "object"
@@ -15965,6 +18253,31 @@
           "job"
         ],
         "title": "RecipeLine",
+        "type": "object"
+      },
+      "RecognisedKey": {
+        "description": "One of the account's own metadata keys that Finzytrack recognises (`key` in kebab case), the spelling the ledger\nwrote, and whether it applies to this account (false: kept, but not used for an account like this one).",
+        "properties": {
+          "applies": {
+            "title": "Applies",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "spelling_found": {
+            "title": "Spelling Found",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "key",
+          "spelling_found",
+          "applies"
+        ],
+        "title": "RecognisedKey",
         "type": "object"
       },
       "RecordedBreak": {
@@ -16196,7 +18509,7 @@
       },
       "RecordedError": {
         "additionalProperties": false,
-        "description": "A new ledger error the change was saved with (S0256; ADR-0067: \"Saved with 1 warning accepted\"), as its record\nholds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the\nentry it names (null when that entry has none). Texts untrusted.",
+        "description": "A new ledger error, or a piece of Finzytrack's advice, the change was saved with (S0256; ADR-0067: \"Saved with 1\nwarning accepted\"), as its record holds it: its key (as in `acknowledged_error_keys`), its type and message\n(Beancount's, or for advice Finzytrack's own type, `BalanceCheckExists` or `PadFillsMore`, S2000), and the account\nand date of the entry it names (null when that entry has none). Texts untrusted.",
         "properties": {
           "account": {
             "anyOf": [
@@ -16490,6 +18803,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -16516,7 +18833,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RecoveryBlockedError",
         "type": "object"
@@ -16804,6 +19122,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -16830,7 +19152,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RequestIdReusedError",
         "type": "object"
@@ -16874,6 +19197,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -16900,7 +19227,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RequestTooLargeError",
         "type": "object"
@@ -16968,6 +19296,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -16994,7 +19326,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RouteNotFoundError",
         "type": "object"
@@ -17061,6 +19394,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17087,7 +19424,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RuleInvalidError",
         "type": "object"
@@ -17151,6 +19489,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17177,7 +19519,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RuleNoneFitsError",
         "type": "object"
@@ -17237,6 +19580,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17263,7 +19610,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RuleSeveralFitError",
         "type": "object"
@@ -17320,6 +19668,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17346,7 +19698,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "RuleUnknownError",
         "type": "object"
@@ -17518,6 +19871,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17544,7 +19901,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SessionHeldError",
         "type": "object"
@@ -17680,6 +20038,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17706,7 +20068,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SessionUnknownError",
         "type": "object"
@@ -17750,6 +20113,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -17776,7 +20143,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SessionUnreadableError",
         "type": "object"
@@ -17916,7 +20284,7 @@
             "type": "string"
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -17950,7 +20318,7 @@
             "writeOnly": true
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -17975,7 +20343,7 @@
             "writeOnly": true
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -18034,7 +20402,7 @@
             "$ref": "#/components/schemas/PresetId"
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -18102,6 +20470,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18128,7 +20500,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SettingsChangedError",
         "type": "object"
@@ -18206,6 +20579,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18232,7 +20609,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SignInNotSavedError",
         "type": "object"
@@ -18276,6 +20654,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18302,7 +20684,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SignInsFullError",
         "type": "object"
@@ -18358,6 +20741,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18384,7 +20771,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SignInsUnavailableError",
         "type": "object"
@@ -18534,6 +20922,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -18560,7 +20952,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SourceUnknownError",
         "type": "object"
@@ -19320,6 +21713,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19346,7 +21743,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "SwitchBrokenError",
         "type": "object"
@@ -19652,6 +22050,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19678,7 +22080,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TargetAmbiguousError",
         "type": "object"
@@ -19721,6 +22124,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19747,7 +22154,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TargetChangedError",
         "type": "object"
@@ -19815,6 +22223,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -19841,7 +22253,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TargetNotEditableError",
         "type": "object"
@@ -19986,7 +22399,7 @@
         "additionalProperties": false,
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -19996,6 +22409,43 @@
           "request_id"
         ],
         "title": "TestInput",
+        "type": "object"
+      },
+      "ThroughCheck": {
+        "description": "The newest passing check: its reference (null: no file holds it), its amount as written and the padding that\nfed it (a padded check counts as reconciled; the amount padded is shown).",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "pad": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PadFill"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectiveRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "amount",
+          "pad"
+        ],
+        "title": "ThroughCheck",
         "type": "object"
       },
       "TrailRecordUnreadableError": {
@@ -20037,6 +22487,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -20063,7 +22525,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailRecordUnreadableError",
         "type": "object"
@@ -20107,6 +22570,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -20133,7 +22600,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailRecordsDamagedError",
         "type": "object"
@@ -20177,6 +22645,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -20203,7 +22675,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailSetAsideFailedError",
         "type": "object"
@@ -20247,6 +22720,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -20273,7 +22758,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailUnavailableError",
         "type": "object"
@@ -20317,6 +22803,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -20343,7 +22833,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "TrailUnreadableError",
         "type": "object"
@@ -20398,6 +22889,18 @@
             },
             "title": "Links",
             "type": "array"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
           },
           "narration": {
             "title": "Narration",
@@ -20458,6 +22961,7 @@
           "document_count",
           "key_digest",
           "unbalanced",
+          "memo",
           "postings"
         ],
         "title": "TransactionBlock",
@@ -20481,7 +22985,7 @@
           },
           "documents": {
             "items": {
-              "$ref": "#/components/schemas/MetaItem"
+              "$ref": "#/components/schemas/app__transactions__propose__MetaItem"
             },
             "title": "Documents",
             "type": "array"
@@ -20521,9 +23025,21 @@
             "title": "Links",
             "type": "array"
           },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
           "metadata": {
             "items": {
-              "$ref": "#/components/schemas/MetaItem"
+              "$ref": "#/components/schemas/app__transactions__propose__MetaItem"
             },
             "title": "Metadata",
             "type": "array"
@@ -20587,6 +23103,7 @@
           "document_count",
           "key_digest",
           "unbalanced",
+          "memo",
           "postings",
           "metadata",
           "documents"
@@ -20865,6 +23382,7 @@
                 "type": "null"
               }
             ],
+            "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
             "title": "Text"
           },
           "unbalanced": {
@@ -21011,6 +23529,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -21037,7 +23559,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "UndoOrderUnknownError",
         "type": "object"
@@ -21252,6 +23775,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -21278,7 +23813,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "UnpromotedMutatorOnRealLedgerError",
         "type": "object"
@@ -21322,6 +23858,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -21348,7 +23896,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "ValidationFailedError",
         "type": "object"
@@ -21366,6 +23915,36 @@
           "ledger_version"
         ],
         "title": "VersionData",
+        "type": "object"
+      },
+      "Vocabulary": {
+        "description": "The account keys Finzytrack knows, in one order, and the booking methods in Beancount's order with the ledger's\nown default.",
+        "properties": {
+          "booking": {
+            "items": {
+              "$ref": "#/components/schemas/BookingItem"
+            },
+            "title": "Booking",
+            "type": "array"
+          },
+          "default_booking": {
+            "title": "Default Booking",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldItem"
+            },
+            "title": "Fields",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields",
+          "booking",
+          "default_booking"
+        ],
+        "title": "Vocabulary",
         "type": "object"
       },
       "WorkspaceEntry": {
@@ -21470,6 +24049,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -21496,7 +24087,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WorkspaceNotOpenError",
         "type": "object"
@@ -21588,6 +24180,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -21614,7 +24210,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WorkspaceNotOpenedError",
         "type": "object"
@@ -21733,6 +24330,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -21759,7 +24368,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WorkspaceNotReadyError",
         "type": "object"
@@ -21877,6 +24487,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -21903,7 +24525,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WorkspaceUnknownError",
         "type": "object"
@@ -21974,6 +24597,18 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "not_saved",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -22000,7 +24635,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WriteRefusedCheckFailedError",
         "type": "object"
@@ -22043,6 +24679,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -22069,7 +24709,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WriteRefusedUnintendedChangeError",
         "type": "object"
@@ -22137,6 +24778,21 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_saved",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -22163,7 +24819,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WritesPausedError",
         "type": "object"
@@ -22286,6 +24943,10 @@
             "title": "Next Step",
             "type": "string"
           },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
           "retry_after_ms": {
             "anyOf": [
               {
@@ -22312,7 +24973,8 @@
           "retryable",
           "retry_after_ms",
           "details",
-          "correlation_id"
+          "correlation_id",
+          "outcome"
         ],
         "title": "WsConfigInvalidError",
         "type": "object"
@@ -22366,6 +25028,56 @@
         ],
         "title": "WsConfigInvalidProblem",
         "type": "object"
+      },
+      "app__accounts__operations__MetaItem": {
+        "description": "A metadata key and its value as the ledger writes it (an amount `10.50 USD`, a boolean `TRUE`, a date or a\nnumber as its text; null: the key has no value).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "MetaItem",
+        "type": "object"
+      },
+      "app__transactions__propose__MetaItem": {
+        "additionalProperties": false,
+        "description": "A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "MetaItem",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -22383,278 +25095,6 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/api/app/agents": {
-      "get": {
-        "operationId": "agents_api_app_agents_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_AgentsData_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Agents",
-        "x-ft-scope": "app",
-        "x-ft-writes": "none"
-      },
-      "post": {
-        "operationId": "turn_api_app_agents_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentsChoice"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_AgentsData_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Turn",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
-    "/api/app/agents/keys": {
-      "get": {
-        "operationId": "agent_keys_api_app_agents_keys_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_AgentKeysData_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Agent Keys",
-        "x-ft-scope": "app",
-        "x-ft-writes": "none"
-      },
-      "post": {
-        "operationId": "create_agent_key_api_app_agents_keys_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewAgentKey"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_CreatedAgentKey_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Create Agent Key",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
-    "/api/app/agents/keys/{key_id}": {
-      "post": {
-        "operationId": "change_agent_key_api_app_agents_keys__key_id__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "key_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z0-9_-]{11}$",
-              "title": "Key Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentKeyChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Change Agent Key",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
-    "/api/app/agents/keys/{key_id}/remove": {
-      "post": {
-        "operationId": "remove_agent_key_api_app_agents_keys__key_id__remove_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "key_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z0-9_-]{11}$",
-              "title": "Key Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Remove Agent Key",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
-    "/api/app/agents/keys/{key_id}/revoke": {
-      "post": {
-        "operationId": "revoke_agent_key_api_app_agents_keys__key_id__revoke_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "key_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z0-9_-]{11}$",
-              "title": "Key Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Revoke Agent Key",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
     "/api/app/quiesce": {
       "get": {
         "operationId": "quit_state_api_app_quiesce_get",
@@ -22783,6 +25223,266 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/ops/agents.allow": {
+      "post": {
+        "operationId": "agents_allow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentsChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Allow AI apps to connect, or stop allowing them. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/agents.get": {
+      "get": {
+        "operationId": "agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Whether AI apps may connect, and Claude Desktop's setup for this install. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/agents.keys.change": {
+      "post": {
+        "operationId": "agents_keys_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentKeyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Rename an AI app's key, or change its level or its changes per hour. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/agents.keys.create": {
+      "post": {
+        "operationId": "agents_keys_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAgentKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CreatedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Make an AI app's key; the answer carries it once. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/agents.keys.list": {
+      "get": {
+        "operationId": "agents_keys_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentKeysData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The AI app keys, or why the list cannot be read. Never a key or its fingerprint. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/agents.keys.remove": {
+      "post": {
+        "operationId": "agents_keys_remove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentKeyNamed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove a revoked AI app's key from the list. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/agents.keys.revoke": {
+      "post": {
+        "operationId": "agents_keys_revoke",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentKeyNamed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Revoke an AI app's key: it stops working at once. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
     "/api/ops/ai.provider.get": {
       "get": {
         "operationId": "ai_provider_get",
@@ -22850,7 +25550,7 @@
         },
         "summary": "Remove a request header of the AI provider from this computer (the window).",
         "x-ft-scope": "app",
-        "x-ft-writes": "none"
+        "x-ft-writes": "config"
       }
     },
     "/api/ops/ai.provider.header.set": {
@@ -22890,7 +25590,7 @@
         },
         "summary": "Save a request header for the AI provider's address on this computer (the window).",
         "x-ft-scope": "app",
-        "x-ft-writes": "none"
+        "x-ft-writes": "config"
       }
     },
     "/api/ops/ai.provider.key.clear": {
@@ -22930,7 +25630,7 @@
         },
         "summary": "Remove the AI provider's key from this computer (the window).",
         "x-ft-scope": "app",
-        "x-ft-writes": "none"
+        "x-ft-writes": "config"
       }
     },
     "/api/ops/ai.provider.key.set": {
@@ -22970,7 +25670,7 @@
         },
         "summary": "Save the AI provider's key for its address on this computer (the window).",
         "x-ft-scope": "app",
-        "x-ft-writes": "none"
+        "x-ft-writes": "config"
       }
     },
     "/api/ops/ai.provider.models": {
@@ -23040,7 +25740,7 @@
         },
         "summary": "Save the AI provider of this computer: its preset, address, model and Advanced settings (the window).",
         "x-ft-scope": "app",
-        "x-ft-writes": "none"
+        "x-ft-writes": "config"
       }
     },
     "/api/ops/ai.provider.test": {
@@ -23080,7 +25780,7 @@
         },
         "summary": "Test the connection to the AI provider and record what its model can do (the window).",
         "x-ft-scope": "app",
-        "x-ft-writes": "none"
+        "x-ft-writes": "config"
       }
     },
     "/api/ops/guide.get": {
@@ -23383,7 +26083,126 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "The accounts' balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, its cleared and pending (!) parts and what a parent holds itself; also money in accounts closed now, the roots' totals and display precision.",
+        "summary": "The accounts' balances, paged in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, cleared and pending (!) parts and a parent's own; also money in accounts closed now with close dates, the roots' totals, precision and operating currencies.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/accounts.get": {
+      "get": {
+        "operationId": "accounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account's full name.",
+            "in": "query",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account's full name.",
+              "maxLength": 1000,
+              "minLength": 1,
+              "title": "Account",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "checks_cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Checks Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "notes_cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Notes Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "documents_cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Documents Cursor"
+            }
+          },
+          {
+            "description": "The size of each list's page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "The size of each list's page.",
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AccountDetails_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "One account in detail: its open (currencies, booking, metadata as written) and close, all-time counts of lines and transactions with its sub-accounts, its balance checks (Beancount's verdict and, when one fails, the ledger's balance minus the check), notes and documents (newest first, each list paged with its own cursor), its investment keys and its newest pad.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -23429,6 +26248,26 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "Only accounts whose name or bank id (account_number, an ofx-bank-id) contains this text, ASCII case ignored.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only accounts whose name or bank id (account_number, an ofx-bank-id) contains this text, ASCII case ignored.",
+              "title": "Text"
+            }
           }
         ],
         "responses": {
@@ -23453,7 +26292,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "List the ledger's accounts by name, a page at a time, with their type and open and close dates; parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account.",
+        "summary": "List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line, their bank ids, and the parent each sits under; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -23504,7 +26343,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles.",
+        "summary": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Each applied change is recorded with its reason in Finzytrack's Activity. Answers the change's id, its status and its link in the window; queued or pending: the save still runs, so call changes_get until it settles. A refusal's outcome: not_saved (this call saved nothing; to retry, send the same plan_id again, never a new proposal), stale (propose it again) or unknown (it may be saved: never apply it again).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "ledger"
       }
@@ -24322,6 +27161,47 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/w/{ws}/ops/metadata.vocabulary": {
+      "get": {
+        "operationId": "metadata_vocabulary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Vocabulary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The metadata keys an account may carry (spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/w/{ws}/ops/query.sql": {
       "post": {
         "operationId": "query_sql",
@@ -24369,6 +27249,178 @@
           }
         },
         "summary": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/reconcile.propose_check": {
+      "post": {
+        "operationId": "reconcile_propose_check",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Proposal_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Propose recording a balance check: what a statement says an account held at the end of a day, one check per commodity, optionally with a pad that fills any difference. Nothing is written: the answer is a plan with its diff and any new ledger errors. An AI's check that the ledger does not agree with is refused (CHECK_DOES_NOT_AGREE). changes_apply applies it.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/reconcile.status": {
+      "get": {
+        "operationId": "reconcile_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only this account (its full name).",
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this account (its full name).",
+              "title": "Account"
+            }
+          },
+          {
+            "description": "With account: also the accounts below it.",
+            "in": "query",
+            "name": "subtree",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "With account: also the accounts below it.",
+              "title": "Subtree",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Read the marks at the end of this day (YYYY-MM-DD): checks dated after the next day are ignored; none: every check.",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Read the marks at the end of this day (YYYY-MM-DD): checks dated after the next day are ignored; none: every check.",
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_AccountMark__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "How far each account is reconciled, per commodity, by Beancount's verdicts on its balance checks: the last day passing checks confirm, the newest failing check (the ledger's balance minus the check) and the transactions unconfirmed since. Reconciled means every commodity held in it or below it is covered by a passing check (Beancount's subtree rule). Lists only accounts with a check.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -24421,7 +27473,7 @@
         },
         "summary": "Remove a mailbox sign-in's password for this workspace from this computer (the window only).",
         "x-ft-scope": "config",
-        "x-ft-writes": "none"
+        "x-ft-writes": "config"
       }
     },
     "/api/w/{ws}/ops/secrets.set": {
@@ -24472,7 +27524,7 @@
         },
         "summary": "Keep a mailbox sign-in's password for this workspace on this computer (the window only).",
         "x-ft-scope": "config",
-        "x-ft-writes": "none"
+        "x-ft-writes": "config"
       }
     },
     "/api/w/{ws}/ops/transactions.add": {
@@ -24853,6 +27905,7 @@
             }
           },
           {
+            "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
             "in": "query",
             "name": "text",
             "required": false,
@@ -24867,6 +27920,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
               "title": "Text"
             }
           },
@@ -25469,6 +28523,7 @@
             }
           },
           {
+            "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
             "in": "query",
             "name": "text",
             "required": false,
@@ -25483,6 +28538,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
               "title": "Text"
             }
           },

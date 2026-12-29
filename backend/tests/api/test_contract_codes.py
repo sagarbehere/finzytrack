@@ -223,7 +223,7 @@ def test_acknowledgements_where_none_is_listed_are_ack_unexpected_at_422(scenari
     status, error = answer(scenarios, "ack_unexpected")
     assert status == 422
     assert (error["code"], error["class"]) == ("ACK_UNEXPECTED", "contract_refused")
-    assert "adds no new errors" in error["message"]
+    assert "has no new errors or advice to accept" in error["message"]
 
 
 @pytest.mark.error_code("PLAN_UNKNOWN")
@@ -274,6 +274,9 @@ def test_contract_refused_has_two_statuses_by_code_and_every_other_class_one() -
         "ENCRYPTED_FILE_NOT_EDITABLE": 422,
         "LEDGER_FILE_TOO_LARGE": 422,  # S0120
         "ACCOUNT_UNKNOWN": 422,  # S0236 (INV-15): refused before any plan
+        "PAD_NOT_OFFERED": 422,  # S2000 (BL-0645): refused before any plan
+        "EARLIER_PAD_FILLS_SECURITY": 422,  # S2000 round 3: refused before any plan is kept
+        "CHECK_DOES_NOT_AGREE": 422,  # S2003: an AI's failing check, refused before any plan is kept
         "TARGET_NOT_EDITABLE": 422,  # S1013: refused before any plan
         "IDENTITY_KEY": 422,  # S1013 (INV-21 (c))
     }

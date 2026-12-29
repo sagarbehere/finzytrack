@@ -1,16 +1,17 @@
-"""Caller identity is `PlanCaller.same`, never `==` or a name (S1006, K1c; `design/specs/verticals/S-K-ai-app-keys.md`
+"""Caller identity is `Caller.same`, never `==` or a name (S1006, K1c; `design/specs/verticals/S-K-ai-app-keys.md`
 §10; verifier round 1, V1-F1).
 
-An AI app is its key: whether two callers are the same is `PlanCaller.same` (kind, key, conversation), and `client` is a
+An AI app is its key: whether two callers are the same is `Caller.same` (kind, key, conversation), and `client` is a
 name shown, never an identity. The dataclasses' own `==` still compares every field (the name too), so a record's round
 trip keeps its name (S1006 D1); that leaves `==` on two caller values a trap: it passes every test written before a
 rename, and lane branches written before S1006 hold such comparisons (BL-1007). This scan reads, as source (AST), every
-module of `app` that imports `Caller` or `PlanCaller` and refuses:
+module of `app` that imports `Caller` (`app.platform.callers`, the one since S1035; `PlanCaller` before it) and refuses:
 
 1. `==`, `!=`, `in` or `not in` between two operands that are not literals when one of them looks like a caller value:
    a name or attribute called `owner`, `viewer`, `caller`, `proposer`, `applier` or `by`, or a call of `as_plan()`,
-   `_owner(...)`, `_ender(...)`, `Caller(...)` or `PlanCaller(...)`. A comparison of a caller's field (`owner.kind ==
-   "window"`, `caller.key is None`) is not one, and neither is a comparison with a literal (`job.owner == "switch"`).
+   `_owner(...)`, `_owner_1(...)`, `_owner_2(...)`, `caller_of(...)`, `_ender(...)`, `Caller(...)` or
+   `PlanCaller(...)`. A comparison of a caller's field (`owner.kind == "window"`, `caller.key is None`) is not one,
+   and neither is a comparison with a literal (`job.owner == "switch"`).
 2. A read of a caller value's `.client` (the name) outside the places that show, record or bind the name (`SHOWN`):
    so no key, count or turn is built from a name (as lane/import's `creation_key(..., caller.client)`).
 
@@ -28,15 +29,12 @@ import pytest
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 CALLER_NAMES = frozenset({"owner", "viewer", "caller", "proposer", "applier", "by"})
-CALLER_CALLS = frozenset({"as_plan", "_owner", "_ender", "Caller", "PlanCaller"})
+CALLER_CALLS = frozenset({"as_plan", "_owner", "_owner_1", "_owner_2", "caller_of", "_ender", "Caller", "PlanCaller"})
 COMPARES = (ast.Eq, ast.NotEq, ast.In, ast.NotIn)
 SHOWN = frozenset(
     {
         ("app.changes.party", "party_of"),  # the wire's `Party` (shown)
-        ("app.platform.trail", "_caller"),  # the record (the name at the change)
         ("app.platform.plans", "_binding_value"),  # the preview hash binds what was shown
-        ("app.platform.sessions", "_owner_json"),  # the session's owner on disk (shown as its `client`)
-        ("app.ops.op", "Caller.as_plan"),  # the same caller as the platform keeps it
         ("app.importing.operations", "_info"),  # an import's `client`, shown to the window
         ("app.changes.activity", "_selects"),  # Activity's Who filter by the recorded name (display; BL-1006)
         ("app.changes.activity", "clients_of"),  # the Who filter's names
@@ -114,7 +112,7 @@ class _Scan(ast.NodeVisitor):
             if not isinstance(op, COMPARES) or _literal(left) or _literal(right):
                 continue
             if self._caller(left) or self._caller(right):
-                self._at(node, f"compares callers with {type(op).__name__}: use PlanCaller.same")
+                self._at(node, f"compares callers with {type(op).__name__}: use Caller.same")
         self.generic_visit(node)
 
     @override
@@ -145,7 +143,7 @@ def test_no_module_compares_callers_other_than_by_same_or_builds_on_their_names(
     assert found == []
 
 
-HEAD = "from app.platform.plans import PlanCaller\nfrom app.ops.op import Caller\n"
+HEAD = "from app.platform.callers import Caller\n"
 
 
 @pytest.mark.parametrize(

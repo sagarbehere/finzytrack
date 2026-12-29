@@ -1,4 +1,4 @@
-"""An AI app is its key, never its name, at lane/import's four caller sites (BL-1007; S1006's K1c, `PlanCaller.same`;
+"""An AI app is its key, never its name, at lane/import's four caller sites (BL-1007; S1006's K1c, `Caller.same`;
 merged in S1504): a key renamed between two calls is the same caller at `SessionStore.earlier` (a create's retry
 answers its first answer, never a second import), at `import.parse_file`'s own-session check (`_room`), at
 `import.drafts.list`'s owner check, and at the creation turn (`_parse_queue`: one turn per key, as the count). Must not
@@ -13,8 +13,8 @@ from typing import override
 
 import pytest
 
-from app.ops.op import Caller
 from app.platform.agent_keys import KeyEntry
+from app.platform.callers import Caller
 from tests.api.support import AGENT_KEY_ID, FakeKeys, body
 from tests.importing.session_support import SessionRig, uid
 from tests.importing.test_parse_file import ACCOUNTS, LEDGER, LINES, META, ofx, write

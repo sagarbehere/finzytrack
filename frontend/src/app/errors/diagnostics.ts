@@ -7,7 +7,6 @@
 // leaves the app. The log lines join with Report a problem's route (§6A.4, BL-0093).
 import type { DiagnosticsPort } from '../../components/app/diagnostics'
 import type { ErrorFacts } from '../../components/app/errorFacts'
-import { copyText } from '../../platform/clipboard'
 import { systemName, windowEngine } from '../../platform/os'
 import { utcStamp } from '../../platform/time'
 import { ALL_PAGES } from '../shell/pages'
@@ -51,12 +50,11 @@ export function diagnosticsText(
   ].join('\n')
 }
 
-/** The port the state parts and the error dialog copy through: the summary with the facts `facts()` gives when it is
- * built, the platform's clipboard. */
+/** The port the state parts and the error dialog copy with: the summary with the facts `facts()` gives when it is
+ * built (the copy itself goes through the app's one clipboard, BL-1048). */
 export function diagnosticsPort(facts: () => DiagnosticsFacts, apple: boolean): DiagnosticsPort {
   return {
     text: (error, at) => diagnosticsText(error, at, facts()),
-    copy: copyText,
     copyKey: apple ? '⌘C' : 'Ctrl+C',
   }
 }

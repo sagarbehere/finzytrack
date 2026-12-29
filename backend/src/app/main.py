@@ -105,7 +105,9 @@ from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
 from uvicorn.server import ServerState
 from uvicorn.server import logger as uvicorn_log
 
+from app.accounts import checks, reconcile
 from app.accounts import operations as accounts
+from app.agents import operations as agents
 from app.ai import operations as ai_ops
 from app.api import create_app
 from app.api.callers import CALLER_KEY, Callers, valid_token
@@ -120,6 +122,7 @@ from app.importing import operations as importing
 from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
+from app.metadata import operations as metadata
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -265,7 +268,11 @@ REGISTRY = Registry(
     + importing.OPERATIONS
     + secrets_ops.OPERATIONS
     + ai_ops.OPERATIONS
+    + metadata.OPERATIONS
+    + reconcile.OPERATIONS
+    + checks.OPERATIONS
     + guide.OPERATIONS
+    + agents.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
@@ -466,7 +473,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     services = WriteServices(jobs, plans, clock, ids, args.session_id or new_session_id())
     previews = WorkspacePreviews(services, args.app_local_data.resolve(), args.app_cache.resolve())
     # S0238: each open's container applies a kept plan with its record in the activity trail (`app.workspaces.
-    # applies`); no workspace carries a test-copy mark before M3 (`no_mark`): only promoted mutators save (S0281)
+    # applies`); no workspace carries a test-copy mark before M3 (`no_mark`): only promoted mutators save (S0281, S2001)
     changes = ChangeMemory()
     trail = TrailFiles(folder)
     agent_keys = AgentKeys.load(folder, clock)  # S0323: the only store of this app folder's keys

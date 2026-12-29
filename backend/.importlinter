@@ -20,7 +20,7 @@ layers =
     app.main
     app.api
     app.mcp
-    app.status | app.query | app.accounts | app.transactions | app.changes | app.importing | app.secrets | app.ai
+    app.status | app.query | app.accounts | app.transactions | app.changes | app.importing | app.secrets | app.ai | app.metadata | app.agents
     app.ops
     app.boot
     app.workspaces
@@ -42,6 +42,8 @@ containers =
     app.importing
     app.secrets
     app.ai
+    app.metadata
+    app.agents
 layers =
     operations
     (usecases)
@@ -116,6 +118,8 @@ forbidden_modules =
     app.importing
     app.secrets
     app.ai
+    app.metadata
+    app.agents
 
 [importlinter:contract:llm-in-one-adapter]
 # S1507 (ARCHITECTURE.md §2.3; L-assistant §B.2; A-email-import B.2): only the `Llm` port's adapter imports Pydantic AI,

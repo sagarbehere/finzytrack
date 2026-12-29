@@ -9,11 +9,14 @@
 // S0241: `accounts.list` answers the invented accounts (`INVENTED_ACCOUNTS`: a closed one, a kind the mirror could not
 // map, names with a combining accent, CJK and right-to-left letters, an emoji and a very long name) plus `accounts`
 // generated ones, by name, `limit` at a time (or `accountsPageSize`), with the same cursor rules as the list.
+// S1045: transactions carry tags, links and memos (the transaction's and a posting's) for the Transactions page;
+// `deleteTransaction(i)` takes one out of the ledger (a new generation), as a save elsewhere would.
 // S0245: each account carries `declared`, and the parents the mirror would answer (`INVENTED_PARENTS`, `declared:
 // false`, no dates, among them `Expenses`, `Expenses:Food` and one with a very long name) are listed among them.
 import type { InjectionKey } from 'vue'
 
 import { HARNESS_WORKSPACE } from './tableSpecimen'
+import { outcomeOf } from './errorOutcome'
 
 export interface ListRead {
   readonly path: 'transactions.list' | 'transactions.totals' | 'accounts.list'
@@ -36,6 +39,13 @@ export interface ListServerOptions {
   accounts?: number
   /** Accounts per page, whatever the read's `limit` asks (to test paging with few accounts). */
   accountsPageSize?: number | undefined
+  /** S1046: the transactions (by index, 0 the newest) Beancount reports as not balancing, off by 0.10 EUR (default:
+   * transaction 17 only). */
+  unbalanced?: readonly number[]
+  /** S1046: how many documents transaction `i` names (default: none). */
+  documents?: Readonly<Record<number, number>>
+  /** S1046: the transactions no parsed entry stands at (a pad's): their `key_digest` is null. */
+  noKey?: readonly number[]
 }
 
 // The answers below carry the backend's canonical root names (ADR-0024) as the sidecar sends them, so EP-23's lint on
@@ -139,8 +149,11 @@ const GENERATED_KIND: string = 'Expenses'
 /** Transaction `i`'s amount in cents (the server's own sort key for `amount`; nothing is shown from it). */
 const centsOf = (i: number) => 100 + ((i * 7919) % 99000)
 
+/** Transaction `i`'s key digest: 64 hex digits, as the mirror's (S1046: Show Activity's `entry` filter takes it). */
+export const inventedKeyDigest = (i: number) => i.toString(16).padStart(64, '0')
+
 /** Invented transaction `i` of the list (newest first by date). */
-function transaction(i: number) {
+function transaction(i: number, options: ListServerOptions) {
   const cents = centsOf(i)
   const amount = `${String(Math.floor(cents / 100))}.${String(cents % 100).padStart(2, '0')}`
   const day = String(28 - (Math.floor(i / 40) % 28)).padStart(2, '0')
@@ -154,7 +167,8 @@ function transaction(i: number) {
     cost_commodity: null,
     cost_date: null,
     cost_label: null,
-    memo: null,
+    // S1045: every tenth transaction's first posting has its own memo (B-J18's fallback is told apart by it)
+    memo: index === 0 && i % 10 === 2 ? 'Posting memo' : null,
     price_amount: null,
     price_commodity: null,
     source_index: index,
@@ -168,7 +182,7 @@ function transaction(i: number) {
   return {
     id: `t${String(i)}`,
     content_hash: `h${String(i)}`,
-    key_digest: `k${String(i)}`,
+    key_digest: (options.noKey ?? []).includes(i) ? null : inventedKeyDigest(i),
     date: `2026-${month}-${day}`,
     flag: i % 9 === 4 ? '!' : '*',
     payee: PAYEES[i % PAYEES.length] ?? null,
@@ -176,11 +190,15 @@ function transaction(i: number) {
       i % 11 === 5
         ? 'A long narration that wraps onto a second line inside its fixed column, so its block is taller'
         : `Invented transaction ${String(i + 1)}`,
-    tags: [],
-    links: [],
-    document_count: 0,
+    // S1045: tags and links on every thirteenth, the transaction's own memo on every fifth (A-transactions B-J18)
+    tags: i % 13 === 4 ? ['trip', 'summer'] : [],
+    links: i % 13 === 4 ? ['lease-2026'] : [],
+    memo: i % 5 === 2 ? 'Paid by card' : null,
+    document_count: options.documents?.[i] ?? 0,
     postings,
-    unbalanced: i === 17 ? [{ commodity: 'EUR', residual: '0.10', tolerance: '0.005' }] : null,
+    unbalanced: (options.unbalanced ?? [17]).includes(i)
+      ? [{ commodity: 'EUR', residual: '0.10', tolerance: '0.005' }]
+      : null,
   }
 }
 
@@ -206,6 +224,7 @@ function failure(code: 'CURSOR_STALE' | 'CURSOR_MISMATCH' | 'ENGINE_STOPPED', de
       retry_after_ms: null,
       details,
       correlation_id: 'invented-correlation-id',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
   })
 }
@@ -214,6 +233,7 @@ export function createListServer(options: ListServerOptions) {
   const pageSize = options.pageSize ?? 100
   const workspace = options.workspace ?? HARNESS_WORKSPACE
   let generation = 1
+  const deleted = new Set<number>()
   let failNext = 0
   let failTotals = 0
   let staleEveryRead = false
@@ -243,6 +263,16 @@ export function createListServer(options: ListServerOptions) {
     })),
   ].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
+  /** The sidecar's `parent` and `segment` (S0329): the longest other answered name this one sits under, the rest
+   * after it; a root is its whole name. The invented sidecar stands in for the server's reading here. */
+  function placeOf(name: string): { parent: string | null; segment: string } {
+    let parent: string | null = null
+    for (const a of accounts)
+      if (a.name !== name && name.startsWith(`${a.name}:`) && (parent === null || a.name.length > parent.length))
+        parent = a.name
+    return { parent, segment: parent === null ? name : name.slice(parent.length + 1) }
+  }
+
   const meta = () => ({
     request_id: 'invented-request',
     workspace_id: workspace,
@@ -262,7 +292,9 @@ export function createListServer(options: ListServerOptions) {
       const kb = keyOf(b)
       return ka === kb ? a - b : ka < kb ? -1 : 1
     }
-    const all = Array.from({ length: options.count }, (_, i) => i).sort(ascending)
+    const all = Array.from({ length: options.count }, (_, i) => i)
+      .filter((i) => !deleted.has(i))
+      .sort(ascending)
     return query['direction'] === 'asc' ? all : all.reverse()
   }
 
@@ -288,14 +320,14 @@ export function createListServer(options: ListServerOptions) {
         start = Math.max(0, end - pageSize)
       }
     }
-    const items = rows.slice(start, end).map(transaction)
+    const items = rows.slice(start, end).map((i) => transaction(i, options))
     const at = (direction: 'next' | 'prev', i: number) => `${String(generation)}.${direction}.${sort}.${String(i)}`
     return json(200, {
       data: {
         items,
         next_cursor: end < rows.length && items.length > 0 ? at('next', end - 1) : null,
         prev_cursor: start > 0 && items.length > 0 ? at('prev', start) : null,
-        total: options.count,
+        total: rows.length,
       },
       meta: meta(),
     })
@@ -328,6 +360,12 @@ export function createListServer(options: ListServerOptions) {
       declared: a.declared,
       open_date: a.open,
       close_date: a.close,
+      // S0325 (A-accounts T20): the tree's columns; the invented ledger holds no currency list, line or bank id
+      currencies: null,
+      last_line: null,
+      bank_ids: [],
+      // S0329: where it sits, as the sidecar finds it among the names it answers
+      ...placeOf(a.name),
     }))
     return json(200, {
       data: {
@@ -416,6 +454,11 @@ export function createListServer(options: ListServerOptions) {
     reads,
     /** The ledger changes: a cursor read before is stale from now on. */
     changeLedger(): void {
+      generation += 1
+    },
+    /** Transaction `i` (0: the newest) leaves the ledger: a new generation, and the list no longer has it. */
+    deleteTransaction(i: number): void {
+      deleted.add(i)
       generation += 1
     },
     /** The next `n` reads of a next or previous page fail (`ENGINE_STOPPED`). */

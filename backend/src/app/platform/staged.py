@@ -6,8 +6,8 @@ BL-0498 parts 1 and 2; A-import B.2 "One store, two families", JB-3; S0307).
 table (`Chart`), given by the slice that owns the family (Import's: `app.importing.session_family`, its chart in
 `app.importing.core.session`). Every bound is declared once, in `BOUNDS`: a slice never states its own.
 
-**The owner** is the caller that made the session, the same `PlanCaller` (kind, name, conversation, key id) as a
-plan's proposer (S0286), compared with `PlanCaller.same` (S1006: an AI app is its key, whatever its name). **The
+**The owner** is the caller that made the session, the same `Caller` (kind, name, conversation, key id) as a
+plan's proposer (S0286), compared with `Caller.same` (S1006: an AI app is its key, whatever its name). **The
 count** is per family and per count key (`count_key`): the window counts as one, an AI caller per its kind and key id
 (the conversation is not counted apart: an app's threads share its four; the assistant and an owner written before
 keys have no key id, and share one count of their kind). A call that would pass the bound is refused with the
@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from app.platform.plans import PlanCaller
+from app.platform.callers import Caller, is_ai_caller
 
 __all__ = [
     "BOUNDS",
@@ -67,11 +67,11 @@ BOUNDS: Final = (
 """Every stage family's bound, declared once (shared-layer §2.8; B-J12)."""
 
 
-def bound_for(family: str, owner: PlanCaller) -> int | None:
+def bound_for(family: str, owner: Caller) -> int | None:
     """The most open sessions of `family` that `owner` may hold; None when no count bounds it."""
     for b in BOUNDS:
         if b.family == family:
-            return b.window if owner.kind == "window" else b.per_ai_client
+            return b.per_ai_client if is_ai_caller(owner) else b.window
     msg = f"no bound is declared for the stage family {family!r}"
     raise LookupError(msg)
 
@@ -85,10 +85,10 @@ def bytes_bound(family: str) -> int | None:
     raise LookupError(msg)
 
 
-def count_key(owner: PlanCaller) -> tuple[str, str | None]:
+def count_key(owner: Caller) -> tuple[str, str | None]:
     """Whose count a session falls in: the window's, or an AI caller's kind and key id (S1006: an AI app is its key,
     whatever its name; the assistant and an owner written before keys have none, and share one count of their kind)."""
-    return ("window", None) if owner.kind == "window" else (owner.kind, owner.key)
+    return (owner.kind, owner.key) if is_ai_caller(owner) else ("window", None)
 
 
 @dataclass(frozen=True, slots=True)

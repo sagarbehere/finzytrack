@@ -77,7 +77,7 @@ def test_s0317_the_instructions_say_to_apply_what_the_user_asked_and_report_it_a
     assert "may not apply" not in flat
     assert "say that it was not saved" not in flat
     for needed in (
-        "When the user asked for the change",
+        "Before any change",  # S1025 (verifier F-4, the orchestrator's call): every change, not only one asked for
         "your own plan",
         "link",
         "Activity",
@@ -208,6 +208,27 @@ def test_RT3_a_body_no_answer_could_carry_is_a_protocol_error_and_nothing_is_log
 def test_a_surrogate_pair_is_text_and_passes() -> None:
     answer = answer_to(b'{"jsonrpc": "2.0", "id": "\\ud83d\\ude00", "method": "ping"}')
     assert answer == {"jsonrpc": "2.0", "id": "\U0001f600", "result": {}}
+
+
+def test_s1025_the_instructions_say_to_ask_looks_right_and_apply_only_when_the_user_agrees() -> None:
+    """S1025 (BL-1068; ADR-0076 amendment of 2026-12-19; owner: "This is what I'm intending to do. Looks right?";
+    shared-layer §4.4): item 5 no longer applies at once; it proposes, tells the user what it intends, asks "Looks
+    right?" and applies only on agreement, once per plan; acknowledgements only after the user agreed to them in that
+    question; the review afterwards (Activity, Undo, an undo final) stays. Still within the 25-line cap."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    assert "apply it at once" not in flat
+    for needed in (
+        "Before any change: propose it, tell the user in one short message what you intend (its summary, "
+        'net effect and warnings), ask "Looks right?" and apply only when they agree: once per plan, never per '
+        "transaction.",
+        "Then give its summary, net effect and link: they review it in Finzytrack's Activity and can undo it there, "
+        "except an undo, which is final.",
+        "in acknowledged_error_keys only if they agreed to them in that question.",
+    ):
+        assert needed in flat, needed
+    assert len(instructions.splitlines()) <= 25
+    assert max(len(line) for line in instructions.splitlines()) <= 120
 
 
 def test_the_instructions_never_promise_undo_for_an_undo_the_agent_applied() -> None:

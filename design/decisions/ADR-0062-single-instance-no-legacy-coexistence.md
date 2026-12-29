@@ -61,6 +61,8 @@ Owner, 2026-10-27, in session, answering the S0044 verifier's question Q3 (a led
 
 Agent, within decision 3 (engine-scheduler spec §15, quick check 9 F3). A sidecar stuck in the kernel on a dead disk keeps the app-instance lock until the disk answers, also after the shell's "Quit now". A relaunch is still refused (decision 3 unchanged). When the new shell's single-instance check found no other Finzytrack window, the holder can only be such a leftover, so the shell shows "Finzytrack is still closing from last time. Try again in a moment." instead of "Finzytrack is already running."; headless mode keeps "Finzytrack is already running."
 
+*Replaced in part on 2026-12-26 (the Platform and shell design, `design/specs/platform-shell.md` §3.2 items 2 and 6; S1036):* there is no "Quit now" (after `DONE` the shell ends a lingering sidecar itself), and the relaunch text is "Finzytrack is still closing from last time. It opens by itself when that is done." with no Try again: the start retries by itself, and after the display delay adds "If this does not end, restart your computer." Decision 3 and the headless text are unchanged.
+
 ## Amendment (2026-10-31): the legacy lock tried with portalocker's own call on POSIX
 
 Owner, 2026-10-31, in session, answering `design/inbox/answered/20261030-legacy-lock-primitive.md` (raised by S0063) with the option labelled "Direct flock (Recommended)" (that file's option 2): "Direct flock (option 1) is fine."
@@ -71,3 +73,8 @@ Owner, 2026-10-31, in session, answering `design/inbox/answered/20261030-legacy-
 ## Note (2026-11-01): superseded in part by ADR-0068
 
 - Decision 2's try of the legacy lock before a save is removed; Copy keeps it (D4, built in S0071); INV-26 is narrowed to match (owner, 2026-11-01, in session: "I agree with 3,4,5,6, and 7." and "Yes, go ahead with all of those"; ADR-0068).
+
+## Amendment of 2026-12-18: Copy does not try the legacy lock (L-Workspaces, Q2)
+Owner, 2026-12-17, in session: Q2 "Doc only" (the doc says quit the old app first; the built copy refuses a source that changes; INV-26 narrowed). Recorded by S1026 with the L-Workspaces design.
+- **Replaces** in decision 2 "Before Copy reads a legacy ledger set … v0.4 tries the `data/.write.lock` …" and in decision 6 "a held legacy lock refuses the copy": Copy tries no lock. The person quits the old app first (the migration page, step 1); a source whose fingerprint after the read differs from the one before refuses the copy (`source_changed`, "Your ledger changed while Finzytrack was copying it. If the old Finzytrack app is open, quit it, then try again."), and nothing is kept.
+- **Unchanged:** decision 1 (no ledger shared; Copy only), decisions 3 and 4 (one instance). Decision 5's pin serves the dev script `backend/scripts/copy_in.py` only.

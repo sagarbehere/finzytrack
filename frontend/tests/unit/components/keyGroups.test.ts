@@ -29,7 +29,7 @@ const RESERVED: KeyChord[] = [
 const TABLE: KeyChord[] = [
   { key: 'ArrowDown' },
   { key: ' ' },
-  { key: '.' },
+  { key: 'F10', shift: true },
   { key: 'c', mod: true },
   { key: 'ArrowDown', shift: true },
 ]
@@ -87,7 +87,7 @@ describe('must not pass (O4): a page key equal to a table key or a shell chord',
     ['⌘1, a page', { key: '1', mod: true }],
     ['Esc', { key: 'Escape' }],
     ['Space, select', { key: ' ' }],
-    ['., the row menu', { key: '.' }],
+    ['⇧F10, the row menu', { key: 'F10', shift: true }],
     ['⌘C, copy', { key: 'c', mod: true }],
     ['↓, the next row', { key: 'ArrowDown' }],
     ['⇧↓, extend', { key: 'ArrowDown', shift: true }],

@@ -50,9 +50,26 @@ export function markAllOutcome(a: MarkedReviewed): MarkToast {
   return parts.length === 0 ? { tone, title } : { tone, title, body: parts.join(' ') }
 }
 
-/** The button's words: "Mark all reviewed (37)", the list's count of the changes it shows. */
-export function markAllLabel(total: number | null): string {
-  return total === null ? 'Mark all reviewed' : `Mark all reviewed (${formatCount(total)})`
+/** The button's words (S1027, the UX red team's UX-11): the changes it will mark, the list's count less the ones it
+ * leaves (`flagged`: the server's count of the listed changes that broke a reconciled balance, which Mark all leaves,
+ * D2): "Mark all reviewed (37)" when it leaves none, "Mark 35 reviewed (2 need a look)" when it leaves some; no number
+ * while either count is unknown (never the list's total, which counts the ones it leaves). */
+export function markAllLabel(total: number | null, flagged: number | null): string {
+  if (total === null || flagged === null) return 'Mark all reviewed'
+  if (flagged === 0) return `Mark all reviewed (${formatCount(total)})`
+  const left = `${formatCount(flagged)} ${flagged === 1 ? 'needs' : 'need'} a look`
+  return `Mark ${formatCount(Math.max(0, total - flagged))} reviewed (${left})`
+}
+
+/** The query that counts the changes Mark all leaves (UX-11): the list's own filters that Mark all carries, `flagged`,
+ * one row (the count is the answer's `total_changes`). */
+export function leftCountQuery(
+  input: Readonly<Record<string, unknown>>,
+): Partial<Pick<ChangesListQuery, Shared>> & { readonly flagged: true; readonly limit: 1 } {
+  const out: Record<string, unknown> = {}
+  for (const name of Object.keys(FILTERS)) if (input[name] !== undefined) out[name] = input[name]
+  // the values are the list's own input, which `useFilters` built for the same contract fields
+  return { ...(out as Partial<Pick<ChangesListQuery, Shared>>), flagged: true, limit: 1 }
 }
 
 /** The list's filters Mark all carries: every field of the list's query that `changes.mark_reviewed` takes too, less

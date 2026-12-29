@@ -15,7 +15,8 @@ password is typed only in Finzytrack's window. **Addressed to the workspace** (s
 admitted workspace's file (`WorkspaceContainer.secrets`), so a password is never saved for a workspace other than the
 one whose rule asked for it. **Outside the answer book** (`answer_book=False`; T23): a repeat writes the same value
 again, idempotent by its effect, and nothing of the call (no answer, no request digest) is kept. **The value** is a
-`Secret` from the field on (`app.ops.fields.SecretText`): no answer, refusal or log line holds it.
+`Secret` from the field on (`app.ops.fields.SecretText`): no answer, refusal or log line holds it. **Both declare
+`writes="config"`** (`x-ft-writes`; S1038's rule for a window-only write with no plan, met at S1513).
 
 Refusals: `SIGN_INS_UNAVAILABLE {why}` (the file is damaged, newer, unreadable or shared: never rewritten),
 `SIGN_IN_NOT_SAVED` (the replace failed before its rename, or Forget removed this workspace's secrets meanwhile:
@@ -125,6 +126,7 @@ SET: Final[Op[Any, Any]] = Op(
     run=_set,
     agents=False,
     answer_book=False,
+    declared_writes="config",
 )
 
 CLEAR: Final[Op[Any, Any]] = Op(
@@ -139,6 +141,7 @@ CLEAR: Final[Op[Any, Any]] = Op(
     run=_clear,
     agents=False,
     answer_book=False,
+    declared_writes="config",
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (SET, CLEAR)

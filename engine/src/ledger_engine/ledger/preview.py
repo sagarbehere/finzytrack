@@ -22,11 +22,11 @@ fingerprint it returns. `run(ports, root, generation, mutator, request, where, j
    first (the order `route_insert` breaks ties of Fava's `insert-entry` options in);
 3. **the plan**: the producer registered for `mutator` (`PRODUCERS`; ADR-0009: every mutator is an edit producer)
    turns `request` into an edit plan and its intended change; an unknown mutator, a producer's refusal or a fault
-   in it refuses at step `plan`. Each mutator's slice adds its own (S0235: `txn.add`; S0262: `data.undo`; S0330:
-   `txn.batch`; the contract's tests register a test-only one). A producer that names its targets by reference
-   (`Resolving`: `txn.batch`, BL-0059) also gets a `targets.Lookup` that reads, on demand, the transactions those
-   references name from this same generation by its name (`mirror.publish.read_targets`; None when they cannot be
-   read, which the producer refuses);
+   in it refuses at step `plan`. Each mutator's slice adds its own (S0235: `txn.add`; S0262: `data.undo`; S0326:
+   `account.edit`; S0330: `txn.batch`; S2000: `balance.add`; the contract's tests register a test-only one). A
+   producer that names its targets by reference (`Resolving`: `txn.batch`, BL-0059) also gets a `targets.Lookup`
+   that reads, on demand, the transactions those references name from this same generation by its name
+   (`mirror.publish.read_targets`; None when they cannot be read, which the producer refuses);
 4. **prepare** (`contract.prepare`, with the desktop `LoadPolicy`, the generation's balances, which `net_effect`
    subtracts: protocol v3, S0235, and, for a plan that removes or replaces, the booked transactions of those entries'
    key digests, read from the same generation by its name (`mirror.publish.read_booked`; protocol v6, S0268: their
@@ -59,7 +59,7 @@ from ledger_engine.kernel import booked as bk
 from ledger_engine.kernel.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
 from ledger_engine.ledger import contract, overlay, publishing
 from ledger_engine.ledger import fingerprint as _fingerprint
-from ledger_engine.ledger.core import effect, entry_keys, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import account_edit, balance_add, effect, entry_keys, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP, LoadPolicy
@@ -89,9 +89,12 @@ PRODUCERS: Final[dict[str, Producer | Resolving]] = {
     txn_add.MUTATOR: txn_add.produce,
     undo.MUTATOR: undo.produce,
     txn_batch.MUTATOR: Resolving(txn_batch.produce),
+    account_edit.MUTATOR: account_edit.produce,
+    balance_add.MUTATOR: balance_add.produce,
 }
 """The producer of each mutator, by its intent-table id (`design/specs/write-path/intent-table.toml`): each mutator's
-slice adds its own (S0235: `txn.add`, the first; S0262: `data.undo`; S0330: `txn.batch`)."""
+slice adds its own (S0235: `txn.add`, the first; S0262: `data.undo`; S0330: `txn.batch`; S0326: `account.edit`;
+S2000: `balance.add`)."""
 
 
 class Job(Protocol):

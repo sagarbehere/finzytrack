@@ -45,8 +45,8 @@ from app.api.scope import declare
 from app.mcp.server import McpServer
 from app.mcp.signing import HEARTBEAT
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller
 from app.ops.registry import Registry
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode, error
 
 __all__ = ["MAX_CLIENT", "claimed_client", "mcp_router"]

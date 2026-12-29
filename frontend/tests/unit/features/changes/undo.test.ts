@@ -11,7 +11,8 @@ import { resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { AppError } from '../../../../src/api/errors'
+import { AppError, type SaveOutcome } from '../../../../src/api/errors'
+import { serverErrorOutcomes } from '../../../../src/api/generated/errors.gen'
 import type { ActivityRow, ChangeParty, ListedChange, UndoProposal, UndoRefused } from '../../../../src/api/schemas'
 import { decideUndo } from '../../../../src/features/changes/decideSave'
 import { flowWords } from '../../../../src/features/changes/reviewWords'
@@ -40,6 +41,8 @@ const refusal = (code: string, message: string, nextStep: string, details: unkno
     details,
     correlationId: 'corr',
     status: 409,
+    // S1052: the server's outcome for the code (the first it may carry; none for a code no save answers)
+    outcome: (serverErrorOutcomes as Record<string, readonly SaveOutcome[]>)[code]?.[0] ?? null,
   })
 
 describe('[CAP-DATA-UNDO] decideUndo: when an undo acts at once (D5, Q2 (a))', () => {
@@ -107,17 +110,16 @@ describe('[CAP-DATA-UNDO] [INV-22] the words after an undo (S0276’s table)', (
   it('the preview’s words: Undo, Undoing…, Not undone., Nothing was undone., cannot tell whether undone', () => {
     const w = flowWords('undo')
     expect(w.title).toBe('Undo preview')
-    expect(w.action(0)).toBe('Undo')
-    expect(w.action(1)).toBe('Undo with 1 warning')
-    expect(w.action(2)).toBe('Undo with 2 warnings')
+    expect(w.action(0, 3)).toBe('Undo')
+    expect(w.action(1, 3)).toBe('Undo with 1 warning')
+    expect(w.action(2, null)).toBe('Undo with 2 warnings')
     expect(w.busy).toBe('Undoing…')
     expect(w.notDone).toBe('Not undone.')
     expect(w.cannotTell).toBe('Finzytrack cannot tell whether this change was undone.')
     const stale = refusal('PREVIEW_STALE', 'This preview is out of date.', 'Preview the change again.')
     expect(w.stale(stale)).toBe('The ledger changed since this preview. Nothing was undone.')
-    const unknown = refusal('PLAN_UNKNOWN', 'Finzytrack does not know this preview.', 'Check your ledger first.')
-    // PLAN_UNKNOWN claims no outcome (S0264 RT-5)
-    expect(w.stale(unknown)).toBe('This preview is no longer available.')
+    const gone = refusal('PLAN_EXPIRED', 'This preview has expired.', 'Preview the change again.')
+    expect(w.stale(gone)).toBe('This preview is no longer available. Nothing was undone.')
     expect(w.reason({ kind: 'breaks', count: 1 })).toBe('This undo breaks a balance that matched your statement.')
     expect(w.reason({ kind: 'errors', count: 2 })).toBe('This undo adds 2 new ledger errors.')
     // the save's words are unchanged
@@ -176,7 +178,7 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
   })
 
   it('CHANGE_TOUCHED_LATER: the later changes newest first, at most three named, the rest counted (D4)', () => {
-    const e = refusal('CHANGE_TOUCHED_LATER', 'A later change edited these entries.', 'Undo it first.', {
+    const e = refusal('CHANGE_TOUCHED_LATER', 'A later change edited these transactions.', 'Undo it first.', {
       later: ['c-old', 'c-mid', 'c-new'],
     })
     expect(laterIds(e)).toEqual(['c-new', 'c-mid', 'c-old'])
@@ -184,7 +186,7 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
       { id: 'c-new', named: { summary: 'Add 1 transaction', who: 'Claude Desktop (agent)', when: '2026-12-02 14:40' } },
     ])
     expect(one.body).toBe(
-      'A later change edited these entries. Undo it first: “Add 1 transaction” (Claude Desktop (agent), 2026-12-02 14:40).',
+      'A later change edited these transactions. Undo it first: “Add 1 transaction” (Claude Desktop (agent), 2026-12-02 14:40).',
     )
     const five = refusalToast(e, [
       { id: 'a', named: { summary: 'A', who: 'You', when: 't5' } },
@@ -194,7 +196,7 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
       { id: 'e', named: null },
     ])
     expect(five.body).toBe(
-      'A later change edited these entries. Undo them first, newest first: “A” (You, t5); a change Finzytrack could ' +
+      'A later change edited these transactions. Undo them first, newest first: “A” (You, t5); a change Finzytrack could ' +
         'not read; “C” (You, t3); and 2 more.',
     )
   })
@@ -202,13 +204,13 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
   it('CHANGE_TOUCHED_LATER_UNDONE keeps "Undo this change by hand." and never says "Undo it first"', () => {
     const e = refusal(
       'CHANGE_TOUCHED_LATER_UNDONE',
-      'A later change edited these entries and was undone since.',
+      'A later change edited these transactions and was undone since.',
       'Undo this change by hand.',
       { later: ['c-new'] },
     )
     expect(laterIds(e)).toEqual([])
     const t = refusalToast(e, [])
-    expect(t.body).toBe('A later change edited these entries and was undone since. Undo this change by hand.')
+    expect(t.body).toBe('A later change edited these transactions and was undone since. Undo this change by hand.')
     expect(t.body).not.toContain('Undo it first')
   })
 })
@@ -370,7 +372,6 @@ describe('[CAP-DATA-UNDO] the chain’s stale stop says why by its code', () => 
       'Stopped at “S”: the ledger changed meanwhile, so it was not undone.',
     ],
     ['PLAN_EXPIRED', '', 'Stopped at “S”: the undo prepared for it is no longer available, so it was not undone.'],
-    ['PLAN_UNKNOWN', '', 'Stopped at “S”: the undo prepared for it is no longer available, so it was not undone.'],
   ] as const)('%s %s', (code, _tag, body) => {
     expect(chainToast(0, 2, 'X', { kind: 'stale', summary: 'S', error: refusal(code, 'm', 'n') }).body).toBe(body)
   })

@@ -12,7 +12,7 @@
 // - **Buttons**: Looks right (⌥R; only while the change's record reads and `changes.get` does not say it is reviewed:
 //   fix round 1, verifier V2, V3; S0257's `useMarkReviewed`, the same words),
 //   Next not reviewed (⌥J: opens the next change not reviewed, in the list's order, wrapping; ⌥N until S0294, BL-0507,
-//   conventions §5), Show transactions (the change's dates; D5), Copy link. ⌥J is refused while the list read failed
+//   conventions §5), Show Transactions (the change's dates; D5), Copy link. ⌥J is refused while the list read failed
 //   ("Try again first: the list may be out of date.") or has not answered ("Still reading …"), and when it finds none
 //   in a list that holds only the newest changes it says so. The keys work anywhere on the page but in a field, and
 //   are listed under "This page" in `?`.
@@ -26,7 +26,7 @@
 //   Activity), another error (ErrorState, Try again), a record by a newer Finzytrack, a record that cannot be read
 //   (the status alone), Cannot tell with D10's "Check the ledger: show these transactions".
 import { useQuery } from '@tanstack/vue-query'
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { readQuery, useApi } from '../../api/client'
@@ -36,17 +36,19 @@ import { factsOf } from '../../components/app/errorFacts'
 import ErrorState from '../../components/app/ErrorState.vue'
 import { useDrillLink } from '../../components/app/filters/useDrillLink'
 import { KEYS } from '../../components/app/keyActions'
-import { actionFor, ariaKeys, keysText, useKeyGroup } from '../../components/app/keyGroups'
+import { ariaKeys, keysText, useKeyGroup } from '../../components/app/keyGroups'
+import { useClipboard } from '../../components/app/clipboard'
+import { usePageKeys } from '../../components/app/pageKeys'
 import { useTablePort } from '../../components/app/table/tablePort'
-import { imeKey, isTypingTarget } from '../../components/app/typing'
+import { useTimeZone } from '../../components/app/timeZone'
+import { isAiApp } from '../../components/app/party'
 import { useLoadingLook } from '../../components/app/useLoadingLook'
 import { showToast } from '../../components/app/useToasts'
 import { Button } from '../../components/ui/button'
 import { localMinute } from '../../domain/dates'
 import { nowMs } from '../../platform/clock'
-import { systemTimeZone } from '../../platform/timeZone'
 import { changeRoute } from './changeRoute'
-import { requestUndo, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
+import { requestUndo, tellUndoBlocked, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
 import { detailStatus, NOT_FOUND, undoneStatus, whoLines } from './detail'
 import { WhoText } from './WhoText'
 import { reviewMark } from './rows'
@@ -65,7 +67,8 @@ const route = useRoute()
 const router = useRouter()
 const api = useApi()
 const port = useTablePort()
-const zone = systemTimeZone()
+const zone = useTimeZone()()
+const copyText = useClipboard()
 const ws = String(route.params['ws'] ?? '')
 const changeId = computed(() => String(route.params['changeId'] ?? ''))
 
@@ -92,8 +95,15 @@ const change = computed(() => answer.value?.change ?? null)
 const status = computed(() => (answer.value === null ? null : detailStatus(answer.value)))
 const when = computed(() => (change.value === null ? null : (localMinute(change.value.at, zone) ?? change.value.at)))
 const who = computed(() => (change.value === null ? null : whoLines(change.value)))
-const agent = computed(() => change.value?.proposer.kind === 'agent')
+const agent = computed(() => change.value !== null && isAiApp(change.value.proposer))
 const undoneLine = computed(() => (answer.value === null ? null : undoneStatus(answer.value)))
+/** ChangeView's outcome (S1027, UX-5: a saved change since undone, or that cannot tell whether it is, speaks in the
+ * past of the balance it broke). */
+const viewOutcome = computed(() => {
+  const a = answer.value
+  if (a === null || a.status !== 'applied') return a?.status === 'not_applied' ? 'not-saved' : 'unknown'
+  return a.undone === true ? 'undone' : a.undone === null ? 'undo-unknown' : 'saved'
+})
 
 // --- Undo (S0280) ----------------------------------------------------------------------------------------------------
 /** Why Undo is not offered now (null: it is). */
@@ -107,7 +117,7 @@ function undo(): void {
   if (answer.value === null) return
   const why = undoBlocked.value
   if (why !== null) {
-    showToast({ tone: 'info', title: why })
+    tellUndoBlocked(ws, why)
     return
   }
   requestUndo(ws, changeId.value)
@@ -185,7 +195,7 @@ function nextOne(): void {
   void router.push(changeRoute(ws, id))
 }
 
-// --- Show transactions, Copy link, Back -----------------------------------------------------------------------------
+// --- Show Transactions, Copy link, Back -----------------------------------------------------------------------------
 const drill = useDrillLink()
 const shownTransactions = computed(() => {
   const c = change.value
@@ -197,7 +207,7 @@ const transactionsTo = computed((): RouteLocationRaw | null => {
 })
 async function copyLink(): Promise<void> {
   const href = router.resolve(changeRoute(ws, changeId.value)).href
-  const done = await port.copy(new URL(href, window.location.origin).toString())
+  const done = await copyText(new URL(href, window.location.origin).toString())
   showToast(
     done
       ? { tone: 'success', title: 'Copied the link to this change.' }
@@ -222,32 +232,22 @@ useKeyGroup(() => ({
   rows: PAGE_KEYS.map((a) => ({ what: a.words, keys: keysText(a, port.apple) })),
 }))
 const root = useTemplateRef<HTMLElement>('root')
-function onKey(e: KeyboardEvent): void {
-  if (e.defaultPrevented || e.isComposing || imeKey(e) || isTypingTarget(e.target)) return
-  // focus on the page (or nowhere): never in a dialog, a menu or the shell's bars
-  const onPage = e.target === document.body || (e.target instanceof Node && root.value?.contains(e.target) === true)
-  if (!onPage) return
-  const action = actionFor(e, PAGE_KEYS, port.apple)
-  if (action === K.looks_right) {
-    e.preventDefault()
-    looksRight()
-  } else if (action === K.next_not_reviewed) {
-    e.preventDefault()
-    nextOne()
-  } else if (action === K.undo) {
-    e.preventDefault()
-    undo()
-  }
-}
+// run by the shell's one key listener (BL-1048): with focus on the page or on nothing, never in a field, a dialog, a
+// menu or the shell's bars
+usePageKeys(
+  PAGE_KEYS,
+  (action) => {
+    if (action === K.looks_right) looksRight()
+    else if (action === K.next_not_reviewed) nextOne()
+    else undo()
+  },
+  root,
+)
 onMounted(() => {
-  window.addEventListener('keydown', onKey)
   // a page opened from outside it (the band's Review, the list, a link): focus to its title, so its keys work at once
   void nextTick(() => {
     if (root.value?.contains(document.activeElement) !== true) heading.value?.focus()
   })
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey)
 })
 const heading = useTemplateRef<HTMLElement>('heading')
 watch(changeId, () => {
@@ -410,12 +410,7 @@ watch(changeId, () => {
       </dl>
       <p v-if="agent" class="text-muted-foreground text-sm">{{ AI_LINE }}</p>
 
-      <ChangeView
-        v-if="change !== null"
-        :change="change"
-        :outcome="answer.status === 'applied' ? 'saved' : answer.status === 'not_applied' ? 'not-saved' : 'unknown'"
-        :read-key="changeId"
-      />
+      <ChangeView v-if="change !== null" :change="change" :outcome="viewOutcome" :read-key="changeId" />
       <p
         v-if="change !== null && change.files.length > 0"
         class="text-muted-foreground text-sm [overflow-wrap:anywhere]"

@@ -6,8 +6,9 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 import boundaries from './eslint.boundaries.js'
-import { keysPlugin, REGISTRY_FILES } from './scripts/keys-rule.mjs'
+import { keysPlugin, LISTENER_FILES, REGISTRY_FILES } from './scripts/keys-rule.mjs'
 import { plugin as rawColours } from './scripts/raw-colours.mjs'
+import { capPlugin, SCRIPT_CAP, SCRIPT_EXEMPT } from './scripts/sfc-script-cap.mjs'
 
 const today = 'INV-07: no system "today" or clock; use src/domain dates'
 const floatParse = 'INV-06: money is never parsed as a float; parse it through src/domain'
@@ -93,6 +94,9 @@ const ordering = '/^[<>]=?$/'
 const kernel = (concept) => `EP-23: a second implementation of ${concept}; it comes from the backend (ADR-0024, INV-02)`
 const numberFormat = 'EP-23: numbers are formatted by src/domain/format.ts only (ADR-0023, L3-08)'
 const platformFormatters = '/^(toLocaleString|toPrecision|toExponential)$/'
+const timeFormat = 'BL-1048: one time format: src/domain/dates.ts (localMinute, localClock)'
+const localeTimes = '/^(toLocaleDateString|toLocaleTimeString)$/'
+const oneClipboard = 'BL-1048: one clipboard route: useClipboard() (components/app/clipboard.ts)'
 const kernelConcepts = [
   // account grammar: a regex on account names, a name taken apart or joined by hand
   {
@@ -216,6 +220,25 @@ const kernelConcepts = [
   { selector: `MemberExpression[property.name=${platformFormatters}]`, message: numberFormat },
   { selector: `MemberExpression[property.value=${platformFormatters}]`, message: numberFormat },
 ]
+// BL-1048 (G2 broad review R-61): times have one format, src/domain/dates.ts (`localMinute`, `localClock`, through
+// Temporal in the app's time zone port); the computer's locale formatters of dates and times are refused outside
+// src/platform (where the system's zone is read), by name or by a literal key. Stated limits as numberFormat's.
+// S1041 verifier V3: also `Intl.RelativeTimeFormat`, and either taken out of `Intl` by destructuring.
+// BL-1048 (S1041 verifier V2): the clipboard has one route, `components/app/clipboard.ts` over `platform/clipboard.ts`;
+// `navigator.clipboard` (by name or a literal key) is refused outside src/platform.
+const oneWaySyntax = [
+  { selector: 'MemberExpression[property.name=/^(DateTimeFormat|RelativeTimeFormat)$/]', message: timeFormat },
+  { selector: 'MemberExpression[property.value=/^(DateTimeFormat|RelativeTimeFormat)$/]', message: timeFormat },
+  {
+    selector:
+      "VariableDeclarator[init.name='Intl'] > ObjectPattern > Property[key.name=/^(DateTimeFormat|RelativeTimeFormat)$/]",
+    message: timeFormat,
+  },
+  { selector: "MemberExpression[property.name='clipboard']", message: oneClipboard },
+  { selector: "MemberExpression[property.value='clipboard']", message: oneClipboard },
+  { selector: `MemberExpression[property.name=${localeTimes}]`, message: timeFormat },
+  { selector: `MemberExpression[property.value=${localeTimes}]`, message: timeFormat },
+]
 // L2-06 (S0166): src/api is the only code that talks HTTP (ARCHITECTURE.md §3.1, §6.4): elsewhere in src the
 // network globals are refused, by name and through globalThis, window or self, and so is the HTTP client package.
 // By syntax (S0166 verifier F4): a network name read as a property of anything (`document.defaultView.fetch`,
@@ -313,9 +336,38 @@ const restrictedImports = (apiAllowed, cacheAllowed, dialogsAllowed = false) => 
     ],
   },
 ]
+// BL-1138 (S1048; the dependency review's T11): whether a party is an outside AI app over MCP (`kind: 'agent'`: its
+// name as claimed, its key, its Undo chain) is `isAiApp` in components/app/party.ts; elsewhere the text 'agent' is
+// refused where it would be compared (`===`, `!==`, `==`, `!=`, a `case`, `Object.is`, `startsWith`/`endsWith`), listed
+// (an array: `['agent'].includes(k)`, `new Set(['agent']).has(k)`) or named (`const AGENT = 'agent'`), in script and
+// template and in every folder of src (S1048 verifier F2: src/api and src/platform too), so the built-in assistant is
+// never read as one by a new check, nor an AI app missed. Stated limits (left to review): the text built at run time
+// or taken from another module's export, a lookup keyed by kind (`{ agent: true }[p.kind]`), and a test of the other
+// two kinds (`p.kind !== 'window' && p.kind !== 'assistant'`; those words stay, they choose words and filter values).
+const callerKind = 'BL-1138: an outside AI app is isAiApp (components/app/party.ts); compare no kind with agent'
+const oneCallerKind = [
+  { selector: "BinaryExpression[operator=/^[!=]==?$/] > Literal[value='agent']", message: callerKind },
+  {
+    selector:
+      "BinaryExpression[operator=/^[!=]==?$/] > TemplateLiteral[expressions.length=0][quasis.0.value.cooked='agent']",
+    message: callerKind,
+  },
+  { selector: "SwitchCase > Literal.test[value='agent']", message: callerKind },
+  {
+    selector: "CallExpression[callee.object.name='Object'][callee.property.name='is'] > Literal[value='agent']",
+    message: callerKind,
+  },
+  {
+    selector: "CallExpression[callee.property.name=/^(startsWith|endsWith)$/] > Literal[value='agent']",
+    message: callerKind,
+  },
+  { selector: "ArrayExpression > Literal[value='agent']", message: callerKind },
+  { selector: "VariableDeclarator > Literal.init[value='agent']", message: callerKind },
+]
 // The INV-06/INV-07/EP-23 bans inside Vue templates, where display formatting happens.
 const templateBans = [
   ...systemTime,
+  ...oneCallerKind,
   {
     selector: "CallExpression[callee.property.name='toFixed']",
     message: 'INV-06: format money through src/domain',
@@ -390,12 +442,14 @@ const appSyntax = [
   ...systemTime,
   ...appClock,
   ...kernelConcepts,
+  ...oneWaySyntax,
+  ...oneCallerKind,
   ...unboundedCache,
   ...networkSyntax,
   ...nativeDialogSyntax,
 ]
 // Our own rules, one plugin (a flat config may name a plugin twice only as the same object).
-const ft = { rules: { ...rawColours.rules, ...keysPlugin.rules } }
+const ft = { rules: { ...rawColours.rules, ...keysPlugin.rules, ...capPlugin.rules } }
 const srcFiles = ['src/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}']
 
 const appProperties = [
@@ -491,6 +545,11 @@ export default tseslint.config(
     },
   },
   {
+    // BL-1138 (S1048): party.ts is the one reader of the kind 'agent' (`isAiApp`); the other bans stay.
+    files: ['src/components/app/party.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...appSyntax.filter((ban) => !oneCallerKind.includes(ban))] },
+  },
+  {
     // L2-06 (S0166): src/api may talk HTTP; the INV-06/INV-07 bans above are repeated (later config replaces options).
     files: ['src/api/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}'],
     rules: {
@@ -500,6 +559,7 @@ export default tseslint.config(
         ...appClock,
         ...kernelConcepts,
         ...unboundedCache,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
@@ -551,6 +611,13 @@ export default tseslint.config(
     ignores: REGISTRY_FILES,
     plugins: { ft },
     rules: { 'ft/keys-through-registry': 'error' },
+  },
+  {
+    // BL-1048 (G2 broad review R-58): one key listener; a page's keys go through usePageKeys (scripts/keys-rule.mjs)
+    files: srcFiles,
+    ignores: LISTENER_FILES,
+    plugins: { ft },
+    rules: { 'ft/one-key-listener': 'error' },
   },
   {
     // L2-03 (S0166): the home of the one QueryClient.
@@ -620,6 +687,7 @@ export default tseslint.config(
         ...kernelConcepts,
         ...unboundedCache,
         ...networkSyntax,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
@@ -649,6 +717,7 @@ export default tseslint.config(
         ...kernelConcepts,
         ...unboundedCache,
         ...networkSyntax,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
@@ -687,6 +756,19 @@ export default tseslint.config(
       ],
     },
   },
+  // INV-12 (S1049, BL-1046; R-24, C-7): a component's script (all its `<script>` blocks) holds its wiring, not its
+  // logic: at most SCRIPT_CAP lines; the components over it when the cap came are held at their length
+  // (`scripts/sfc-script-cap.mjs`), a list that only shrinks (tests/unit/sfcScriptCap.test.ts).
+  {
+    files: ['src/**/*.vue'],
+    plugins: { ft },
+    rules: { 'ft/sfc-script-cap': ['error', { max: SCRIPT_CAP }] },
+  },
+  ...Object.entries(SCRIPT_EXEMPT).map(([file, ceiling]) => ({
+    files: [file],
+    plugins: { ft },
+    rules: { 'ft/sfc-script-cap': ['error', { max: ceiling }] },
+  })),
   {
     files: srcTests,
     rules: {

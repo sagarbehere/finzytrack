@@ -94,13 +94,13 @@ Terms are grouped by area and sorted inside each group. Where a term is decided 
 - **Gate / tier.** An automated check. Tiers: T0 (pre-commit, pre-push), T1 (every push), T2 (nightly), T-local (owner's machine, real-ledger copies).
 - **Invariant (INV-nn).** An owner-owned rule that must hold, with at least one enforcing check (`design/INVARIANTS.md`).
 - **Journal (slice journal).** `design/journal/<slice-id>.md`: the brief, decisions, verifier summary and retro of one slice. Not to be confused with the write-intent journal.
-- **Lane.** The weight of process a slice gets: full lane (ledger writes), specialist lane (finance, security), light lane (read-only screens, catalogue entries) (ADR-0044).
+- **Lane.** A line of work on its own branch and checkout, run in parallel with `next` and merged into it weekly (PROCESS.md §10; IMP-0120, IMP-0135). The process a slice gets is its **weight**, Full or Light (PROCESS.md §3.5); the old full, specialist and light lanes are retired (ADR-0044 amendment of 2026-12-18).
 - **Milestone.** Where a backlog item or capability is due: `S` (Phase S, the shared layer), a Phase L lane (a part of the plan built in parallel, not a process lane; `L-A`, `L-B`, `L-Accounts`, `L-Investments`, `L-Assistant`, `L-Settings`, `L-Workspaces`), `Platform` or `post-v0.4` (ADR-0072, ADR-0073; `specs/roadmap.md` §1; S0275). Before the re-plan of 2026-12-03 the stages were M0–M12 (M1 split into M1a and M1b; review:27, ADR-0046); M0 to M2's records keep those values as history.
 - **Pending (invariant).** The only exemption a check gets: an invariant whose enforcement does not exist yet, tied to an open backlog item and a milestone.
 - **Principle (EP-nn).** A "should" rule of `design/ENGINEERING.md`; deviations are allowed with a recorded reason.
 - **Red team.** A standing adversarial agent with a fixed mandate (data safety, finance correctness, security, UX) whose findings become permanent tests.
-- **Risk class.** High, Medium or Low, named in a slice brief; the verifier may raise it, never lower it.
 - **Seeded defect.** A known bug planted on a throwaway branch to measure whether the verifiers catch it.
 - **Slice.** The smallest change that delivers one verifiable behaviour, with a brief, tests first, a verifier pass and docs in the same change.
 - **Spike.** A timeboxed experiment with a pass/fail verdict (for example S13, which measured two frontend frameworks in WebKit and decided Vue 3, ADR-0053).
 - **Verifier.** A fresh-context agent that tries to break a slice and reports findings with IDs and repros.
+- **Weight.** Full or Light, named in a slice brief by what the code does (PROCESS.md §3.5); the only risk classification of a slice; the verifier may raise it, never lower it. The old risk classes (High, Medium, Low) are retired (ADR-0044); High, Medium and Low remain the severities of findings.

@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 
 from app.domain.errors import DomainError
+from app.platform.callers import Caller
 from app.platform.engine import (
     PreviewBalance,
     PreviewDelta,
@@ -35,10 +36,10 @@ from app.platform.engine import (
     PreviewSplice,
 )
 from app.platform.errors import ContractStepDetails, ErrorCode, WorkspaceNotReadyDetails, error
-from app.platform.plans import NO_BINDING, Binding, PlanCaller, PlanId, PlannedFile, PreviewHash
+from app.platform.plans import NO_BINDING, Binding, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import Guard, Kinds, Previewed, Summary
+from app.workspaces.writes import Advise, Guard, Kinds, Previewed, Summary
 from tests.api.support import body, client, create_app
 from tests.transactions.support import GEN1, GEN2, K, P, Rig, T, refusal
 
@@ -121,6 +122,7 @@ class FakePreviews:
     bindings: list[Binding] = field(default_factory=lambda: [])
     guards: list[Guard | None] = field(default_factory=lambda: [])
     kinds: list[Kinds | None] = field(default_factory=lambda: [])
+    advises: list[Advise | None] = field(default_factory=lambda: [])
     use_guard: bool = True
 
     def preview(
@@ -135,11 +137,13 @@ class FakePreviews:
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
         summary: Summary | None = None,
     ) -> Previewed | DomainError:
         """As `submit_preview`'s keep (S0239): the guard runs on the engine's new errors, its refusal keeps no plan,
         and its list is the kept plan's (`use_guard` False: a plan kept with no guard, `None`); `kinds` is recorded
-        (S0256); `summary` (S1013 round 1) makes the recorded binding's summary from the answer's entries."""
+        (S0256); `advise` runs on the plan's balance changes, its advice after the new errors, its refusal keeps no
+        plan (S2000); `summary` (S1013 round 1) makes the recorded binding's summary from the answer's entries."""
         self.orders.append((key, ledger, generation, mutator, dict(request)))
         self.ai.append(ai)
         if summary is not None and isinstance(self.answer, Previewed):
@@ -147,6 +151,7 @@ class FakePreviews:
         self.bindings.append(binding)
         self.guards.append(guard)
         self.kinds.append(kinds)
+        self.advises.append(advise)
         if isinstance(self.answer, DomainError) or guard is None or not self.use_guard:
             return self.answer
         breaks = guard(self.answer.new_errors)
@@ -157,7 +162,10 @@ class FakePreviews:
         found = () if kinds is None else kinds(names)
         if isinstance(found, DomainError):
             return found
-        return dataclasses.replace(self.answer, breaks_reconciled=breaks)
+        advice = () if advise is None else advise(self.answer.pads)
+        if isinstance(advice, DomainError):
+            return advice
+        return dataclasses.replace(self.answer, breaks_reconciled=breaks, new_errors=(*self.answer.new_errors, *advice))
 
 
 class AddRig(Rig):
@@ -207,6 +215,21 @@ def test_the_engine_is_asked_for_exactly_the_input_on_the_generation_read(rig: A
     }
     assert answer["meta"]["ledger_version"].startswith("1/")  # the generation the accounts were checked in
     assert rig.previews.ai == [False]  # the window's propose never takes the AI slot (SR-F1)
+
+
+def test_s1048_the_assistants_propose_takes_the_ai_slot(rig: AddRig) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M13): the built-in assistant is an AI caller (`is_ai_caller`), so its
+    propose takes the AI slot of the preview queue, as an AI app's does."""
+    import asyncio
+
+    from anyio import to_thread
+
+    from app.main import REGISTRY
+    from app.ops.dispatcher import Dispatcher
+
+    dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
+    asyncio.run(dispatcher.call("transactions.add", K, dinner(), Caller("assistant", None, "chat-1")))
+    assert rig.previews.ai == [True]
 
 
 def test_the_defaults_are_a_cleared_flag_no_payee_and_no_tags_or_links(rig: AddRig) -> None:
@@ -394,6 +417,7 @@ def test_a_new_error_is_listed_and_asks_for_an_acknowledgement(rig: AddRig) -> N
             "message": "Transaction does not balance: (45.00 USD)",
             "account": None,
             "date": None,
+            "advice": False,  # Beancount's error, not Finzytrack's advice (S2000)
         }
     ]
     assert data["ack_required"] is True
@@ -608,7 +632,7 @@ def test_the_plan_binds_the_operation_the_proposer_the_reason_and_the_summary(ri
     [binding] = rig.previews.bindings
     assert binding == Binding(
         op="transactions.add@1",
-        proposer=PlanCaller("window"),
+        proposer=Caller("window"),
         reason="the user asked: add last night's dinner",
         summary="Add 1 transaction dated 2024-02-03 with 2 postings.",
     )

@@ -32,10 +32,7 @@
 "CAP-DATA-BACKUPS" = "machinery: ADR-0012 (the backup before each write and the save's rollback; the restore of a run's backup is ADR-0019's)"
 "CAP-DATA-NEWER-REFUSE" = "machinery: ADR-0019 (\"restore backup of run X\" puts back the bytes that run backed up)"
 "CAP-AI-PROPOSALS" = "machinery: ADR-0038 (an AI proposal is previewed and confirmed through the one plan store; its ledger write is the mutator of what it proposes, CAP-AI-LEDGER-WRITES)"
-"CAP-WS-MULTI-ROOT-COPY" = "pending: BL-0311 (a copied workspace for another root ledger of the folder)"
 "CAP-WS-SETTINGS" = "pending: BL-0311 (whether its documents-folder field writes `option \"documents\"` through doc.documents-option is not specified)"
-"CAP-DATA-CURRENCY-UPGRADE" = "pending: BL-0311 (the ISO-codes-are-cash migration: what it writes is not specified)"
-"CAP-NOTIFY-STARTUP" = "pending: BL-0311 (the startup gate runs consented migrations; whether one writes the ledger is not specified)"
 
 # The 26 legacy mutators (`@_serialized_write` in the legacy LedgerManager, review:D1 §5) and where each went.
 [legacy]
@@ -62,7 +59,7 @@ close_account_directive = ["account.close"]
 reopen_account_directive = ["account.reopen"]
 delete_account_directive = ["account.delete-with-transactions"]
 delete_account = ["account.delete-with-transactions", "not built: ADR-0049 (delete_transactions=false removed the account but left its postings, a broken ledger; v0.4 offers reassign instead)"]
-create_budget_directive = ["budget.create"]
+create_budget_directive = ["budget.set", "budget.end"]
 update_budget_directive = ["budget.edit"]
 delete_budget_directive = ["budget.delete"]
 upsert_commodity_metadata = ["inv.commodity-metadata"]
@@ -136,10 +133,10 @@ kind = "change-one"
 old = "PUT /api/accounts/{name} (without new_name)"
 edits = ["replace"]
 files = "the file holding the account's `open` (and its `close`, for a close-date edit)"
-intent = "the `open` (or `close`) replaced by the same entry with exactly the requested metadata set/removed, currencies, open date or booking method, and an `ofx-bank-id` set appended to or reduced by exactly the listed ids (A-accounts JA-13, ADR-0026 amendment of 2026-12-11); untouched keys keep their value and type; a metadata line is spliced into the entry's own text, never re-printed (ADR-0009 amendment 2026-11-28)"
+intent = "the `open` (or `close`) replaced by the same entry with exactly the requested metadata set/removed, currencies, open date or booking method, and an `ofx-bank-id` set appended to or reduced by exactly the listed ids (A-accounts JA-13, ADR-0026 amendment of 2026-12-11); the target found by its key digest (A-accounts T32); keys kept under the spelling found, a new key under the given one, never two spellings of a key it sets (A-accounts T18); no value overwritten unless the request says so (T34); no identity key set or removed (INV-21); untouched keys keep their value and type; a metadata line is spliced into the entry's own text, never re-printed (ADR-0009 amendment 2026-11-28); built by `ledger_engine.ledger.core.account_edit` (S0326)"
 meta = ["the vocabulary keys of account.create"]
-ack = ["ValidationError on a posting dated before the new open date", "ValidationError on a posting whose currency the edited `open` no longer allows"]
-refuses = ["consent: a booking-method change without the re-booking preview confirmed (ADR-0031)"]
+ack = ["ValidationError on a posting dated before the new open date", "ValidationError on a posting whose currency the edited `open` no longer allows", "ValidationError on a posting dated after the new close date (Invalid reference to inactive account)", "ValidationError on a close dated before the account's open (Unopened account is being closed)"]
+refuses = ["consent: a booking-method change without the re-booking preview confirmed (ADR-0031)", "integrity: the target's key digest names no entry of the account, or two (`target_changed`, `target_ambiguous`)", "integrity: a key renamed from one spelling to another of the spellings the request lists (INV-21 (c); only the consented cleanup renames, BL-0232); the caller (AC3) must always list every spelling from `app.domain.account_keys`, as the engine knows no registry", "integrity: a set key already holds another value and the request does not overwrite (`meta_conflict`)", "integrity: an identity key set or removed (`identity_key`)"]
 oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "FIX-L3-15 (legacy stringifies typed metadata)"]
 status = "decided"
 milestone = "M4"
@@ -156,7 +153,7 @@ intent = "A and every subaccount `A:…` become B and `B:…` (ADR-0049 amendmen
 meta = []
 ack = []
 refuses = ["integrity: a target name already exists (use account.merge)", "grammar: a target name breaks the account grammar", "not-editable: an encrypted file references a renamed account (not editable, ADR-0009)"]
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)"]
+oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)"]
 status = "decided"
 milestone = "M4"
 adrs = ["ADR-0049", "ADR-0009"]
@@ -166,9 +163,9 @@ id = "account.merge"
 caps = ["CAP-ACCT-MERGE"]
 kind = "many"
 old = "n/a"
-edits = ["replace_token", "delete"]
-files = "every file of the set with a posting, `note`, `document`, `pad` or `balance` naming A"
-intent = "move_postings(A → B): every posting of A, A's `note` and `document` directives, and every `pad` whose source is A re-pointed to B; a transaction with legs on both keeps two B postings; A's own `balance` and `pad` directives and A's `custom \"budget\"` directives dropped (listed in the preview); A's `open` and `close` stay, leaving an empty A (ADR-0049 and its amendment)"
+edits = ["replace_token", "delete", "insert"]
+files = "every file of the set with a posting, `note`, `document`, `pad` or `balance` naming A; the routed insert file for the budget entries budget.merge-carry inserts"
+intent = "move_postings(A → B): every posting of A, A's `note` and `document` directives, and every `pad` whose source is A re-pointed to B; a transaction with legs on both keeps two B postings; A's own `balance` and `pad` directives dropped (listed in the preview); A's budget ends on the merge day (Move and Add continue it on B), written by budget.merge-carry in the same plan, so no `custom \"budget\"` entry is rewritten or deleted; A's `open` and `close` stay, leaving an empty A (ADR-0049 and its amendments, the last of 2026-12-25)"
 meta = []
 ack = ["BalanceError on a `balance` assertion of B that newly fails (listed in the preview)", "ValidationError on a moved posting dated outside B's `open` and `close`", "ValidationError on a moved posting whose currency B's `open` does not allow"]
 refuses = ["consent: holdings at cost and A and B book differently (warning plus refusal until confirmed)", "policy: A has subaccounts (ADR-0049)"]
@@ -296,11 +293,11 @@ kind = "many"
 old = "POST /api/accounts/{name}/balance-directives"
 edits = ["insert"]
 files = "the routed insert file"
-intent = "one `balance` for the account, date, amount and currency; with the pad option, also one `pad` dated the day before from the chosen source account"
+intent = "one `balance` per listed commodity for the account and date, each amount exactly as sent (the operation sends it at the commodity's scale, A-accounts Finance meaning 8); with the pad option, also one `pad` dated the day before from the chosen source account (A-accounts B.4 [T3]; S2000)"
 meta = []
-ack = ["BalanceError on the inserted assertion (the user records a balance that does not match yet)", "PadError on the inserted `pad` (unused because the balance already matches)", "ValidationError on the inserted `balance` (the account is not open on its date)", "ValidationError on the inserted `pad` (its source account is not open on its date)"]
-refuses = []
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)"]
+ack = ["BalanceError on an inserted assertion (the user records a balance that does not match yet)", "BalanceError on an existing assertion a new `pad` or check now makes fail (the reconciled-balance guard names it)", "PadError on the inserted `pad` (unused because the balance already matches)", "ValidationError on the inserted `balance` (the account is not open on its date)", "ValidationError on the inserted `pad` (its source account is not open on its date)"]
+refuses = ["target: the account or the pad's source is not an account the ledger declares (ACCOUNT_UNKNOWN; INV-15)", "policy: a pad on an account with a sub-account the pad could reach (one not closed by the pad's day, or one with postings or checks but no `open`; VALIDATION_FAILED at /pad_from, \"<account> has accounts under it. Check and pad the sub-account the difference belongs to.\"; conventions §1, A-accounts §2)", "policy: a pad on an account that holds or allows a security, counting its closed sub-accounts, or for a check that names one, or a pad (new or earlier) that would fill a security (PAD_NOT_OFFERED, EARLIER_PAD_FILLS_SECURITY; conventions §1, BL-0645)", "grammar: an amount that is not a plain number, a commodity checked twice, a name Beancount does not read back exactly (VALIDATION_FAILED)"]
+oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)", "non-comparable: a ledger that routes inserts with `insert-entry` (the harness does not model the routed file)", "non-comparable: a check of more than one commodity (the old endpoint takes one)"]
 status = "decided"
 milestone = "M4"
 adrs = ["ADR-0009", "ADR-0008"]
@@ -414,7 +411,7 @@ intent = "the entry addressed by (TransactionId, entry_hash) replaced by the req
 meta = ["memo", "document*", "note", "user keys typed in the drawer"]
 ack = ["BalanceError on a `balance` assertion of an account whose postings changed (amount, date or account)", "ValidationError on the edited transaction (it does not balance, or names an account not open on its date)", "BookingError on the edited transaction's reduction", "ReductionError on the edited transaction's reduction", "AmbiguousMatchError on the edited transaction's reduction"]
 refuses = ["target: entry_hash mismatch (the entry changed since it was read)", "not-editable: the entry is plugin-generated or in an encrypted file", "identity: the edit removes or changes a read-forever identity key (`id`, `transaction_id`, `import-key`, `external_id`, `external_id_type`, `ofx_id`, `source_account`): only the consented cleanup may (INV-21 c, INV-14)"]
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "FIX-L3-02 (legacy refuses priced and cost edits; drops lot dates and labels)", "FIX-L3-05 (legacy rewrites the written scale)", "FIX-L3-15 (legacy stringifies typed metadata)", "M28", "non-comparable: entries without a legacy `id`"]
+oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "FIX-L3-02 (legacy refuses priced and cost edits; drops lot dates and labels)", "FIX-L3-05 (legacy rewrites the written scale)", "FIX-L3-15 (legacy stringifies typed metadata)", "M28", "CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)", "non-comparable: entries without a legacy `id`"]
 status = "decided"
 milestone = "M5"
 adrs = ["ADR-0009", "ADR-0026", "ADR-0008"]
@@ -480,7 +477,7 @@ intent = "one transaction per committed draft, built by the domain builders: the
 meta = ["import-key", "txn-date", "memo"]
 ack = ["BalanceError on a `balance` assertion of the anchor account (\"Register anyway\")", "ValidationError on a draft dated outside the anchor account's `open` and `close`"]
 refuses = ["identity: a draft whose import-key element is already in the ledger, unless the user forced it (`~dup<n>`) (INV-14)", "user-choice: an open slot left empty (the draft is not complete)"]
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28 (legacy writes id, content_hash, source_account)", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
+oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28 (legacy writes id, content_hash, source_account)", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)", "CUSTOM-ACCT (a full rewrite may quote a `custom` entry's account value; ADR-0014 amendment of 2026-11-26)"]
 status = "decided"
 milestone = "M6"
 adrs = ["ADR-0027", "ADR-0026", "ADR-0009"]
@@ -519,7 +516,7 @@ adrs = ["ADR-0026"]
 
 [[mutator]]
 id = "recon.proceed"
-caps = ["CAP-RECON-STATEMENT", "CAP-AI-LEDGER-WRITES", "CAP-AI-ATTACH-INTENT", "CAP-RECON-TICKOFF", "CAP-RECON-WRITE-OFF", "CAP-RECON-MCP"]
+caps = ["CAP-RECON-STATEMENT", "CAP-AI-LEDGER-WRITES", "CAP-AI-ATTACH-INTENT", "CAP-RECON-TICKOFF", "CAP-RECON-WRITE-OFF", "CAP-RECON-MCP", "CAP-RECON-AI-READ"]
 kind = "many"
 old = "n/a"
 edits = ["insert", "replace"]
@@ -538,21 +535,41 @@ adrs = ["ADR-0028", "ADR-0027", "ADR-0026"]
 
 # ---------------------------------------------------------------- budgets (M7)
 
+# meta: this row writes `goal` and `counts` (S1034); they join ADR-0026's metadata list with B-core's BC24a
+# (B-dashboards-core.md B.15, its `budget.facts` row), and `meta` lists them then (BL-0629: the copy rule).
 [[mutator]]
-id = "budget.create"
+id = "budget.set"
 caps = ["CAP-BUD-VIEW", "CAP-BUD-HISTORY"]
 kind = "add"
 old = "POST /api/budgets"
 edits = ["insert"]
 files = "the routed insert file"
-intent = "one `custom \"budget\"` directive (date, account, interval, amount, currency); an \"end as of\" is the same insert with amount 0"
+intent = "exactly one `custom \"budget\"` entry (date, account, interval, amount as typed, currency), then `goal` and `counts` as answered in the same draft, else copied from the entry in effect for that account and currency on that date (an invalid `goal` not copied), as two-space metadata lines in the file's own newline style; a root is written quoted (B-dashboards-part2 B.3)"
 meta = []
 ack = ["Warning: the account is not open on the date (a quoted root is allowed, as Beancount and Fava read it)"]
-refuses = []
+refuses = ["identity: an entry for that account, currency and day already exists (DUPLICATE_ENTRY)"]
 oracle = ["I10", "I2 (glob includes)", "I3 (plugins)"]
 status = "draft"
 milestone = "M7"
-adrs = ["ADR-0009"]
+adrs = ["ADR-0009", "ADR-0029"]
+
+# meta: this row writes `goal` and `counts` (S1034); they join ADR-0026's metadata list with B-core's BC24a
+# (B-dashboards-core.md B.15, its `budget.facts` row), and `meta` lists them then (BL-0629: the copy rule).
+[[mutator]]
+id = "budget.end"
+caps = ["CAP-BUD-HISTORY"]
+kind = "add"
+old = "POST /api/budgets"
+edits = ["insert"]
+files = "the routed insert file"
+intent = "exactly one end entry `custom \"budget\" <account> \"none\" 0 <CCY>` (v0.3's form: the interval `none`, the amount only naming the currency), with `goal` and `counts` copied from the entry it ends"
+meta = []
+ack = []
+refuses = ["target: the account and currency have no budget in effect on that date"]
+oracle = ["I10", "I2 (glob includes)", "I3 (plugins)"]
+status = "draft"
+milestone = "M7"
+adrs = ["ADR-0009", "ADR-0029"]
 
 [[mutator]]
 id = "budget.edit"
@@ -585,6 +602,40 @@ oracle = ["I10", "I2 (glob includes)", "I3 (plugins)"]
 status = "draft"
 milestone = "M7"
 adrs = ["ADR-0009"]
+
+[[mutator]]
+id = "budget.delete-copy"
+caps = ["CAP-BUD-HISTORY"]
+kind = "change-one"
+old = "n/a"
+edits = ["delete"]
+files = "the file holding the copy it deletes"
+intent = "of N identical `custom \"budget\"` entries (one key, so one shared `key_digest`), the whole span of the last copy in the load's order (date, then line number, whatever the file: Beancount's `entry_sortkey`) removed, after an intent check on every copy's bytes; the other N − 1 copies unchanged"
+meta = []
+ack = []
+refuses = ["target: a copy was added or removed since it was read (TARGET_CHANGED)", "not-editable: the copy is made by a plugin or kept in a file Finzytrack does not write"]
+oracle = ["none: no old endpoint"]
+status = "draft"
+milestone = "M7"
+adrs = ["ADR-0009"]
+
+# meta: this row writes `goal` and `counts` (S1034); they join ADR-0026's metadata list with B-core's BC24a
+# (B-dashboards-core.md B.15, its `budget.facts` row), and `meta` lists them then (BL-0629: the copy rule).
+[[mutator]]
+id = "budget.merge-carry"
+caps = ["CAP-BUD-HISTORY", "CAP-ACCT-MERGE"]
+kind = "many"
+old = "n/a"
+edits = ["insert"]
+files = "the routed insert file"
+intent = "per currency of the merged account A's budget in effect on the merge day, inserts dated that day, called by account.merge in its one plan: Move, A's end entry and B's entry with A's interval and amount; Add, A's end entry and one B entry with B's amount plus A's (same interval and currency, B not an ancestor of A); Drop, A's end entry only; `goal` and `counts` copied (A's on Move and on the end entry, B's on Add); no existing entry rewritten or deleted (ADR-0049 amendment of 2026-12-25)"
+meta = []
+ack = []
+refuses = ["user-choice: Add when B's budget on the merge day has another interval or currency, or B is an ancestor of A (BAD_VALUE)"]
+oracle = ["none: no old endpoint"]
+status = "draft"
+milestone = "M7"
+adrs = ["ADR-0049", "ADR-0009", "ADR-0029"]
 
 # ---------------------------------------------------------------- investments and prices (M8)
 
@@ -638,12 +689,12 @@ adrs = ["ADR-0031"]
 
 [[mutator]]
 id = "price.write"
-caps = ["CAP-PRICE-UPDATE", "CAP-PRICE-ADD", "CAP-PRICE-SIDECAR", "CAP-DASH-ACTION-PRICES", "CAP-DASH-SEED-OVERVIEW", "CAP-INV-HOLDINGS-VIEW", "CAP-INV-COMPARE-BROKER"]
+caps = ["CAP-PRICE-UPDATE", "CAP-PRICE-ADD", "CAP-PRICE-SIDECAR", "CAP-PRICE-FX", "CAP-DASH-ACTION-PRICES", "CAP-DASH-SEED-OVERVIEW", "CAP-INV-HOLDINGS-VIEW", "CAP-INV-COMPARE-BROKER"]
 kind = "many"
 old = "POST /api/prices/update (fetch); PUT /api/prices (add)"
 edits = ["insert", "replace"]
 files = "the price sidecar `<stem>.prices.beancount` only (a contract member file)"
-intent = "one `price` per (date, commodity, quote) fetched, read from a statement or added, in one merge with one precedence per commodity, quote and day: typed > statement > fetched (`source` written on fetched and statement prices; a price without it was typed); on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched; month-end back-fill for every month a commodity was held, sold holdings included (I-investments, ADR-0026 and ADR-0047 as amended 2026-12-15)"
+intent = "one `price` per (date, commodity, quote) fetched, read from a statement or added, exchange rates between the ledger's currencies included (each a price of one currency in another, `price USD 84.20 INR`; ADR-0025 amendment of 2026-12-20), in one merge with one precedence per commodity, quote and day: typed > statement > fetched (`source` written on fetched and statement prices; a price without it was typed); on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched; month-end back-fill for every month a commodity was held, sold holdings included (I-investments, ADR-0026 and ADR-0047 as amended 2026-12-15)"
 meta = ["source"]
 ack = []
 refuses = ["not-editable: a price for a date the ledger file already prices (read-only)", "policy: a fetch that would replace a manual price (CAP-PRICE-UPDATE: manual prices are never overwritten)", "grammar: a number written with an exponent (never; `format(d, \"f\")`)"]
@@ -802,15 +853,15 @@ adrs = ["ADR-0020", "ADR-0017", "ADR-0062", "ADR-0063"]
 
 [[mutator]]
 id = "ws.refresh-demo"
-caps = ["CAP-DATA-SEED-REFRESH", "CAP-WS-DEMO"]
+caps = ["CAP-WS-DEMO"]
 kind = "many"
 old = "n/a"
 edits = ["replace_file"]
-files = "the demo workspace folder only (INV-25: `kind: demo` and the realpath of the app's demo path, no symlinks)"
-intent = "the demo's files replaced as a whole by the generator's output for the new build anchor (the one replacement in the system, INV-25, ADR-0022); if the demo was edited, one previous copy is kept in a hidden folder inside the app data dir first"
+files = "the demo workspace folder only, and its aside folder `<app_local_data>/demo.old-<build>/` (INV-25 as amended 2026-12-19: manifest `kind: demo` and the realpath exactly the app's demo path, no link)"
+intent = "the demo's files replaced as a whole by the generator's output for the new build anchor (the one removal of a folder in the system, INV-25 as amended 2026-12-19, ADR-0022 as amended): the old folder renamed aside, the new demo made, the aside folder removed; a left-over aside folder removed at start under the same checks; nothing of the old demo is kept, the notice says so. (Forget's removal of the workspace's secrets file is an app file, not this mutator's; INV-25.)"
 meta = []
 ack = []
-refuses = ["policy: the folder is not the app's demo path, is not `kind: demo`, or is reached through a symlink (INV-25)"]
+refuses = ["policy: the folder is not the app's demo path, is not `kind: demo`, or is reached through a link; the aside folder is linked or not the app data folder's aside name (INV-25)", "policy: an unfinished save journal names a file in the demo (recovery runs first; INV-25 as amended 2026-12-19)"]
 oracle = ["none: no old endpoint"]
 status = "draft"
 milestone = "M3"

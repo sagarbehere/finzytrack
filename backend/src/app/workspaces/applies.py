@@ -4,7 +4,7 @@
 `WorkspaceApplies.apply` is `changes.apply`'s use case. In order:
 
 0. **The proposer rule** (S0286, BL-0476; S0269 verifier F3; INV-13; `may_apply`): an AI caller (an agent or the
-   assistant) applies only a plan it proposed itself, the same caller by `PlanCaller.same` (kind, key, conversation:
+   assistant) applies only a plan it proposed itself, the same caller by `Caller.same` (kind, key, conversation:
    an AI app is its key since S1006, K1c, whatever its name), else `PLAN_NOT_PROPOSED_BY_CALLER`; an AI app without a
    key never applies. The window applies any plan (ADR-0033: the person confirms an AI's proposal; S-U2's
    "Claude Desktop, saved by You"). It is asked of the plan store before anything else (`PlanStore.proposer_of`: a
@@ -15,7 +15,8 @@
    claimed another's name could apply its plan; the key (S0331's gate, the dispatcher's re-check) closes it: a name
    is no longer an identity.
 1. **A repeat** of an apply this session claimed or took (`PlanStore.change_of`) answers that change's id and status
-   (T1: never a blind "succeeded"), when it names the same preview hash (else `PREVIEW_STALE`).
+   (T1: never a blind "succeeded"), when it names the same preview hash (else `PLAN_ALREADY_CONFIRMED`, `unknown`:
+   that apply may have saved it; S1052 round 1, M-1).
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the
    promotion guard with the workspace's test-copy mark, the acknowledgements); a refusal writes nothing and records
    nothing.
@@ -148,14 +149,15 @@ from typing import Final, Literal
 
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
+from app.platform.callers import Caller, is_ai_app, is_ai_caller
 from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
 from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, JobTicket, WorkResult
-from app.platform.errors import ErrorCode, WritesPausedDetails, error
+from app.platform.errors import ErrorCode, error, outcome_of
 from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITTEN, TRAIL_TRIMMED
-from app.platform.plans import PlanCaller, WritePlan
+from app.platform.plans import WritePlan
 from app.platform.trail import (
     MAX_SEQ,
     Newer,
@@ -224,7 +226,9 @@ def change_link(ui_origin: str | None, key: str, change_id: str) -> str | None:
     return None if ui_origin is None else f"{ui_origin}/w/{key}/activity/{change_id}"
 
 
-type Status = Literal["queued", "pending", "applied", "not_applied", "unknown"]
+Status = Literal["queued", "pending", Settled]
+"""A change's status, the one literal of it (S1035, BL-1037): queued or pending in this session, else what its outcome
+record says (`Settled`). A plain alias, so a Pydantic model that names it keeps the inline enum in the API's schema."""
 type PlanHeld = Literal["free", "applied", "in_flight", "unknown"]
 """Whether a save of a draft's plan may still land (`WorkspaceApplies.release_plan`, S1013)."""
 type Phase = Literal["queued", "started", "pending", "ended"]
@@ -279,8 +283,8 @@ class Summary:
     keeps none)."""
 
     at: datetime
-    proposer: PlanCaller
-    applier: PlanCaller
+    proposer: Caller
+    applier: Caller
     reason: str | None
     summary: str
     accounts: tuple[str, ...]
@@ -535,13 +539,13 @@ class ChangeMemory:
             return None if f is None else (f.phase, f.status, f.code)
 
 
-def may_apply(proposer: PlanCaller, applier: PlanCaller) -> bool:
+def may_apply(proposer: Caller, applier: Caller) -> bool:
     """The proposer rule (the module's docstring, step 0): the window applies any plan; an AI caller only one it
-    proposed itself: the same kind, key and conversation (`PlanCaller.same`; S1006, never the name). An AI app without
+    proposed itself: the same kind, key and conversation (`Caller.same`; S1006, never the name). An AI app without
     a key never applies (every dispatched one has a key: fail closed)."""
-    if applier.kind == "window":
+    if not is_ai_caller(applier):
         return True
-    return applier.same(proposer) and (applier.kind != "agent" or applier.key is not None)
+    return applier.same(proposer) and (not is_ai_app(applier) or applier.key is not None)
 
 
 def no_mark(_key: str) -> CopyMark | None:
@@ -549,26 +553,19 @@ def no_mark(_key: str) -> CopyMark | None:
     return None
 
 
-UNKNOWN_CODES: Final = frozenset({ErrorCode.CHANGE_OUTCOME_UNKNOWN})
-
-
 def settled_of(value: object) -> tuple[Settled, str | None]:
-    """What a save's value records (the module's docstring): `applied`, `not_applied` with its code, or `unknown`."""
+    """What a save's value records (the module's docstring): `applied`, `not_applied` with its code, or `unknown`.
+    A refusal is `not_applied` only when the error registry says it saved nothing (`outcome_of`: `not_saved` or
+    `stale`; S1052, BL-1041), or for `INTERNAL`, which the save job answers only for a refusal before the engine's
+    gate (`app.platform.engine_jobs.save`: it wrote nothing; the apply's answer still says `unknown`, the code's
+    outcome); every other code, one with no outcome included, is `unknown` (fail closed, INV-22)."""
     match value:
         case Saved():
             return "applied", None
-        case NotDone(error=e) if e.code in UNKNOWN_CODES:
-            return "unknown", None
-        case NotDone(error=e) if e.code == ErrorCode.WRITES_PAUSED and _unfinished(e):
-            return "unknown", None
-        case NotDone(error=e):
+        case NotDone(error=e) if outcome_of(e) in ("not_saved", "stale") or e.code == ErrorCode.INTERNAL:
             return "not_applied", e.code
         case _:
             return "unknown", None
-
-
-def _unfinished(e: DomainError) -> bool:
-    return not (isinstance(e.details, WritesPausedDetails) and e.details.reason == "earlier_unfinished")
 
 
 @dataclass(frozen=True, slots=True)
@@ -600,7 +597,7 @@ class WorkspaceApplies:
         plan_id: str,
         preview_hash: str,
         acknowledged: frozenset[str],
-        applier: PlanCaller,
+        applier: Caller,
     ) -> Applied | DomainError:
         """Apply the kept plan and wait for its save (blocking: a worker thread, EP-25); the module's docstring."""
         if ledger.lineage is None:
@@ -652,8 +649,8 @@ class WorkspaceApplies:
             if self.memory.refused_at_submit(key, change_id, ticket.error.code):
                 services.plans.unclaim(key, plan_id, change_id)
             return ticket.error
-        out = ticket.wait(None if applier.kind == "window" else self.agent_wait)
-        if out is None and applier.kind != "window":
+        out = ticket.wait(self.agent_wait if is_ai_caller(applier) else None)
+        if out is None and is_ai_caller(applier):
             # `MCP_WAIT` passed (S0253): the save goes on; the answer is the change's status now, by the one rule
             self._finish_later(key, plan_id, change_id, ticket)
             return self._answer(key, change_id)
@@ -822,11 +819,11 @@ class WorkspaceApplies:
 
         threading.Thread(target=finish, name="apply-finish", daemon=True).start()
 
-    def _reserve(self, applier: PlanCaller, plan: PlanRef) -> Reservation | DomainError | None:
+    def _reserve(self, applier: Caller, plan: PlanRef) -> Reservation | DomainError | None:
         """Step 2a: an AI app's change reserved against its key's changes per hour (None: the window and the built-in
         assistant, which have no key and no limit). An AI app without a key never applies (`may_apply` refused it
         already; fail closed)."""
-        if applier.kind != "agent":
+        if not is_ai_app(applier):
             return None
         if applier.key is None:
             return error(ErrorCode.AGENT_NO_KEY)
@@ -838,7 +835,9 @@ class WorkspaceApplies:
             return None
         change_id, bound = known
         if bound != preview_hash:
-            return error(ErrorCode.PREVIEW_STALE)
+            # S1052 round 1 (M-1): the plan was claimed by an apply with its own hash, which may have saved it; this
+            # request saved nothing, but "stale" would invite a second save of the same change
+            return error(ErrorCode.PLAN_ALREADY_CONFIRMED)
         return self._answer(key, change_id)
 
     def _answer(self, key: str, change_id: str) -> Applied | DomainError:
@@ -856,7 +855,7 @@ class WorkspaceApplies:
         target: WriteTarget,
         plan: WritePlan,
         change_id: str,
-        applier: PlanCaller,
+        applier: Caller,
         acknowledged: frozenset[str],
     ) -> Callable[[JobContext], WorkResult]:
         services, memory, trail, key = self.services, self.memory, self.trail, target.workspace
@@ -912,7 +911,7 @@ def _pending(
     change_id: str,
     target: WriteTarget,
     plan: WritePlan,
-    applier: PlanCaller,
+    applier: Caller,
     acknowledged: frozenset[str],
     services: WriteServices,
     journal_tag: str,
@@ -1024,7 +1023,7 @@ def _settle(
 def _window_of(pending: PendingRecord | Newer | Unreadable | None) -> bool | None:
     """Whether the window applied the change, as its pending record tells (`ChangeStatus.window`)."""
     if isinstance(pending, PendingRecord):
-        return pending.applier.kind == "window"
+        return not is_ai_caller(pending.applier)
     return False if isinstance(pending, Newer) else None
 
 

@@ -55,6 +55,7 @@ from app.ops.fields import MAX_REASON, AmountInput, CivilDateInput
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op, WrongTool
 from app.ops.proposal import Proposal, proposal_from
+from app.platform.callers import is_ai_caller
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import Binding
 from app.workspaces.writes import Previewed
@@ -149,13 +150,13 @@ def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
         raise error(ErrorCode.INTERNAL)
-    binding = Binding(op=f"{NAME}@{VERSION}", proposer=ctx.caller.as_plan(), reason=inp.reason, summary=describe(inp))
+    binding = Binding(op=f"{NAME}@{VERSION}", proposer=ctx.caller, reason=inp.reason, summary=describe(inp))
     reader = pinned.reader
     kept = ctx.ws.preview(
         generation,
         MUTATOR,
         engine_request(inp),
-        ai=ctx.caller.kind != "window",
+        ai=is_ai_caller(ctx.caller),
         binding=binding,
         guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)
         kinds=lambda names: account_kinds(names, reader.account_kinds),  # the same generation's (S0256)

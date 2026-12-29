@@ -24,10 +24,10 @@ from app.domain.text import Secret
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
 from app.ops.fields import request_digest
-from app.ops.op import Caller
 from app.platform.adapters.app_files import ReplaceFailedError
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.secrets_file import SECRETS_FOLDER, SecretStore
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode
 from app.platform.secrets import SignIn
 from app.secrets.operations import ClearPassword, SetPassword

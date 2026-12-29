@@ -47,6 +47,18 @@ export type EntryBlock = TableBlock<EntryRow, PostingLine>
 
 const ORDER: readonly EntryGroup[] = ['added', 'changed', 'removed']
 const LABEL: Readonly<Record<EntryGroup, string>> = { added: 'Added', changed: 'Changed', removed: 'Removed' }
+/** A change that was not saved (S1027, the UX red team's UX-3): what it would have done, never "Added". */
+const WOULD: Readonly<Record<EntryGroup, string>> = {
+  added: 'Would add',
+  changed: 'Would change',
+  removed: 'Would remove',
+}
+/** A change whose save cannot be told (S1027 verifier round 1, F-2): the pills' "If saved:" on its groups too. */
+const IF_SAVED: Readonly<Record<EntryGroup, string>> = {
+  added: 'If saved, adds',
+  changed: 'If saved, changes',
+  removed: 'If saved, removes',
+}
 
 const same = <T>(now: T): Shown<T> => ({ now, old: null })
 const shown = <T>(now: T, was: T, changed: boolean): Shown<T> =>
@@ -129,7 +141,22 @@ export function groupCounts(entries: readonly ShownEntry[]): Readonly<Record<Ent
   return counts
 }
 
-/** The table's group for a block ("Added · 3"): the counts of the whole change. */
-export function groupOfRow(counts: Readonly<Record<EntryGroup, number>>): (row: EntryRow) => TableGroup {
-  return (row) => ({ id: row.group, label: LABEL[row.group], count: counts[row.group] })
+/** The table's group for a block ("Added · 3"): the counts of the whole change; for a change that was not saved, what
+ * it would have done ("Would add · 3"; S1027, UX-3), and for one whose save cannot be told, "If saved, adds · 3"
+ * (verifier round 1, F-2). */
+export function groupOfRow(
+  counts: Readonly<Record<EntryGroup, number>>,
+  outcome: 'done' | 'not-saved' | 'unknown' = 'done',
+): (row: EntryRow) => TableGroup {
+  const words = outcome === 'not-saved' ? WOULD : outcome === 'unknown' ? IF_SAVED : LABEL
+  return (row) => ({ id: row.group, label: words[row.group], count: counts[row.group] })
+}
+
+/** The currency of every posting of `entries` when there is exactly one (the table then names it in its header and
+ * its cells carry no code; conventions §3, MR2-3; S1027, UX-17), else null. An old posting counts too. */
+export function soleCommodity(entries: readonly ShownEntry[]): string | null {
+  const seen = new Set<string>()
+  for (const e of entries)
+    for (const p of [...e.postings, ...(e.old?.postings ?? [])]) if (p.commodity !== null) seen.add(p.commodity)
+  return seen.size === 1 ? ([...seen][0] ?? null) : null
 }
