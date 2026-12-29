@@ -11,12 +11,17 @@ beside what must pass (EP-29).
 from __future__ import annotations
 
 import json
-from typing import Any
+import re
+from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from app.mirror import files, query
+from app.mirror.query import QueryRefused, QueryRows, QueryRunner, UserSql
 from app.recipes.usecases.check import check_text, check_value
+from tests.mirror.support import make_mirror
+from tests.mirror.test_query import REFUSED
 from tests.recipes.support import both, found, month, text_of
 
 pytestmark = [pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.inv("INV-09")]
@@ -158,6 +163,110 @@ def test_a_long_reason_is_cut_like_any_echo() -> None:
     name = "x" * 500
     ((_, _, args),) = sql_issues(with_sql(f"SELECT * FROM {name}"))  # noqa: S608 (a test's text, never run)
     assert len(str(args["reason"])) == 120
+
+
+# ---------------------------------------------------------------- all of a statement is judged, as the runner judges it
+
+BL_2519 = "SELECT account FROM postings WHERE year=1 UNION ALL SELECT count(*) FROM dbstat"
+BEHIND_A_WHERE = {  # each after a part SQLite plans first (BL-2519): a stop in its planner hid what follows
+    "alone": "{sql}",
+    "a later UNION arm": "SELECT account FROM postings WHERE year = 1 UNION ALL {sql}",
+    "a third UNION arm": (
+        "SELECT account FROM postings WHERE year = 1 UNION SELECT account FROM r_postings WHERE account = 'x'"
+        " UNION {sql}"
+    ),
+    "a subquery of the select list": "SELECT account, ({sql}\n) FROM postings WHERE year = 1",
+    "a subquery of the WHERE": "SELECT account FROM postings WHERE year = 1 AND EXISTS ({sql}\n)",
+    "a CTE": "WITH c AS ({sql}\n) SELECT account FROM postings, c WHERE year = 1",
+    "a CTE read later": "WITH c AS ({sql}\n) SELECT account FROM postings WHERE year = 1 UNION ALL SELECT 1 FROM c",
+    "a CTE nobody reads": "WITH c AS ({sql}\n) SELECT account FROM postings WHERE year = 1",
+    "after a view": "SELECT account FROM r_postings WHERE account = 'x' UNION ALL SELECT 1 FROM ({sql}\n)",
+    "after an aggregate": (
+        "SELECT account, sum(amount) FROM postings WHERE year = 1 GROUP BY account HAVING count(*) > 1"
+        " UNION ALL SELECT 1, 2 FROM ({sql}\n)"
+    ),
+    "a second statement": "SELECT account FROM postings WHERE year = 1; {sql}",
+}
+GOOD = (
+    "SELECT 1",
+    "SELECT count(*) FROM postings",
+    "SELECT account FROM postings WHERE account = 'x'",
+    "SELECT account FROM r_postings WHERE account = 'x' ORDER BY 1 LIMIT 1",
+    "WITH d AS (SELECT account FROM postings WHERE year = 1) SELECT count(*) FROM d",
+    "VALUES (1)",
+)
+MISTAKES = (
+    "SELECT nope FROM postings",
+    "SELECT 1 FROM nope",
+    "SELECT nope(1)",
+    "SELECT 1, 2 UNION SELECT 1",
+    "SELEC 1",
+)
+
+
+def judged(sqls: list[str]) -> list[str | None]:
+    """The checker's code for each of `sqls` (at most 200), each a shared step's: None when it says nothing."""
+    doc = month()
+    doc["steps"] = [{"id": f"q{i}", "kind": "sql", "sql": sql} for i, sql in enumerate(sqls)]
+    codes = {i.at[1]: i.code.value for i in check_value(doc).issues if i.at[0] == "steps" and i.at[2:] == ("sql",)}
+    return [codes.get(i) for i in range(len(sqls))]
+
+
+def test_bl_2519_a_denied_read_after_a_planned_part_is_refused() -> None:
+    assert sql_issues(with_sql(BL_2519)) == [("SQL_REFUSED", SQL_AT, {"what": "reading dbstat"})]
+
+
+@pytest.mark.parametrize("shape", BEHIND_A_WHERE)
+def test_every_statement_is_judged_as_the_runner_judges_it(shape: str, tmp_path: Path) -> None:
+    """The oracle is the real QueryRunner on a real mirror: the checker is silent exactly where it gives rows, and what
+    the runner calls not allowed is `SQL_REFUSED`. Its whole refusal corpus, mistakes and good SQL, in each place."""
+    runner = QueryRunner(str(make_mirror(tmp_path / "mirror.db")))
+    inner = [sql.format(dir=tmp_path) for sql in REFUSED]
+    sqls = [BEHIND_A_WHERE[shape].format(sql=sql) for sql in (*inner, *MISTAKES, *GOOD)]
+    ran = [runner.run_user_sql(UserSql(sql)) for sql in sqls]
+    codes = judged(sqls)
+    assert [(s, c) for s, c, r in zip(sqls, codes, ran, strict=True) if (c is None) != isinstance(r, QueryRows)] == []
+    denied = [isinstance(r, QueryRefused) and r.reason == "not_allowed" for r in ran]
+    assert [(s, c) for s, c, d in zip(sqls, codes, denied, strict=True) if d and c != "SQL_REFUSED"] == []
+    assert "SQL_UNCHECKED" not in codes
+    if shape != "a second statement":
+        assert codes[-len(GOOD)] is None  # the shape itself is good SQL: what is refused is what was put in it
+        # SQLite never looks inside a CTE nobody reads, in the run as here: nothing in it is read or refused
+        assert (sum(denied) >= 15) is (shape != "a CTE nobody reads")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["mirror.db"]
+
+
+def shipped_queries() -> list[str]:
+    """Every `query` step's SQL of the twelve dashboards v0.3.0 shipped, as they were released."""
+    out: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            held = cast("dict[str, object]", node)
+            if isinstance(sql := held.get("query"), str):
+                out.append(sql)
+            for value in held.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in cast("list[object]", node):
+                walk(value)
+
+    folder = Path(__file__).resolve().parents[2] / "content" / "releases" / "v0.3.0" / "dashboards"
+    for file in sorted(folder.glob("*.json")):
+        walk(json.loads(file.read_text("utf-8")))
+    return out
+
+
+def test_v03s_shipped_queries_are_judged_as_the_runner_judges_them(tmp_path: Path) -> None:
+    sqls = shipped_queries()
+    assert len(sqls) == 53
+    runner = QueryRunner(str(make_mirror(tmp_path / "mirror.db")))
+    nulls = dict.fromkeys(re.findall(r":(\w+)", " ".join(sqls)))  # more names than SQLite asks for: harmless
+    ran = [runner.run_user_sql(UserSql(sql), nulls) for sql in sqls]
+    codes = judged(sqls)
+    wrong = [(s, c, r) for s, c, r in zip(sqls, codes, ran, strict=True) if (c is None) != isinstance(r, QueryRows)]
+    assert wrong == []
+    assert codes.count(None) >= 43
 
 
 # ---------------------------------------------------------------- BQL

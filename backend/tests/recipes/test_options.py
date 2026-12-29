@@ -14,8 +14,9 @@ from __future__ import annotations
 import json
 import types
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any, TypeAliasType, Union, cast, get_args, get_origin
+from typing import Annotated, Any, Literal, TypeAliasType, Union, cast, get_args, get_origin
 
 import pytest
 from pydantic import BaseModel
@@ -220,6 +221,40 @@ def test_the_colour_places_are_the_models_colour_fields() -> None:
         "series/*/levels/*/itemStyle/borderColor",
     } <= shown
     assert not {"series/*/name", "series/*/symbol", "title/text", "legend/data/*"} & shown
+
+
+def text_depths(ann: object, depth: int = 0) -> Iterator[int]:
+    """How far below `options` each place that may hold a text stands. A model that holds itself, or a type this walk
+    does not know, fails (`RecursionError`, the assertion)."""
+    if isinstance(ann, TypeAliasType):
+        yield from text_depths(cast("object", ann.__value__), depth)
+    elif get_origin(ann) in (list, tuple):
+        for member in get_args(ann):
+            yield from text_depths(member, depth + 1)
+    elif get_origin(ann) in (Union, types.UnionType):
+        for member in get_args(ann):
+            yield from text_depths(member, depth)
+    elif get_origin(ann) is Annotated:
+        yield from text_depths(get_args(ann)[0], depth)
+    elif get_origin(ann) is Literal:
+        yield depth
+    elif isinstance(ann, type) and issubclass(ann, BaseModel):
+        assert ann.model_config.get("extra") == "forbid", ann  # no key of the file's own choosing
+        for field in ann.model_fields.values():
+            yield from text_depths(field.annotation, depth + 1)
+    elif ann is str:
+        yield depth
+    else:
+        assert ann in (int, float, bool, type(None), Decimal), ann
+
+
+def test_no_text_the_allow_list_takes_stands_shallower_than_six_parts() -> None:
+    """S2509's question: `scan._in_options` starts at four parts (`widgets/<i>/visualization/options`), and no text the
+    allow-list takes stands there or at five, so a deeper start would accept nothing more. A new key that takes a text
+    directly (`"grid": "…"`) changes that and fails here."""
+    depths = list(text_depths(ChartOptions))
+    assert len(depths) > 100
+    assert 4 + min(depths) == 6
 
 
 def test_an_unknown_theme_colour_in_options_is_an_unknown_name() -> None:

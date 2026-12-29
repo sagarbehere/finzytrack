@@ -21,7 +21,7 @@ import pytest
 
 from app.mirror import query, schema_only
 from app.mirror.query import QueryLimits, QueryRefused, QueryRunner, UserSql
-from app.mirror.schema_only import Mistake, Refused, SchemaOnly, Unchecked, starts_a_select
+from app.mirror.schema_only import Mistake, Passed, Refused, SchemaOnly, Unchecked, starts_a_select
 from tests.mirror.support import make_mirror
 from tests.mirror.test_query import REFUSED
 
@@ -47,7 +47,6 @@ def test_the_database_holds_exactly_the_builds_tables_and_views_and_no_rows() ->
         con = db._con  # pyright: ignore[reportPrivateUsage]
         assert con is not None
         con.set_authorizer(None)
-        con.set_progress_handler(None, 1)
         objects = set(con.execute("SELECT type, name FROM main.sqlite_schema WHERE type IN ('table', 'view')"))
         assert objects == stated
         for kind, name in stated:
@@ -72,11 +71,11 @@ def test_the_generated_ddl_is_the_contract_file() -> None:
 def test_each_check_builds_its_own_database_and_keeps_nothing() -> None:
     """INV-10/INV-11: nothing is kept for the process; a closed database refuses to be used."""
     with SchemaOnly() as first:
-        assert first.prepare(UserSql("SELECT 1"), ()) is None
+        assert isinstance(first.prepare(UserSql("SELECT 1"), ()), Passed)
     with pytest.raises(sqlite3.ProgrammingError):
         first.prepare(UserSql("SELECT 1"), ())
     with SchemaOnly() as second:
-        assert second.prepare(UserSql("SELECT 1"), ()) is None
+        assert isinstance(second.prepare(UserSql("SELECT 1"), ()), Passed)
 
 
 # ---------------------------------------------------------------- what prepares
@@ -109,7 +108,7 @@ def test_each_check_builds_its_own_database_and_keeps_nothing() -> None:
     ],
 )
 def test_sql_over_the_ledgers_views_prepares(sql: str) -> None:
-    assert prepare(sql) is None
+    assert isinstance(prepare(sql), Passed)
 
 
 # ---------------------------------------------------------------- what is refused: the runner's own corpus
@@ -197,20 +196,20 @@ def test_a_statement_past_the_runners_length_limit_is_refused() -> None:
     out = prepare(long)
     assert isinstance(out, Refused)
     assert out.what == "it is longer than 100000 bytes"
-    assert prepare("SELECT 1" + " " * (100_000 - 8)) is None  # at the limit
+    assert isinstance(prepare("SELECT 1" + " " * (100_000 - 8)), Passed)  # at the limit
 
 
 def test_the_length_limit_counts_bytes_not_characters() -> None:
     """V1-F3: the runner's limit is in UTF-8 bytes; a text of two-byte letters passes it at half as many characters."""
     over = "SELECT '" + "\u00e9" * 50_000 + "'"  # 50,009 characters, 100,009 bytes
     assert prepare(over) == Refused("it is longer than 100000 bytes")
-    assert prepare("SELECT '" + "\u00e9" * 49_995 + "'") is None  # 99,999 bytes
+    assert isinstance(prepare("SELECT '" + "\u00e9" * 49_995 + "'"), Passed)  # 99,999 bytes
 
 
 def test_a_character_that_is_not_valid_text_is_a_mistake_never_an_exception() -> None:
     """RT-L3: a lone surrogate (JSON's escaped `\\ud800` gives one) cannot be UTF-8; the runner calls it invalid."""
     assert prepare("SELECT '\ud800'") == Mistake("it has a character that is not valid text")
-    assert prepare("SELECT '\U0001f600'") is None  # a character past U+FFFF is valid text
+    assert isinstance(prepare("SELECT '\U0001f600'"), Passed)  # a character past U+FFFF is valid text
 
 
 @pytest.mark.parametrize("sql", ["SELECT ?", "SELECT ?5", "SELECT :1", "SELECT :a, ?", "SELECT :a, ?2", "SELECT $1"])
@@ -222,7 +221,7 @@ def test_a_parameter_with_no_name_is_refused_in_plain_words(sql: str) -> None:
 
 @pytest.mark.parametrize("sql", ["SELECT :a", "SELECT :a1, @b, $c", "SELECT :_x", "SELECT 1 WHERE '?' = ':1'"])
 def test_a_named_parameter_passes(sql: str) -> None:
-    assert prepare(sql) is None
+    assert isinstance(prepare(sql), Passed)
 
 
 # ---------------------------------------------------------------- SQLite's mistakes
@@ -283,7 +282,7 @@ def test_a_bare_name_that_is_no_input_is_sqlites_mistake() -> None:
 
 def test_a_ledger_view_named_like_an_input_is_the_view() -> None:
     """SQLite looks in `main` first, in the run as here: the view is read, and prepared."""
-    assert prepare("SELECT account FROM postings", ("postings",)) is None
+    assert isinstance(prepare("SELECT account FROM postings", ("postings",)), Passed)
     assert prepare("SELECT nope FROM postings", ("postings",)) == Mistake("no such column: nope")
 
 
@@ -291,7 +290,8 @@ def test_a_ledger_view_named_like_an_input_is_the_view() -> None:
 
 
 def test_the_statement_never_runs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The helpers are stubs that are never called, and an endless statement returns at once."""
+    """The helpers are stubs that are never called (they are what the statements call), and an endless statement returns
+    at once."""
     calls: list[str] = []
 
     class Recorded:
@@ -314,15 +314,89 @@ def test_the_statement_never_runs(monkeypatch: pytest.MonkeyPatch) -> None:
         "SELECT dsum('1')",
         "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT price_asof(x, x, x) FROM n",
         "SELECT dsum(x) FROM (WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n)",
+        "SELECT 1 WHERE price_asof('USD', 'EUR', '2026-01-01') = 1 UNION ALL SELECT dsum('1') WHERE 1 = 1",
     ):
-        assert prepare(sql) is None, sql
+        assert isinstance(prepare(sql), Passed), sql
     assert time.monotonic() - started < 5
     assert calls == []
 
 
+def test_a_statement_that_fails_when_it_runs_passes_here() -> None:
+    """Each raises in its first step when run (shown on a plain connection), so a pass means no step of it ran."""
+    for sql in ("SELECT abs(-9223372036854775808)", "SELECT json('x')", "SELECT 1 WHERE json_extract('x', '$') = 1"):
+        con = sqlite3.connect(":memory:")
+        try:
+            with pytest.raises(sqlite3.OperationalError):
+                con.execute(sql).fetchall()
+        finally:
+            con.close()
+        assert prepare(sql) == Passed(UserSql(sql), ())
+
+
+def test_sqlite_itself_reports_no_statement_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SQLite's own trace names each statement whose program starts to run. For the runner's refusal corpus, second
+    statements and what passes, it names none; the same connection's trace does name a statement that runs."""
+    real_open = schema_only._open  # pyright: ignore[reportPrivateUsage]
+    texts = (
+        *REFUSED,
+        "SELECT 1",
+        "SELECT 1; -- done",
+        "VALUES (1)",
+        "SELECT 1; SELECT 2",
+        "; SELECT 1",
+        "EXPLAIN SELECT 1",
+    )
+    for sql in texts:
+        started: list[str] = []
+        con = real_open()
+        monkeypatch.setattr(schema_only, "_open", lambda con=con: con)
+        with SchemaOnly() as db:
+            con.set_trace_callback(started.append)
+            db.prepare(UserSql(sql), ())
+            assert started == [], sql
+            con.set_authorizer(None)
+            con.execute("SELECT 2")
+            assert started == ["SELECT 2"]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "EXPLAIN SELECT 1",
+        "explain select 1",
+        "/* c */ EXPLAIN QUERY PLAN SELECT 1",
+        "QUERY PLAN SELECT 1",
+        "\ufeffSELECT 1",
+    ],
+)
+def test_an_explain_of_its_own_and_a_byte_order_mark_are_not_a_select(sql: str) -> None:
+    """BL-2510: our own `EXPLAIN` in front changes neither answer, and `QUERY PLAN …` does not complete it to a pass."""
+    assert prepare(sql) == Refused("it is not a SELECT")
+    assert not isinstance(prepare("\ufeffEXPLAIN SELECT 1"), Passed)
+
+
+@pytest.mark.parametrize(
+    ("sql", "params"),
+    [
+        (
+            'SELECT \':no\', :yes /* :c */, "@d" -- $e\n FROM (SELECT 1 AS "@d", 2 AS year) WHERE year = @y',
+            ("yes", "y"),
+        ),
+        ("SELECT :a, @a, $a, :b, :a", ("a", "b")),
+        ("SELECT account FROM postings WHERE year = :y UNION ALL SELECT :last", ("y", "last")),
+        ("WITH c AS (SELECT :unread) SELECT 1", ("unread",)),
+        ("SELECT :Year, :year", ("Year", "year")),
+        ("SELECT 1", ()),
+    ],
+)
+def test_the_parameters_are_the_names_sqlite_asks_for(sql: str, params: tuple[str, ...]) -> None:
+    """Never a reading of the text: a name in a string, a quoted name or a comment is none."""
+    assert prepare(sql) == Passed(UserSql(sql), params)
+
+
 def test_parameters_are_bound_as_null_whatever_their_names() -> None:
-    assert prepare("SELECT :a, :b, :year FROM r_postings WHERE year = :year") is None
-    assert prepare("SELECT @a, $b") is None
+    assert isinstance(prepare("SELECT :a, :b, :year FROM r_postings WHERE year = :year"), Passed)
+    assert isinstance(prepare("SELECT @a, $b"), Passed)
 
 
 # ---------------------------------------------------------------- memory
@@ -337,7 +411,7 @@ def test_a_lack_of_memory_while_preparing_is_unchecked_never_a_mistake(monkeypat
             self.real = real
 
         def execute(self, sql: str, params: Any = ()) -> Any:
-            if sql.startswith("SELECT 1"):
+            if sql == "EXPLAIN SELECT 1":
                 raise MemoryError
             return self.real.execute(sql, params)
 
@@ -347,7 +421,7 @@ def test_a_lack_of_memory_while_preparing_is_unchecked_never_a_mistake(monkeypat
     real_open = schema_only._open  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(schema_only, "_open", lambda: Starved(real_open()))
     assert prepare("SELECT 1") == Unchecked("too_costly")
-    assert prepare("SELECT 2") is None
+    assert isinstance(prepare("SELECT 2"), Passed)
 
 
 CTE_COUNT = (
@@ -370,7 +444,7 @@ def test_a_lack_of_memory_in_the_resolver_is_that_statements_alone(monkeypatch: 
     with SchemaOnly() as db:
         assert db.prepare(UserSql(CTE_COUNT), ()) == Unchecked("too_costly")
         starved["on"] = False  # the next statement of the same check
-        assert db.prepare(UserSql(CTE_COUNT), ()) is None
+        assert isinstance(db.prepare(UserSql(CTE_COUNT), ()), Passed)
         assert db.prepare(UserSql("SELECT count(*) FROM dbstat"), ()) == Refused("reading dbstat")
 
 

@@ -1,14 +1,14 @@
 """The statements of one check prepared in a child process of their own, bounded in time and memory (B-core B.3 stage
 6; S2504 fix round 1: verifier F1, security red team RT-M1 and RT-M2).
 
-**Why a process of its own.** SQLite bounds a statement only while it *runs*: its progress handler and `interrupt()`
-are not consulted while it is prepared (parsed, its CTEs inlined, planned), and a text of under 1,000 bytes can need
-seconds and all of SQLite's heap to prepare (a chain of CTEs, each reading the one before it twice, is inlined
-exponentially). SQLite's heap limit is process-wide, so in the main sidecar such a statement takes the memory the
-app's own reads and the runner share (`QueryLimits`), and they fail while it prepares. None of SQLite's per-connection
-limits stops the inlining (`SQLITE_LIMIT_VDBE_OP`, `EXPR_DEPTH` and `COMPOUND_SELECT` were measured: the journal).
-So a check's statements are prepared on `SchemaOnly` in one child, `python -I -B` (this interpreter), whose SQLite
-heap is its own:
+**Why a process of its own.** SQLite bounds a statement only while it *runs*: while it is prepared (parsed, its CTEs
+inlined, planned) its progress handler and `interrupt()` are consulted only in parts of the planner, never while CTEs
+are inlined, and a text of under 1,000 bytes can need seconds and all of SQLite's heap to prepare (a chain of CTEs, each
+reading the one before it twice, is inlined exponentially). SQLite's heap limit is process-wide, so in the main sidecar
+such a statement takes the memory the app's own reads and the runner share (`QueryLimits`), and they fail while it
+prepares. None of SQLite's per-connection limits stops the inlining (`SQLITE_LIMIT_VDBE_OP`, `EXPR_DEPTH` and
+`COMPOUND_SELECT` were measured: the journal). So a check's statements are prepared on `SchemaOnly` in one child,
+`python -I -B` (this interpreter), whose SQLite heap is its own:
 
 - **memory**: the child's hard heap limit is `PrepareBudget.heap_bytes`; a statement that needs more is
   `Unchecked("too_costly")`. Measured, every statement of the test corpus and v0.3's 53 seed queries prepares in 4
@@ -29,7 +29,10 @@ stdin and stdout: first `["ready"]`, then one answer per statement, in order, ea
 place in the check as the main process numbered it (`["7", "refused", "PRAGMA"]`); an answer of another place, a line
 that is not a list of texts, or one longer than `MAX_LINE` (cut there, so without its newline) is out of step: that
 statement is `not_checked` and that child is ended (V2-F1). The text goes as JSON with every character past ASCII
-escaped, so a lone surrogate reaches `SchemaOnly.prepare`, which calls it a mistake.
+escaped, so a lone surrogate reaches `SchemaOnly.prepare`, which calls it a mistake. A pass answers with the names of
+the statement's parameters; the statement a `Passed` holds is the main process's own copy, never the child's.
+
+**This is the one gate** a recipe's SQL passes before it may run (`schema_only`, "The gate").
 """
 
 from __future__ import annotations
@@ -49,7 +52,7 @@ from pathlib import Path
 from typing import BinaryIO, Final, Literal, cast
 
 from app.mirror.query import QueryLimits, UserSql
-from app.mirror.schema_only import Mistake, Prepared, Refused, SchemaOnly, Unchecked
+from app.mirror.schema_only import Mistake, Passed, Prepared, Refused, SchemaOnly, Unchecked
 from app.platform.observability.events import SQL_CHECK_CHILD_FAILED, EventSink
 
 __all__ = ["DEFAULT_CHILDREN", "PrepareBudget", "SqlChildren", "Statement", "prepare_apart"]
@@ -169,7 +172,7 @@ def _one_child(
             answer = child.answer(min(budget.statement_s, left))
             if isinstance(answer, tuple):
                 if answer[:1] == (str(len(out)),):
-                    out.append(_decode(answer[1:]))
+                    out.append(_decode(answer[1:], statements[len(out)][0]))
                     continue
                 children.failed("out_of_step")
                 out.append(Unchecked("not_checked"))
@@ -186,8 +189,8 @@ def _one_child(
 
 def _encode(prepared: Prepared) -> _Wire:
     match prepared:
-        case None:
-            return ("prepared",)
+        case Passed(params=params):
+            return ("prepared", *params)
         case Refused(what=what):
             return ("refused", what)
         case Mistake(reason=reason):
@@ -196,11 +199,11 @@ def _encode(prepared: Prepared) -> _Wire:
             return ("unchecked", why)
 
 
-def _decode(wire: _Wire) -> Prepared:
-    """An answer of our own child; anything else is no answer (`not_checked`), never a pass."""
+def _decode(wire: _Wire, sql: UserSql) -> Prepared:
+    """Our own child's answer for `sql`; anything else is no answer (`not_checked`), never a pass."""
     match wire:
-        case ("prepared",):
-            return None
+        case ("prepared", *params):
+            return Passed(sql, tuple(params))
         case ("refused", str(what)):
             return Refused(what)
         case ("mistake", str(reason)):

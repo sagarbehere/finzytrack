@@ -226,7 +226,8 @@ backend/src/app/
                  file); later dsum, price_asof,
                  steps schema (ADR-0029, M7)
     schema_only.py the build's schema-only database: user SQL prepared, never run, under query.py's
-                 own confine, for the recipe checker's stage 6 (S2504, B-core B.2, B.3; [RR-F1])
+                 own confine, for the recipe checker's stage 6 (S2504, B-core B.2, B.3; [RR-F1]);
+                 as `EXPLAIN <sql>`, so whole; a run may run only a `Passed` (S2512)
     prepare_apart.py stage 6's statements prepared on schema_only.py in a short-lived child process
                  (this interpreter, `-I -B`) with its own SQLite heap and a time per statement and per
                  check: SQLite bounds no prepare, and its heap limit is process-wide (S2504 fix round 1);

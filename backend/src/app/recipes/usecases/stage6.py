@@ -1,13 +1,13 @@
 """The checker's stage 6, its SQL and BQL part (B-core B.3 stage 6, B.5; [RR-F1]; S2504, BC5b).
 
-Each step whose `kind` is `sql` has its `sql` prepared on the build's schema-only database under the QueryRunner's
+Each step whose `kind` is `sql` has its whole `sql` prepared on the build's schema-only database under the QueryRunner's
 confinement and never run, in a process of its own bounded in time and memory (`app.mirror.prepare_apart`, on
 `app.mirror.schema_only`): a refused statement is `SQL_REFUSED`, a mistake SQLite finds `SQL_ERROR`, and a statement
-that is not judged here is the note `SQL_UNCHECKED`, which says why: it reads another step (the run checks it:
-BL-2507, option (a)), checking it needs more time or memory than a check may use, or the check stopped before it. Each
-step whose `kind` is `bql` has its `bql` held to the allowlist (`app.recipes.core.bql`, `BQL_REFUSED`). Only the key
-the step's own `kind` names is code, as the scan reads it (S2503 R2-F3); a step of the wrong shape is stage 2's, and SQL
-holding a `{{` (stage 3's error: SQL takes `:name`) is stage 3's, both passed over here, so one mistake is said once.
+that is not judged here is the note `SQL_UNCHECKED`, which says why: it reads another step (the run checks it: BL-2507,
+option (a)), checking it needs more time or memory than a check may use, or the check stopped before it. Each step whose
+`kind` is `bql` has its `bql` held to the allowlist (`app.recipes.core.bql`, `BQL_REFUSED`). Only the key the step's own
+`kind` names is code, as the scan reads it (S2503 R2-F3); a step of the wrong shape is stage 2's, and SQL holding a `{{`
+(stage 3's error: SQL takes `:name`) is stage 3's, both passed over here, so one mistake is said once.
 
 It runs on the parsed value whatever stages 2 to 4 found. The statements of one check go to one child process, started
 only when the recipe has an `sql` step, and every child has ended before the check returns; nothing reads a workspace
@@ -22,7 +22,7 @@ from typing import Final, cast
 
 from app.mirror.prepare_apart import SqlChildren, Statement, prepare_apart
 from app.mirror.query import UserSql
-from app.mirror.schema_only import Mistake, Refused, Unchecked, Why
+from app.mirror.schema_only import Mistake, Passed, Refused, Unchecked, Why
 from app.recipes.core.bql import allowed
 from app.recipes.core.issues import Code, Issue, Parts, cut_middle, issue
 
@@ -50,7 +50,7 @@ def stage6(doc: dict[str, object], add: Callable[[Issue], None], children: SqlCh
             continue
         place: Parts = (*at, "sql")
         match next(answers):
-            case None:
+            case Passed():
                 pass
             case Refused(what=what):
                 add(issue(Code.SQL_REFUSED, place, what=cut_middle(what)))

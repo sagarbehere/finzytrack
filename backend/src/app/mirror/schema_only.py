@@ -12,22 +12,29 @@ millisecond, so nothing is kept for the process (INV-10, INV-11). So the checker
 name and argument count as stubs that are never called (`HELPERS`; the real ones, BC7, register from the same list,
 BL-2509); one empty in-memory schema attached as `steps`; `query_only`; then the QueryRunner's own `confine` (the
 authorizer allowlist over the database's own objects, `SQLITE_LIMIT_ATTACHED` = 0, the value and column limits,
-`temp_store = MEMORY` under SQLite's hard heap limit). A progress handler stops every statement before its first
-instruction runs, so a statement is prepared (parsed, its names resolved, every action shown to the authorizer) and
-never run: a function it calls is never called, an endless recursive CTE ends at once.
+`temp_store = MEMORY` under SQLite's hard heap limit).
 
-**A statement's outcome** (`prepare`): None when it prepares as one SELECT; `Refused` when the confinement refuses it
-(the guard's first refusal, a second statement, a text past the runner's length limit) or when it is not a SELECT: its
-first word, past SQLite's whitespace and comments, is not `SELECT`, `WITH` or `VALUES` (`starts_a_select`; SQLite's
-grammar, read only after SQLite prepared the statement, so it can only refuse); `Mistake` with SQLite's own words for
-anything else SQLite refuses (syntax, an unknown table, column or function, a wrong argument count); `Unchecked` when it
-cannot be judged here: it reads a step that its `inputs` list (`reads_step`; BL-2507, option (a): a step's columns are
-known only when the run makes its frame, so such a statement is judged by `dashboards.run {check_only}` inside the run's
-own confinement; SQLite stops at the first step it cannot find, so any other refusal in the statement is found only
-then), SQLite's heap was used up while preparing it (`too_costly`: in `prepare_apart`'s process the heap is the
-statement's own), or the database could not be built (`not_checked`). Text that is not valid Unicode (a lone surrogate)
-is a `Mistake`, as the runner calls it invalid; a parameter with no name (`?`, `?5`, `:1`) is `Refused`: a recipe binds
-its parameters by name (B.1).
+**A statement is prepared whole and never run** (S2512, BL-2519): what SQLite is given is `EXPLAIN <the statement>`,
+with no progress handler. SQLite then parses it all, resolves every name, shows every action to the authorizer and
+makes its whole program, and answers with that program's listing instead of running it: a function it calls is never
+called, an endless recursive CTE ends at once. Until S2512 a progress handler stopped the statement itself; SQLite also
+calls that handler inside its planner, so a statement with a `WHERE` could be stopped before the rest of it was
+prepared, and read as passed. SQLite takes one `EXPLAIN`, only at a statement's start, so the statement's text cannot
+undo it.
+
+**A statement's outcome** (`prepare`): `Passed` when all of it prepares as one SELECT, with the names of the parameters
+SQLite asks for; `Refused` when the confinement refuses it (the guard's first refusal, a second statement, a text past
+the runner's length limit) or when it is not a SELECT: its first word, past SQLite's whitespace and comments, is not
+`SELECT`, `WITH` or `VALUES` (`starts_a_select`; SQLite's grammar, and it only ever refuses; an `EXPLAIN` of the
+statement's own and a text of comments alone are refused before they are prepared, since after our `EXPLAIN` SQLite
+calls them syntax errors); `Mistake` with SQLite's own words for anything else SQLite refuses (syntax, an unknown table,
+column or function, a wrong argument count); `Unchecked` when it cannot be judged here: it reads a step that its
+`inputs` list (`reads_step`; BL-2507, option (a): a step's columns are known only when the run makes its frame, so such
+a statement is judged by `dashboards.run {check_only}` inside the run's own confinement; SQLite stops at the first step
+it cannot find, so any other refusal in the statement is found only then), SQLite's heap was used up while preparing it
+(`too_costly`: in `prepare_apart`'s process the heap is the statement's own), or the database could not be built
+(`not_checked`). Text that is not valid Unicode (a lone surrogate) is a `Mistake`, as the runner calls it invalid; a
+parameter with no name (`?`, `?5`, `:1`) is `Refused`: a recipe binds its parameters by name (B.1).
 
 **Whether a statement reads a step** is SQLite's own answer, never a reading of the SQL's text: with the `steps` schema
 empty, SQLite refuses a read of any step with "no such table", naming `steps.<x>` (as written) or a bare name (which
@@ -37,8 +44,12 @@ ASCII, as SQLite folds names. A mismatch only moves a judgement: a statement tha
 prepared, since no step table exists here. A `steps.<x>` read whose `x` the step's `inputs` do not list is refused
 (B.3 stage 6); the first missing table SQLite names decides, so one statement gets one answer.
 
-Parameters are bound as NULL whatever their names: a value never changes whether a statement prepares, and which names
-a run binds is the run's (BC6a).
+Parameters are bound as NULL whatever their names: a value never changes whether a statement prepares. Their names are
+the ones SQLite asks for (`Passed.params`), never read from the text.
+
+**The gate** (BL-2510, BL-2511): `Passed` holds the statement it judged, and a dashboard's run gives the QueryRunner
+only a `Passed.sql`, from `prepare_apart`; any other outcome is an error on its widget and is never prepared in the
+main process.
 """
 
 from __future__ import annotations
@@ -53,7 +64,7 @@ from typing import Final, Literal, Self
 from app.mirror.ddl_gen import DDL
 from app.mirror.query import Guard, QueryLimits, Resolver, UserSql, confine
 
-__all__ = ["HELPERS", "Mistake", "Prepared", "Refused", "SchemaOnly", "Unchecked", "Why", "starts_a_select"]
+__all__ = ["HELPERS", "Mistake", "Passed", "Prepared", "Refused", "SchemaOnly", "Unchecked", "Why", "starts_a_select"]
 
 HELPERS: Final = (("dsum", 1), ("price_asof", 3))
 """The SQL helpers user SQL may call (ADR-0016, B.5): `dsum(x)`, an aggregate, and `price_asof(base, quote, date)`."""
@@ -69,9 +80,20 @@ NO_NAME: Final = "a parameter with no name (?, ?1 or :1)"
 NOT_TEXT: Final = "it has a character that is not valid text"
 NO_NAME_BINDING: Final = ("Binding ", " has no name, but you supplied a dictionary (which has only names).")
 """Python's sqlite3 refuses a `?` bound by name with this text, before running and with no SQLite code."""
+EXPLAIN: Final = "EXPLAIN "
+"""Put before a statement: SQLite prepares all of it and lists its program, never running it (the docstring)."""
 SQL_SPACE: Final = " \t\n\f\r"
 SELECT_WORDS: Final = ("SELECT", "WITH", "VALUES")
 _WORD: Final = re.compile(r"[A-Za-z]+")
+
+
+@dataclass(frozen=True, slots=True)
+class Passed:
+    """All of `sql` was prepared, and it is one SELECT the confinement allows. `params` are the names of the parameters
+    SQLite asks for, without their `:`, `@` or `$`, each once, in SQLite's order."""
+
+    sql: UserSql
+    params: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,11 +121,11 @@ class Unchecked:
     why: Why
 
 
-type Prepared = Refused | Mistake | Unchecked | None
+type Prepared = Passed | Refused | Mistake | Unchecked
 
 
 class _Aggregate:
-    """`dsum`'s stub: never called (the statement is stopped before it runs)."""
+    """`dsum`'s stub: never called (the statement never runs)."""
 
     def step(self, *_: object) -> None:
         return None
@@ -117,25 +139,14 @@ def _scalar(*_: object) -> None:
     return
 
 
-def _stop() -> int:
-    """The progress handler: stop at once."""
-    return 1
-
-
 class _AnyName(dict[str, None]):
-    """Binds NULL to every named parameter, and notes a name that is a number (`?5`, `:1`: Python asks for the name
-    without its first character, as SQLite gives it)."""
+    """Binds NULL to every named parameter, and keeps each name asked for (Python asks for it without its first
+    character)."""
 
-    __slots__ = ("numbered",)
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.numbered = False
+    __slots__ = ()
 
     def __missing__(self, key: str) -> None:
-        if "0" <= key[:1] <= "9":
-            self.numbered = True
-        return None
+        self[key] = None
 
 
 def _resolves_any(_name: str) -> bool:
@@ -187,7 +198,6 @@ class SchemaOnly:
         try:
             self._objects = frozenset(name.lower() for (name,) in con.execute(OBJECTS_SQL))
             confine(con, self._limits, self._objects, _resolves_any)
-            con.set_progress_handler(_stop, 1)
             self._con = con
         except MemoryError:
             pass  # every statement stays unchecked
@@ -201,7 +211,7 @@ class SchemaOnly:
             self._con.close()
 
     def prepare(self, sql: UserSql, inputs: Collection[str]) -> Prepared:
-        """`sql`, a step's text, prepared and never run; `inputs` the steps it may read (the module's docstring)."""
+        """`sql`, a step's text, prepared whole, never run; `inputs` the steps it may read (the module's docstring)."""
         con = self._con
         if con is None:
             return Unchecked("not_checked")
@@ -217,35 +227,32 @@ class SchemaOnly:
                 return Mistake(NOT_TEXT)
             if size > self._limits.max_sql_bytes:
                 return Refused(f"it is longer than {self._limits.max_sql_bytes} bytes")
+            if _first_word(sql) in (None, EXPLAIN.strip()):
+                return Refused(NOT_A_SELECT)
             names = _AnyName()
             try:
-                cursor = con.execute(sql, names)
+                con.execute(EXPLAIN + sql, names).close()
             except MemoryError:
                 return Unchecked("too_costly")
             except sqlite3.Error as e:
-                return _error(e, guard, resolver, names, sql, inputs)
-            cursor.close()  # it ended before the stop: no instruction to run (only a comment)
-            return Refused(NOT_A_SELECT)
+                return _error(e, guard, resolver, inputs)
+            if any("0" <= name[:1] <= "9" for name in names):  # `:1`
+                return Refused(NO_NAME)
+            return Passed(sql, tuple(names)) if starts_a_select(sql) else Refused(NOT_A_SELECT)
         finally:
             resolver.close()
 
 
-def _error(
-    error: sqlite3.Error, guard: Guard, resolver: Resolver, names: _AnyName, sql: str, inputs: Collection[str]
-) -> Prepared:
+def _error(error: sqlite3.Error, guard: Guard, resolver: Resolver, inputs: Collection[str]) -> Prepared:
     if resolver.out_of_memory:  # the guard refused a read because it could not ask SQLite
         return Unchecked("too_costly")
     if guard.refused is not None:
         return Refused(guard.refused)
-    code = getattr(error, "sqlite_errorcode", None)
-    if code is None:  # raised by Python's sqlite3 before running: a second statement, a `?` it cannot bind by name
+    # with no code, raised by Python's sqlite3 before running: a second statement, a `?` it cannot bind by name
+    if getattr(error, "sqlite_errorcode", None) is None:
         if _second_statement(error):
             return Refused("a second statement")
         return Refused(NO_NAME) if _no_name(error) else Mistake(str(error))
-    if code == sqlite3.SQLITE_INTERRUPT:  # our stop: it prepared
-        if names.numbered:
-            return Refused(NO_NAME)
-        return None if starts_a_select(sql) else Refused(NOT_A_SELECT)
     if (name := _missing_table(error)) is not None:
         return _missing(name, inputs)
     return Mistake(str(error))
@@ -256,9 +263,14 @@ def starts_a_select(sql: str) -> bool:
     comments (`--` to the line's end, `/* … */` or to the text's end), is `SELECT`, `WITH` or `VALUES`, the words a
     select-stmt starts with in SQLite's grammar (B.1: "one SELECT or WITH"). The authorizer cannot say it: a `VACUUM`
     reports no action of its own, and `VACUUM INTO (SELECT 'x')` reports a SELECT (found by S2504's own mutant run).
-    A word is SQLite's: ASCII letters, then no letter, digit, `_`, `$` or character past ASCII. Where this reading and
-    SQLite's could differ, the statement is still prepared by SQLite first, so a text SQLite reads as another statement
-    never passes: this rule only refuses."""
+    Where this reading and SQLite's could differ, the statement must also prepare: this rule only refuses."""
+    return _first_word(sql) in SELECT_WORDS
+
+
+def _first_word(sql: str) -> str | None:
+    """`sql`'s first word in capitals, as `starts_a_select` reads it: None when nothing follows the whitespace and
+    comments, "" when what follows is no word of ASCII letters alone (a word is SQLite's: no letter, digit, `_`, `$` or
+    character past ASCII comes after it)."""
     at, end = 0, len(sql)
     while at < end:
         if sql[at] in SQL_SPACE:
@@ -271,11 +283,14 @@ def starts_a_select(sql: str) -> bool:
             at = end if close < 0 else close + 2
         else:
             break
+    if at == end:
+        return None
     word = _WORD.match(sql, at)
-    if word is None or word.group().upper() not in SELECT_WORDS:
-        return False
+    if word is None:
+        return ""
     after = word.end()
-    return after == end or not (sql[after].isalnum() or sql[after] in "_$" or not sql[after].isascii())
+    whole = after == end or not (sql[after].isalnum() or sql[after] in "_$" or not sql[after].isascii())
+    return word.group().upper() if whole else ""
 
 
 def _second_statement(error: sqlite3.Error) -> bool:

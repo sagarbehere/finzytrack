@@ -25,7 +25,7 @@ from typing import Any, cast
 import pytest
 
 from app.mirror.prepare_apart import SqlChildren, Statement
-from app.mirror.schema_only import Prepared
+from app.mirror.schema_only import Passed, Prepared
 from app.recipes.core.walk import texts
 from app.recipes.usecases.check import check_value
 from tests.recipes.support import month
@@ -156,7 +156,7 @@ def no_sql_child(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def answers(statements: Sequence[Statement], children: SqlChildren | None = None) -> list[Prepared]:
         del children
-        return [None] * len(statements)
+        return [Passed(sql, ()) for sql, _ in statements]
 
     monkeypatch.setattr("app.recipes.usecases.stage6.prepare_apart", answers)
 

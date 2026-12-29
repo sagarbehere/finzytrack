@@ -571,6 +571,20 @@ def _sql_wide_joins_of_views() -> str:
     return _sql_steps(sql)
 
 
+def _sql_wide_joins_with_conditions() -> str:
+    """The same with a condition between each two: SQLite's planner weighs the whole join, and nothing stops it midway
+    (S2512: a statement is prepared whole)."""
+    where = " AND ".join(f"a{i}.account=a{i + 1}.account" for i in range(63))
+    sql = "SELECT 1 FROM " + ",".join(f"r_postings a{i}" for i in range(64)) + " WHERE " + where  # noqa: S608 (a test's text)
+    return _sql_steps(sql)
+
+
+def _sql_costly_to_prepare_behind_a_where() -> str:
+    """BL-2519: the scalar chain after a part SQLite plans first, where the check once stopped and passed it."""
+    chain = _cte_chain(24, "(SELECT (SELECT x FROM a{p})+(SELECT x FROM a{p}) x)")
+    return _sql_steps(f"SELECT 1 FROM postings WHERE year=1 UNION ALL SELECT 1 FROM ({chain})")  # noqa: S608 (a test's text)
+
+
 def _sql_long_mistakes() -> str:
     """Statements whose mistake SQLite names with a long name: each echo is cut."""
     sql = "SELECT * FROM " + "x" * 2_000
@@ -673,6 +687,8 @@ SHAPES: dict[str, Callable[[], str]] = {
     "the limits filled with SQL over steps (S2504)": _sql_many_step_reads,
     "SQL statements of many parameters (S2504)": _sql_statements_of_many_parameters,
     "SQL joining the widest view 64 times (S2504)": _sql_wide_joins_of_views,
+    "SQL joining the widest view 64 times with conditions (S2512)": _sql_wide_joins_with_conditions,
+    "SQL costly to prepare behind a WHERE (S2512)": _sql_costly_to_prepare_behind_a_where,
     "SQL mistakes naming long names (S2504)": _sql_long_mistakes,
     "a BQL text of an unterminated comment (S2504)": _bql_unterminated_comments,
     "SQL costly to prepare over a view (S2504 V1-F1)": _sql_costly_to_prepare_over_a_view,

@@ -38,7 +38,7 @@ from pathlib import Path
 
 from app.mirror.prepare_apart import prepare_apart
 from app.mirror.query import UserSql
-from app.mirror.schema_only import Refused
+from app.mirror.schema_only import Passed, Refused
 from app.platform.adapters.engine_client import (
     EngineClient,
     EngineCommand,
@@ -224,8 +224,9 @@ def report(python: Path, engine_site: Path) -> dict[str, object]:
 def sql_child_error() -> str | None:
     """None when this interpreter's SQL-check child prepares the probe as it should (a SELECT passes, `PRAGMA x` is
     refused), else what it answered."""
-    got = prepare_apart([(UserSql("SELECT account FROM r_postings"), ()), (UserSql("PRAGMA x"), ())])
-    return None if got == [None, Refused("PRAGMA")] else f"sql child: {got!r}"
+    probe = UserSql("SELECT account FROM r_postings")
+    got = prepare_apart([(probe, ()), (UserSql("PRAGMA x"), ())])
+    return None if got == [Passed(probe, ()), Refused("PRAGMA")] else f"sql child: {got!r}"
 
 
 def report_packaged() -> dict[str, object]:

@@ -58,7 +58,7 @@ SQL_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.query", "confine"): "`PRAGMA hard_heap_limit` with an int of the configured limits",
     ("app.mirror.schema_only", "SchemaOnly.prepare"): (
         "a recipe's SQL (`sql: UserSql`) prepared on the in-memory schema-only database under the runner's own"
-        " `confine` and stopped by the progress handler before its first instruction: never run (S2504, B.3 stage 6)"
+        " `confine` as `EXPLAIN <sql>`: SQLite lists its program and never runs it (S2504, S2512, B.3 stage 6)"
     ),
     ("app.mirror.listing", "_run"): (
         "the list reads' one execute (S0231): SQL assembled only from `listing`'s fixed fragments by the filters set,"
@@ -78,7 +78,6 @@ ENTRY_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.query", "Resolver._ask"): "the resolver's recording authorizer, on its empty in-memory connection",
     ("app.mirror.query", "QueryRunner.run_user_sql"): "the time limit's progress handler (L1-10)",
     ("app.mirror.schema_only", "_open"): "the helpers' stubs, never called (`HELPERS`), before the confinement",
-    ("app.mirror.schema_only", "SchemaOnly.__enter__"): "the stop before a statement's first instruction",
     ("app.mirror.schema_only", "SchemaOnly.prepare"): (
         "each statement's own guard, the runner's `Guard` with a resolver of its own, replacing the last one"
     ),

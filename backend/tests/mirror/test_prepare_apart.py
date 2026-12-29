@@ -24,7 +24,7 @@ import pytest
 from app.mirror import prepare_apart as apart
 from app.mirror.prepare_apart import ChildFailure, PrepareBudget, SqlChildren, prepare_apart
 from app.mirror.query import UserSql
-from app.mirror.schema_only import Mistake, Refused, SchemaOnly, Unchecked
+from app.mirror.schema_only import Mistake, Passed, Refused, SchemaOnly, Unchecked
 from app.platform.observability.events import SQL_CHECK_CHILD_FAILED
 from tests.api.support import RecordingLog
 
@@ -54,6 +54,10 @@ def apart_of(
     children: SqlChildren | None = None,
 ) -> list[object]:
     return list(prepare_apart([(UserSql(s), inputs) for s in sqls], children, budget))
+
+
+def ok(sql: str, *params: str) -> Passed:
+    return Passed(UserSql(sql), params)
 
 
 def failures(log: RecordingLog) -> list[object]:
@@ -92,8 +96,12 @@ def test_each_statement_gets_the_answer_the_schema_only_database_gives() -> None
     with SchemaOnly() as db:
         here = [db.prepare(UserSql(s), i) for s, i in CORPUS]
     assert list(prepare_apart([(UserSql(s), i) for s, i in CORPUS])) == here
-    assert here.count(None) == 3  # the corpus holds what passes, not only refusals
-    assert {type(x) for x in here} == {type(None), Refused, Mistake, Unchecked}
+    assert [x for x in here if isinstance(x, Passed)] == [
+        ok(CORPUS[0][0], "from"),
+        ok(CORPUS[1][0]),
+        ok(CORPUS[2][0]),
+    ]  # the corpus holds what passes, not only refusals
+    assert {type(x) for x in here} == {Passed, Refused, Mistake, Unchecked}
 
 
 def test_no_statement_needs_no_child(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,7 +126,7 @@ def test_a_statement_too_costly_to_prepare_is_unchecked_and_the_next_one_is_chec
     child's heap every shape is too costly within milliseconds."""
     started = time.monotonic()
     got = apart_of(sql, "SELECT nope FROM r_postings", "SELECT 1")
-    assert got == [Unchecked("too_costly"), Mistake("no such column: nope"), None]
+    assert got == [Unchecked("too_costly"), Mistake("no such column: nope"), ok("SELECT 1")]
     assert time.monotonic() - started < PrepareBudget().check_s
 
 
@@ -130,13 +138,14 @@ def test_the_main_process_runs_no_sqlite_of_its_own_while_preparing(monkeypatch:
         raise AssertionError(msg)
 
     monkeypatch.setattr(sqlite3, "connect", no_connection)
-    assert apart_of("SELECT 1", chain(18), "PRAGMA x") == [None, Unchecked("too_costly"), Refused("PRAGMA")]
+    assert apart_of("SELECT 1", chain(18), "PRAGMA x") == [ok("SELECT 1"), Unchecked("too_costly"), Refused("PRAGMA")]
 
 
 OTHER_CONNECTION = """
 import sqlite3, sys, threading
 from app.mirror.prepare_apart import prepare_apart
 from app.mirror.query import UserSql
+from app.mirror.schema_only import Passed
 con = sqlite3.connect(":memory:", check_same_thread=False)
 con.execute(f"PRAGMA hard_heap_limit = {256 * 1024 * 1024}")  # the runner's process-wide limit (QueryLimits)
 con.execute("CREATE TABLE t(v)")
@@ -156,7 +165,7 @@ t.start()
 answers = list(prepare_apart([(UserSql(sys.argv[1]), ())] * 5))
 stop.set()
 t.join()
-print(len(failures), rounds[0], answers.count(None))
+print(len(failures), rounds[0], sum(isinstance(a, Passed) for a in answers))
 """
 
 
@@ -175,6 +184,30 @@ def test_a_costly_statement_never_starves_another_sqlite_user_of_the_process() -
     assert rounds > 0
 
 
+# ---------------------------------------------------------------- the same shapes behind a planned part (BL-2519)
+
+PLANNED_FIRST = "SELECT 1 FROM postings WHERE year = 1 UNION ALL SELECT 1 FROM ("
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [chain(16), chain(24), chain(18, scalar=True), chain(30, scalar=True), views_chain(13), views_chain(20)],
+    ids=["cross 16", "cross 24", "scalar 18", "scalar 30", "views 13", "views 20"],
+)
+def test_a_costly_statement_behind_a_where_is_never_a_pass(sql: str) -> None:
+    started = time.monotonic()
+    got = apart_of(PLANNED_FIRST + sql + ")", "SELECT 1")
+    assert got == [Unchecked("too_costly"), ok("SELECT 1")]
+    assert time.monotonic() - started < PrepareBudget().check_s
+
+
+def test_a_chain_past_sqlites_join_limit_behind_a_where_is_a_mistake() -> None:
+    """The brief's second case: 13 levels fit the child's heap, and SQLite then says what is wrong (about 0.1 s; the
+    time given is long, so a busy machine changes nothing)."""
+    budget = PrepareBudget(statement_s=60, check_s=60)
+    assert apart_of(PLANNED_FIRST + chain(13) + ")", budget=budget) == [Mistake("too many FROM clause terms, max: 200")]
+
+
 # ---------------------------------------------------------------- time: each statement's and the check's
 
 
@@ -184,7 +217,7 @@ def test_a_statement_past_its_time_is_unchecked_and_the_rest_are_checked_by_a_ne
     started = time.monotonic()
     got = apart_of("SELECT 1", chain(19), "PRAGMA x", "SELECT nope FROM r_postings", budget=budget)
     took = time.monotonic() - started
-    assert got == [None, Unchecked("too_costly"), Refused("PRAGMA"), Mistake("no such column: nope")]
+    assert got == [ok("SELECT 1"), Unchecked("too_costly"), Refused("PRAGMA"), Mistake("no such column: nope")]
     assert took < 5, took  # under this heap the one statement takes about 10.5 s to prepare on its own
 
 
@@ -205,7 +238,7 @@ def test_many_cheap_statements_are_all_checked() -> None:
     sqls = [f"SELECT {i}" if i % 2 else f"SELECT nope{i} FROM r_postings" for i in range(2_000)]  # noqa: S608 (a test's text, never run)
     got = apart_of(*sqls)
     assert got[0] == Mistake("no such column: nope0")
-    assert got[1] is None
+    assert got[1] == ok("SELECT 1")
     assert Unchecked("not_checked") not in got
     assert Unchecked("too_costly") not in got
 
@@ -240,7 +273,7 @@ def test_a_child_that_ends_while_preparing_leaves_that_statement_unchecked(monke
     monkeypatch.setattr(apart, "BOOT", apart.BOOT.replace("child()", crash))
     log = RecordingLog()
     got = apart_of("SELECT 1", "SELECT '--crash'", "PRAGMA x", children=SqlChildren(log=log))
-    assert got == [None, Unchecked("not_checked"), Refused("PRAGMA")]
+    assert got == [ok("SELECT 1"), Unchecked("not_checked"), Refused("PRAGMA")]
     assert failures(log) == ["ended"]
 
 
@@ -256,7 +289,7 @@ def test_an_answer_longer_than_a_line_may_be_is_out_of_step_never_shifted(monkey
     monkeypatch.setattr(apart, "BOOT", apart.BOOT.replace("child()", long))
     log = RecordingLog()
     got = apart_of("SELECT 1", "SELECT '--long'", "SELECT 2", "PRAGMA x", children=SqlChildren(log=log))
-    assert got == [None, Unchecked("not_checked"), None, Refused("PRAGMA")]
+    assert got == [ok("SELECT 1"), Unchecked("not_checked"), ok("SELECT 2"), Refused("PRAGMA")]
     assert failures(log) == ["out_of_step"]
 
 
@@ -270,7 +303,7 @@ def test_an_answer_for_another_statement_is_out_of_step(monkeypatch: pytest.Monk
     monkeypatch.setattr(apart, "BOOT", apart.BOOT.replace("child()", skew))
     log = RecordingLog()
     got = apart_of("SELECT 1", "PRAGMA x", "SELECT nope FROM r_postings", children=SqlChildren(log=log))
-    assert got == [None, Unchecked("not_checked"), Mistake("no such column: nope")]
+    assert got == [ok("SELECT 1"), Unchecked("not_checked"), Mistake("no such column: nope")]
     assert failures(log) == ["out_of_step"]
 
 
@@ -290,7 +323,7 @@ def test_a_check_waits_for_a_place_only_within_its_own_time() -> None:
     assert got == [Unchecked("not_checked"), Unchecked("not_checked")]
     assert time.monotonic() - started < 3
     children.give()
-    assert apart_of("SELECT 1", "PRAGMA x", children=children) == [None, Refused("PRAGMA")]
+    assert apart_of("SELECT 1", "PRAGMA x", children=children) == [ok("SELECT 1"), Refused("PRAGMA")]
 
 
 def test_no_more_children_live_at_once_than_the_places(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -327,7 +360,7 @@ def test_no_more_children_live_at_once_than_the_places(monkeypatch: pytest.Monke
         t.join()
     assert peak[0] == 2
     assert alive == set()
-    assert answers == [[None, Unchecked("too_costly"), Refused("PRAGMA")]] * 6
+    assert answers == [[ok("SELECT 1"), Unchecked("too_costly"), Refused("PRAGMA")]] * 6
 
 
 def test_a_place_count_below_one_is_refused() -> None:
@@ -337,16 +370,31 @@ def test_a_place_count_below_one_is_refused() -> None:
 
 @pytest.mark.parametrize(
     "line",
-    [b"not json\n", b'{"a": 1}\n', b'["refused"]\n', b'["unchecked", "fine"]\n', b'["prepared", "x"]\n', b"[1]\n"],
+    [
+        b"not json\n",
+        b'{"a": 1}\n',
+        b'["refused"]\n',
+        b'["unchecked", "fine"]\n',
+        b'["prepared", 1]\n',
+        b'["Prepared"]\n',
+        b"[]\n",
+        b"[1]\n",
+    ],
 )
 def test_an_answer_that_is_not_one_of_ours_is_unchecked_never_a_pass(line: bytes) -> None:
-    assert apart._decode(apart._line(line)) == Unchecked("not_checked")  # pyright: ignore[reportPrivateUsage]
+    assert apart._decode(apart._line(line), UserSql("SELECT 1")) == Unchecked("not_checked")  # pyright: ignore[reportPrivateUsage]
 
 
 def test_each_answer_of_ours_is_read_back() -> None:
-    for prepared in (None, Refused("PRAGMA"), Mistake("no such table: x"), Unchecked("reads_step")):
+    for prepared in (
+        ok("SELECT 1"),
+        ok("SELECT 1", "a", "prepared"),
+        Refused("PRAGMA"),
+        Mistake("no such table: x"),
+        Unchecked("reads_step"),
+    ):
         wire = json.dumps(apart._encode(prepared)).encode() + b"\n"  # pyright: ignore[reportPrivateUsage]
-        assert apart._decode(apart._line(wire)) == prepared  # pyright: ignore[reportPrivateUsage]
+        assert apart._decode(apart._line(wire), UserSql("SELECT 1")) == prepared  # pyright: ignore[reportPrivateUsage]
 
 
 # ---------------------------------------------------------------- nothing left behind
