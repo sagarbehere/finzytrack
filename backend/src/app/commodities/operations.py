@@ -26,7 +26,6 @@ from app.platform.errors import ErrorCode, error
 __all__ = ["LIST", "OPERATIONS", "CommodityItem", "ListCommodities"]
 
 NAME: Final = "commodities.list"
-_DIGEST: Final = filters_digest({})
 
 
 class ListCommodities(PageInput, frozen=True, extra="forbid"):
@@ -40,7 +39,7 @@ class CommodityItem(BaseModel, frozen=True):
 
 
 def _cursor(code: str, row: int, generation: str) -> str:
-    text = encode_cursor(Cursor(NAME, _DIGEST, generation, "next", (code,), row))
+    text = encode_cursor(Cursor(NAME, filters_digest({}), generation, "next", (code,), row))
     if len(text) > MAX_CURSOR_CHARS:  # a code is at most 24 characters (Beancount's grammar): a bug of ours
         msg = f"a cursor of {len(text)} characters is over the cap"
         raise RuntimeError(msg)
@@ -51,7 +50,7 @@ def list_page(ctx: OpContext, inp: ListCommodities) -> Page[CommodityItem]:
     pinned = ctx.read()
     after = None
     if inp.cursor is not None:
-        cursor = decode_cursor(inp.cursor, op=NAME, filters=_DIGEST, generation=pinned.generation)
+        cursor = decode_cursor(inp.cursor, op=NAME, filters=filters_digest({}), generation=pinned.generation)
         match cursor.keys:
             case (str() as code,) if isinstance(cursor.row_id, int) and cursor.direction == "next":
                 after = (code, cursor.row_id)

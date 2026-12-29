@@ -20,7 +20,7 @@ layers =
     app.main
     app.api
     app.mcp
-    app.status | app.query | app.accounts | app.transactions | app.changes | app.importing | app.metadata | app.agents
+    app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing | app.metadata | app.agents
     app.ops
     app.boot
     app.workspaces
@@ -37,6 +37,7 @@ containers =
     app.status
     app.query
     app.accounts
+    app.commodities
     app.transactions
     app.changes
     app.importing
@@ -110,6 +111,7 @@ forbidden_modules =
     app.status
     app.query
     app.accounts
+    app.commodities
     app.transactions
     app.changes
     app.importing

@@ -120,6 +120,7 @@ OPERATIONS = [
     "changes.mark_reviewed",
     "changes.propose_undo",
     "changes.set_aside_damaged",
+    "commodities.list",  # S1055
     "guide.get",
     "import.sessions.discard",
     "import.sessions.get",
@@ -177,6 +178,7 @@ def test_the_lists_are_the_registrys() -> None:
         "changes.mark_reviewed",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "commodities.list",  # S1055
         "guide.get",
         "import.sessions.discard",
         "import.sessions.get",
@@ -240,6 +242,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "changes.mark_reviewed",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "commodities.list",  # S1055
         "guide.get",
         "import.sessions.discard",
         "import.sessions.get",

@@ -294,6 +294,8 @@ backend/src/app/
   metadata/      SLICE (small). `metadata.vocabulary` (S0327, A-accounts AC1d, G2): the account keys' fields from
                  the registry in `domain/account_keys.py` (shared with `accounts`' `recognised`), Beancount's
                  booking methods (`domain/booking.py`) and the ledger's default method
+  commodities/   SLICE (small). `commodities.list` (S1055, A-transactions TS15, B.2.2): the ledger's commodity codes
+                 from the mirror's `commodities` table, by code, for the commodity pickers and an AI
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
                  RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers.

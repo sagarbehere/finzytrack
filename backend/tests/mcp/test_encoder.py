@@ -73,6 +73,7 @@ LIVE_TXNS: dict[str, dict[str, Any]] = {
     "accounts_list": {"workspace": K},
     "accounts_balances": {"workspace": K, "as_of": "2026-12-31"},
     "accounts_get": {"workspace": K, "account": "Expenses:Food"},
+    "commodities_list": {"workspace": K},  # S1055
     "transactions_list": {"workspace": K},
     "transactions_totals": {"workspace": K, "account": "Expenses:Food"},
     "metadata_vocabulary": {"workspace": K},
@@ -157,7 +158,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 30 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 31 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -688,7 +689,9 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S0324: accounts_balances; S0325: accounts_get; S0327: metadata_vocabulary; S0328: reconcile_status;
     # S0333: guide_get; S2000: reconcile_propose_check
     # S1012: transactions_drafts_stage, _get, _discard
-    assert len(listed.tools) == 30  # S0307: import_sessions_list, _get, _discard; S1013: four transactions tools
+    assert (
+        len(listed.tools) == 31
+    )  # S0307: import_sessions_list, _get, _discard; S1013: four transactions tools; S1055: one
 
 
 def test_tool_results_are_mcp_models() -> None:

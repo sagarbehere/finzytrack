@@ -37,6 +37,7 @@ QUERIES: frozenset[str] = frozenset(
         "accounts.list",
         "changes.get",
         "changes.list",
+        "commodities.list",  # S1055
         "guide.get",
         "import.sessions.get",
         "import.sessions.list",
