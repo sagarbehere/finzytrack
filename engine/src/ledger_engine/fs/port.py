@@ -508,7 +508,11 @@ def same_path(now: str, recorded: str) -> bool:
 type FolderId = tuple[int, int] | tuple[int, int, int]
 """A folder's identity over time (S0102, BL-0262): `(st_dev, st_ino)`, and its creation time in ns where the OS's
 adapter adds one (`this_os.folder_identity`: Linux, where ext4 gives a folder removed and made again at once the freed
-inode number; macOS's APFS never reuses one, so its identity has none)."""
+inode number; macOS's APFS never reuses one, so its identity has none).
+
+Stated limit (S2508): Linux may stamp creation times from a clock that moves once a tick (1 to 10 ms by the kernel's
+build), so two folders at one path, both made within one tick and given one inode number, have one identity (measured
+on kernel 6.8, ext4). The folder recorded must itself be younger than a tick when it is replaced."""
 
 
 def same_identity(now: FolderId, start: FolderId) -> bool:

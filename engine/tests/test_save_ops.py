@@ -24,6 +24,7 @@ from ledger_engine.ledger.policy import DesktopPolicy
 from ledger_engine.mirror import publish as pb
 from ledger_engine.protocol.messages import OPS
 from ledger_engine.protocol.server import Engine, InputEnded
+from tests.clock_tick import wait_past_a_tick
 from tests.fs.real_volume import app_identity
 from tests.mirror.publish_support import publish_job
 from tests.windows_pending import HELD_FOLDER
@@ -277,6 +278,7 @@ def identity(p: Path) -> FolderId:
 def replace_folder(ald: Path) -> None:
     """Another program removes the app folder and puts an empty one in its place (S0100 round 2 red team `test_g`)."""
     shutil.rmtree(ald)
+    wait_past_a_tick()
     ald.mkdir()
 
 
