@@ -52,3 +52,6 @@
 - Population: `pytest --collect-only` on macOS (this tree, `app` from `finzytrack-s1053/backend/src`) of each shard's `paths` as written in `ci.yml`: 445 + 360 + 676 + 3618 + 225 + 4909 + 3082 = 13 315, the whole suite's 13 315, the same IDs, none in two shards.
 - New regexes: none.
 - Slip, recorded: while checking the F2 mutant I ran `git checkout` on the test file to undo the mutant and so reverted my uncommitted fix; restored from the mutant copy with the one character reversed (26 tests pass, the diff re-read).
+
+## Retro
+- Build 70 min, fix 45 min, 1 verifier round, findings 0H/1M/2L, owner touches 0 (the owner was not asked). Cheaper gate: size a CI split on every run's log of that job, not the two at hand, and check a split per test file against the real tree from the start (a check that compares paths as names misses a file inside a folder another shard runs). Process checks: privacy scan 0 catch / 1 false positive (CI run IDs read as account numbers); shard_problems 1 catch / 0 false positive (the first seven-shard draft ran three files twice).
