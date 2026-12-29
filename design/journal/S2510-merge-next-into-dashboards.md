@@ -27,6 +27,7 @@
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - `next`'s CI at 4ed688db is red in one tooling test's clean-up (`test_heavy_gate.TheMonitor`, `gh run view 52466945257`; every other job green, nothing under `scripts/` changed since the green 64f3fe24): orchestrator A's.
 - Gates on the mini PC run under `umask 022` (BL-2518), with `TMPDIR` on an ext4 RAM disk.
+- On the merge (8201b9cd), `tests/recipes`, `ops`, `architecture`, `platform`, `agents`, `api` and `test_apply_outcomes.py`: 6,934 passed, 2 failed: `test_bounds.py` (four calls, bad inputs) past its 600 s and `test_store.py`'s F1 memory test. Cause: the mini PC's kernel read time from the HPET (`tsc=unstable`), and `tracemalloc` reads the clock at each allocation. With the TSC clock both pass (89 s and 50 s); the check itself takes 2.0 s. No code changed for it.
 - Checks added: none. Population: `git merge-tree` listed one conflict; `check_generated.py --all` named the three stale files.
 
 ## Verifier
