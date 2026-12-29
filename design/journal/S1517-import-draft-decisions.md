@@ -102,5 +102,15 @@ Built: `import.drafts.update {decide}`, `status.decision` and `status.reopened` 
 - **Cost:** `test_match_cost.py` passes unchanged.
 - **Tests changed because the behaviour did:** the one that held the old decision when the candidates came back. **New regexes:** none. **Population:** none claimed.
 
+## Fresh round (verifier and data safety in one), on fix round 1
+- Head 8f3a3ecf: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low), 19 min. Attacks: 6 (6 seeds of 1,500 steps against a plain model; the mark's collisions; false reopening: a next month's statement opened 2 of 48 to 61 decisions, both with real new candidates; openings by hand; imports of formats 1 to 4 made by the older code; 7 mutants, 6 killed).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R1 | Low | a | An import read by a build before S1517 has no marks, so the next file of the account opens its decisions once. A stated limit (A-import B.2): the safe direction, and no released build reads imports. |
+| R2 | Low | b | An opening worked out as 0.00 is told as not known. BL-1557. |
+| R3 | Low | a | A candidate past the five listed that turns from near to a transfer leaves the decision. BL-1557. |
+| R4 | Low | c | No test held a ledger candidate's ids in its mark. `test_a_ledger_candidates_mark_tells_its_ids_apart`. |
+
 ## Retro
 - 1 verifier round, 1 red-team run, 1 fix round, findings 0H/2M/1L (V2 and F1 are one). Cheaper gate: the brief's own D1 ("a flag is never cleared by a file") had a test for one change and none for two in a row; a property test over random orders of files and decisions would have met V1 before the hand-off.

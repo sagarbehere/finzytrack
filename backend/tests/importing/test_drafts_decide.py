@@ -20,8 +20,11 @@ from typing import Any
 import pytest
 
 from app.domain.match import ID_SCAN
+from app.domain.text import UntrustedText
 from app.importing.core.session import fold_draft, shown_status
+from app.importing.matching import candidates
 from app.importing.operations import UPDATE as OP
+from app.mirror.listing import MatchRow
 from app.platform import sessions
 from app.platform.callers import Caller, caller_json
 from app.platform.sessions import Answered, SessionStore, Unknown, View
@@ -480,3 +483,16 @@ def test_a_repeat_decides_nothing_again(imp: Import) -> None:
     assert said(imp)[1] == "keep"
     payload["decide"] = {"draft_id": imp.ids[0], "decision": "keep"}
     assert body(imp.rig.post(UPDATE, payload))["error"]["code"] == "REQUEST_ID_REUSED"
+
+
+def test_a_ledger_candidates_mark_tells_its_ids_apart() -> None:
+    """Fresh round R4. Must not pass: an entry that gains, loses or changes a bank's id and keeps its mark."""
+
+    def mark(meta: str | None) -> int:
+        row = MatchRow("t1", "h1", "2026-01-02", None, UntrustedText("Shop"), "-12.50", meta, None, False)
+        ((_, found),) = candidates([row], "Assets:Bank", "USD")
+        return found.mark
+
+    metas = (None, '{"import-key": "v1:ofx:F-1"}', '{"import-key": "v1:ofx:F-2"}')
+    assert len({mark(m) for m in metas}) == len(metas)
+    assert mark(metas[1]) == mark(metas[1])
