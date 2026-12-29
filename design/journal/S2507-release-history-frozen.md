@@ -50,3 +50,4 @@
 | F3 | Low | d | The freeze script needs the tag `v0.3.0`, which stays in the owner's clone. Its docstring now says so and names `legacy-final`, the same commit. |
 
 ## Retro
+- Fix about 10 min, 1 verifier round, findings 0H/1M/2L. The build time is not in the archive.

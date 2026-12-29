@@ -32,5 +32,8 @@
 - Population: unchanged (780 values, 1,516 keys, 34 code places).
 
 ## Verifier
+- Round 1, head bae5d2ab: PASS, no findings; 26 min. Attacks: 5 (322 mutated documents checked with the real child and without it: every other issue identical; the children started, counted; 8 scan mutants, 6 killed; the cost, base against head; the order of the scan and stage 6). Base 486 s, head 10 s on the mini PC, under load.
+- Its two surviving mutants are in code this slice did not touch: `sql`/`bql` on a widget's step always code (by reading, `test_scan.py`'s R2-F3 test covers it) and `_in_options` needing depth 6 (open question for BC6a's brief: does the options allow-list permit a text that shallow?).
 
 ## Retro
+- Build about 25 min, fix 0 min, 1 verifier round, findings 0H/0M/0L. Cheaper gate: a slice that makes the checker start a process measures the suites that call it. Process checks: privacy scan 0 catch / 1 false positive (a CI run number outside `gh run view`)

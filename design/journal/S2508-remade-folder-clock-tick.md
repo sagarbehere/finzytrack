@@ -38,4 +38,7 @@
 | V1 | Medium | c | Two tests with the same pattern had no wait and failed in 14 and 21 of 40 runs. Fixed in `test_instance_lock.py` and `test_agent_access.py`, and in two more that had not failed. |
 | V2 | Low | d | engine-jobs.md §6.1 step 8, limit (4), said the creation time tells the two apart there. It now names the tick. |
 
+- After the fix: the two missed tests and `test_app_folder_identity.py`'s replaced cases pass 40 of 40 runs each on kernel 6.8.
+
 ## Retro
+- Build about 30 min, fix about 10 min, 1 verifier round, findings 0H/1M/1L. Cheaper gate: the inventory read each `rmtree` and `rmdir` hit's next lines instead of its name; the verifier's sweep did. Process checks: ruff's sleep ban 1 catch / 0 false positive

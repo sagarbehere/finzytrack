@@ -42,3 +42,4 @@
 | L2 | Low | d | The hand-off counted 5 sites that pipe text to a child; there are 6 (two in `test_windows_paths.py`). Corrected. |
 
 ## Retro
+- 1 verifier round, findings 0H/0M/2L. Build and fix times are not in the archive.
