@@ -58,6 +58,11 @@ class Rig(unittest.TestCase):
         self.procs: list[subprocess.Popen[str]] = []
 
     def tearDown(self) -> None:
+        """S1056 (BL-1158): first the gates (so no holder starts another monitor), then whatever else writes into the
+        slot folder (`stop_writers`), then the folder: renamed before it is removed, so a writer no one could name (a
+        monitor past its marker's removal, or one a holder launched just before it was killed) cannot add a file while
+        the tree is removed. Nothing writes by that path once it is renamed: the monitor never makes the folder
+        (`mutex(create=False)`) and ends once it is gone."""
         for p in self.procs:
             if p.poll() is None:
                 try:
@@ -68,7 +73,13 @@ class Rig(unittest.TestCase):
             for f in (p.stdout, p.stderr):
                 if f:
                     f.close()
+        self.stop_writers()
+        if self.folder.is_dir():
+            os.rename(self.folder, self.base / "gate.removed")
         self.tmp.cleanup()
+
+    def stop_writers(self) -> None:
+        """What else the rig started that writes into the slot folder: nothing here (no monitor; `TheMonitor`)."""
 
     def gate(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run([PY, GATE, *args], env=env or self.env, capture_output=True, text=True, check=False,
@@ -1017,11 +1028,22 @@ class TheMonitor(Rig):
         super().setUp()
         self.env.update({"FT_HEAVY_GATE_MONITOR": "1", "FT_HEAVY_GATE_WATCH_S": "0.1", "FT_HEAVY_GATE_LOG_S": "0.2"})
 
-    def tearDown(self) -> None:
-        mon = self.monitor_pid()
-        super().tearDown()
-        if mon and running(mon):
+    def stop_writers(self) -> None:
+        """S1056: the monitor its marker names, stopped and gone before the folder is removed (BL-1158; the old order
+        removed the folder first, and the monitor wrote into it meanwhile). Only the process the marker names (its PID
+        and start time), never a reused PID; one that ended on its own meanwhile is no error (BL-2517)."""
+        try:
+            marker = json.loads((self.folder / "monitor.json").read_text())
+            mon, start = int(marker["pid"]), marker["start"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if hg.identity(mon) != start:
+            return
+        try:
             os.kill(mon, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # BL-2517: it ended between the check above and the signal
+        wait_until(lambda: not running(mon), "the monitor ended")
 
     def set_readings(self, text: str) -> None:
         """Whole, never half written: the monitor reads the file on its own schedule."""
@@ -1177,6 +1199,80 @@ class TheMonitor(Rig):
         stop_b.touch()
         a.wait(timeout=BACKSTOP_S)
         b.wait(timeout=BACKSTOP_S)
+
+
+class TheMonitorRigsTeardown(unittest.TestCase):
+    """S1056 (BL-1158; BL-2517): `TheMonitor`'s tearDown removes the slot folder only when nothing it started can
+    still write into it. A stand-in monitor (a process of its own that adds a file to the folder in a loop and ends
+    once the folder is gone, as the real one does) shows the order without a timing race: the folder's removal is
+    wrapped to record, at the moment it starts, whether the stand-in could still write there."""
+
+    WRITER = ("import os, sys, time\nfolder = sys.argv[1]\nn = 0\n"
+              "while os.path.isdir(folder):\n"
+              "    n += 1\n"
+              "    try:\n"
+              "        open(os.path.join(folder, f'w-{n}'), 'w').close()\n"
+              "    except OSError:\n"
+              "        pass\n"
+              "    time.sleep(0.001)\n")
+
+    def rig(self) -> tuple[TheMonitor, subprocess.Popen[bytes], list[tuple[bool, bool]]]:
+        """The rig, its stand-in monitor, and per removal: (the stand-in runs, the folder is where it writes)."""
+        rig = TheMonitor("test_a_killed_monitor_leaves_nothing_stopped")
+        rig.setUp()
+        self.addCleanup(lambda: rig.tmp.cleanup() if Path(rig.tmp.name).exists() else None)
+        rig.folder.mkdir(parents=True)
+        writer = subprocess.Popen([PY, "-c", self.WRITER, str(rig.folder)], start_new_session=True)
+        self.addCleanup(lambda: (writer.poll() is None and writer.kill(), writer.wait()))
+        wait_until(lambda: (rig.folder / "w-1").exists(), "the stand-in writes into the folder")
+        seen: list[tuple[bool, bool]] = []
+        real = rig.tmp.cleanup
+
+        def cleanup() -> None:
+            seen.append((running(writer.pid), rig.folder.is_dir()))
+            real()
+
+        rig.tmp.cleanup = cleanup  # type: ignore[method-assign]
+        return rig, writer, seen
+
+    def name(self, rig: TheMonitor, writer: subprocess.Popen[bytes]) -> None:
+        (rig.folder / "monitor.json").write_text(json.dumps({"pid": writer.pid, "start": hg.identity(writer.pid)}))
+
+    def test_the_named_monitor_has_ended_before_the_folder_is_removed(self) -> None:
+        rig, writer, seen = self.rig()
+        self.name(rig, writer)
+        rig.tearDown()
+        self.assertEqual([runs for runs, _ in seen], [False], "the named monitor still ran when the folder went")
+        self.assertFalse(Path(rig.tmp.name).exists())
+
+    def test_a_monitor_no_marker_names_cannot_write_into_the_folder_being_removed(self) -> None:
+        """The CI case (BL-1158): a monitor that has removed its marker (`monitor.json`) and not yet written its last
+        log line, or one a holder launched just before it was killed, is named nowhere; it must not reach the folder
+        while it is removed, and it ends by itself once the folder is gone."""
+        rig, writer, seen = self.rig()
+        rig.tearDown()
+        self.assertEqual([runs and reachable for runs, reachable in seen], [False])
+        self.assertFalse(Path(rig.tmp.name).exists())
+        writer.wait(timeout=BACKSTOP_S)  # it ends by itself: its folder is gone
+
+    def test_a_monitor_that_ends_just_before_it_is_stopped_is_not_an_error(self) -> None:
+        """BL-2517 (lane/dashboards' first sighting): the monitor ended between the check that it runs and the signal
+        that stops it; the signal's ProcessLookupError is the outcome wanted, not an error."""
+        rig, writer, seen = self.rig()
+        self.name(rig, writer)
+        real_kill = os.kill
+
+        def ended_first(pid: int, sig: int) -> None:
+            if pid == writer.pid:
+                real_kill(pid, signal.SIGKILL)
+                writer.wait(timeout=BACKSTOP_S)
+                raise ProcessLookupError(3, "No such process")
+            real_kill(pid, sig)
+
+        with mock.patch.object(os, "kill", ended_first):
+            rig.tearDown()
+        self.assertEqual([runs for runs, _ in seen], [False])
+        self.assertFalse(Path(rig.tmp.name).exists())
 
 
 class TheMonitorsEndReason(Rig):
