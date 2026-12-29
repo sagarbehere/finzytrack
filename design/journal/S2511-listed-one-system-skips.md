@@ -27,5 +27,11 @@
 - Population: the three skips named by the push's own report.
 
 ## Verifier
+- Round 1, head 48500157: PASS WITH FINDINGS (0 High, 0 Medium, 0 Low, 1 Info). Attacks: 7 (every other enforcement test skipped, 1,957 cases on each of three systems, none passed; near names; duplicates; a listed test absent or failing; this machine's own report; 5 mutants killed).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| I1 | Info | c | A backend or engine line would excuse two classes' tests of one name. No such line exists; the limit is stated beside the list. |
 
 ## Retro
+- Build about 20 min, fix 2 min, 1 verifier round, findings 0H/0M/0L (1 Info). Cheaper gate: a full push from Linux when the Linux machine was planned. Process checks: privacy scan 0 catch / 1 false positive (a macOS folder name in a comment)

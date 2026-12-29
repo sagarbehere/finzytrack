@@ -115,7 +115,8 @@ REPORTS = {
 # S2511 (IMP-0149; owner, 2026-12-29: "approved, allow those three tests by name with that wording"): "An enforcement
 # test may be skipped at a push only if it is listed by its exact name with the one system it needs, and the push runs
 # on another system. Every other skipped enforcement test fails the push." By (file, name in the runner's report), the
-# `sys.platform` it needs. Only the owner adds a line.
+# `sys.platform` it needs. Only the owner adds a line. The names are whole for the meta-tests; pytest's report puts the
+# class in another field, so a backend or engine line would need the class added to the key first (S2511-I1).
 ONE_SYSTEM_TESTS: dict[tuple[str, str], str] = {
     # macOS's firmlinks: its data volume's folder and the root name the same folders; no other system has them
     ("scripts/tests/test_oracle_copies.py",
