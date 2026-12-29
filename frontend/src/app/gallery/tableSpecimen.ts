@@ -6,9 +6,9 @@
 // edited with the plain text editor in cell mode.
 // S1055 (A-transactions TS15): `CELL_COLUMNS`, the same columns with the typed cell editors, for the cell mode.
 // S1058 (TS16): Amount draws a posting's cost and price as written and "auto" (`PostingAmount`); in cell mode it opens
-// the posting editor (Enter, ⌘E); `makeBlocks(n, true)` puts four invented investment transactions first (a sale with a
+// the posting editor (Enter, ⌘E); `makeBlocks(n, true)` puts five invented investment transactions first (a sale with a
 // cost, its date and `@@`; a buy with a cost total; a card payment abroad with `@`; a sale with `@@` booked against two
-// lots, whose written cost and price show once, "whole line:", RT1-1).
+// lots, whose written cost and price show once, "whole line:", RT1-1; a buy with `{per # total}`, fix round 2).
 import { h, type FunctionalComponent } from 'vue'
 
 import type { BookedPosting, CostSpec, PostingChange } from '../../components/app/editors/postingForm'
@@ -79,7 +79,7 @@ const txn = (n: number, day: string, payee: string, narration: string): Txn => (
   memo: '',
   tags: '',
 })
-/** S1058: four invented investment and currency transactions (board 3's #3 among them). */
+/** S1058: five invented investment and currency transactions (board 3's #3 among them). */
 function investments(): TableBlock<Txn, Posting>[] {
   const gains: Posting = { account: 'Income:Investments:Gains', amount: money('-200.00'), currency: 'USD', auto: true }
   // `−10 VTI {} @@ 2,300.00 USD` booked against two lots: both rows carry the written `{}` and `@@` (RT1-1)
@@ -144,11 +144,26 @@ function investments(): TableBlock<Txn, Posting>[] {
         { account: 'Assets:Broker:Cash', amount: money('2300.00'), currency: 'USD', source: 1 },
       ],
     },
+    {
+      // fix round 2: a cost per unit plus a fee in total, `{502.12 # 9.95 USD}`
+      id: 'v4',
+      block: txn(5, '01', 'Broker', 'Buy 10 VTI with a fee'),
+      lines: [
+        {
+          account: 'Assets:Broker:VTI',
+          amount: money('10'),
+          currency: 'VTI',
+          cost: cost({ form: '{}', per: money('502.12'), total: money('9.95'), commodity: 'USD' }),
+          bookedCost: money('503.115'),
+        },
+        { account: 'Assets:Broker:Cash', amount: money('-5031.15'), currency: 'USD', auto: true },
+      ],
+    },
   ]
 }
 
 /** Invented transactions, newest first; every seventh has three postings and every eleventh a long narration that
- * wraps (a measured height). Every call makes new objects, as a refetch would. S1058: `invest` puts the four
+ * wraps (a measured height). Every call makes new objects, as a refetch would. S1058: `invest` puts the five
  * investment transactions first (#1-#4), the others after them. */
 export function makeBlocks(count: number, invest = false): TableBlock<Txn, Posting>[] {
   const out: TableBlock<Txn, Posting>[] = invest ? investments() : []

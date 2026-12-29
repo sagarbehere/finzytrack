@@ -83,6 +83,15 @@ export interface WrittenRow {
   readonly price_commodity: string | null
 }
 
+/** A row's written cost and price as text, with no mark: what ⌘C copies (S1058 fix round 2, C1). */
+export function rowWritten(row: WrittenRow): { readonly cost: string | null; readonly price: string | null } {
+  const p = row.price_written
+  return {
+    cost: row.cost_written === null ? null : costText(row.cost_written),
+    price: p === null ? null : priceText({ form: p.form, amount: p.amount, commodity: row.price_commodity }),
+  }
+}
+
 /** What row `index` draws of its posting's written cost and price (fix round 1, RT1-1): its own, or, when several rows
  * stand for one written posting (a sale booked against several lots, a copy made when the ledger was read), the
  * written cost and price once, on the first of those rows, marked `whole: true` ("whole line: …"), and nothing on the
@@ -93,9 +102,7 @@ export function writtenOf(
 ): { readonly cost: string | null; readonly price: string | null; readonly whole: boolean } | null {
   const row = rows[index]
   if (row === undefined) return null
-  const p = row.price_written
-  const cost = row.cost_written === null ? null : costText(row.cost_written)
-  const price = p === null ? null : priceText({ form: p.form, amount: p.amount, commodity: row.price_commodity })
+  const { cost, price } = rowWritten(row)
   if (cost === null && price === null) return null
   const at = row.source_index === null ? [] : rows.filter((r) => r.source_index === row.source_index)
   if (at.length <= 1) return { cost, price, whole: false }

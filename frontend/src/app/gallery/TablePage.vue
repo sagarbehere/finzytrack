@@ -23,7 +23,7 @@
 // ⌥+letter everywhere on the grid").
 // S0249: `?groups=1` groups the rows as ChangeView will (S-U2 B.4; boards 2, 4, 5): #1-#3 "Added", the last two
 // "Removed", the rest "Changed", each with the count of the rows the page holds; "Drop the first block" empties Added.
-// S1058: `?invest=1` puts four investment transactions first (cost and price; Amount opens the posting editor).
+// S1058: `?invest=1` puts five investment transactions first (cost and price; Amount opens the posting editor).
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 

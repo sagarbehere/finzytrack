@@ -11,11 +11,11 @@
 //   (`booking_full.compute_cost_number`), its written scale the larger of the two (the larger drops no written digit).
 //   A negative total keeps its sign, as Beancount computes it. None for zero units.
 // - **A figure Beancount booked** (`shownFigure`, the "auto" cost of one unit): six decimals at most, trimmed, and
-//   whether it was rounded (the caller marks a rounded one "≈").
+//   whether the rounding changed a digit (the caller marks only such a figure "≈").
 // A figure that rounds to zero has no sign (`-0.00` is `0.00`). The oracle is Beancount's own division over a generated
 // set (`corpora/vectors/per_unit/`, `tests/unit/domain/perUnit.oracle.test.ts`); the window computes exactly, so it
 // differs from Beancount's 28-digit context only for a tie past 28 significant digits (the generator keeps no such case).
-import { parseMoney, splitMoney, type Money } from './money'
+import { compareMoney, parseMoney, splitMoney, type Money } from './money'
 
 /** A Money as an exact fraction: its digits, and its scale (the digits written after the point). */
 interface Exact {
@@ -89,5 +89,7 @@ export function perUnitCost(units: Money, total: Money, per: Money | null): Mone
 export function shownFigure(value: Money): { readonly value: Money; readonly rounded: boolean } {
   const v = exact(value)
   if (v.scale <= SHOWN_DECIMALS) return { value, rounded: false }
-  return { value: trimmed(rounded(v.digits, pow10(v.scale), SHOWN_DECIMALS), 0), rounded: true }
+  const shownValue = trimmed(rounded(v.digits, pow10(v.scale), SHOWN_DECIMALS), 0)
+  // fix round 2, A10: "≈" only when the rounding changed a digit (`100.00000000` is 100 exactly)
+  return { value: shownValue, rounded: compareMoney(shownValue, value) !== 0 }
 }

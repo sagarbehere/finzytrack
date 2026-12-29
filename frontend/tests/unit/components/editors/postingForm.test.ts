@@ -15,6 +15,7 @@ import {
   readsAs,
   autoLine,
   LABEL_MAX,
+  labelOf,
   readBoxes,
   shownForm,
   switchCost,
@@ -503,5 +504,96 @@ describe('the booked "auto" cost: six decimals at most, marked ≈ when rounded 
     expect(costEachLine(f, { ...form, cost: { ...form.cost, date: d('2024-01-05') } })).toBe(
       'auto: worked out when you save',
     )
+  })
+})
+
+// --- fix round 2 (verifier round 2, head 9a5df53c) --------------------------------------------------------------------
+
+describe("A9: what Beancount's booking refuses under a cost", () => {
+  const per = facts([
+    row({
+      amount: m('10'),
+      cost_written: { form: '{}', per: m('210.00'), total: null, commodity: 'USD', date: null, label: null },
+    }),
+  ])
+  it('zero units with a cost ("Amount is zero")', () => {
+    expect(changeOf(per, { ...formOf(per), units: m('0') })).toEqual({
+      kind: 'refused',
+      part: 'units',
+      message: 'Units cannot be zero with a cost.',
+    })
+  })
+  it('a negative cost of one unit ("Cost is negative"), written per unit or as a total', () => {
+    const form = formOf(per)
+    expect(changeOf(per, { ...form, cost: { ...form.cost, amount: m('-210.00') } })).toEqual({
+      kind: 'refused',
+      part: 'cost',
+      message: 'A cost cannot be negative.',
+    })
+    expect(changeOf(per, { ...form, cost: { ...form.cost, form: '{{}}', amount: m('-2100.00') } })).toMatchObject({
+      kind: 'refused',
+      part: 'cost',
+    })
+  })
+  it('M4: zero units under {per # total} is refused as under a total', () => {
+    const compound = facts([
+      row({
+        amount: m('10'),
+        cost_written: { form: '{}', per: m('502.12'), total: m('9.95'), commodity: 'USD', date: null, label: null },
+      }),
+    ])
+    expect(changeOf(compound, { ...formOf(compound), units: m('0') })).toEqual({
+      kind: 'refused',
+      part: 'units',
+      message: 'Units cannot be zero under a total.',
+    })
+    expect(changeOf(compound, { ...formOf(compound), units: null })).toMatchObject({ kind: 'refused', part: 'units' })
+  })
+  it("near misses pass: a cost of zero is Beancount's to judge; a {per # total} whose sum stays positive", () => {
+    const form = formOf(per)
+    expect(changeOf(per, { ...form, cost: { ...form.cost, amount: m('0.00') } }).kind).toBe('change')
+    const compound = facts([
+      row({
+        amount: m('10'),
+        cost_written: { form: '{}', per: m('502.12'), total: m('-9.95'), commodity: 'USD', date: null, label: null },
+      }),
+    ])
+    expect(changeOf(compound, { ...formOf(compound), units: m('5') }).kind).toBe('change')
+  })
+})
+
+describe('A10: "≈" only when the rounding changed a digit', () => {
+  it('a booked 100.00000000 reads 100, with no ≈; 333.333…3 keeps its ≈', () => {
+    const exact = facts([
+      row({
+        amount: m('3'),
+        cost_written: { form: '{}', per: null, total: null, commodity: null, date: null, label: null },
+        cost_amount: m('100.00000000'),
+        cost_commodity: 'USD',
+      }),
+    ])
+    expect(costEachLine(exact, formOf(exact))).toBe('auto: 100 USD each')
+  })
+})
+
+describe('A8: labelOf compares the box with what was written', () => {
+  const written = (label: string | null) =>
+    ({ form: '{}', per: null, total: null, commodity: null, date: null, label }) as const
+  it('an empty box: the label written empty when that was written, else none', () => {
+    expect(labelOf('', written(''))).toBe('')
+    expect(labelOf('', written(null))).toBeNull()
+    expect(labelOf('', written('lot A'))).toBeNull()
+    expect(labelOf('', null)).toBeNull()
+    expect(labelOf('lot B', written(''))).toBe('lot B')
+  })
+})
+
+describe('M1: the date box is read as a date, never as a number', () => {
+  it('must not pass: 20240105 in the date box', () => {
+    const f = facts([SALE, CASH])
+    expect(readBoxes(formOf(f), new Map<BoxName, string>([['date', '20240105']]))).toEqual({
+      kind: 'refused',
+      boxes: ['date'],
+    })
   })
 })

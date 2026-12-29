@@ -77,4 +77,8 @@ describe('shownFigure (a figure Beancount booked, "auto")', () => {
     expect(shownFigure(m('1.2500005'))).toEqual({ value: '1.25', rounded: true })
     expect(shownFigure(m('-2.0000000001'))).toEqual({ value: '-2', rounded: true })
   })
+  it('fix round 2, A10: exact past six decimals is not marked rounded (100.00000000 is 100)', () => {
+    expect(shownFigure(m('100.00000000'))).toEqual({ value: '100', rounded: false })
+    expect(shownFigure(m('1.2500000'))).toEqual({ value: '1.25', rounded: false })
+  })
 })

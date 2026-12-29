@@ -41,6 +41,8 @@ const NEGATIVE_PRICE = 'A price cannot be negative.'
 const TOTAL_COST_NEEDS = 'A total cost needs an amount.'
 const ZERO_UNDER_TOTAL = 'Units cannot be zero under a total.'
 const UNITS_UNDER_TOTAL = 'Fill in the units: a total needs them.'
+const ZERO_WITH_COST = 'Units cannot be zero with a cost.'
+const NEGATIVE_COST = 'A cost cannot be negative.'
 
 /** A booked row as `transactions.list` answers it (the fields the editor reads; the page's `TransactionPosting`). */
 export interface BookedPosting {
@@ -263,9 +265,24 @@ function refusalOf(form: PostingForm): { part: 'units' | 'price' | 'cost'; messa
   const c = form.cost
   if (c.form === '{{}}' && c.amount === null) return { part: 'cost', message: TOTAL_COST_NEEDS }
   const total = p.form === '@@' || (c.form === '{{}}' && c.amount !== null) || (c.form === '{}' && c.total !== null)
-  if (!total) return null
-  if (form.units === null) return { part: 'units', message: UNITS_UNDER_TOTAL }
-  return signOf(form.units) === 0 ? { part: 'units', message: ZERO_UNDER_TOTAL } : null
+  if (total && form.units === null) return { part: 'units', message: UNITS_UNDER_TOTAL }
+  if (total && form.units !== null && signOf(form.units) === 0) return { part: 'units', message: ZERO_UNDER_TOTAL }
+  if (c.form === 'none') return null
+  // fix round 2, A9: Beancount's booking refuses a cost on zero units ("Amount is zero") and a negative cost of one
+  // unit ("Cost is negative"; booking_full, its check after booking)
+  if (form.units !== null && signOf(form.units) === 0) return { part: 'units', message: ZERO_WITH_COST }
+  const each = costOfOne(form)
+  return each !== null && signOf(each) < 0 ? { part: 'cost', message: NEGATIVE_COST } : null
+}
+
+/** The cost of one unit the form writes, when its written numbers state it (else null: booking works it out). */
+function costOfOne(form: PostingForm): Money | null {
+  const c = form.cost
+  const per = c.form === '{}' ? c.amount : null
+  const total = c.form === '{{}}' ? c.amount : c.total
+  if (total === null) return per
+  if (c.form === '{}' && per === null) return null
+  return form.units === null ? null : perUnitCost(form.units, total, per)
 }
 
 const each = (value: Money, currency: string | null): string => {
@@ -368,4 +385,11 @@ export function autoLine(f: PostingFacts, form: PostingForm): string | null {
   if (form.units !== null || f.auto.length === 0) return null
   const parts = f.auto.map((a) => `${formatAmount(a.amount, groupingFor(a.commodity))} ${a.commodity}`)
   return `auto: ${parts.join(', ')}`
+}
+
+/** The label a Label box's text stands for (fix round 2, A8): its text; an empty box is the label written empty
+ * (`""`) when that is what was written, else no label. So a box left as written, even after typing and deleting,
+ * changes nothing. */
+export function labelOf(text: string, written: WrittenCost | null): string | null {
+  return text !== '' ? text : written?.label === '' ? '' : null
 }

@@ -139,7 +139,7 @@ describe('[CAP-TXN-GRID] cost and price as written, and "auto" (S1058, TS16)', (
     expect(text('price', sale)).toBe('@@ 2,300.00 USD')
     expect(text('amount', sale)).toBe('-10')
   })
-  it('RT1-1: a sale booked as two lots shows its written cost and price once, as the whole line’s', () => {
+  it('RT1-1 and C1: a sale booked as two lots draws its written cost and price once, "whole line:"; ⌘C copies the text', () => {
     const lot = (amount: string) =>
       posting({
         amount: amount as TransactionPosting['amount'],
@@ -152,11 +152,19 @@ describe('[CAP-TXN-GRID] cost and price as written, and "auto" (S1058, TS16)', (
     const four = lot('-4')
     const six = lot('-6')
     const split = { n: 2, item: item(2, { postings: [four, six] }) }
-    expect(text('price', four, split)).toBe('whole line: @@ 2,300.00 USD')
-    expect(text('cost', four, split)).toBe('whole line: {}')
-    // must not pass: the second lot drawn with the 10-unit total under its 6 units
-    expect(text('price', six, split)).toBe('')
-    expect(text('cost', six, split)).toBe('')
+    // fix round 2, C1: ⌘C copies the posting's written text, never the "whole line:" words (the cells draw them:
+    // `written.test.ts`, `postingAmount.test.ts`, e2e)
+    expect(text('price', four, split)).toBe('@@ 2,300.00 USD')
+    expect(text('cost', four, split)).toBe('{}')
+    expect(text('price', six, split)).toBe('@@ 2,300.00 USD')
+    expect(text('cost', six, split)).toBe('{}')
+    // what the Cost and Price cells draw: once, marked, on the first lot; nothing under the second lot's units
+    const drawn = (id: string, line: TransactionPosting) =>
+      (TRANSACTION_COLUMNS.find((c) => c.id === id)?.cell as unknown as (p: object) => string)({ block: split, line })
+    expect(drawn('price', four)).toBe('whole line: @@ 2,300.00 USD')
+    expect(drawn('cost', four)).toBe('whole line: {}')
+    expect(drawn('price', six)).toBe('')
+    expect(drawn('cost', six)).toBe('')
   })
   it('must not pass: a posting with no cost or price has empty Cost and Price', () => {
     expect(text('cost', posting())).toBe('')

@@ -1,6 +1,6 @@
 // [INV-33] [CAP-TXN-INLINE-EDIT] [CAP-TXN-KEYBOARD] The posting editor in real Chromium and WebKit (S1058,
 // A-transactions TS16; Part A "Amount with cost or price", Δ15 / Q4, R2-T12; board 3's C), on the gallery's table in
-// cell mode with its four investment transactions first (`/dev/gallery/table?mode=cell&invest=1`: #1 sells 10 VTI
+// cell mode with its five investment transactions first (`/dev/gallery/table?mode=cell&invest=1`: #1 sells 10 VTI
 // {210.00 USD, 2024-01-03} @@ 2,300.00 USD). Keyboard only: Enter opens it on the Amount, the units typed show the
 // new price of one unit as they are typed (Q4: the total stays), Tab walks every field and stays in the editor, Enter
 // keeps the units only; ⌘E opens it from another cell of the line; Esc keeps nothing; a line booked as two lots says
@@ -213,5 +213,28 @@ test.describe('[INV-33] S1058: the posting editor, keyboard only', () => {
     // #4: −10 VTI {} @@ 2,300.00 USD booked as −4 and −6: once, marked, on the first lot's row
     await expect(page.getByText('whole line: {} @@ 2,300.00 USD', { exact: true })).toHaveCount(1)
     await expect(page.getByText('{} @@ 2,300.00 USD', { exact: true })).toHaveCount(0)
+  })
+
+  // --- fix round 2 (verifier round 2, head 9a5df53c)
+
+  test('A13: with a box refused, a double click on another Amount cell neither replaces nor moves the edit', async ({
+    page,
+  }) => {
+    await openInvest(page)
+    await right(page, AMOUNT - 1)
+    await page.keyboard.press('Enter')
+    await expect(editor(page)).toBeVisible()
+    await page.keyboard.type('1,5')
+    // an Amount cell well below the editor's panel (the verifier's repro, round 2)
+    await page.locator('td[aria-colindex="7"]').nth(14).dblclick()
+    await expect(editor(page)).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expect(editor(page).getByRole('textbox', { name: 'Units' })).toHaveValue('1,5')
+    await expect(change(page)).toHaveText('none')
+    // the box fixed, Enter keeps #1's edit and moves down from its line
+    await editor(page).getByRole('textbox', { name: 'Units' }).fill('-5')
+    await editor(page).getByRole('textbox', { name: 'Units' }).press('Enter')
+    await expect(change(page)).toHaveText('amount of v0 line 1: −5 VTI {210.00 USD, 2024-01-03} @@ 2,300.00 USD')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '1', line: 1, col: AMOUNT })
   })
 })

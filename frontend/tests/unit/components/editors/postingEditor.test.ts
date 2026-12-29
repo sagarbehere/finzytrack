@@ -79,7 +79,7 @@ function setup() {
             label: 'Transactions',
             columns: CELL_COLUMNS,
             blocks: makeBlocks(2, true),
-            total: 6,
+            total: 7,
             noun: { one: 'transaction', other: 'transactions' },
             readKey: 'r1',
             selectable: true,
@@ -559,5 +559,91 @@ describe('F3: the commodity list inside the editor', () => {
     expect(list()).toBeNull()
     expect(button('Commodity: EUR')).not.toBeNull()
     expect((document.activeElement as HTMLInputElement | null)?.type).toBe('radio')
+  })
+})
+
+// --- fix round 2 (verifier round 2, head 9a5df53c; the owner's options note: "Guard + fix the Lows (Rec.)") ----------
+
+describe('A13, A14: while the editor is open, a press on the grid starts nothing and moves nothing', () => {
+  it('A13: a double click on another Amount cell with a box refused: the open edit stays, never replaced', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '1,5')
+    type(field('Price Total'), '2400.00')
+    await settle()
+    const other = cellOf('v1', 0, AMOUNT)
+    for (const detail of [1, 2]) {
+      other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+      other.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }))
+      await settle()
+    }
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(text()).toContain('Posting: Assets:Broker:VTI')
+    expect(field('Price Total')?.value).toBe('2400.00')
+    expect(field('Units')?.getAttribute('aria-invalid')).toBe('true')
+    expect(commits).toEqual([])
+  })
+  it('A14: a press on another block does not move the active cell: Enter then moves down from the edited line', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '1,5')
+    await settle()
+    cellOf('v2', 0, PAYEE).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    cellOf('v2', 0, PAYEE).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    await settle()
+    const units = field('Units')
+    expect(document.activeElement).toBe(units)
+    type(units, '-5')
+    key(units, 'Enter')
+    await settle()
+    expect(commits.map((c) => c.blockId)).toEqual(['v0'])
+    expect(where()).toEqual({ id: 'v0', line: 1, col: AMOUNT })
+  })
+  it('a press on the grid after the editor ended (kept by the press) acts as usual', async () => {
+    setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '-5')
+    const other = cellOf('v2', 0, PAYEE)
+    other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    await settle()
+    expect(dialog()).toBeNull()
+    other.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    await settle()
+    expect(where()).toEqual({ id: 'v2', line: 0, col: PAYEE })
+  })
+})
+
+describe('M2: a refused "# total" text is forgotten when the cost changes form', () => {
+  it('{502.12 # 9.95}: 9.9x typed, then Total {{}} and a figure: kept, the refused text gone with its box', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v4', 0, AMOUNT)
+    type(field('Cost Plus in total'), '9.9x')
+    radio('Total {{}}')?.click()
+    await settle()
+    expect(field('Cost Plus in total')).toBeNull()
+    type(field('Cost Total'), '5031.15')
+    key(field('Cost Total'), 'Enter')
+    await settle()
+    expect(commits[0]?.posting?.set).toEqual({
+      cost: { form: '{{}}', per: null, total: '5031.15', currency: 'USD', date: null, label: null },
+    })
+  })
+})
+
+describe('A8: the Label box compared with what was written', () => {
+  it('a label left as written, after typing and deleting, sends nothing', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    const label = field('Cost Label')
+    type(label, 'x')
+    type(label, '')
+    key(field('Units'), 'Enter')
+    await settle()
+    expect(commits).toEqual([])
   })
 })

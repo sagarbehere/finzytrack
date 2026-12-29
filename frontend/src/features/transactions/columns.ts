@@ -15,15 +15,16 @@
 // - **Amount, Cost and Price** (S1058, TS16; Part A "A posting with a cost or a price shows it under its amount in
 //   Beancount's terms, as written"; D9; board 3): the amount, muted and marked "auto" when Beancount filled it in, with
 //   the cost and price as written under it (`PostingAmount`); Cost and Price are also own columns, in the column menu.
-//   ⌘C copies the plain amount, and the cost and price as written. On a line booked as several rows (a sale from two
-//   lots), the written cost and price show once, on its first row, marked "whole line:" (fix round 1, RT1-1).
+//   ⌘C copies the plain amount, and the cost and price as written, never the "whole line:" mark (fix round 2, C1). On
+//   a line booked as several rows (a sale from two lots), the written cost and price show once, on its first row,
+//   marked "whole line:" (fix round 1, RT1-1).
 // Not here yet: Balance (TS33); editing (TS19).
 import { h, type FunctionalComponent } from 'vue'
 
 import type { TransactionItem, TransactionPosting } from '../../api/schemas'
 import PostingAmount from '../../components/app/PostingAmount.vue'
 import type { CellProps, TableColumn } from '../../components/app/table/types'
-import { wholeLineText, writtenOf } from '../../domain/written'
+import { rowWritten, wholeLineText, writtenOf } from '../../domain/written'
 import StatusCell from './StatusCell.vue'
 import { statusText } from './status'
 
@@ -203,7 +204,8 @@ export const TRANSACTION_COLUMNS: readonly TableColumn<TxnRow, TxnLine>[] = [
     hidden: true,
     width: { initial: 200, min: 80 },
     cell: text((p) => costOf(p.block, p.line)),
-    copyText: (b, l) => costOf(b, l),
+    // C1: ⌘C copies the posting's written text, never the "whole line:" words
+    copyText: (_b, l) => (l === undefined ? '' : (rowWritten(l).cost ?? '')),
   },
   {
     id: 'price',
@@ -213,6 +215,6 @@ export const TRANSACTION_COLUMNS: readonly TableColumn<TxnRow, TxnLine>[] = [
     hidden: true,
     width: { initial: 150, min: 80 },
     cell: text((p) => priceTextOf(p.block, p.line)),
-    copyText: (b, l) => priceTextOf(b, l),
+    copyText: (_b, l) => (l === undefined ? '' : (rowWritten(l).price ?? '')),
   },
 ]

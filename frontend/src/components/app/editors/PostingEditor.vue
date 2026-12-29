@@ -71,6 +71,7 @@ const {
   cellText,
   showTotal,
   costDate,
+  setLabel,
   chooseCost,
   choosePrice,
   end,
@@ -322,9 +323,7 @@ onBeforeUnmount(() => {
                     :id="id('label')"
                     :aria-labelledby="`${id('cost-part')} ${id('label-label')}`"
                     :model-value="form.cost.label ?? ''"
-                    @update:model-value="
-                      (v) => (form.cost = { ...form.cost, label: String(v) === '' ? null : String(v) })
-                    "
+                    @update:model-value="(v) => setLabel(String(v))"
                   />
                 </div>
               </div>

@@ -23,6 +23,7 @@ import {
   changeOf,
   costEachLine,
   formOf,
+  labelOf,
   priceEachLine,
   readBoxes,
   readsAs,
@@ -172,6 +173,10 @@ export function usePostingEditor(props: {
       invalid(): void {
         invalid.add('date')
       },
+    },
+    /** The Label box's text (A8: compared with what was written). */
+    setLabel: (text: string): void => {
+      form.cost = { ...form.cost, label: labelOf(text, facts?.cost ?? null) }
     },
     /** Owner, 2026-12-29: "Clear the number (Rec.)": a switch of form empties that part's number boxes. */
     chooseCost: (value: CostForm['form']): void => {
