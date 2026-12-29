@@ -84,8 +84,10 @@ def past_transactions(con: sqlite3.Connection) -> tuple[TwoSided | Unclear, ...]
             legs = (_leg(first), _leg(second))
             out.append(TwoSided(_date(first[1]), UntrustedText(_text(first[2])), legs))
         else:
-            kinds = tuple((_kind(r[4]), None if r[5] is None else _number(r[5])) for r in rows if r[4] is not None)
-            out.append(Unclear(UntrustedText(_text(rows[0][2])), kinds))
+            moved: list[tuple[AccountKind, Decimal | None]] = [
+                (_kind(r[4]), None if r[5] is None else _number(r[5])) for r in rows if r[4] is not None
+            ]
+            out.append(Unclear(UntrustedText(_text(rows[0][2])), tuple(moved)))
     return tuple(out)
 
 

@@ -127,7 +127,7 @@ class Model:
 
 def ask(
     one: Line,
-    *pasts: PastTransaction,
+    *pasts: PastTransaction | UnclearTransaction,
     rules: tuple[RuleMatch, ...] = (),
     model: Model | None = None,
     accounts: dict[str, AccountFacts] = ACCOUNTS,
