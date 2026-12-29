@@ -15,7 +15,12 @@ import {
   readsAs,
   autoLine,
   LABEL_MAX,
+  readBoxes,
+  shownForm,
+  switchCost,
+  switchPrice,
   type BookedPosting,
+  type BoxName,
   type PostingFacts,
   type PostingForm,
 } from '../../../../src/components/app/editors/postingForm'
@@ -257,7 +262,7 @@ describe('changeOf: what a kept edit sends (the step `PostingEdit`)', () => {
   it('a new cost has no date unless the user gives one (never the transaction date)', () => {
     const f = facts([row({ amount: m('10'), commodity: 'VTI' })])
     const form = formOf(f)
-    expect(form.cost).toEqual({ form: 'none', amount: null, total: null, currency: null, date: null, label: '' })
+    expect(form.cost).toEqual({ form: 'none', amount: null, total: null, currency: null, date: null, label: null })
     const out = changeOf(f, { ...form, cost: { ...form.cost, form: '{}', amount: m('210.00'), currency: 'USD' } })
     expect(out).toMatchObject({ change: { set: { cost: { form: '{}', per: '210.00', date: null, label: null } } } })
   })
@@ -305,7 +310,7 @@ describe('the per-unit lines (R2-T12; S1010 RF-4)', () => {
         cost_written: { form: '{}', per: m('502.12'), total: m('9.95'), commodity: 'USD', date: null, label: null },
       }),
     ])
-    expect(costEachLine(f, formOf(f))).toBe('≈ 503.12 USD each (not written)')
+    expect(costEachLine(f, formOf(f))).toBe('≈ 503.115 USD each (not written)')
   })
   it('a cost with no number written: Beancount\'s booked figure, "auto"; after a units edit, worked out on save', () => {
     const f = facts([
@@ -339,5 +344,164 @@ describe('readsAs', () => {
     const f = facts([SALE, CASH])
     expect(readsAs(formOf(f))).toBe('−10 VTI {210.00 USD, 2024-01-03} @@ 2,300.00 USD')
     expect(readsAs({ ...formOf(f), units: m('-5') })).toBe('−5 VTI {210.00 USD, 2024-01-03} @@ 2,300.00 USD')
+  })
+})
+
+// --- fix round 1 (verifier round 1 and the finance red team, head da3ad30e) -------------------------------------------
+
+describe('RT1-2: a label written empty ("") is kept as written', () => {
+  const r = row({
+    amount: m('10'),
+    cost_written: { form: '{}', per: m('210.00'), total: null, commodity: 'USD', date: null, label: '' },
+  })
+  it('must not pass: an unchanged form sends something; a units edit sends the cost', () => {
+    const f = facts([r])
+    expect(changeOf(f, formOf(f))).toEqual({ kind: 'unchanged' })
+    expect(changeOf(f, { ...formOf(f), units: m('5') })).toEqual({
+      kind: 'change',
+      change: { kind: 'posting', source_index: 0, set: { units: '5' }, clear: [] },
+    })
+  })
+  it('a written-empty label is distinct from none: removing it sends the cost with no label', () => {
+    const f = facts([r])
+    const form = formOf(f)
+    expect(form.cost.label).toBe('')
+    expect(changeOf(f, { ...form, cost: { ...form.cost, label: null } })).toMatchObject({
+      change: { set: { cost: { label: null } } },
+    })
+  })
+})
+
+describe('RT1-5: what Beancount or the engine would refuse is refused here, with one line', () => {
+  const f = facts([SALE, CASH])
+  const form = formOf(f)
+  it('a negative price, @@ or @', () => {
+    expect(changeOf(f, { ...form, price: { ...form.price, amount: m('-2300.00') } })).toEqual({
+      kind: 'refused',
+      part: 'price',
+      message: 'A price cannot be negative.',
+    })
+    expect(changeOf(f, { ...form, price: { form: '@', amount: m('-1'), currency: 'USD' } })).toMatchObject({
+      kind: 'refused',
+      part: 'price',
+    })
+  })
+  it('zero units under @@ or a cost total; units left out under @@', () => {
+    expect(changeOf(f, { ...form, units: m('0') })).toEqual({
+      kind: 'refused',
+      part: 'units',
+      message: 'Units cannot be zero under a total.',
+    })
+    expect(changeOf(f, { ...form, units: null })).toEqual({
+      kind: 'refused',
+      part: 'units',
+      message: 'Fill in the units: a total needs them.',
+    })
+    const total = facts([
+      row({
+        amount: m('10'),
+        cost_written: { form: '{{}}', per: null, total: m('2100.00'), commodity: 'USD', date: null, label: null },
+      }),
+    ])
+    expect(changeOf(total, { ...formOf(total), units: m('0.00') })).toMatchObject({ kind: 'refused', part: 'units' })
+  })
+  it('a total cost with no amount', () => {
+    expect(changeOf(f, { ...form, cost: { ...form.cost, form: '{{}}', amount: null } })).toEqual({
+      kind: 'refused',
+      part: 'cost',
+      message: 'A total cost needs an amount.',
+    })
+  })
+  it('near misses pass: zero units under a per-unit price, units left out under a per-unit cost', () => {
+    const at = facts([
+      row({
+        amount: m('100.00'),
+        commodity: 'EUR',
+        price_written: { form: '@', amount: m('1.08') },
+        price_commodity: 'USD',
+      }),
+    ])
+    expect(changeOf(at, { ...formOf(at), units: m('0') }).kind).toBe('change')
+    const per = facts([
+      row({
+        amount: m('10'),
+        cost_written: { form: '{}', per: m('210.00'), total: null, commodity: 'USD', date: null, label: null },
+      }),
+    ])
+    expect(changeOf(per, { ...formOf(per), units: null }).kind).toBe('change')
+  })
+})
+
+describe('a switch of form clears the number (owner, 2026-12-29: "Clear the number (Rec.)")', () => {
+  it('@@ 2,300.00 → @: the number is emptied, so the tenfold mistake cannot happen; Done then refuses', () => {
+    const f = facts([SALE, CASH])
+    const form = formOf(f)
+    const price = switchPrice(form.price, '@')
+    expect(price).toEqual({ form: '@', amount: null, currency: 'USD' })
+    expect(changeOf(f, { ...form, price })).toMatchObject({ kind: 'refused', part: 'price' })
+  })
+  it('{502.12 # 9.95} → {{}}: the number and the # total are emptied; the same form keeps both', () => {
+    const c = {
+      form: '{}',
+      amount: m('502.12'),
+      total: m('9.95'),
+      currency: 'USD',
+      date: d('2024-01-03'),
+      label: 'a',
+    } as const
+    expect(switchCost(c, '{{}}')).toEqual({ ...c, form: '{{}}', amount: null, total: null })
+    expect(switchCost(c, '{}')).toBe(c)
+    expect(switchPrice({ form: '@@', amount: m('1'), currency: 'USD' }, '@@').amount).toBe('1')
+  })
+})
+
+describe("readBoxes and shownForm: a box's text is read whole (V1, V2)", () => {
+  const f = facts([SALE, CASH])
+  const form = formOf(f)
+  const texts = (entries: [BoxName, string][]) => new Map<BoxName, string>(entries)
+  it('must not pass: a text that does not read is kept as the prefix that read before it', () => {
+    expect(readBoxes(form, texts([['units', '1,5']]))).toEqual({ kind: 'refused', boxes: ['units'] })
+    expect(readBoxes(form, texts([['price', '23x']]))).toEqual({ kind: 'refused', boxes: ['price'] })
+    expect(readBoxes(form, texts([['date', '2024-01-5x']]))).toEqual({ kind: 'refused', boxes: ['date'] })
+  })
+  it('every text that reads goes in, the date too (V2); an empty box is none', () => {
+    const read = readBoxes(
+      form,
+      texts([
+        ['units', '-5'],
+        ['date', '2024-01-05'],
+        ['cost', '1,205.50'],
+        ['costTotal', ' '],
+      ]),
+    )
+    expect(read.kind).toBe('read')
+    if (read.kind !== 'read') return
+    expect(read.form.units).toBe('-5')
+    expect(read.form.cost).toMatchObject({ amount: '1205.50', date: '2024-01-05', total: null })
+    expect(readBoxes(form, texts([['price', '9.5']]))).toMatchObject({ form: { price: { amount: '9.5' } } })
+  })
+  it('the lines follow the texts that read, never one that does not', () => {
+    expect(shownForm(form, texts([['units', '-5']])).units).toBe('-5')
+    expect(shownForm(form, texts([['units', '1,5']])).units).toBe('-10')
+  })
+})
+
+describe('the booked "auto" cost: six decimals at most, marked ≈ when rounded (owner, 2026-12-29)', () => {
+  const r = row({
+    amount: m('3'),
+    cost_written: { form: '{}', per: null, total: null, commodity: null, date: null, label: null },
+    cost_amount: m('333.3333333333333333333333333'),
+    cost_commodity: 'USD',
+  })
+  it('auto: ≈ 333.333333 USD each', () => {
+    const f = facts([r])
+    expect(costEachLine(f, formOf(f))).toBe('auto: ≈ 333.333333 USD each')
+  })
+  it('F4: a changed cost (its date alone) means booking works it out again, the units unchanged', () => {
+    const f = facts([r])
+    const form = formOf(f)
+    expect(costEachLine(f, { ...form, cost: { ...form.cost, date: d('2024-01-05') } })).toBe(
+      'auto: worked out when you save',
+    )
   })
 })

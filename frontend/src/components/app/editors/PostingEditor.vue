@@ -67,7 +67,6 @@ const {
   costEach,
   auto,
   reads,
-  quoted,
   blocked,
   cellText,
   showTotal,
@@ -125,11 +124,17 @@ function onKeydown(e: KeyboardEvent): void {
 
 // A press outside the editor keeps, as a press elsewhere keeps a cell's edit (its popups are inside it).
 const anchor = useTemplateRef<HTMLElement>('anchor')
+/** Focus the first box marked refused, else the first of the editor's stops. */
+function focusRefused(): void {
+  const marked = panel.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
+  ;(marked ?? stops()[0])?.focus()
+}
 function onPointerdown(e: PointerEvent): void {
   const target = e.target
   if (!(target instanceof Node)) return
   if (panel.value?.contains(target) === true || anchor.value?.contains(target) === true) return
-  keep('blur')
+  // a box or part that refused keeps the editor open: focus comes back to it after the press (fix round 1, V1)
+  if (!keep('blur')) setTimeout(focusRefused, 0)
 }
 
 // The panel's place: under the cell, its right edge at the cell's, or above it when the window has no room below.
@@ -208,7 +213,6 @@ onBeforeUnmount(() => {
                 :aria-labelledby="id('units-label')"
                 :value="form.units"
                 :currency="form.commodity"
-                :price-currency="quoted"
                 :revision="revision"
                 :invalid="invalid.has('units')"
                 :described-by="auto === null ? null : id('auto')"
@@ -232,7 +236,7 @@ onBeforeUnmount(() => {
           </div>
 
           <fieldset>
-            <legend class="float-left mr-3 leading-7 font-semibold">Cost</legend>
+            <legend :id="id('cost-part')" class="float-left mr-3 leading-7 font-semibold">Cost</legend>
             <div class="bg-muted inline-flex rounded-md p-0.5">
               <label
                 v-for="c in COSTS"
@@ -259,7 +263,7 @@ onBeforeUnmount(() => {
                   }}</span>
                   <MoneyInput
                     :id="id('cost')"
-                    :aria-labelledby="id('cost-label')"
+                    :aria-labelledby="`${id('cost-part')} ${id('cost-label')}`"
                     :value="form.cost.amount"
                     :currency="form.cost.currency"
                     :revision="revision"
@@ -284,15 +288,16 @@ onBeforeUnmount(() => {
                   <span :id="id('date-label')" class="font-medium">Date</span>
                   <DateField
                     :id="id('date')"
-                    :aria-labelledby="id('date-label')"
+                    :aria-labelledby="`${id('cost-part')} ${id('date-label')}`"
                     :value="form.cost.date"
                     label="Cost date"
                     :inline-label="false"
                     :today="today()"
                     :revision="revision"
                     :invalid="invalid.has('date')"
-                    @commit="costDate"
-                    @invalid="invalid.add('date')"
+                    @edit="costDate.edit"
+                    @commit="costDate.commit"
+                    @invalid="costDate.invalid"
                   />
                 </div>
               </div>
@@ -301,7 +306,7 @@ onBeforeUnmount(() => {
                   <span :id="id('cost-total-label')" class="font-medium">Plus in total</span>
                   <MoneyInput
                     :id="id('cost-total')"
-                    :aria-labelledby="id('cost-total-label')"
+                    :aria-labelledby="`${id('cost-part')} ${id('cost-total-label')}`"
                     :value="form.cost.total"
                     :currency="form.cost.currency"
                     :revision="revision"
@@ -315,9 +320,11 @@ onBeforeUnmount(() => {
                   <span :id="id('label-label')" class="font-medium">Label</span>
                   <Input
                     :id="id('label')"
-                    :aria-labelledby="id('label-label')"
-                    :model-value="form.cost.label"
-                    @update:model-value="(v) => (form.cost = { ...form.cost, label: String(v) })"
+                    :aria-labelledby="`${id('cost-part')} ${id('label-label')}`"
+                    :model-value="form.cost.label ?? ''"
+                    @update:model-value="
+                      (v) => (form.cost = { ...form.cost, label: String(v) === '' ? null : String(v) })
+                    "
                   />
                 </div>
               </div>
@@ -326,7 +333,7 @@ onBeforeUnmount(() => {
           </fieldset>
 
           <fieldset>
-            <legend class="float-left mr-3 leading-7 font-semibold">Price</legend>
+            <legend :id="id('price-part')" class="float-left mr-3 leading-7 font-semibold">Price</legend>
             <div class="bg-muted inline-flex rounded-md p-0.5">
               <label
                 v-for="p in PRICES"
@@ -353,7 +360,7 @@ onBeforeUnmount(() => {
                   }}</span>
                   <MoneyInput
                     :id="id('price')"
-                    :aria-labelledby="id('price-label')"
+                    :aria-labelledby="`${id('price-part')} ${id('price-label')}`"
                     :value="form.price.amount"
                     :currency="form.price.currency"
                     :revision="revision"

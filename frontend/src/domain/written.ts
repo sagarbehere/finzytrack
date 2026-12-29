@@ -54,15 +54,16 @@ export function priceText(price: WrittenPrice): string {
 }
 
 /** The amount part of a posting as it reads: `−10 VTI {210.00 USD, 2024-01-03} @@ 2,300.00 USD`; units are grouped
- * by their cost's or price's currency (a quantity, ADR-0023). Empty when nothing is written. */
+ * by their own commodity, as the grid's Amount cell groups them (fix round 1, RT1-6: `100,000.00 USD @ 83.10 INR` is
+ * grouped by thousands; whether a commodity is a currency or a quantity is not stated, BL-0382). Empty when nothing
+ * is written. */
 export function postingText(p: {
   readonly units: Money | null
   readonly commodity: string | null
   readonly cost: WrittenCost | null
   readonly price: WrittenPrice | null
 }): string {
-  const quoted = p.cost?.commodity ?? p.price?.commodity ?? undefined
-  const grouping = p.commodity === null ? 'thousands' : groupingFor(p.commodity, quoted)
+  const grouping = p.commodity === null ? 'thousands' : groupingFor(p.commodity)
   return [
     p.units === null ? null : formatAmount(p.units, grouping),
     p.commodity,
@@ -71,4 +72,37 @@ export function postingText(p: {
   ]
     .filter((s) => s !== null)
     .join(' ')
+}
+
+/** A booked row's facts about how its written posting was written (TS1's columns, as `transactions.list` answers). */
+export interface WrittenRow {
+  readonly source_index: number | null
+  readonly cost_written: WrittenCost | null
+  readonly price_written: { readonly form: '@' | '@@'; readonly amount: Money | null } | null
+  /** The booked price currency (TS1 keeps no written one; booking never changes a written currency). */
+  readonly price_commodity: string | null
+}
+
+/** What row `index` draws of its posting's written cost and price (fix round 1, RT1-1): its own, or, when several rows
+ * stand for one written posting (a sale booked against several lots, a copy made when the ledger was read), the
+ * written cost and price once, on the first of those rows, marked `whole: true` ("whole line: …"), and nothing on the
+ * others, since a written total (`@@ 2,300.00 USD`) under one lot's units would read as another price. */
+export function writtenOf(
+  rows: readonly WrittenRow[],
+  index: number,
+): { readonly cost: string | null; readonly price: string | null; readonly whole: boolean } | null {
+  const row = rows[index]
+  if (row === undefined) return null
+  const p = row.price_written
+  const cost = row.cost_written === null ? null : costText(row.cost_written)
+  const price = p === null ? null : priceText({ form: p.form, amount: p.amount, commodity: row.price_commodity })
+  if (cost === null && price === null) return null
+  const at = row.source_index === null ? [] : rows.filter((r) => r.source_index === row.source_index)
+  if (at.length <= 1) return { cost, price, whole: false }
+  return at[0] === row ? { cost, price, whole: true } : null
+}
+
+/** One part of `writtenOf`'s answer as a column shows it: `whole line: @@ 2,300.00 USD` on a split line. */
+export function wholeLineText(part: string | null, whole: boolean): string {
+  return part === null ? '' : whole ? `whole line: ${part}` : part
 }

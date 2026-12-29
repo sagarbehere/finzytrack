@@ -3,27 +3,29 @@
 // in Beancount's terms, as written", "One missing amount shows Beancount's computed figure, muted and marked 'auto'";
 // board 3: "−10" over "{210.00 USD, 2024-01-03} @@ 2,300.00 USD", "−84.30 auto"). The amount through MoneyText (its
 // commodity in the Currency column); an amount Beancount filled in is muted and marked "auto" (a word, read with the
-// amount: never colour or hover alone); under it, the cost and price as written (`domain/written.ts`), smaller. Every
-// text is drawn as text (INV-09).
+// amount: never colour or hover alone); under it, the cost and price as written (`domain/written.ts`, `writtenOf`),
+// smaller, on one line (fix round 1, F6: as board 3 draws it, reaching left over the cell beside it; a number is never
+// split from its currency); on a line booked as several rows, only its first row draws them, marked "whole line:"
+// (RT1-1). Every text is drawn as text (INV-09).
 import { computed } from 'vue'
 
 import type { Money } from '../../domain/money'
-import { costText, priceText, type WrittenCost, type WrittenPrice } from '../../domain/written'
+import { wholeLineText, type writtenOf } from '../../domain/written'
 import MoneyText from './MoneyText.vue'
 
 const props = defineProps<{
   amount: Money
   commodity: string
   auto: boolean
-  cost: WrittenCost | null
-  price: WrittenPrice | null
+  /** The row's written cost and price (`writtenOf`), or null for none. */
+  written: ReturnType<typeof writtenOf>
 }>()
 
-const written = computed(() =>
-  [props.cost === null ? null : costText(props.cost), props.price === null ? null : priceText(props.price)]
-    .filter((s) => s !== null)
-    .join(' '),
-)
+const written = computed(() => {
+  const w = props.written
+  if (w === null) return ''
+  return wholeLineText([w.cost, w.price].filter((s) => s !== null).join(' '), w.whole)
+})
 </script>
 
 <template>
@@ -37,6 +39,8 @@ const written = computed(() =>
         ></template
       >
     </span>
-    <span v-if="written !== ''" class="text-muted-foreground text-xs tabular-nums">{{ written }}</span>
+    <span v-if="written !== ''" class="text-muted-foreground text-xs whitespace-nowrap tabular-nums">{{
+      written
+    }}</span>
   </span>
 </template>

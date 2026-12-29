@@ -20,11 +20,16 @@
 //   label (the engine replaces a cost whole). None clears it. A new cost's date is left empty, never the transaction's:
 //   Beancount gives a new lot that date anyway, and on a sale a written date narrows the lots matched. Refused, with one
 //   line: a price without an amount or currency (the step needs both), units without a commodity, a label over
-//   `LABEL_MAX` (IMP-0146).
-import type { CivilDate } from '../../../domain/brands'
+//   `LABEL_MAX` (IMP-0146); and (fix round 1, RT1-5) what Beancount or the engine would refuse: a negative price, a
+//   total cost with no amount, zero units under a total, units left out under a total. A label written empty (`""`) is
+//   kept as written, distinct from no label (RT1-2).
+// - **The boxes' texts** (fix round 1, V1, V2; `readBoxes`, `shownForm`): a kept edit reads each box's whole text, as
+//   the box would; one that does not read refuses the edit. **A switch of form** (`switchCost`, `switchPrice`; owner,
+//   2026-12-29: "Clear the number (Rec.)") empties that part's numbers, the `# total` part too.
+import { parseCivilDate, type CivilDate } from '../../../domain/brands'
 import { formatAmount, groupingFor } from '../../../domain/format'
-import type { Money } from '../../../domain/money'
-import { perUnitCost, perUnitPrice } from '../../../domain/perUnit'
+import { parseTypedAmount, signOf, type Money } from '../../../domain/money'
+import { perUnitCost, perUnitPrice, shownFigure } from '../../../domain/perUnit'
 import { postingText, type WrittenCost, type WrittenPrice } from '../../../domain/written'
 
 /** The longest cost label the editor takes (IMP-0146: one cap per input). */
@@ -32,6 +37,10 @@ export const LABEL_MAX = 1024
 const LABEL_TOO_LONG = 'Too long: at most 1,024 characters.'
 export const PRICE_NEEDS = 'A price needs an amount and a currency.'
 const UNITS_NEED = 'Choose a commodity for the units.'
+const NEGATIVE_PRICE = 'A price cannot be negative.'
+const TOTAL_COST_NEEDS = 'A total cost needs an amount.'
+const ZERO_UNDER_TOTAL = 'Units cannot be zero under a total.'
+const UNITS_UNDER_TOTAL = 'Fill in the units: a total needs them.'
 
 /** A booked row as `transactions.list` answers it (the fields the editor reads; the page's `TransactionPosting`). */
 export interface BookedPosting {
@@ -102,7 +111,8 @@ export interface CostForm {
   readonly total: Money | null
   readonly currency: string | null
   readonly date: CivilDate | null
-  readonly label: string
+  /** The label; null for none, `''` for a label written empty (`{""}`, RT1-2). */
+  readonly label: string | null
 }
 export interface PriceForm {
   readonly form: 'none' | '@' | '@@'
@@ -121,14 +131,14 @@ export function formOf(f: PostingFacts): PostingForm {
   const c = f.cost
   const cost: CostForm =
     c === null
-      ? { form: 'none', amount: null, total: null, currency: null, date: null, label: '' }
+      ? { form: 'none', amount: null, total: null, currency: null, date: null, label: null }
       : {
           form: c.form,
           amount: c.form === '{}' ? c.per : c.total,
           total: c.form === '{}' ? c.total : null,
           currency: c.commodity,
           date: c.date,
-          label: c.label ?? '',
+          label: c.label,
         }
   const p = f.price
   const price: PriceForm =
@@ -147,7 +157,7 @@ function writtenCost(c: CostForm): WrittenCost | null {
     total: c.form === '{}' ? c.total : c.amount,
     commodity: c.currency,
     date: c.date,
-    label: c.label === '' ? null : c.label,
+    label: c.label,
   }
 }
 function writtenPrice(p: PriceForm): WrittenPrice | null {
@@ -195,7 +205,7 @@ export interface PostingChange {
 export type PostingOutcome =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'change'; readonly change: PostingChange }
-  | { readonly kind: 'refused'; readonly part: 'units' | 'price' | 'label'; readonly message: string }
+  | { readonly kind: 'refused'; readonly part: 'units' | 'price' | 'cost' | 'label'; readonly message: string }
 
 const sameCost = (a: WrittenCost | null, b: WrittenCost | null): boolean =>
   a === null || b === null
@@ -211,7 +221,7 @@ const samePrice = (a: WrittenPrice | null, b: WrittenPrice | null): boolean =>
 
 /** What keeping `form` sends for the posting `f` (see the module's comment). */
 export function changeOf(f: PostingFacts, form: PostingForm): PostingOutcome {
-  if (form.cost.label.length > LABEL_MAX) return { kind: 'refused', part: 'label', message: LABEL_TOO_LONG }
+  if ((form.cost.label ?? '').length > LABEL_MAX) return { kind: 'refused', part: 'label', message: LABEL_TOO_LONG }
   const set: { units?: string; commodity?: string; cost?: CostSpec; price?: PriceSpec } = {}
   const clear: Clearable[] = []
   if (form.units !== f.units) {
@@ -241,7 +251,21 @@ export function changeOf(f: PostingFacts, form: PostingForm): PostingOutcome {
     else set.price = { form: price.form, number: price.amount, currency: price.commodity }
   }
   if (Object.keys(set).length === 0 && clear.length === 0) return { kind: 'unchanged' }
+  const broken = refusalOf(form)
+  if (broken !== null) return { kind: 'refused', part: broken.part, message: broken.message }
   return { kind: 'change', change: { kind: 'posting', source_index: f.sourceIndex, set, clear } }
+}
+
+/** What Beancount or the engine would refuse in the posting the form writes (RT1-5), or null. */
+function refusalOf(form: PostingForm): { part: 'units' | 'price' | 'cost'; message: string } | null {
+  const p = form.price
+  if (p.form !== 'none' && p.amount !== null && signOf(p.amount) < 0) return { part: 'price', message: NEGATIVE_PRICE }
+  const c = form.cost
+  if (c.form === '{{}}' && c.amount === null) return { part: 'cost', message: TOTAL_COST_NEEDS }
+  const total = p.form === '@@' || (c.form === '{{}}' && c.amount !== null) || (c.form === '{}' && c.total !== null)
+  if (!total) return null
+  if (form.units === null) return { part: 'units', message: UNITS_UNDER_TOTAL }
+  return signOf(form.units) === 0 ? { part: 'units', message: ZERO_UNDER_TOTAL } : null
 }
 
 const each = (value: Money, currency: string | null): string => {
@@ -273,8 +297,70 @@ export function costEachLine(f: PostingFacts, form: PostingForm): string | null 
   if (form.units !== f.units || !sameCost(writtenCost(c), f.cost)) return 'auto: worked out when you save'
   const booked = f.bookedCost
   if (booked === null) return null
-  const shown = formatAmount(booked.number, booked.commodity === null ? 'thousands' : groupingFor(booked.commodity))
-  return `auto: ${shown}${booked.commodity === null ? '' : ` ${booked.commodity}`} each`
+  // six decimals at most, as the per-unit lines (owner, 2026-12-29); a rounded figure is marked ≈
+  const figure = shownFigure(booked.number)
+  const shown = formatAmount(figure.value, booked.commodity === null ? 'thousands' : groupingFor(booked.commodity))
+  return `auto: ${figure.rounded ? '≈ ' : ''}${shown}${booked.commodity === null ? '' : ` ${booked.commodity}`} each`
+}
+
+/** The boxes whose text the editor reads at a kept edit. */
+export type BoxName = 'units' | 'cost' | 'costTotal' | 'price' | 'date'
+type Read = { readonly kind: 'value'; readonly value: Money | CivilDate | null } | { readonly kind: 'refused' }
+
+/** A box's whole text, read as the box itself reads it: a money box by the one parser, the date as an ISO date. */
+function readText(name: BoxName, text: string): Read {
+  const t = text.trim()
+  if (t === '') return { kind: 'value', value: null }
+  const value = name === 'date' ? parseCivilDate(t) : parseTypedAmount(t)
+  return value === null ? { kind: 'refused' } : { kind: 'value', value }
+}
+function withBox(form: PostingForm, name: BoxName, value: Money | CivilDate | null): PostingForm {
+  switch (name) {
+    case 'units':
+      return { ...form, units: value as Money | null }
+    case 'cost':
+      return { ...form, cost: { ...form.cost, amount: value as Money | null } }
+    case 'costTotal':
+      return { ...form, cost: { ...form.cost, total: value as Money | null } }
+    case 'price':
+      return { ...form, price: { ...form.price, amount: value as Money | null } }
+    case 'date':
+      return { ...form, cost: { ...form.cost, date: value as CivilDate | null } }
+  }
+}
+
+/** The form with every box's unread text read whole, or the boxes whose text does not read (V1, V2). */
+export function readBoxes(
+  form: PostingForm,
+  texts: ReadonlyMap<BoxName, string>,
+): { readonly kind: 'read'; readonly form: PostingForm } | { readonly kind: 'refused'; readonly boxes: BoxName[] } {
+  let out = form
+  const refused: BoxName[] = []
+  for (const [name, text] of texts) {
+    const read = readText(name, text)
+    if (read.kind === 'refused') refused.push(name)
+    else out = withBox(out, name, read.value)
+  }
+  return refused.length > 0 ? { kind: 'refused', boxes: refused } : { kind: 'read', form: out }
+}
+
+/** The form with the boxes' texts that read: what the lines show while typing (never what is kept). */
+export function shownForm(form: PostingForm, texts: ReadonlyMap<BoxName, string>): PostingForm {
+  let out = form
+  for (const [name, text] of texts) {
+    const read = readText(name, text)
+    if (read.kind === 'value') out = withBox(out, name, read.value)
+  }
+  return out
+}
+
+/** A switch of the cost's form: a new form empties its numbers (owner, 2026-12-29: "Clear the number (Rec.)"). */
+export function switchCost(cost: CostForm, form: CostForm['form']): CostForm {
+  return form === cost.form ? cost : { ...cost, form, amount: null, total: null }
+}
+/** A switch of the price's form: a new form empties its number (the same answer). */
+export function switchPrice(price: PriceForm, form: PriceForm['form']): PriceForm {
+  return form === price.form ? price : { ...price, form, amount: null }
 }
 
 /** Under the units: Beancount's figure while the amount is left out ("auto"), or null. */

@@ -126,7 +126,11 @@ function key(target: Element | null, k: string, init: KeyboardEventInit = {}): K
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
 const field = (name: string) =>
   [...(dialog()?.querySelectorAll<HTMLInputElement>('input') ?? [])].find(
-    (i) => document.getElementById(i.getAttribute('aria-labelledby') ?? '')?.textContent.trim() === name,
+    (i) =>
+      (i.getAttribute('aria-labelledby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent.trim() ?? '')
+        .join(' ') === name,
   ) ?? null
 function type(el: HTMLInputElement | null, text: string): void {
   if (el === null) throw new TypeError('no field')
@@ -134,6 +138,16 @@ function type(el: HTMLInputElement | null, text: string): void {
   el.dispatchEvent(new Event('input', { bubbles: true }))
 }
 const text = () => dialog()?.textContent.replace(/\s+/g, ' ') ?? ''
+const alert = () => dialog()?.querySelector('[role="alert"]')?.textContent.trim() ?? null
+const button = (name: string) =>
+  [...(dialog()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) =>
+    (b.getAttribute('aria-label') ?? b.textContent.trim()).startsWith(name),
+  ) ?? null
+const radio = (name: string) =>
+  [...(dialog()?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])].find(
+    (r) => r.labels?.[0]?.textContent.trim() === name,
+  ) ?? null
+const outside = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
 const where = () => {
   const el = document.activeElement
   const body = el?.closest('tbody')
@@ -164,9 +178,9 @@ describe('opening the posting editor', () => {
     expect(units?.value).toBe('−10')
     expect(text()).toContain('Reads as: −10 VTI {210.00 USD, 2024-01-03} @@ 2,300.00 USD')
     expect(text()).toContain('≈ 230.00 USD each (not written)')
-    expect(field('Per unit')?.value).toBe('210.00')
-    expect(field('Date')?.value).toBe('2024-01-03')
-    expect(field('Total')?.value).toBe('2,300.00')
+    expect(field('Cost Per unit')?.value).toBe('210.00')
+    expect(field('Cost Date')?.value).toBe('2024-01-03')
+    expect(field('Price Total')?.value).toBe('2,300.00')
   })
   it('⌘E from any cell of the line opens it there', async () => {
     setup()
@@ -216,8 +230,8 @@ describe('Q4: the total stays; the per-unit price follows the units as typed (R2
     const { commits } = setup()
     await settle()
     await open('v0', 0, AMOUNT)
-    type(field('Per unit'), '205.00')
-    key(field('Per unit'), 'Enter')
+    type(field('Cost Per unit'), '205.00')
+    key(field('Cost Per unit'), 'Enter')
     await settle()
     expect(commits[0]?.posting).toEqual({
       kind: 'posting',
@@ -266,8 +280,8 @@ describe('ending', () => {
     const { commits } = setup()
     await settle()
     await open('v2', 0, AMOUNT)
-    type(field('Per unit'), '')
-    key(field('Per unit'), 'Enter')
+    type(field('Price Per unit'), '')
+    key(field('Price Per unit'), 'Enter')
     await settle()
     expect(dialog()?.querySelector('[role="alert"]')?.textContent.trim()).toBe(PRICE_NEEDS)
     expect(commits).toEqual([])
@@ -275,7 +289,7 @@ describe('ending', () => {
     await settle()
     expect(commits).toEqual([])
   })
-  it('must not pass: text that is not an amount is marked; Enter keeps nothing; a press outside then keeps nothing', async () => {
+  it('must not pass: text that is not an amount is marked; Enter keeps nothing; a press outside keeps nothing and the editor stays', async () => {
     const { commits } = setup()
     await settle()
     await open('v0', 0, AMOUNT)
@@ -283,21 +297,23 @@ describe('ending', () => {
     key(field('Units'), 'Enter')
     await settle()
     expect(field('Units')?.getAttribute('aria-invalid')).toBe('true')
-    expect(dialog()?.querySelector('[role="alert"]')?.textContent.trim()).toBe('Correct the marked field first.')
+    expect(alert()).toBe('Correct the marked field first.')
     expect(commits).toEqual([])
-    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    outside()
     await settle()
-    expect(dialog()).toBeNull()
+    expect(dialog()).not.toBeNull()
     expect(commits).toEqual([])
+    expect(document.activeElement).toBe(field('Units'))
   })
-  it('must not pass: a press outside with a refused part keeps nothing', async () => {
+  it('must not pass: a press outside with a refused part keeps nothing; the editor stays with the reason', async () => {
     const { commits } = setup()
     await settle()
     await open('v2', 0, AMOUNT)
-    type(field('Per unit'), '')
-    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    type(field('Price Per unit'), '')
+    outside()
     await settle()
-    expect(dialog()).toBeNull()
+    expect(dialog()).not.toBeNull()
+    expect(alert()).toBe(PRICE_NEEDS)
     expect(commits).toEqual([])
   })
   it('a press outside the editor keeps the change', async () => {
@@ -331,12 +347,217 @@ describe('must not pass: a line whose written units are not stated is not opened
     await settle()
     await open('v3', 0, AMOUNT)
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
-      'This line was booked as 2 lots, so its amount as written is not known here. Change it in the ledger file.',
+      'This line was read as 2 rows, so its amount as written is not known here. Change it in the ledger file.',
     )
     expect(field('Units')).toBeNull()
     key(document.activeElement, 'Escape')
     await settle()
     expect(dialog()).toBeNull()
     expect(commits).toEqual([])
+  })
+})
+
+// --- fix round 1 (verifier round 1, head da3ad30e) ---------------------------------------------------------------------
+
+describe('V1, V2: a kept edit reads every box whole, as the box would', () => {
+  it('V1: 1,5 typed key by key, then a press outside: nothing kept (never the prefix 1)', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '1')
+    type(field('Units'), '1,')
+    type(field('Units'), '1,5')
+    await settle()
+    outside()
+    await settle()
+    expect(commits).toEqual([])
+    expect(dialog()).not.toBeNull()
+    expect(field('Units')?.getAttribute('aria-invalid')).toBe('true')
+  })
+  it('V1: a price total 23 then 23x, then a press outside: nothing kept (never @@ 23)', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Price Total'), '23')
+    type(field('Price Total'), '23x')
+    outside()
+    await settle()
+    expect(commits).toEqual([])
+    expect(field('Price Total')?.getAttribute('aria-invalid')).toBe('true')
+  })
+  it('V1: the same text with Done: nothing kept, the box marked', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Price Total'), '23x')
+    button('Done')?.click()
+    await settle()
+    expect(commits).toEqual([])
+    expect(alert()).toBe('Correct the marked field first.')
+  })
+  it('V2: a cost date typed, then a press outside: the date is kept', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '-5')
+    type(field('Cost Date'), '2024-01-05')
+    outside()
+    await settle()
+    expect(commits[0]?.posting?.set).toEqual({
+      units: '-5',
+      cost: { form: '{}', per: '210.00', total: null, currency: 'USD', date: '2024-01-05', label: null },
+    })
+  })
+  it('must not pass: a date that is no date, then a press outside: nothing kept', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Cost Date'), '2024-13-05')
+    outside()
+    await settle()
+    expect(commits).toEqual([])
+    expect(field('Cost Date')?.getAttribute('aria-invalid')).toBe('true')
+  })
+  it('RT1-5 at a press outside: zero units under @@ keep nothing, with the reason', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '0')
+    outside()
+    await settle()
+    expect(commits).toEqual([])
+    expect(alert()).toBe('Units cannot be zero under a total.')
+  })
+})
+
+describe('a switch of form clears the number (owner, 2026-12-29: "Clear the number (Rec.)")', () => {
+  it('Total @@ → Per unit @ empties the number; Enter then refuses, nothing kept', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    radio('Per unit @')?.click()
+    await settle()
+    expect(field('Price Per unit')?.value).toBe('')
+    expect(text()).not.toContain('@ 2,300.00')
+    key(radio('Per unit @'), 'Enter')
+    await settle()
+    expect(alert()).toBe(PRICE_NEEDS)
+    expect(commits).toEqual([])
+  })
+  it('a typed figure in the new form is kept', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    radio('Per unit @')?.click()
+    await settle()
+    type(field('Price Per unit'), '230.00')
+    key(field('Price Per unit'), 'Enter')
+    await settle()
+    expect(commits[0]?.posting?.set).toEqual({ price: { form: '@', number: '230.00', currency: 'USD' } })
+  })
+})
+
+describe('F3: every way in', () => {
+  it('F2 opens it with the units selected', async () => {
+    setup()
+    await settle()
+    await open('v0', 0, AMOUNT, { key: 'F2' })
+    expect(document.activeElement).toBe(field('Units'))
+    expect(field('Units')?.value).toBe('−10')
+  })
+  it('a double click opens it', async () => {
+    setup()
+    await settle()
+    const cell = cellOf('v0', 0, AMOUNT)
+    cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    cell.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    cell.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+    await settle()
+    expect(text()).toContain('Posting: Assets:Broker:VTI')
+  })
+  it('⌫ opens it with Units empty (R2-D27)', async () => {
+    setup()
+    await settle()
+    await open('v0', 0, AMOUNT, { key: 'Backspace' })
+    expect(field('Units')?.value).toBe('')
+    expect(text()).toContain('Reads as: VTI {210.00 USD, 2024-01-03} @@ 2,300.00 USD')
+  })
+  it('a pasted grouped amount is read as the box reads it', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 1, AMOUNT)
+    const units = field('Units')
+    units?.dispatchEvent(new Event('paste', { bubbles: true }))
+    type(units, '2,345.50')
+    key(units, 'Enter')
+    await settle()
+    expect(commits[0]?.posting?.set).toEqual({ units: '2345.50' })
+  })
+  it('another window taking focus leaves the editor open', async () => {
+    setup()
+    await settle()
+    await open('v0', 0, AMOUNT)
+    type(field('Units'), '-5')
+    field('Units')?.dispatchEvent(new FocusEvent('blur'))
+    window.dispatchEvent(new Event('blur'))
+    await settle()
+    expect(dialog()).not.toBeNull()
+    expect(field('Units')?.value).toBe('-5')
+  })
+})
+
+describe('F3: the commodity list inside the editor', () => {
+  const list = () => document.querySelector('[role="listbox"]')
+  const combo = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[role="combobox"]')
+  it('Enter opens the list; typing and Enter pick: the list closes, the editor stays, the commodity changes', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 1, AMOUNT)
+    const commodity = button('Commodity: USD')
+    commodity?.focus()
+    commodity?.click()
+    await settle()
+    expect(list()).not.toBeNull()
+    type(combo(), 'EU')
+    await settle()
+    key(combo(), 'Enter')
+    await settle()
+    expect(list()).toBeNull()
+    expect(dialog()).not.toBeNull()
+    expect(document.activeElement).toBe(button('Commodity: EUR'))
+    expect(commits).toEqual([])
+    key(field('Units'), 'Enter')
+    await settle()
+    expect(commits[0]?.posting?.set).toEqual({ commodity: 'EUR' })
+  })
+  it('Esc closes only the list: the editor stays, the commodity is unchanged', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('v0', 1, AMOUNT)
+    button('Commodity: USD')?.click()
+    await settle()
+    type(combo(), 'EU')
+    key(combo(), 'Escape')
+    await settle()
+    expect(list()).toBeNull()
+    expect(dialog()).not.toBeNull()
+    expect(button('Commodity: USD')).not.toBeNull()
+    expect(document.activeElement).toBe(button('Commodity: USD'))
+    expect(commits).toEqual([])
+  })
+  it('Tab in the list keeps the pick and goes to the next field', async () => {
+    setup()
+    await settle()
+    await open('v0', 1, AMOUNT)
+    button('Commodity: USD')?.click()
+    await settle()
+    type(combo(), 'EU')
+    await settle()
+    key(combo(), 'Tab')
+    await settle()
+    expect(list()).toBeNull()
+    expect(button('Commodity: EUR')).not.toBeNull()
+    expect((document.activeElement as HTMLInputElement | null)?.type).toBe('radio')
   })
 })

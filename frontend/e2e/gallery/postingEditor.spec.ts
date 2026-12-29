@@ -36,7 +36,12 @@ const focusAt = (page: Page) =>
       const named = el?.getAttribute('aria-labelledby')
       const label = el instanceof HTMLInputElement ? el.labels?.[0]?.textContent : null
       const name =
-        named == null ? (el?.getAttribute('aria-label') ?? label) : document.getElementById(named)?.textContent
+        named == null
+          ? (el?.getAttribute('aria-label') ?? label)
+          : named
+              .split(' ')
+              .map((id) => document.getElementById(id)?.textContent.trim() ?? '')
+              .join(' ')
       // a button's own words, its key hint (aria-hidden) aside
       const own = el?.cloneNode(true) as Element | undefined
       own?.querySelectorAll('[aria-hidden="true"]').forEach((n) => {
@@ -84,13 +89,13 @@ test.describe('[INV-33] S1058: the posting editor, keyboard only', () => {
     expect(order).toEqual([
       { field: 'Commodity: VTI' },
       { field: 'Per unit {}' },
-      { field: 'Per unit' },
+      { field: 'Cost Per unit' },
       { field: 'Cost currency: USD' },
-      { field: 'Date' },
+      { field: 'Cost Date' },
       { field: 'Choose a date for Cost date' },
-      { field: 'Label' },
+      { field: 'Cost Label' },
       { field: 'Total @@' },
-      { field: 'Total' },
+      { field: 'Price Total' },
       { field: 'Price currency: USD' },
       { field: 'Cancel' },
     ])
@@ -126,11 +131,87 @@ test.describe('[INV-33] S1058: the posting editor, keyboard only', () => {
     await expect.poll(() => focusAt(page)).toEqual({ n: '4', line: 0, col: AMOUNT })
     await page.keyboard.press('Enter')
     await expect(page.getByRole('alert')).toHaveText(
-      'This line was booked as 2 lots, so its amount as written is not known here. Change it in the ledger file.',
+      'This line was read as 2 rows, so its amount as written is not known here. Change it in the ledger file.',
     )
     await checkA11y(page)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('alert')).toBeHidden()
     await expect(change(page)).toHaveText('none')
+  })
+
+  // --- fix round 1 (verifier round 1 and the finance red team, head da3ad30e)
+
+  test('V1: 1,5 typed then a press outside keeps nothing; the editor stays with the box marked', async ({ page }) => {
+    await openInvest(page)
+    await right(page, AMOUNT - 1)
+    await page.keyboard.press('Enter')
+    await expect(editor(page)).toBeVisible()
+    await page.keyboard.type('1,5')
+    await page.mouse.click(5, 5)
+    await expect(editor(page).getByRole('alert')).toHaveText('Correct the marked field first.')
+    await expect(editor(page).getByRole('textbox', { name: 'Units' })).toHaveAttribute('aria-invalid', 'true')
+    await expect.poll(() => focusAt(page)).toEqual({ field: 'Units' })
+    await expect(change(page)).toHaveText('none')
+    await page.keyboard.press('Escape')
+    await expect(editor(page)).toBeHidden()
+    await expect(change(page)).toHaveText('none')
+  })
+
+  test('V2: a cost date typed then a press outside is kept', async ({ page }) => {
+    await openInvest(page)
+    await right(page, AMOUNT - 1)
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('-5')
+    await editor(page).getByRole('textbox', { name: 'Cost Date' }).click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('2024-01-05')
+    await page.mouse.click(5, 5)
+    await expect(editor(page)).toBeHidden()
+    await expect(change(page)).toHaveText('amount of v0 line 1: −5 VTI {210.00 USD, 2024-01-05} @@ 2,300.00 USD')
+  })
+
+  test('Alt+↓ opens the cost date’s calendar; Esc closes only it; the commodity list closes alone too', async ({
+    page,
+  }) => {
+    await openInvest(page)
+    await right(page, AMOUNT - 1)
+    await page.keyboard.press('Enter')
+    await editor(page).getByRole('textbox', { name: 'Cost Date' }).focus()
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(page.getByRole('dialog', { name: 'Choose a date for Cost date' })).toContainText('January 2024')
+    await checkA11y(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Choose a date for Cost date' })).toBeHidden()
+    await expect(editor(page)).toBeVisible()
+    await expect.poll(() => focusAt(page)).toEqual({ field: 'Cost Date' })
+    // the commodity list: Enter opens it, Esc closes only it, typing and Enter pick
+    await editor(page).getByRole('button', { name: 'Commodity: VTI' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('listbox', { name: 'Commodities' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('listbox', { name: 'Commodities' })).toBeHidden()
+    await expect(editor(page)).toBeVisible()
+    await expect.poll(() => focusAt(page)).toEqual({ field: 'Commodity: VTI' })
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('zen')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => focusAt(page)).toEqual({ field: 'Commodity: ZEN-MULTIASSET-G' })
+    await expect(editor(page)).toContainText('Reads as: −10 ZEN-MULTIASSET-G')
+    await expect(change(page)).toHaveText('none')
+  })
+
+  test('the written cost and price on one line (1440 px); a split sale shows them once, as the whole line’s', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await openInvest(page)
+    const sale = page.getByText('{210.00 USD, 2024-01-03} @@ 2,300.00 USD', { exact: true })
+    await expect(sale).toBeVisible()
+    const box = await sale.boundingBox()
+    const lineHeight = await sale.evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight))
+    expect(box?.height).toBeLessThanOrEqual(lineHeight + 1)
+    // #4: −10 VTI {} @@ 2,300.00 USD booked as −4 and −6: once, marked, on the first lot's row
+    await expect(page.getByText('whole line: {} @@ 2,300.00 USD', { exact: true })).toHaveCount(1)
+    await expect(page.getByText('{} @@ 2,300.00 USD', { exact: true })).toHaveCount(0)
   })
 })

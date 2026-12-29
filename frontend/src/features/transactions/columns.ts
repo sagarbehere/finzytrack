@@ -15,14 +15,15 @@
 // - **Amount, Cost and Price** (S1058, TS16; Part A "A posting with a cost or a price shows it under its amount in
 //   Beancount's terms, as written"; D9; board 3): the amount, muted and marked "auto" when Beancount filled it in, with
 //   the cost and price as written under it (`PostingAmount`); Cost and Price are also own columns, in the column menu.
-//   ⌘C copies the plain amount, and the cost and price as written.
+//   ⌘C copies the plain amount, and the cost and price as written. On a line booked as several rows (a sale from two
+//   lots), the written cost and price show once, on its first row, marked "whole line:" (fix round 1, RT1-1).
 // Not here yet: Balance (TS33); editing (TS19).
 import { h, type FunctionalComponent } from 'vue'
 
 import type { TransactionItem, TransactionPosting } from '../../api/schemas'
 import PostingAmount from '../../components/app/PostingAmount.vue'
 import type { CellProps, TableColumn } from '../../components/app/table/types'
-import { costText, priceText, type WrittenPrice } from '../../domain/written'
+import { wholeLineText, writtenOf } from '../../domain/written'
 import StatusCell from './StatusCell.vue'
 import { statusText } from './status'
 
@@ -43,16 +44,16 @@ function text(get: (props: CellProps<TxnRow, TxnLine>) => string): Cell {
   cell.props = CELL_PROPS
   return cell
 }
-/** A posting's price as written: its form and number, and the currency Beancount booked it in (TS1 keeps no written
- * price currency; booking never changes a written one). */
-function priceOf(l: TxnLine): WrittenPrice | null {
-  const p = l.price_written
-  return p === null ? null : { form: p.form, amount: p.amount, commodity: l.price_commodity }
+/** The row's written cost and price (RT1-1: on a line booked as several rows, once, marked "whole line:"). */
+const writtenAt = (row: TxnRow, l: TxnLine | undefined) =>
+  l === undefined ? null : writtenOf(row.item.postings, row.item.postings.indexOf(l))
+const costOf = (row: TxnRow, l: TxnLine | undefined): string => {
+  const w = writtenAt(row, l)
+  return w === null ? '' : wholeLineText(w.cost, w.whole)
 }
-const costOf = (l: TxnLine | undefined): string => (l?.cost_written == null ? '' : costText(l.cost_written))
-const priceTextOf = (l: TxnLine | undefined): string => {
-  const p = l === undefined ? null : priceOf(l)
-  return p === null ? '' : priceText(p)
+const priceTextOf = (row: TxnRow, l: TxnLine | undefined): string => {
+  const w = writtenAt(row, l)
+  return w === null ? '' : wholeLineText(w.price, w.whole)
 }
 const AmountCell: Cell = (props) => {
   const l = props.line
@@ -61,8 +62,7 @@ const AmountCell: Cell = (props) => {
     amount: l.amount,
     commodity: l.commodity ?? '',
     auto: l.auto === true,
-    cost: l.cost_written,
-    price: priceOf(l),
+    written: writtenAt(props.block, l),
   })
 }
 AmountCell.props = CELL_PROPS
@@ -202,8 +202,8 @@ export const TRANSACTION_COLUMNS: readonly TableColumn<TxnRow, TxnLine>[] = [
     scope: 'line',
     hidden: true,
     width: { initial: 200, min: 80 },
-    cell: text((p) => costOf(p.line)),
-    copyText: (_b, l) => costOf(l),
+    cell: text((p) => costOf(p.block, p.line)),
+    copyText: (b, l) => costOf(b, l),
   },
   {
     id: 'price',
@@ -212,7 +212,7 @@ export const TRANSACTION_COLUMNS: readonly TableColumn<TxnRow, TxnLine>[] = [
     scope: 'line',
     hidden: true,
     width: { initial: 150, min: 80 },
-    cell: text((p) => priceTextOf(p.line)),
-    copyText: (_b, l) => priceTextOf(l),
+    cell: text((p) => priceTextOf(p.block, p.line)),
+    copyText: (b, l) => priceTextOf(b, l),
   },
 ]

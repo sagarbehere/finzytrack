@@ -7,7 +7,15 @@ import { describe, expect, it } from 'vitest'
 
 import { parseCivilDate, type CivilDate } from '../../../src/domain/brands'
 import { parseMoney, type Money } from '../../../src/domain/money'
-import { costText, postingText, priceText, type WrittenCost } from '../../../src/domain/written'
+import {
+  costText,
+  postingText,
+  priceText,
+  wholeLineText,
+  writtenOf,
+  type WrittenCost,
+  type WrittenRow,
+} from '../../../src/domain/written'
 
 const m = (text: string): Money => {
   const value = parseMoney(text)
@@ -91,15 +99,16 @@ describe('postingText (the editor\'s "Reads as")', () => {
       }),
     ).toBe('−10 VTI {210.00 USD, 2024-01-03} @@ 2,300.00 USD')
   })
-  it('units are grouped by their price currency (a quantity, ADR-0023)', () => {
+  it('units are grouped by their own commodity, never by the price currency (fix round 1, RT1-6)', () => {
     expect(
       postingText({
-        units: m('150000'),
-        commodity: 'FUND',
-        cost: cost({ form: '{}', per: m('10.00'), commodity: 'INR' }),
-        price: null,
+        units: m('-100000.00'),
+        commodity: 'USD',
+        cost: null,
+        price: { form: '@', amount: m('83.10'), commodity: 'INR' },
       }),
-    ).toBe('1,50,000 FUND {10.00 INR}')
+    ).toBe('−100,000.00 USD @ 83.10 INR')
+    expect(postingText({ units: m('100000.00'), commodity: 'INR', cost: null, price: null })).toBe('1,00,000.00 INR')
   })
   it('an amount left out shows only what is written', () => {
     expect(postingText({ units: null, commodity: null, cost: null, price: null })).toBe('')
@@ -109,5 +118,51 @@ describe('postingText (the editor\'s "Reads as")', () => {
     expect(
       postingText({ units: m('1'), commodity: 'X', cost: cost({ form: '{}', label: '<b>"x"</b>' }), price: null }),
     ).toBe('1 X {"<b>"x"</b>"}')
+  })
+})
+
+describe("writtenOf: a row's written cost and price (fix round 1, RT1-1)", () => {
+  const row = (r: Partial<WrittenRow>): WrittenRow => ({
+    source_index: 0,
+    cost_written: null,
+    price_written: null,
+    price_commodity: null,
+    ...r,
+  })
+  // `−10 VTI {} @@ 2,300.00 USD` booked against two lots: both rows carry the written `{}` and `@@`
+  const lot = row({
+    cost_written: cost({ form: '{}' }),
+    price_written: { form: '@@', amount: m('2300.00') },
+    price_commodity: 'USD',
+  })
+  const cash = row({ source_index: 1 })
+  it('one row per written posting: its own cost and price', () => {
+    expect(writtenOf([lot, cash], 0)).toEqual({ cost: '{}', price: '@@ 2,300.00 USD', whole: false })
+    expect(writtenOf([lot, cash], 1)).toBeNull()
+  })
+  it('a line booked as two rows: once, on its first row, marked whole line; nothing under the other lot', () => {
+    const second = { ...lot }
+    expect(writtenOf([lot, second, cash], 0)).toEqual({ cost: '{}', price: '@@ 2,300.00 USD', whole: true })
+    expect(writtenOf([lot, second, cash], 1)).toBeNull()
+    expect(wholeLineText('@@ 2,300.00 USD', true)).toBe('whole line: @@ 2,300.00 USD')
+    expect(wholeLineText('@@ 2,300.00 USD', false)).toBe('@@ 2,300.00 USD')
+    expect(wholeLineText(null, true)).toBe('')
+  })
+  it("must not pass: a lot row drawn with the whole line's total under its own units", () => {
+    const second = { ...lot }
+    expect(writtenOf([lot, second], 1)).toBeNull()
+    expect(writtenOf([lot, second], 0)?.whole).toBe(true)
+  })
+  it('a row no written posting stands at draws its own facts, never merged', () => {
+    expect(
+      writtenOf(
+        [row({ source_index: null, price_written: { form: '@', amount: m('1.08') }, price_commodity: 'USD' })],
+        0,
+      ),
+    ).toEqual({
+      cost: null,
+      price: '@ 1.08 USD',
+      whole: false,
+    })
   })
 })

@@ -7,7 +7,8 @@
 // S1055 (A-transactions TS15): `CELL_COLUMNS`, the same columns with the typed cell editors, for the cell mode.
 // S1058 (TS16): Amount draws a posting's cost and price as written and "auto" (`PostingAmount`); in cell mode it opens
 // the posting editor (Enter, ⌘E); `makeBlocks(n, true)` puts four invented investment transactions first (a sale with a
-// cost, its date and `@@`; a buy with a cost total; a card payment abroad with `@`; a sale booked against two lots).
+// cost, its date and `@@`; a buy with a cost total; a card payment abroad with `@`; a sale with `@@` booked against two
+// lots, whose written cost and price show once, "whole line:", RT1-1).
 import { h, type FunctionalComponent } from 'vue'
 
 import type { BookedPosting, CostSpec, PostingChange } from '../../components/app/editors/postingForm'
@@ -16,7 +17,7 @@ import PostingAmount from '../../components/app/PostingAmount.vue'
 import type { CellEdit, CellProps, TableBlock, TableColumn } from '../../components/app/table/types'
 import { parseCivilDate, type CivilDate } from '../../domain/brands'
 import { parseMoney, type Money } from '../../domain/money'
-import { postingText, type WrittenCost, type WrittenPrice } from '../../domain/written'
+import { postingText, writtenOf, type WrittenCost, type WrittenPrice } from '../../domain/written'
 
 /** The shell harness's workspace key (S0233), invented. */
 export const HARNESS_WORKSPACE = '0123456789abcdef'
@@ -81,6 +82,15 @@ const txn = (n: number, day: string, payee: string, narration: string): Txn => (
 /** S1058: four invented investment and currency transactions (board 3's #3 among them). */
 function investments(): TableBlock<Txn, Posting>[] {
   const gains: Posting = { account: 'Income:Investments:Gains', amount: money('-200.00'), currency: 'USD', auto: true }
+  // `−10 VTI {} @@ 2,300.00 USD` booked against two lots: both rows carry the written `{}` and `@@` (RT1-1)
+  const lot: Posting = {
+    account: 'Assets:Broker:VTI',
+    amount: money('-10'),
+    currency: 'VTI',
+    cost: cost({ form: '{}' }),
+    price: { form: '@@', amount: money('2300.00'), commodity: 'USD' },
+    source: 0,
+  }
   return [
     {
       id: 'v0',
@@ -129,8 +139,8 @@ function investments(): TableBlock<Txn, Posting>[] {
       id: 'v3',
       block: txn(4, '02', 'Broker', 'Sell 10 VTI from two lots'),
       lines: [
-        { account: 'Assets:Broker:VTI', amount: money('-4'), currency: 'VTI', cost: cost({ form: '{}' }), source: 0 },
-        { account: 'Assets:Broker:VTI', amount: money('-6'), currency: 'VTI', cost: cost({ form: '{}' }), source: 0 },
+        { ...lot, amount: money('-4') },
+        { ...lot, amount: money('-6') },
         { account: 'Assets:Broker:Cash', amount: money('2300.00'), currency: 'USD', source: 1 },
       ],
     },
@@ -172,7 +182,7 @@ export function makeBlocks(count: number, invest = false): TableBlock<Txn, Posti
       lines,
     })
   }
-  return out
+  return out.map(withLines)
 }
 
 type Cell = FunctionalComponent<CellProps<Txn, Posting>>
@@ -182,16 +192,23 @@ const text = (get: (props: CellProps<Txn, Posting>) => string): Cell => {
   cell.props = CELL_PROPS
   return cell
 }
-const AmountCell: Cell = (props) =>
-  props.line === undefined
-    ? null
-    : h(PostingAmount, {
-        amount: props.line.amount,
-        commodity: props.line.currency,
-        auto: props.line.auto === true,
-        cost: props.line.cost ?? null,
-        price: props.line.price ?? null,
-      })
+/** Each drawn posting's block lines (the Amount cell draws a split line's written cost and price once, RT1-1). */
+const linesOf = new WeakMap<Posting, readonly Posting[]>()
+function withLines<T extends TableBlock<Txn, Posting>>(b: T): T {
+  for (const l of b.lines) linesOf.set(l, b.lines)
+  return b
+}
+const AmountCell: Cell = (props) => {
+  const l = props.line
+  if (l === undefined) return null
+  const lines = linesOf.get(l) ?? [l]
+  return h(PostingAmount, {
+    amount: l.amount,
+    commodity: l.currency,
+    auto: l.auto === true,
+    written: writtenOf(booked(lines), lines.indexOf(l)),
+  })
+}
 AmountCell.props = CELL_PROPS
 
 /** S1058: a block's lines as the booked rows `transactions.list` answers (the posting editor reads them). */
@@ -376,7 +393,7 @@ export function editedBlock(b: TableBlock<Txn, Posting>, edit: CellEdit): TableB
     if (edit.columnId === 'currency') return { ...l, currency: edit.value }
     return amount === null ? l : { ...l, amount }
   })
-  return { ...b, lines }
+  return withLines({ ...b, lines })
 }
 
 const specCost = (c: CostSpec): WrittenCost => ({

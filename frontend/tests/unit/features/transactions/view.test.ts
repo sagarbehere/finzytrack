@@ -117,7 +117,6 @@ describe('[CAP-TXN-GRID] the columns', () => {
 })
 
 describe('[CAP-TXN-GRID] cost and price as written, and "auto" (S1058, TS16)', () => {
-  const row = { n: 1, item: item(1) }
   const sale = posting({
     amount: '-10' as TransactionPosting['amount'],
     commodity: 'VTI',
@@ -132,12 +131,32 @@ describe('[CAP-TXN-GRID] cost and price as written, and "auto" (S1058, TS16)', (
     price_written: { form: '@@', amount: '2300.00' } as TransactionPosting['price_written'],
     price_commodity: 'USD',
   })
-  const text = (id: string, line: TransactionPosting) =>
-    TRANSACTION_COLUMNS.find((c) => c.id === id)?.copyText(row, line)
+  const row = { n: 1, item: item(1, { postings: [sale] }) }
+  const text = (id: string, line: TransactionPosting, r = row) =>
+    TRANSACTION_COLUMNS.find((c) => c.id === id)?.copyText(r, line)
   it("the Cost and Price columns: board 3's posting as written", () => {
     expect(text('cost', sale)).toBe('{210.00 USD, 2024-01-03}')
     expect(text('price', sale)).toBe('@@ 2,300.00 USD')
     expect(text('amount', sale)).toBe('-10')
+  })
+  it('RT1-1: a sale booked as two lots shows its written cost and price once, as the whole line’s', () => {
+    const lot = (amount: string) =>
+      posting({
+        amount: amount as TransactionPosting['amount'],
+        commodity: 'VTI',
+        source_index: 0,
+        cost_written: { form: '{}', per: null, total: null, commodity: null, date: null, label: null },
+        price_written: { form: '@@', amount: '2300.00' } as TransactionPosting['price_written'],
+        price_commodity: 'USD',
+      })
+    const four = lot('-4')
+    const six = lot('-6')
+    const split = { n: 2, item: item(2, { postings: [four, six] }) }
+    expect(text('price', four, split)).toBe('whole line: @@ 2,300.00 USD')
+    expect(text('cost', four, split)).toBe('whole line: {}')
+    // must not pass: the second lot drawn with the 10-unit total under its 6 units
+    expect(text('price', six, split)).toBe('')
+    expect(text('cost', six, split)).toBe('')
   })
   it('must not pass: a posting with no cost or price has empty Cost and Price', () => {
     expect(text('cost', posting())).toBe('')
