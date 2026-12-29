@@ -20,6 +20,7 @@ the description's test fail on the base `cfaf3ba2`.
 from __future__ import annotations
 
 import dataclasses
+import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -254,6 +255,101 @@ def test_a_trail_that_cannot_be_read_is_plan_unknown(rig: ApplyRig, monkeypatch:
 
     monkeypatch.setattr(rig.trail, "scan", cannot_read)
     unknown_plan(rig.apply(p))
+    assert rig.saves() == 1
+
+
+# -- round 1 (verifier V1, V2; data-safety red team RT-1 to RT-3; the owner, 2026-12-29: "Can't tell for all (Rec.)")
+
+
+def on_disk(rig: ApplyRig, tmp_path: Path) -> Path:
+    """The rig over the real trail files; answers the workspace's activity folder."""
+    app = tmp_path / "app-local-data"
+    app.mkdir()
+    rig.applies = dataclasses.replace(rig.applies, trail=TrailFiles(AppFolder.of(app)))
+    return app / "local" / W1 / "activity"
+
+
+def test_a_record_of_another_ledger_is_never_told(rig: ApplyRig) -> None:
+    """RT-2: the workspace now opens another ledger (another lineage): its trail's record is not this ledger's
+    change, so can't tell."""
+    p, _cid = saved_plan(rig)
+    restart(rig)
+    rig.ledger = dataclasses.replace(rig.ledger, lineage="lin-other")
+    unknown_plan(rig.apply(p))
+    assert rig.saves() == 1
+
+
+def test_a_record_of_another_workspace_is_never_told(rig: ApplyRig, tmp_path: Path) -> None:
+    """RT-1: a trail folder copied under another workspace's key holds records naming the first workspace."""
+    activity = on_disk(rig, tmp_path)
+    p, _cid = saved_plan(rig)
+    other = "00000000000000aa"
+    copied = activity.parent.parent / other / "activity"
+    copied.parent.mkdir()
+    copied.mkdir()
+    for f in activity.iterdir():
+        (copied / f.name).write_bytes(f.read_bytes())
+    restart(rig)
+    unknown_plan(rig.applies.apply(other, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW))
+    assert rig.saves() == 1
+
+
+def test_a_damaged_or_newer_record_beside_the_found_one_changes_nothing(rig: ApplyRig, tmp_path: Path) -> None:
+    """RT-3: a damaged record and one of a newer format (whose plan id is not read) name no plan; the found change is
+    told as it is."""
+    activity = on_disk(rig, tmp_path)
+    p, cid = saved_plan(rig)
+    (activity / f"{uuid_like(77)}.pending.json").write_bytes(b"{not json")
+    newer = json.loads((activity / f"{cid}.pending.json").read_text())
+    newer.update(format=99, change_id=uuid_like(78), seq=78)
+    (activity / f"{uuid_like(78)}.pending.json").write_text(json.dumps(newer))
+    restart(rig)
+    assert rig.apply(p) == Applied(cid, "applied")
+    assert rig.saves() == 1
+
+
+def test_a_newer_record_of_the_plan_is_a_miss(rig: ApplyRig, tmp_path: Path) -> None:
+    activity = on_disk(rig, tmp_path)
+    p, cid = saved_plan(rig)
+    record = json.loads((activity / f"{cid}.pending.json").read_text())
+    record["format"] = 99
+    (activity / f"{cid}.pending.json").write_text(json.dumps(record))
+    restart(rig)
+    unknown_plan(rig.apply(p))
+
+
+def test_a_keyless_record_is_never_told_to_an_ai_app(rig: ApplyRig, tmp_path: Path) -> None:
+    """V1: a format-2 record (before AI app keys) holds no key, so no AI app is its proposer; the window is told."""
+    activity = on_disk(rig, tmp_path)
+    p, cid = saved_plan(rig, applier=AGENT)
+    record = json.loads((activity / f"{cid}.pending.json").read_text())
+    record["format"] = 2
+    for who in ("proposer", "applier"):
+        record[who].pop("key")
+    (activity / f"{cid}.pending.json").write_text(json.dumps(record))
+    restart(rig)
+    unknown_plan(rig.apply(p, applier=AGENT))
+    assert rig.apply(p, applier=WINDOW) == Applied(cid, "applied")
+
+
+def test_a_record_set_aside_between_the_lookup_and_the_status_is_unknown(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V2: a damaged record moved to the set-aside folder meanwhile: the status rule says `unknown` (it may have
+    saved), never "not applied"."""
+    p, cid = saved_plan(rig)
+    restart(rig)
+    real: Callable[..., Any] = rig.trail.scan
+
+    def then_set_aside(workspace: str, keep: Callable[[ScannedChange], Any]) -> Any:
+        out = real(workspace, keep)
+        rig.trail.pending.pop(cid, None)
+        rig.trail.outcomes.pop(cid, None)
+        rig.trail.set_aside(workspace, (cid,))
+        return out
+
+    monkeypatch.setattr(rig.trail, "scan", then_set_aside)
+    assert rig.apply(p) == Applied(cid, "unknown")
     assert rig.saves() == 1
 
 
