@@ -281,7 +281,7 @@ backend/src/app/
   categorizer/   Below the slices (S1514, A-import I9a, B-J4): category suggestions for Import and Transactions, one
                  service. `core/suggest.py` (the one posting to fill; the tiers in order: rules, "last time", the
                  classifier; the `CategoryRules` and `Classifier` ports), `core/history.py` ("last time", learned from
-                 two-sided transactions), `ledger.py` (what it reads, over `mirror/past.py`), `rules.py` (the empty
+                 two-sided transactions; any other stops a fill), `ledger.py` (what it reads, over `mirror/past.py`), `rules.py` (the empty
                  rules until L-assistant CR3a). Planned (BL-1560): the classifier and its per-workspace holder
   accounts/      SLICE. Ledger Profile, account catalog, period balances (ADR-0049, L3-06),
                  open/close/update, move_postings/rename/merge/delete (ADR-0049), booking-method field;

@@ -226,10 +226,10 @@ class Reader:
 
     def past_categories(
         self,
-    ) -> tuple[tuple[past.TwoSided, ...], tuple[past.DeclaredAccount, ...]] | MirrorUnavailable:
-        """What the categorizer learns from (`past.two_sided`; S1514) and every declared account, read on one
+    ) -> tuple[tuple[past.TwoSided | past.Unclear, ...], tuple[past.DeclaredAccount, ...]] | MirrorUnavailable:
+        """What the categorizer learns from (`past.past_transactions`; S1514) and every declared account, read on one
         connection to this one file."""
-        return self._read(lambda m: (past.two_sided(m.con), past.declared_accounts(m.con)))
+        return self._read(lambda m: (past.past_transactions(m.con), past.declared_accounts(m.con)))
 
     def booking_method(self) -> str | MirrorUnavailable:
         """The ledger's `option "booking_method"` as Beancount loaded it (its default, STRICT, when the ledger sets

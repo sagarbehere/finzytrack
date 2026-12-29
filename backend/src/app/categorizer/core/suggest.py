@@ -4,12 +4,21 @@
 Settings names as uncategorised. None or several: nothing is filled, and the caller says so.
 
 **The order:** your rules, top to bottom, the first match wins; then "last time" (`history`); then the classifier, for
-the lines the first two leave. "Last time" fills only when the payee went to one account every time; a mixed payee gets
-ranked choices and stays open, and the classifier is not asked about it. Each answer says its source and its evidence.
+the lines the first two leave. "Last time" fills only when the payee went to one account every time; a mixed payee, or
+one with a past transaction that names no one account (`History.unclear`), gets ranked choices and stays open, and the
+classifier is not asked about it. Each answer says its source and its evidence.
+
+**A `Fill` may go in the slot; an `Offered` never does.** The classifier only ever offers (the owner, 2026-12-29: "only
+suggest it"): its answer is a choice inside an `Offered`, whatever its confidence.
+
+**"Last time" asks of the line what it asks of the past** (the journal's N3): one other posting, on a declared Assets or
+Liabilities account, stated to have no cost or price and to be in the commodity of the side to fill. A fact the caller
+leaves as not known gets no answer.
 
 **An account is suggested only when the ledger says it can be used** (J-D3): declared, open on the line's date, taking
-its currency, not the uncategorised account, and not the line's own account. A rule whose account fails this is passed
-over for the next match (its problem is Settings' to show); a mixed payee's unusable accounts are left out of the offer.
+its currency, not the uncategorised account, and not among the line's other accounts. A rule whose account fails
+this is passed over for the next match (its problem is Settings' to show); a mixed payee's unusable accounts are left
+out of the offer.
 """
 
 from __future__ import annotations
@@ -33,6 +42,7 @@ __all__ = [
     "ByRule",
     "CategoryRules",
     "Classifier",
+    "Fill",
     "Guess",
     "Leg",
     "Line",
@@ -48,8 +58,12 @@ MAX_OFFERED: Final = 5
 
 @dataclass(frozen=True, slots=True)
 class Leg:
+    """A posting as written: its commodity, and whether it has a cost or a price; None says the caller does not know."""
+
     account: str
     amount: Decimal
+    currency: str | None
+    cost_or_price: bool | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,19 +137,23 @@ class ByHistory:
 
 @dataclass(frozen=True, slots=True)
 class ByClassifier:
+    """A guess: a choice of an `Offered`, never an `Answer` by itself."""
+
     account: str
     confidence: float
 
 
 @dataclass(frozen=True, slots=True)
 class Offered:
-    """Choices for a payee that went to more than one account, the most used first: nothing is filled."""
+    """Choices the user picks from, nothing filled: a payee's past accounts, the most used first, or the
+    classifier's one guess."""
 
-    choices: tuple[ByHistory, ...]
+    choices: tuple[ByHistory, ...] | tuple[ByClassifier]
     total: int
 
 
-type Answer = ByRule | ByHistory | ByClassifier | Offered
+type Fill = ByRule | ByHistory
+type Answer = Fill | Offered
 
 
 def to_fill(accounts: Sequence[str | None], uncategorised: str | None) -> int | Literal["none", "several"]:
@@ -162,7 +180,7 @@ def suggest(
         return (
             facts is not None
             and name != uncategorised
-            and [leg.account for leg in line.others] != [name]
+            and all(leg.account != name for leg in line.others)
             and facts.opened <= line.on
             and (facts.closed is None or line.on <= facts.closed)
             and (facts.currencies is None or line.currency is None or line.currency in facts.currencies)
@@ -176,6 +194,8 @@ def suggest(
         if len(line.others) != 1:
             return None
         (own,) = line.others
+        if own.cost_or_price is not False or own.currency is None or own.currency != line.currency:
+            return None
         facts = accounts.get(own.account)
         if facts is None or facts.kind not in RECONCILED_KINDS:
             return None
@@ -184,7 +204,7 @@ def suggest(
         choices = [c for c in seen if usable(c.account, line)]
         if not choices:
             return None
-        if len(seen) == 1:
+        if len(seen) == 1 and not history.unclear(line.payee, own.amount):
             return choices[0]
         choices.sort(key=lambda c: (-c.times, -c.last.toordinal(), c.account))
         return Offered(tuple(choices[:MAX_OFFERED]), total=len(choices))
@@ -195,5 +215,5 @@ def suggest(
         guesses = classifier.guesses([lines[i] for i in left])
         for i, guess in zip(left, guesses, strict=True):
             if guess is not None and usable(guess.account, lines[i]):
-                answers[i] = ByClassifier(guess.account, guess.confidence)
+                answers[i] = Offered((ByClassifier(guess.account, guess.confidence),), total=1)
     return tuple(answers)

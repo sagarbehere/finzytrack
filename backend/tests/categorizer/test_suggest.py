@@ -11,11 +11,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
-from typing import override
+from typing import get_args, override
 
 import pytest
 
-from app.categorizer.core.history import History, PastLeg, PastTransaction, learn
+from app.categorizer.core.history import History, PastLeg, PastTransaction, UnclearTransaction, learn
 from app.categorizer.core.suggest import (
     MAX_OFFERED,
     AccountFacts,
@@ -23,6 +23,7 @@ from app.categorizer.core.suggest import (
     ByClassifier,
     ByHistory,
     ByRule,
+    Fill,
     Guess,
     Leg,
     Line,
@@ -38,6 +39,7 @@ from tests.cpu_time import cost, tick, window
 
 pytestmark = pytest.mark.cap("CAP-IMP-AUTOCAT")
 
+BROKER = "Assets:Broker"
 BANK, CARD, SAVINGS, HOLDING = "Assets:Bank", "Liabilities:Card", "Assets:Savings", "Assets:Transfer"
 FOOD, FUN, SALARY, UNCAT = "Expenses:Food", "Expenses:Fun", "Income:Salary", "Expenses:ToSort"
 KINDS: dict[str, AccountKind] = {
@@ -55,7 +57,7 @@ def facts(name: str, **changes: object) -> AccountFacts:
     return replace(base, **changes)
 
 
-ACCOUNTS = {n: facts(n) for n in (BANK, CARD, SAVINGS, HOLDING, FOOD, FUN, SALARY, UNCAT)}
+ACCOUNTS = {n: facts(n) for n in (BANK, CARD, SAVINGS, HOLDING, BROKER, FOOD, FUN, SALARY, UNCAT)}
 
 
 def past(
@@ -76,13 +78,26 @@ def past(
     return PastTransaction(on, None if payee is None else UntrustedText(payee), legs)
 
 
+def usd(account: str, amount: str) -> Leg:
+    """A posting in plain dollars."""
+    return Leg(account, Decimal(amount), "USD", cost_or_price=False)
+
+
+def unclear(payee: str | None, *legs: tuple[str, str | None]) -> UnclearTransaction:
+    """A past transaction that names no one other side: each leg an account and its amount."""
+    return UnclearTransaction(
+        None if payee is None else UntrustedText(payee),
+        tuple((KINDS[name.split(":")[0]], None if n is None else Decimal(n)) for name, n in legs),
+    )
+
+
 def line(payee: str | None = "Corner Bistro", amount: str = "-12.00", account: str = BANK, **changes: object) -> Line:
     base = Line(
         on=DAY,
         payee=None if payee is None else UntrustedText(payee),
         narration=UntrustedText(""),
         memo=None,
-        others=(Leg(account, Decimal(amount)),),
+        others=(usd(account, amount),),
         currency="USD",
     )
     return replace(base, **changes)
@@ -91,10 +106,12 @@ def line(payee: str | None = "Corner Bistro", amount: str = "-12.00", account: s
 @dataclass
 class Rules:
     matches: tuple[RuleMatch, ...]
-    asked: int = 0
+    asked: list[tuple[UntrustedText | None, UntrustedText]] = field(
+        default_factory=list[tuple[UntrustedText | None, UntrustedText]]
+    )
 
     def matching(self, payee: UntrustedText | None, narration: UntrustedText) -> Sequence[RuleMatch]:
-        self.asked += 1
+        self.asked.append((payee, narration))
         return self.matches
 
 
@@ -173,13 +190,29 @@ def test_the_tiers_answer_in_their_order() -> None:
     assert ask(line(), seen, rules=(RuleMatch(3, FUN),), model=model) == ByRule(FUN, 3)
     assert ask(line(), seen, model=model) == ByHistory(FOOD, times=1, last=DAY)
     assert model.batches == []  # a line an earlier tier answers never reaches the classifier
-    assert ask(line(), model=model) == ByClassifier(SALARY, 0.82)
+    assert ask(line(), model=model) == Offered((ByClassifier(SALARY, 0.82),), total=1)
     assert ask(line()) is None
     assert ask(line(), model=Model(None)) is None
 
 
 def test_the_first_matching_rule_wins() -> None:
     assert ask(line(), rules=(RuleMatch(2, FOOD), RuleMatch(5, FUN))) == ByRule(FOOD, 2)
+
+
+def test_the_rules_are_asked_with_the_payee_and_the_narration() -> None:
+    rules = Rules(())
+    asked = line(narration=UntrustedText("lunch"))
+    suggest([asked], rules=rules, history=learn([]), classifier=None, accounts=ACCOUNTS, uncategorised=UNCAT)
+    assert rules.asked == [(UntrustedText("Corner Bistro"), UntrustedText("lunch"))]
+
+
+def test_a_guess_is_an_offer_never_a_fill() -> None:
+    """The owner, 2026-12-29, on an unsure guess: "only suggest it". However sure it is, no slot is filled."""
+    got = ask(line(), model=Model(Guess(FOOD, 1.0)))
+    assert got == Offered((ByClassifier(FOOD, 1.0),), total=1)
+    assert not isinstance(got, get_args(Fill.__value__))
+    assert set(get_args(Fill.__value__)) == {ByRule, ByHistory}
+    assert set(get_args(Answer.__value__)) == {Fill, Offered}
 
 
 def test_a_rule_with_an_unusable_account_is_skipped_for_the_next() -> None:
@@ -202,7 +235,8 @@ def test_L4_13_the_classifier_is_asked_once_for_the_lines_left_and_answers_stay_
         accounts=ACCOUNTS,
         uncategorised=UNCAT,
     )
-    assert got == (ByClassifier(FUN, 0.5), ByHistory(FOOD, 1, DAY), ByClassifier(FUN, 0.5))
+    guess = Offered((ByClassifier(FUN, 0.5),), total=1)
+    assert got == (guess, ByHistory(FOOD, 1, DAY), guess)
     assert model.batches == [(lines[0], lines[2])]
 
 
@@ -261,9 +295,77 @@ def test_N3_a_past_transaction_whose_category_is_not_plain_teaches_nothing() -> 
 
 
 def test_N3_a_split_line_is_not_answered_from_two_sided_history() -> None:
-    split = line(others=(Leg(BANK, Decimal("-12.00")), Leg(FUN, Decimal("4.00"))))
+    split = line(others=(usd(BANK, "-12.00"), usd(FUN, "4.00")))
     assert ask(split, past("Corner Bistro", BANK, FOOD)) is None
     assert ask(split, rules=(RuleMatch(1, FOOD),)) == ByRule(FOOD, 1)  # a rule is the user's word
+
+
+@pytest.mark.parametrize(
+    "own",
+    [
+        Leg(BROKER, Decimal("10"), "ACME", cost_or_price=True),  # ten shares, bought
+        Leg(BROKER, Decimal("10"), "ACME", cost_or_price=False),  # another commodity than the side to fill
+        Leg(BROKER, Decimal("10"), "USD", cost_or_price=True),
+        Leg(BROKER, Decimal("10"), None, cost_or_price=False),  # not stated: never assumed
+        Leg(BROKER, Decimal("10"), "USD", cost_or_price=None),
+    ],
+    ids=["holding", "commodity", "priced", "commodity-not-stated", "price-not-stated"],
+)
+def test_N3_holds_for_the_line_asked_about_as_for_the_ones_learned(own: Leg) -> None:
+    deposit = past("Broker Inc", BROKER, BANK, "1000.00")
+    assert ask(line("Broker Inc", others=(usd(BROKER, "10"),)), deposit) == ByHistory(BANK, 1, DAY)
+    assert ask(line("Broker Inc", others=(own,)), deposit) is None
+
+
+def test_N3_an_empty_side_whose_currency_is_not_known_yet_is_not_answered_by_last_time() -> None:
+    one = line(currency=None)
+    assert ask(one, past("Corner Bistro", BANK, FOOD)) is None
+    neither = line(currency=None, others=(Leg(BANK, Decimal("-12.00"), None, cost_or_price=False),))
+    assert ask(neither, past("Corner Bistro", BANK, FOOD)) is None  # two unknowns are not one commodity
+    limited = ACCOUNTS | {FOOD: facts(FOOD, currencies=frozenset({"EUR"}))}
+    assert ask(one, rules=(RuleMatch(1, FOOD),), accounts=limited) == ByRule(FOOD, 1)  # nothing says it is refused
+
+
+def test_N3_last_time_answers_only_lines_on_the_users_own_accounts() -> None:
+    transfer = past("Corner Bistro", BANK, FOOD)
+    for other in (FUN, SALARY, "Assets:Undeclared"):
+        assert ask(line(account=other), transfer) is None
+
+
+@pytest.mark.parametrize("n", [1, 12])
+def test_N3_a_payee_also_seen_in_a_split_is_offered_never_filled(n: int) -> None:
+    split = unclear("BigMart", (BANK, "-10.00"), (FOOD, "6.00"), (FUN, "4.00"))
+    offer = Offered((ByHistory(FUN, 1, DAY),), total=1)
+    one = past("BigMart", BANK, FUN)
+    assert ask(line("bigmart"), *[split] * n, one) == offer
+    assert ask(line("bigmart"), one, *[split] * n) == offer
+    assert ask(line("bigmart", account=CARD), one, split) == offer  # whichever account paid, as for what is learned
+    assert ask(line("Other"), split, past("Other", BANK, FUN)) == ByHistory(FUN, 1, DAY)
+    assert ask(line("BigMart"), split) is None  # it names no account to offer
+
+
+def test_N3_an_unclear_transaction_counts_in_the_direction_its_own_accounts_state() -> None:
+    bought, refund = past("BigMart", BANK, FOOD), past("BigMart", BANK, FUN, "5.00")
+    out = unclear("BigMart", (BANK, "-10.00"), (FOOD, "6.00"), (FUN, "4.00"))
+    assert isinstance(ask(line("BigMart", "-1.00"), bought, refund, out), Offered)
+    assert ask(line("BigMart", "1.00"), bought, refund, out) == ByHistory(FUN, 1, DAY)
+    no_number = unclear("BigMart", (BANK, None), (FOOD, "6.00"))  # its direction is not stated: it counts for both
+    for amount in ("-1.00", "1.00"):
+        assert isinstance(ask(line("BigMart", amount), bought, refund, no_number), Offered)
+    not_own = unclear("BigMart", (SALARY, "-10.00"), (FOOD, "6.00"), (FUN, "4.00"))
+    no_money = unclear("BigMart", (BANK, "0.00"), (FOOD, "0.00"), (FUN, "0.00"))
+    for no_direction in (not_own, no_money):
+        assert ask(line("BigMart"), bought, no_direction) == ByHistory(FOOD, 1, DAY)
+
+
+def test_N3_a_two_sided_transaction_that_teaches_nothing_counts_too() -> None:
+    for one in (
+        past("Corner Bistro", BANK, FOOD, currencies=("USD", "EUR")),
+        past("Corner Bistro", BANK, BANK),
+    ):
+        got = ask(line(), one, past("Corner Bistro", BANK, FOOD))
+        assert got == Offered((ByHistory(FOOD, 1, DAY),), total=1)
+        assert ask(line(account=CARD), one, past("Corner Bistro", BANK, FOOD)) == got
 
 
 def test_N4_L4_08_money_in_and_money_out_are_remembered_apart() -> None:
@@ -340,6 +442,14 @@ def test_N9_the_account_is_open_on_the_day_and_takes_the_currency(changes: dict[
     assert ask(line(), rules=(RuleMatch(1, FOOD),), accounts=accounts) == (ByRule(FOOD, 1) if usable else None)
 
 
+def test_N9_no_tier_suggests_an_account_the_line_already_has() -> None:
+    split = line(others=(usd(BANK, "-12.00"), usd(FUN, "4.00")))
+    for taken in (BANK, FUN):
+        assert ask(split, rules=(RuleMatch(1, taken),)) is None
+        assert ask(split, model=Model(Guess(taken, 0.4))) is None
+        assert ask(split, rules=(RuleMatch(1, taken), RuleMatch(2, FOOD))) == ByRule(FOOD, 2)
+
+
 def test_N9_a_closed_account_in_a_mixed_history_is_left_out_but_the_payee_stays_mixed() -> None:
     accounts = ACCOUNTS | {FUN: facts(FUN, closed=date(2026, 3, 1))}
     got = ask(line(), past("Corner Bistro", BANK, FOOD), past("Corner Bistro", BANK, FUN), accounts=accounts)
@@ -349,7 +459,9 @@ def test_N9_a_closed_account_in_a_mixed_history_is_left_out_but_the_payee_stays_
 def test_a_mixed_history_with_no_usable_account_goes_on_to_the_classifier() -> None:
     accounts = {k: v for k, v in ACCOUNTS.items() if k not in (FOOD, FUN)}
     seen = (past("Corner Bistro", BANK, FOOD), past("Corner Bistro", BANK, FUN))
-    assert ask(line(), *seen, accounts=accounts, model=Model(Guess(SALARY, 0.6))) == ByClassifier(SALARY, 0.6)
+    assert ask(line(), *seen, accounts=accounts, model=Model(Guess(SALARY, 0.6))) == Offered(
+        (ByClassifier(SALARY, 0.6),), total=1
+    )
 
 
 # -- cost --------------------------------------------------------------------------------------------------------------

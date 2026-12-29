@@ -9,10 +9,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from app.categorizer.core.history import History, PastLeg, PastTransaction, learn
+from app.categorizer.core.history import History, PastLeg, PastTransaction, UnclearTransaction, learn
 from app.categorizer.core.suggest import AccountFacts
 from app.mirror.files import MirrorUnavailable
-from app.mirror.past import WrittenLeg
+from app.mirror.past import TwoSided, Unclear, WrittenLeg
 from app.mirror.reader import Reader
 
 __all__ = ["CategoryLedger", "read_ledger"]
@@ -30,9 +30,15 @@ def read_ledger(reader: Reader) -> CategoryLedger | MirrorUnavailable:
         return read
     past, declared = read
     return CategoryLedger(
-        learn(PastTransaction(t.on, t.payee, (_leg(t.legs[0]), _leg(t.legs[1]))) for t in past),
+        learn(_past(t) for t in past),
         {a.name: AccountFacts(a.kind, a.opened, a.closed, a.currencies) for a in declared},
     )
+
+
+def _past(t: TwoSided | Unclear) -> PastTransaction | UnclearTransaction:
+    if isinstance(t, Unclear):
+        return UnclearTransaction(t.payee, t.legs)
+    return PastTransaction(t.on, t.payee, (_leg(t.legs[0]), _leg(t.legs[1])))
 
 
 def _leg(leg: WrittenLeg) -> PastLeg:

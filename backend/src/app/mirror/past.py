@@ -1,9 +1,12 @@
 """The categorizer's read of the mirror (S1514; ADR-0016: no other package opens SQLite): the past transactions that
-name one other side plainly, and the declared accounts.
+name one other side plainly, those that do not, and the declared accounts.
 
-A transaction is read when it has a payee and exactly two postings, each written by the user (it has a
-`source_posting_index`; a pad's or a plugin's has none), each with an amount and an account kind, neither with a cost or
-a price. The two postings are told by the mirror's `transaction_ordinal`, never the id (S0234). One pass over the
+Only a transaction with a payee is read (a pad's has none). It is `TwoSided` with exactly two postings, each written by
+the user (it has a `source_posting_index`), each with an amount and an account kind, neither with a cost or a price. Any
+other is `Unclear`: a split, a cost, a price, an amount or a kind missing, a posting at no written place. The last may
+be a plugin's own, or the user's when a plugin dropped its place: the mirror cannot tell them apart, so both are given.
+
+The postings of one transaction are told by the mirror's `transaction_ordinal`, never the id (S0234). One pass over the
 postings in the load's order, one row at a time.
 """
 
@@ -22,7 +25,7 @@ from app.domain.money import exact_sum
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
 
-__all__ = ["DeclaredAccount", "TwoSided", "WrittenLeg", "declared_accounts", "two_sided"]
+__all__ = ["DeclaredAccount", "TwoSided", "Unclear", "WrittenLeg", "declared_accounts", "past_transactions"]
 
 POSTINGS_SQL: Final[LiteralString] = (
     "SELECT transaction_ordinal, transaction_date, transaction_payee, account, account_kind, amount, currency,"
@@ -52,6 +55,15 @@ class TwoSided:
 
 
 @dataclass(frozen=True, slots=True)
+class Unclear:
+    """A transaction with a payee that is not `TwoSided`: the kind and the amount (None: the mirror has none) of each
+    posting whose account has a kind."""
+
+    payee: UntrustedText
+    legs: tuple[tuple[AccountKind, Decimal | None], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class DeclaredAccount:
     """An account with an `open` and a kind; `currencies` is None when it allows any."""
 
@@ -62,15 +74,18 @@ class DeclaredAccount:
     currencies: frozenset[str] | None
 
 
-def two_sided(con: sqlite3.Connection) -> tuple[TwoSided, ...]:
+def past_transactions(con: sqlite3.Connection) -> tuple[TwoSided | Unclear, ...]:
     require_table(con, "m_postings")
-    out: list[TwoSided] = []
+    out: list[TwoSided | Unclear] = []
     for _, group in groupby(con.execute(POSTINGS_SQL), key=lambda row: row[0]):
         rows = [tuple(row) for row in group]
         if len(rows) == 2 and all(row[7] == 1 for row in rows):
             first, second = rows
             legs = (_leg(first), _leg(second))
             out.append(TwoSided(_date(first[1]), UntrustedText(_text(first[2])), legs))
+        else:
+            kinds = tuple((_kind(r[4]), None if r[5] is None else _number(r[5])) for r in rows if r[4] is not None)
+            out.append(Unclear(UntrustedText(_text(rows[0][2])), kinds))
     return tuple(out)
 
 

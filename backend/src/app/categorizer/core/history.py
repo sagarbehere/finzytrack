@@ -6,12 +6,17 @@ It acts on what the ledger states, never on a likeness:
   numbers and bank words stay: `SHOP 0142` and `SHOP 0187` are two payees. No payee: nothing is learned or answered.
 - **A category is learned only where the transaction says it plainly:** two postings (the read's half of the rule,
   `app.mirror.past`), in one commodity, of opposite signs, one of them on an Assets or Liabilities account of the
-  user's. The other posting is then the only other side there is. A split teaches nothing.
+  user's. The other posting is then the only other side there is.
+- **Any other transaction with the payee teaches no account, and is counted as unclear:** a split, a cost or a price,
+  two commodities, a missing amount. Its payee did not go to one account every time, so `History.unclear` says so and
+  nothing is filled. It counts for the direction its postings on Assets and Liabilities accounts state (both, when one
+  has no amount), whichever of those accounts it was.
 - **Money in and money out are apart** (L4-08): a refund is not answered from purchases.
 - **A transaction between two of the user's own accounts** teaches only lines on the same account, since each half has
   its own other side; any other teaches the payee's lines on whichever account paid.
 
-The learned map holds one count and one date per payee, direction and account: at most two entries a transaction.
+The learned map holds one count and one date per payee, direction and account: at most two entries a transaction. The
+unclear set holds at most two entries a payee.
 It holds postings on the uncategorised account too, which the lookup leaves out, so the map depends on the ledger only.
 """
 
@@ -25,7 +30,7 @@ from decimal import Decimal
 from app.domain.accounts import RECONCILED_KINDS, AccountKind
 from app.domain.text import UntrustedText
 
-__all__ = ["History", "PastLeg", "PastTransaction", "Times", "learn", "payee_key"]
+__all__ = ["History", "PastLeg", "PastTransaction", "Times", "UnclearTransaction", "learn", "payee_key"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +48,14 @@ class PastTransaction:
     on: date
     payee: UntrustedText | None
     legs: tuple[PastLeg, PastLeg]
+
+
+@dataclass(frozen=True, slots=True)
+class UnclearTransaction:
+    """Any other transaction: each posting's account kind and amount (None: not known)."""
+
+    payee: UntrustedText | None
+    legs: tuple[tuple[AccountKind, Decimal | None], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +78,13 @@ def payee_key(payee: UntrustedText | None) -> str | None:
 @dataclass(frozen=True, slots=True)
 class History:
     _learned: Mapping[_Key, Mapping[str, Times]]
+    _unclear: frozenset[tuple[str, bool]]
+    """The payee's key and whether money came in."""
+
+    def unclear(self, payee: UntrustedText | None, amount: Decimal) -> bool:
+        """Whether a past transaction with this payee, in this direction, names no one other side."""
+        key = payee_key(payee)
+        return key is not None and (key, amount > 0) in self._unclear
 
     def of(self, payee: UntrustedText | None, account: str, amount: Decimal) -> dict[str, Times]:
         """Where past transactions with this payee, in this direction, went from the user's `account`."""
@@ -78,13 +98,20 @@ class History:
         return found
 
 
-def learn(past: Iterable[PastTransaction]) -> History:
+def learn(past: Iterable[PastTransaction | UnclearTransaction]) -> History:
     learned: dict[_Key, dict[str, Times]] = {}
+    unclear: set[tuple[str, bool]] = set()
     for one in past:
         key = payee_key(one.payee)
+        if key is None:
+            continue
+        if isinstance(one, UnclearTransaction):
+            unclear.update((key, way) for way in _directions(one.legs))
+            continue
         a, b = one.legs
         opposite = (a.amount < 0 < b.amount) or (b.amount < 0 < a.amount)
-        if key is None or not opposite or a.currency != b.currency or a.account == b.account:
+        if not opposite or a.currency != b.currency or a.account == b.account:
+            unclear.update((key, way) for way in _directions((leg.kind, leg.amount) for leg in one.legs))
             continue
         for own, other in ((a, b), (b, a)):
             if own.kind not in RECONCILED_KINDS:
@@ -92,7 +119,16 @@ def learn(past: Iterable[PastTransaction]) -> History:
             only_own = own.account if other.kind in RECONCILED_KINDS else None
             went = learned.setdefault((key, own.amount > 0, only_own), {})
             went[other.account] = _more(went.get(other.account), Times(1, one.on))
-    return History(learned)
+    return History(learned, frozenset(unclear))
+
+
+def _directions(legs: Iterable[tuple[AccountKind, Decimal | None]]) -> set[bool]:
+    """Whether money came into (True) and went out of (False) the user's own accounts; both, when it is not known."""
+    ways: set[bool] = set()
+    for kind, amount in legs:
+        if kind in RECONCILED_KINDS and amount != 0:
+            ways |= {True, False} if amount is None else {amount > 0}
+    return ways
 
 
 def _more(had: Times | None, more: Times) -> Times:

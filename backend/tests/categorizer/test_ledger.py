@@ -1,6 +1,7 @@
 """What the categorizer reads from the mirror (`app.categorizer.ledger`, `app.mirror.past`; S1514): the declared
 accounts, and the past transactions that say one category plainly (the journal's N3): a payee, exactly two postings,
-both written by the user, each with an amount, neither with a cost or a price.
+both written by the user, each with an amount, neither with a cost or a price. Any other with a payee is read as
+unclear: it stops that payee being filled.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from app.categorizer.core.suggest import AccountFacts, ByHistory, Leg, Line, suggest
+from app.categorizer.core.suggest import AccountFacts, ByHistory, Leg, Line, Offered, suggest
 from app.categorizer.ledger import CategoryLedger, read_ledger
 from app.categorizer.rules import NoCategoryRules
 from app.domain.text import UntrustedText
@@ -35,6 +36,7 @@ def two(payee: str | None, other: str = FOOD, *, on: str = "2026-01-02") -> T:
 
 
 def ledger_of(tmp: Path, *txns: T) -> CategoryLedger:
+    tmp.mkdir(exist_ok=True)
     path = tmp / "m.db"
     accounts = [(BANK, "Assets", "2020-01-01", None), (FOOD, "Expenses", "2020-01-01", "2027-01-01")]
     write_mirror(path, list(txns), accounts=accounts)
@@ -49,7 +51,7 @@ def answers(ledger: CategoryLedger, payee: str) -> object:
         payee=UntrustedText(payee),
         narration=UntrustedText(""),
         memo=None,
-        others=(Leg(BANK, Decimal("-5.00")),),
+        others=(Leg(BANK, Decimal("-5.00"), "EUR", cost_or_price=False),),
         currency="EUR",
     )
     (got,) = suggest(
@@ -81,19 +83,36 @@ def test_a_two_sided_transaction_is_learned_and_the_accounts_are_read(tmp_path: 
             P(FOOD, "6.00", written=written(1)),
             P("Expenses:Fun", "4.00", written=written(2)),
         ),
-        (P(BANK, "-10.00"), P(FOOD, "10.00")),  # made by a plugin or a pad: nobody wrote it
+        (P(BANK, "-10.00"), P(FOOD, "10.00")),  # made by a plugin, or its written place was lost
         (P(BANK, "-10.00", written=written(0)), P(FOOD, "10.00")),
         (P(BANK, "-10.00", written=written(0)), P(FOOD, None, written=written(1))),
-        (P(BANK, "-10.00", written=written(0)), P(FOOD, "10.00", cost=("1", "EUR"), written=written(1, cost=True))),
-        (P(BANK, "-10.00", written=written(0)), P(FOOD, "10.00", price=("1", "EUR"), written=written(1, price=True))),
+        (P(BANK, "-10.00", written=written(0)), P(FOOD, "10.00", written=written(1, cost=True))),
+        (P(BANK, "-10.00", written=written(0)), P(FOOD, "10.00", cost=("1", "EUR"), written=written(1))),
+        (P(BANK, "-10.00", written=written(0)), P(FOOD, "10.00", written=written(1, price=True))),
+        (P(BANK, "-10.00", written=written(0)), P(FOOD, "10.00", price=("1", "EUR"), written=written(1))),
         (P(BANK, "-10.00", written=written(0)), P(FOOD, "10.00", kind=None, written=written(1))),
     ],
-    ids=["one", "split", "unwritten", "half-written", "no-units", "cost", "price", "no-kind"],
+    ids=[
+        "one",
+        "split",
+        "unwritten",
+        "half-written",
+        "no-units",
+        "cost-written",
+        "cost-booked",
+        "price-written",
+        "price-booked",
+        "no-kind",
+    ],
 )
 def test_N3_any_other_shape_teaches_nothing(tmp_path: Path, legs: tuple[P, ...]) -> None:
     ledger = ledger_of(tmp_path, T("2026-01-02", "Bistro", "", legs), two("Other"))
     assert answers(ledger, "Bistro") is None
     assert answers(ledger, "Other") == ByHistory(FOOD, 1, date(2026, 1, 2))  # its neighbour is still read
+    # a payee also seen plainly: the shape stops "one account every time"
+    once = ByHistory(FOOD, 1, date(2026, 1, 9))
+    seen_plainly = ledger_of(tmp_path / "both", T("2026-01-02", "Bistro", "", legs), two("Bistro", on="2026-01-09"))
+    assert answers(seen_plainly, "Bistro") == Offered((once,), total=1)
 
 
 def test_two_transactions_with_one_id_stay_two(tmp_path: Path) -> None:
