@@ -10433,7 +10433,7 @@
           "currency": {
             "description": "The statement's currency, such as EUR.",
             "maxLength": 24,
-            "pattern": "^[A-Z/][A-Z0-9'._/-]*$",
+            "minLength": 1,
             "title": "Currency",
             "type": "string"
           },

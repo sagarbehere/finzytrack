@@ -27,7 +27,7 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from app.domain.minor_units import fits_minor_unit, minor_unit
-from app.domain.money import MAX_AMOUNT_DIGITS, negated
+from app.domain.money import MAX_AMOUNT_DIGITS, PLAIN_NOTATION, negated
 from app.domain.parse import (
     AMOUNT_EMPTY,
     AMOUNT_TOO_LONG,
@@ -50,7 +50,6 @@ __all__ = ["Balance", "Row", "StageRows", "StatedStatement", "read_rows"]
 type DateOrder = Literal["year_month_day", "day_month_year", "month_day_year"]
 
 _SEPARATORS: Final = "-/."
-_PLAIN: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 _TEXTS: Final = ("payee", "narration", "memo", "reference")
 
 DATE_NOT_IN_ORDER: Final = Unreadable(
@@ -138,8 +137,8 @@ class StageRows(BaseModel, frozen=True, extra="forbid"):
     anchor_account: Annotated[Text, Field(min_length=1, max_length=MAX_ACCOUNT)] = Field(
         description="The statement's account: an Assets or Liabilities account your ledger has."
     )
-    currency: str = Field(
-        max_length=24, pattern=r"^[A-Z/][A-Z0-9'._/-]*$", description="The statement's currency, such as EUR."
+    currency: Annotated[Text, Field(min_length=1, max_length=24)] = Field(
+        description="The statement's currency, such as EUR."
     )
     date_order: DateOrder = Field(description="The order in which the rows' dates are written.")
     sign: Literal["as_ledger", "flip"] = Field(
@@ -217,7 +216,7 @@ def _date(text: str, formats: Mapping[str, DateFormat]) -> date | Unreadable:
 def _amount(text: str, unit: int | None) -> Decimal | Unreadable:
     if not text.strip():
         return AMOUNT_EMPTY
-    if _PLAIN.fullmatch(text) is None:
+    if re.fullmatch(PLAIN_NOTATION, text) is None:
         return AMOUNT_NOT_PLAIN
     if sum(c.isdigit() for c in text) > MAX_AMOUNT_DIGITS:
         return AMOUNT_TOO_LONG

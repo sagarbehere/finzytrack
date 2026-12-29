@@ -665,7 +665,9 @@ def test_a_currency_the_account_does_not_take_is_refused(tmp_path: Path) -> None
     rig = SessionRig(tmp_path, LEDGER, ACCOUNTS, META, {CARD: ["EUR"]})
     told = ("ANCHOR_WRONG_CURRENCY", {"account": CARD, "currency": "USD"})
     assert Rows(rig, currency="USD").refused(PURCHASES) == told
-    for bad in ("eur", "", "EUR ", "€"):
+    for bad in ("eur", "EUR ", "€"):  # never read as EUR
+        assert Rows(rig, currency=bad).refused(PURCHASES)[0] == "ANCHOR_WRONG_CURRENCY"
+    for bad in ("", "X" * 25):
         assert Rows(rig, currency=bad).refused(PURCHASES)[0] == "VALIDATION_FAILED"
     Rows(rig).ok(PURCHASES)
 

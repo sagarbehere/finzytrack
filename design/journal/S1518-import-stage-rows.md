@@ -52,7 +52,7 @@ Part P5 of `S1515-import-draft-edits.md` ("Parts", E1 to E8, E10 and E17, "Shape
 - **The window may call the operation**, into its own import, with `read_by: null` (agent). Nothing in the window does; refusing it needs an "AI apps only" rule the kernel does not have.
 - **The session format stays 5** (agent; shared-layer §2.8's rule asked): the rule is for a new kind of edit, which an older build would drop. A batch is a segment (format 3) with facts of its own, and no edit is new. Run: dbea25fa's code listed an import staged here, edited it until it folded, added a file, and this build then added the last batch with its balances right.
 - **`parse_file` and `stage_rows` share one step** (agent), which drops a held plan and tells a held import as such: BL-1554 closed with it.
-- **A currency has the form Beancount writes** (agent; capitals): a lower-case `eur` on an account that lists no currency would have skipped the check of its decimals.
+- **The currency's form is not checked here** (agent), as in `parse_file`: the one home of that grammar is the engine's (EP-23), and the account's `open` decides. On an account that lists none, `eur` is staged and refused at the save. A first version checked it; `test_concept_counters` refused the second grammar.
 - **`SOURCE_UNKNOWN`'s next step** no longer speaks of listing lines: two operations answer it.
 
 ## Hand-off
@@ -76,9 +76,9 @@ Built: `import.stage_rows` (`app.importing.staging`, `operations._stage_rows`), 
   | A batch sent again (E10) | `test_a_batch_sent_again_under_a_new_id_is_refused`, `tests/architecture/test_stage_request_id.py` |
   | Whose import, and who read it (E17) | `test_an_ai_apps_rows_go_into_its_own_import_and_say_who_read_them`, `test_a_file_and_the_window_have_no_ai_reader` |
   | A proposed and a held import, for rows and files (BL-1554) | `test_a_batch_in_a_proposed_import_drops_its_plan_and_a_held_one_takes_none`, `test_a_file_in_a_proposed_import_drops_its_plan_and_a_held_one_takes_none` |
-- **Mutants:** 48 on the sign, the balances, the amounts, the sums over batches, the keys and the refusals. 44 killed at first; the 4 survivors (the rows counted as checked beside one balance, a negative zero under `as_ledger`, a stale batch judged after its source, rows for a file without a balance) each got a test and are killed.
+- **Mutants:** 48 on the sign, the balances, the amounts, the sums over batches, the keys and the refusals. 44 killed at first; the 4 survivors (the rows counted as checked beside one balance, a negative zero under `as_ledger`, a stale batch judged after its source, rows for a file without a balance) each got a test and are killed. Two more, on the plain amount and the currency as last written, are killed.
 - **Cost:** one request at the 1 MiB guard: 26,000 lines 1.6 s, 300,000 empty rows 1.8 s. A batch matches its account's lines again: 50 rows took 0.25 s as the first batch and 0.63 s as the 60th.
-- **New regexes:** the plain amount, 21 ms on 1 MiB of digits; the currency, at most 24 characters.
+- **New regexes:** none (the plain amount is `domain.money.PLAIN_NOTATION`: 21 ms on 1 MiB of digits).
 - **Tests changed because the behaviour did:** the lists and counts of operations, tools and codes; a stand-in for `NewSource` in `test_parse_file.py` takes `append`; `test_caller_identity.py`'s list of places that show a caller's name has `_read_by`.
 - **Contracts:** the new operation and its two codes; a source's `name` can be null, its `kind` can be `rows`, and it has `read_by`; a statement's `kind` can be `agent`; a rejected row's `column` can be null; `import.parse_file` may answer `SESSION_HELD`.
 - **Population:** none claimed.
