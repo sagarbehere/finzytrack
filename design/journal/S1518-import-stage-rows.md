@@ -119,7 +119,7 @@ Built: `import.stage_rows` (`app.importing.staging`, `operations._stage_rows`), 
 ## Hand-off, fix round 1
 - **Seen failing on 34660a95** (its own source, `app.__file__` checked there): 25 cases, for the reasons they name. The tests of V4 pass there, except the date's message, which is reworded; the mutants stand for them.
 - **The reviewers' own scripts, on this code:** the far dates are read; the only texts of the currency test that stay unmarked are the names of unknown fields in a refusal's path, which every operation answers so.
-- **Mutants:** MUTANTS
+- **Mutants:** 17 on the changed rules, the three of V4 among them. All killed.
 - **Tests changed because the behaviour did:** `test_a_statement_in_three_batches_is_one_source` has an unread row, so it is no longer checked, and `test_balances_over_three_batches_check_every_line` holds the check over batches; the case of a single unread row moved from `test_what_nothing_proves_is_never_told_as_checked` to V1's tests.
 - **Contracts:** `balances_not_checked` on `import.stage_rows`; the `currency` of a source, of an import line's postings and of a source's totals is marked `UntrustedText`; field descriptions.
 - **New regexes:** none. **Population:** none claimed.
