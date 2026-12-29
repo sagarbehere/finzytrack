@@ -55,10 +55,26 @@
 - Self-mutation: 8 tried, 8 killed, at 91f503f5 (T15's two sites by `kind != "agent"`; the registry's rule without `answer_book`, without the app scope, and never asked; `earlier` with no owner check; `_room` by `!=`; `secrets.set` declaring no write).
 - Population: conflicted files, git's unmerged list: 42 (15 backend sources, `.importlinter` among them; 11 backend tests; 2 scripts; 6 generated; 8 design documents). Files both sides changed that git merged alone were read by hand where they are code (`sessions.py`, `errors/registry.py`, `minor_units.py`, `jobs.py`, `api/callers.py`). Backlog rows: 713 on `next`, 653 on the lane, 760 in the union, all kept. Window-only writes with no plan in the registry: 13 (`agents.*` 5, `ai.provider.*` 6, `secrets.*` 2), all `config`.
 - New regexes: none.
-- This machine: the suites run under `umask 022` (about 50 tests assume it) and, once it was set up, with their temp folder on an ext4 RAM disk. Known failures of the kernel's creation times (two folders made at once get one time) are S2508's, not fixed here.
+- This machine: the suites run under `umask 022` (about 50 tests assume it) and, once it was set up, with their temp folder on an ext4 RAM disk. Known failures of the kernel's creation times (two folders made at once get one time) are S2508's, brought in with the fix round.
 
 ## Verifier
-(pending)
+- Round 1, head 8ae5066e: PASS WITH FINDINGS (0 High, 1 Medium, 3 Low). Attacks: 13 mutants (11 killed; the 2 survivors are V-2), format-1 import sessions through the real operations, the hostile emails' cost by size.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Medium | c | `test_every_shape_costs_linear_time[html-attributes]` failed a linear reader (and `[html-style-sheet]` sometimes): it timed glibc giving freed memory back. Now each shape has a process of its own that keeps the memory it frees, in CPU time, under the unchanged bound; must-not-pass `test_the_linear_time_guard_fails_a_quadratic_reader`. |
+| V-2 | Low | c | Nothing held the owner rules of `SessionStore.full` and `drafts`. `test_s1513_full_counts_the_keys_own_sessions_never_another_apps` and `test_s1513_drafts_are_read_by_their_owner_and_an_apps_by_the_window`. |
+| V-3 | Low | d | shared-layer §2.8 named two stages outside the answer book, the code has eight. §2.8, §2.1's line on app stages and the architecture test's docstring now name them. |
+| V-4 | Low | d | BL-0521's joined text lacked a full stop and the lane's rule. Both are back ("A sighting after S1504 reopens this row"). |
+
+## Decisions, fix round 1
+- S2508 cherry-picked from `lane/dashboards` (5bf671de, 3acf1e94), no conflict. No test of this lane needs the wait: `git grep` for `rmtree`, `rmdir(` and `rename(` in both packages' tests finds no line on this lane that S2508's tree lacks in a test that makes a real folder again; `tests/importing`, `tests/ai` and `tests/secrets` remove no folder, and the session store's fault tests put a file or a link in the folder's place. (agent)
+- V-1: neither proposed form fits both shapes. Sizes above the step work for `html-attributes`, whose step is at a fixed size (the regular expression's block passes 32 MiB between 65,000 and 70,000 attributes); `html-style-sheet`'s moves with what the process freed before (4,900 page faults a call at the large size, none at the small, at 5,000 units as at 20,000). So the timing process tells glibc to keep freed memory (`keep_freed_memory`, `mallopt`), which removes the step for every shape. The bound, the reference and the sizes stay, but `mixed-parts` is timed at 400,000: at 20,000 its 99 parts' fixed cost hid the bytes' (1.8 times for four times the input). (agent)
+- The rule's loop is now `linear_time.compare`, one copy for the OFX reader's guard and the email reader's; the OFX guard's sizes, bound and output are unchanged. (agent)
+
+## Hand-off, fix round 1
+- V-1's proof: the planted quadratic reader failed each of the 42 shapes in 3 of 3 processes (126 of 126; in a run before it 41 of 42, `html-comment-open` passing on one noisy try, the odds the OFX guard states). On the real reader, 10 runs in a row of both readers' timing tests under `-n auto`: 59 passed each, in 71 to 75 s. The two shapes' ratios in three runs: `html-attributes` 4.8-4.9 (bound 10.4-11.1), `html-style-sheet` 3.9-4.0 (bound 8.0-9.0).
+- Self-mutation: 3 tried, 3 killed (`full` counting by caller kind; `drafts` with no owner check; `drafts` to its owner only).
 
 ## Retro
-- Build about 85 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: a stage that writes a file but declares no write passes every gate of `next`; S1038's rule met the lane's eight only by reading. Process checks: pyright 1 catch / 0 false positive, privacy scan 0 catch / 1 false positive, ruff 4 catch / 0 false positive.
+- Build about 85 min, fix about 45 min, 1 verifier round, findings 0H/1M/3L. Cheaper gate: a stage that writes a file but declares no write passes every gate of `next`; S1038's rule met the lane's eight only by reading. Process checks: pyright 1 catch / 0 false positive, privacy scan 0 catch / 1 false positive, ruff 4 catch / 0 false positive.
