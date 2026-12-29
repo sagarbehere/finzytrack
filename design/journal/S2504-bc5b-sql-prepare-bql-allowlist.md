@@ -57,6 +57,7 @@
 - **The gates' one catch at the hand-off commit, fixed** (agent): the concept counter (EP-23) found its reviewed site `nearmiss.near_miss` (two key lengths compared with the near-miss limit, not a balance) stale, the comparison having moved into `nearmiss.within`; the reviewed site now names `within`, with the same reason.
 
 - **No options note was given before round 2, and one was owed** (PROCESS.md §3.5 item 3, in force since IMP-0051): round 2 was a second fix round on the mechanism round 1 made, the SQL-check child. Found at S2510 (2026-12-29); the note goes to the owner after the fact.
+- Options note, after the fact. Asked (the owner, 2026-12-29, at S2510): "keep the separate query check?" with the options "A. Keep it, and fix the gap at the start of BC6a (recommended)" and "B. Remove it, and check queries only when a dashboard runs" (about 330 lines fewer; mistakes show later, and the run still needs its own protection), told that a third fix in the same area is due (BL-2519). Answer (verbatim): "keep the query check and fix the gap".
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:

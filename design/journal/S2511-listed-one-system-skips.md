@@ -34,3 +34,4 @@
 | I1 | Info | c | A backend or engine line would excuse two classes' tests of one name. No such line exists; the limit is stated beside the list. |
 
 ## Retro
+- Build about 20 min, fix 2 min, 1 verifier round, findings 0H/0M/0L (1 Info). Cheaper gate: a full push from Linux when the Linux machine was planned. Process checks: privacy scan 0 catch / 1 false positive (a macOS folder name in a comment)

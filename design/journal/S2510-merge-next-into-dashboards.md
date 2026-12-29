@@ -38,3 +38,4 @@
 | F1 | Medium | d | a4561107 wrote into S2504's journal that no options note was needed; that was untrue. The line now says the note was owed and not given, and the note goes to the owner. |
 
 ## Retro
+- Build about 40 min, fix about 15 min, 1 verifier round, findings 0H/1M/0L. Cheaper gate: read a rule's text before writing that it does not apply. Process checks: check_fix_rounds 1 catch / 0 false positive
