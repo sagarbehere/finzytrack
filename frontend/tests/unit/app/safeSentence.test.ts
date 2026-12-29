@@ -25,6 +25,7 @@ import { useQueryState } from '../../../src/components/app/useQueryState'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
 import { readyAnswer } from '../fixtures/boot'
 import { switchAnswers as S } from '../fixtures/switch'
+import { outcomeOf } from '../../../src/app/gallery/errorOutcome'
 
 const SAFE = 'Your ledger files are safe.'
 const NEXT = 'Do the next thing.'
@@ -96,6 +97,7 @@ const envelope = (code: string, reason: string | null) =>
       retry_after_ms: null,
       details: reason === null ? null : { reason },
       correlation_id: 'r1',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
     meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
   })
@@ -172,6 +174,7 @@ const server = (code: string, message: string, nextStep: string, dataSafe: boole
       retry_after_ms: null,
       details: code === 'ENGINE_STOPPED' ? { reason: 'crashed' } : null,
       correlation_id: 'r1',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
     meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
   })

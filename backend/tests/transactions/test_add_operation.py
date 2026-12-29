@@ -217,6 +217,21 @@ def test_the_engine_is_asked_for_exactly_the_input_on_the_generation_read(rig: A
     assert rig.previews.ai == [False]  # the window's propose never takes the AI slot (SR-F1)
 
 
+def test_s1048_the_assistants_propose_takes_the_ai_slot(rig: AddRig) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M13): the built-in assistant is an AI caller (`is_ai_caller`), so its
+    propose takes the AI slot of the preview queue, as an AI app's does."""
+    import asyncio
+
+    from anyio import to_thread
+
+    from app.main import REGISTRY
+    from app.ops.dispatcher import Dispatcher
+
+    dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
+    asyncio.run(dispatcher.call("transactions.add", K, dinner(), Caller("assistant", None, "chat-1")))
+    assert rig.previews.ai == [True]
+
+
 def test_the_defaults_are_a_cleared_flag_no_payee_and_no_tags_or_links(rig: AddRig) -> None:
     proposal(rig, {k: v for k, v in dinner().items() if k != "payee"})
     request = rig.previews.orders[0][4]

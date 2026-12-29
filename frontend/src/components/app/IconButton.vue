@@ -8,7 +8,7 @@
 // button's landmark or dialog (`popupLayer.ts`, L9.M-6), in place when there is none; its look is the vendored
 // tooltip's (components/ui/tooltip).
 import { TooltipArrow, TooltipContent, TooltipPortal } from 'reka-ui'
-import { computed } from 'vue'
+import { computed, useAttrs } from 'vue'
 
 import { Button } from '../ui/button'
 import { Kbd } from '../ui/kbd'
@@ -25,6 +25,11 @@ const props = defineProps<{
   /** Not a Tab stop (`tabindex="-1"`): a button inside a component that is one stop (the DataTable's ⋯). Named for the
    * exception, since an absent boolean prop reads false. */
   outOfTabOrder?: boolean
+  /** A press does not move focus (S1051 fix round 2, M2; DateField's calendar button): focus stays where it was until
+   * what the button opens takes it. WebKit, the macOS window's engine, does not focus a button on a press, so focus
+   * would otherwise leave for the page first (and a form field's leave check would run); Chromium would move it to the
+   * button. Keyboard use is unchanged. */
+  keepsFocus?: boolean
 }>()
 const emit = defineEmits<{ click: [] }>()
 
@@ -35,6 +40,16 @@ const BLANK = 'IconButton needs a label: an icon-only button must have a name'
 if (props.label.trim() === '') {
   if (import.meta.env.DEV) throw new Error(BLANK)
   console.error(BLANK)
+}
+const attrs = useAttrs()
+/** A press's default moves focus; `keepsFocus` keeps it where it is (the click still runs), and the caller's own
+ * `mousedown` listener, if any, still runs after it (S1051 round 3). */
+function keepFocus(e: MouseEvent): void {
+  e.preventDefault()
+  const own: unknown = attrs['onMousedown']
+  for (const listener of Array.isArray(own) ? own : [own]) {
+    if (typeof listener === 'function') (listener as (event: MouseEvent) => void)(e)
+  }
 }
 const label = computed(() => (props.label.trim() === '' ? 'Unnamed button' : props.label))
 const name = computed(() => (props.shortcut === undefined ? label.value : `${label.value} (${props.shortcut})`))
@@ -49,7 +64,11 @@ const target = computed(() => layer?.value ?? null)
         variant="ghost"
         :size="props.size ?? 'icon'"
         class="text-muted-foreground"
-        v-bind="{ ...$attrs, ...(props.outOfTabOrder ? { tabindex: -1 } : {}) }"
+        v-bind="{
+          ...$attrs,
+          ...(props.outOfTabOrder ? { tabindex: -1 } : {}),
+          ...(props.keepsFocus ? { onMousedown: keepFocus } : {}),
+        }"
         :aria-label="name"
         :disabled="props.disabled"
         @click="emit('click')"

@@ -17,6 +17,7 @@
 // amount (EP-23): every amount is a fixed string.
 import type { Applied, Proposal } from '../../api/schemas'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
+import { outcomeOf } from './errorOutcome'
 
 export type ProposalCase = 'plain' | 'breaks' | 'error' | 'offscreen' | 'unlisted'
 
@@ -129,6 +130,7 @@ function failure(code: GalleryErrorCode, details: unknown = null): Response {
         retry_after_ms: null,
         details,
         correlation_id: 'invented-correlation-id',
+        outcome: outcomeOf(code), // S1052: the server's outcome for the code
       },
     },
   )

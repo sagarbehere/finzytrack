@@ -1,0 +1,32 @@
+# S2510: merge `next` (4ed688db) into lane/dashboards
+
+## Brief
+- Policy question (PROCESS.md §3.1): none: a merge, no new mechanism and no write outcome.
+- Goal: lane/dashboards takes S1045-S1054 (the Transactions page, the DataTable split, each error's write outcome, the seven Windows shards) before BC6a.
+- Vertical design: none.
+- Implements: PROCESS.md §10.4.
+- Capabilities: none changed.
+- Invariants touched: INV-22 through S1052's rule, read below.
+- Kind and weight: merge; Light.
+- Write path: none.
+- Dependencies added: none.
+- Boards: none.
+- Acceptance tests: both sides' suites, run whole by the push.
+- Inferences: none made by the merge. The one conflict and the stale files are generated ones.
+- Expected doc impact: this journal.
+- Neighbours: the places where the sides meet (Decisions).
+- Open questions: none.
+
+## Decisions
+- `design/capabilities.md` (the only conflict), `contracts/openapi.json`, `errors.gen.ts` and `openapi.ts` were generated again.
+- **Error outcomes (S1052).** The lane's seven codes (`RECIPE_TOO_LARGE`, `FORMAT_NEWER`, `CATALOG_SECTION_UNKNOWN`, `CATALOG_ENTRY_UNKNOWN`, `DASHBOARD_UNKNOWN`, `NOT_SHIPPED`, `TOO_MANY_DASHBOARDS`) keep `outcome=None`: only reads answer them and `changes.apply` declares none of them (`gen-api-extras.mjs` and the registry check refuse one that did).
+- **`AppPorts.sql_children`** is the lane's one shared-layer addition; `next` did not change that protocol, so it merged as it was.
+- **DataTable split (S1049):** the lane has not edited `DataTable.vue`; nothing to reconcile.
+- **Windows shards (S1053):** `tests/recipes` runs in `rest`, whose cost S2509 cut.
+
+## Hand-off (PROCESS.md §3.4; ADR-0057)
+- Checks added: none. Population: `git merge-tree` listed one conflict; `check_generated.py --all` named the three stale files.
+
+## Verifier
+
+## Retro

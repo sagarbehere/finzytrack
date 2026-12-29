@@ -317,8 +317,14 @@ describe('S0237: cell mode starts an edit (Enter, F2, a typed character)', () =>
     expect(row(press('E'), cellAt(2, 0, 5))).toBeNull()
     expect(row(press('Enter'), cellAt(2, 0, 3, { canOpen: true }))).toEqual({ kind: 'edit', text: null })
   })
-  it('must not pass: the shell’s `?` (V1), Space, a key with ⌘, Ctrl or ⌥, a dead key, IME composition or a field', () => {
-    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 3))).toBeNull()
+  it('S1046 (R2-D1): `?` types on an editable cell; on a cell that is not editable it passes on to the shell (the key list)', () => {
+    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'edit', text: '?' })
+    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 0))).toBeNull()
+    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 5))).toBeNull()
+    // row mode has no editable cell: `?` is the shell's
+    expect(row(press('?', { shiftKey: true, shellKey: true }), at(2))).toBeNull()
+  })
+  it('must not pass: Space, a key with ⌘, Ctrl or ⌥, a dead key, IME composition or a field', () => {
     expect(row(press('ø', { altKey: true, code: 'KeyO' }), cellAt(2, 0, 3))).toBeNull() // a Mac's ⌥O: the page's
     expect(row(press('Dead', { altKey: true, code: 'KeyU' }), cellAt(2, 0, 3))).toBeNull() // a Mac's ⌥U
     expect(row(press(' '), cellAt(2, 0, 3))).toEqual({ kind: 'toggle' })

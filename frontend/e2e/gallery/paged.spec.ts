@@ -146,17 +146,18 @@ test.describe('[BL-0396] the totals footer', () => {
     await openPaged(page)
     const roots = page.locator('.ft-totals-root')
     await expect(roots).toHaveText([
-      /^Assets\s+−8,214\.20 EUR\s+\+12\.50000000 VTI$/,
+      /^Assets\s+−8,214\.20 EUR\s+12\.50000000 VTI$/,
       /^Liabilities\s+−1,050\.40 EUR\s+−12\.00 USD$/,
-      /^Expenses\s+\+9,264\.60 EUR\s+\+1,23,45,67,89,01,23,45,67,89,01,234\.567891 INR\s+\+12\.00 USD$/,
+      /^Expenses\s+9,264\.60 EUR\s+1,23,45,67,89,01,23,45,67,89,01,234\.567891 INR\s+12\.00 USD$/,
       /^Income\s+0\.00 EUR$/,
     ])
-    await expect(page.locator('.ft-totals-count')).toHaveText('Totals for all 1,000 matching transactions, exact:')
+    // S1046 (R2-D35): plain words; no "+" on a total (conventions §3)
+    await expect(page.locator('.ft-totals-count')).toHaveText('1,000 transactions')
     await expect(page.locator('.ft-totals-unbalanced')).toHaveText('1 unbalanced')
     // an account filter: its headline first
     await page.getByRole('button', { name: 'Account filter' }).click()
     await expect(page.locator('.ft-totals-account')).toHaveText(
-      /^Expenses and sub-accounts, matching postings, whole filter:\s+\+38,912\.45 EUR\s+\+1,204\.10 USD$/,
+      /^Expenses and sub-accounts:\s+38,912\.45 EUR\s+1,204\.10 USD$/,
       { timeout: 10_000 },
     )
   })

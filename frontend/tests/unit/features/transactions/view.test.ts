@@ -8,7 +8,13 @@ import type { TransactionItem, TransactionPosting } from '../../../../src/api/sc
 import { emptySelection, selectAllMatching, toggle } from '../../../../src/components/app/table/selection'
 import type { TxnFilters } from '../../../../src/domain/transactionFilters'
 import { memoOf, tagsAndLinks, TRANSACTION_COLUMNS } from '../../../../src/features/transactions/columns'
-import { blockId, blockMaker, selectionLine, sortWords } from '../../../../src/features/transactions/view'
+import {
+  blockId,
+  blockMaker,
+  nextUnbalancedIndex,
+  selectionLine,
+  sortWords,
+} from '../../../../src/features/transactions/view'
 
 function posting(over: Partial<TransactionPosting> = {}): TransactionPosting {
   return {
@@ -57,9 +63,11 @@ function item(n: number, over: Partial<TransactionItem> = {}): TransactionItem {
 }
 
 describe('[CAP-TXN-GRID] the columns', () => {
-  it('shows #, Date, Payee, Narration, Account, Amount and Currency; Flag, Memo, Tags and links in the menu', () => {
+  it('shows Status, #, Date, Payee, Narration, Account, Amount and Currency; Flag, Memo, Tags and links in the menu', () => {
     const shown = TRANSACTION_COLUMNS.filter((c) => c.hidden !== true).map((c) => c.header)
-    expect(shown).toEqual(['#', 'Date', 'Payee', 'Narration', 'Account', 'Amount', 'Currency'])
+    expect(shown).toEqual(['Status', '#', 'Date', 'Payee', 'Narration', 'Account', 'Amount', 'Currency'])
+    // S1046 (Part A: "Checkbox, Status and # stay put when the table scrolls sideways")
+    expect(TRANSACTION_COLUMNS.filter((c) => c.pinned === true).map((c) => c.header)).toEqual(['Status', '#'])
     const hidden = TRANSACTION_COLUMNS.filter((c) => c.hidden === true).map((c) => c.header)
     expect(hidden).toEqual(['Flag', 'Memo', 'Tags and links'])
     expect(TRANSACTION_COLUMNS.filter((c) => c.sortKey !== undefined).map((c) => c.sortKey)).toEqual([
@@ -68,6 +76,7 @@ describe('[CAP-TXN-GRID] the columns', () => {
       'amount',
     ])
     expect(TRANSACTION_COLUMNS.filter((c) => c.hideable === false).map((c) => c.header)).toEqual([
+      'Status',
       'Date',
       'Account',
       'Amount',
@@ -97,6 +106,12 @@ describe('[CAP-TXN-GRID] the columns', () => {
     expect(text('memo')).toBe('Imported memo')
     expect(text('tags')).toBe('#trip #summer ^lease-2026')
     expect(tagsAndLinks(item(3))).toBe('')
+    // S1046: the Status column copies its words; a row with no status copies nothing
+    expect(text('status')).toBe('')
+    const pending = { n: 8, item: item(4, { flag: '!', document_count: 2 }) }
+    expect(TRANSACTION_COLUMNS.find((c) => c.id === 'status')?.copyText(pending, line)).toBe(
+      'Pending (flag !). 2 documents',
+    )
   })
 })
 
@@ -215,5 +230,29 @@ describe('[CAP-TXN-QUERY] the Amount sort’s words (R2-D20)', () => {
       'largest amount among the lines these filters select',
     )
     expect(sortWords({ key: 'amount', direction: 'asc' }, { ...none, search: 'bakery' })).not.toContain('among')
+  })
+})
+
+describe('[CAP-TXN-STATUS] [CAP-TXN-KEYBOARD] ⌥U’s next unbalanced among the loaded rows (R2-T24)', () => {
+  const off = [{ commodity: 'EUR', residual: '0.10', tolerance: '0.005' }] as TransactionItem['unbalanced']
+  const blocks = blockMaker()([
+    item(0),
+    item(1, { unbalanced: off }),
+    item(2),
+    item(3, { unbalanced: [] as TransactionItem['unbalanced'] }),
+    item(4),
+  ])
+  it('finds the next unbalanced row after the focused one, in the list’s order', () => {
+    expect(nextUnbalancedIndex(blocks, 0)).toBe(1)
+    expect(nextUnbalancedIndex(blocks, 1)).toBe(3) // strictly after: the focused row itself is not the next
+    expect(nextUnbalancedIndex(blocks, 2)).toBe(3) // Beancount's report with no figure is unbalanced too
+  })
+  it('from no focused row, starts at the first row', () => {
+    expect(nextUnbalancedIndex(blocks, null)).toBe(1)
+  })
+  it('must not pass: nothing below the last unbalanced row, and never wraps to the top', () => {
+    expect(nextUnbalancedIndex(blocks, 3)).toBeNull()
+    expect(nextUnbalancedIndex(blocks, 4)).toBeNull()
+    expect(nextUnbalancedIndex([], null)).toBeNull()
   })
 })

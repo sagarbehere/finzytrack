@@ -82,6 +82,9 @@ export interface TableColumn<B, L> {
   readonly editor?: TextEditor<B, L>
   /** Draws the cell: gets `CellProps`. */
   readonly cell: Component
+  /** S1046 (R2-D26): the cell also gets `focused: boolean`, whether its row has focus, so it can show on
+   * focus what a pointer sees on hover (the Status cell's words). Default false. */
+  readonly focusAware?: boolean
   /** The cell's plain text for ⌘C (amounts as plain decimals, `-`, no grouping). */
   copyText(block: B, line: L | undefined): string
 }
@@ -134,7 +137,8 @@ export interface TablePaging {
   readonly busy: boolean
   readonly next: PagingEnd
   readonly previous: PagingEnd
-  loadNext(): void
+  /** Asks for the next page; true when its read started (false: busy, or the shown pages' re-read failed, S1046). */
+  loadNext(): boolean
   loadPrevious(): void
 }
 

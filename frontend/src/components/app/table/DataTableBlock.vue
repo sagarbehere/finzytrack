@@ -87,7 +87,16 @@ const props = defineProps<{
   treeStep: number
   /** The row's accessible name (the table's `rowName`), on its first line; null: named by its cells. */
   rowName?: string | null
+  /** S1046 (R2-D1): the ⋯'s key, as written on this platform ("⇧F10"). */
+  menuKeys: string
 }>()
+
+/** S1046 (R2-D26): the props a cell gets; a column with `focusAware` is also told whether its row has focus (so it can
+ * show what a pointer would see on hover). */
+function cellBind(li: number, layout: CellLayout<B, L>): Record<string, unknown> {
+  const base = { block: props.entry.block, line: props.entry.lines[li] }
+  return layout.column.focusAware === true ? { ...base, focused: props.focused } : base
+}
 
 // The virtualizer finds a measured element's index in its `data-index` attribute, set here through the DOM (the
 // templates' strict typing knows no data attribute), before the element is measured.
@@ -235,7 +244,7 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
                   v-for="li in layout.column.scope === 'line' ? lineIndexes : [0]"
                   :key="li"
                   class="ft-card-item min-w-0"
-                  ><component :is="layout.column.cell" :block="props.entry.block" :line="props.entry.lines[li]"
+                  ><component :is="layout.column.cell" v-bind="cellBind(li, layout)"
                 /></span>
               </template>
             </div>
@@ -244,7 +253,7 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
             <IconButton
               size="icon-sm"
               :label="`Actions for ${props.actionsLabel}`"
-              shortcut="."
+              :shortcut="props.menuKeys"
               out-of-tab-order
               aria-haspopup="menu"
               @click="props.openMenu(props.entry.id)"
@@ -309,11 +318,9 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
                 :class="props.treeExpanded ? 'rotate-90' : ''"
             /></span>
             <span v-else class="ft-tree-spacer shrink-0" aria-hidden="true" :style="toggleStyle" />
-            <span class="min-w-0 flex-1"
-              ><component :is="layout.column.cell" :block="props.entry.block" :line="props.entry.lines[li]"
-            /></span>
+            <span class="min-w-0 flex-1"><component :is="layout.column.cell" v-bind="cellBind(li, layout)" /></span>
           </span>
-          <component :is="layout.column.cell" v-else :block="props.entry.block" :line="props.entry.lines[li]" />
+          <component :is="layout.column.cell" v-else v-bind="cellBind(li, layout)" />
         </td>
       </template>
       <!-- The ⋯ (S0233; B.1.4 "Row actions"): a zero-width cell sticky at the region's right edge, so the button sits
@@ -333,7 +340,7 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
           <IconButton
             size="icon-sm"
             :label="`Actions for ${props.actionsLabel}`"
-            shortcut="."
+            :shortcut="props.menuKeys"
             out-of-tab-order
             aria-haspopup="menu"
             class="shadow-card"

@@ -15,13 +15,24 @@
 // Fix round 4 (verifier round 4, F2 and its test note): a lost answer that drops the refusal or failure it came with
 // (the dialog says its reason and next step); the list of refusals that may pass drifting from the registry's
 // `retryable` flags.
+// S1052 (BL-1041; R-16): the window keeps no list of codes; a refusal reads as the server's `outcome` for it says
+// (generated per code into errors.gen.ts from the registry, and checked by the decoder). Must not pass: a code read by
+// its name against its outcome ("Not saved" for a code whose outcome is `unknown` or none, "Cannot tell" where the
+// server says `not_saved`), `WRITES_PAUSED` read from its details instead of its outcome, the generated outcomes
+// drifting from the S0264 table below.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { AppError, clientError, type ClientErrorCode, type ErrorCode } from '../../../../src/api/errors'
-import { serverErrorClasses } from '../../../../src/api/generated/errors.gen'
+import {
+  AppError,
+  clientError,
+  type ClientErrorCode,
+  type ErrorCode,
+  type SaveOutcome,
+} from '../../../../src/api/errors'
+import { serverErrorClasses, serverErrorOutcomes } from '../../../../src/api/generated/errors.gen'
 import {
   outcomeOfAnswer,
   outcomeOfError,
@@ -29,7 +40,18 @@ import {
   recheckOfError,
 } from '../../../../src/features/changes/applyOutcome'
 
-const serverError = (code: ErrorCode, details: unknown = null, retryable = false): AppError =>
+/** The outcomes errors.gen.ts says a code may carry (S1052). */
+const outcomesOf = (code: string): readonly SaveOutcome[] =>
+  (serverErrorOutcomes as Record<string, readonly SaveOutcome[]>)[code] ?? []
+
+/** A server refusal as the decoder hands it: `outcome` the server's (default: the one its code carries, none for a code
+ * that carries none; a code with two, `WRITES_PAUSED`, names it). */
+const serverError = (
+  code: ErrorCode,
+  details: unknown = null,
+  retryable = false,
+  outcome: SaveOutcome | null = outcomesOf(code).length === 1 ? (outcomesOf(code)[0] ?? null) : null,
+): AppError =>
   new AppError({
     code,
     errorClass: 'conflict',
@@ -42,6 +64,7 @@ const serverError = (code: ErrorCode, details: unknown = null, retryable = false
     details,
     correlationId: 'c',
     status: 409,
+    outcome,
   })
 
 /** The brief's table (S0264 Decisions): every code `changes.apply` declares, by what its answer proves. */
@@ -64,7 +87,10 @@ const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
   MIRROR_UNAVAILABLE: 'not-saved', // the run's read, before the apply
   PLAN_EXPIRED: 'stale',
   PLAN_NOT_PROPOSED_BY_CALLER: 'not-saved', // S0286: an AI caller's apply of another's plan, before anything
-  PLAN_UNKNOWN: 'stale',
+  // S1052 round 1 (V1; owner, 2026-12-28: "Record plan in the trail (Rec.)", Cannot tell until BL-1153 lands): the
+  // server no longer knows the plan (a restart), so an earlier apply may have saved it; was 'stale' in S0264's table
+  PLAN_UNKNOWN: 'unknown',
+  PLAN_ALREADY_CONFIRMED: 'unknown', // S1052 round 1 (M-1): an earlier apply claimed it and may have saved it
   PREVIEW_STALE: 'stale',
   TRAIL_RECORD_UNREADABLE: 'not-saved', // refused before the pending record
   TRAIL_UNAVAILABLE: 'not-saved',
@@ -73,7 +99,7 @@ const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
   WORKSPACE_NOT_OPEN: 'not-saved', // the gate before the run, or a switch's quiesce of a job that never ran
   WORKSPACE_NOT_READY: 'not-saved',
   WORKSPACE_UNKNOWN: 'not-saved',
-  WRITES_PAUSED: 'unknown', // without `earlier_unfinished`: this save's own journal left open (below)
+  WRITES_PAUSED: 'unknown', // the server's `unknown`: this save's own journal left open (`not_saved` below)
   WRITE_REFUSED_CHECK_FAILED: 'not-saved',
 }
 
@@ -110,10 +136,28 @@ describe('[CAP-TXN-SAVE] [INV-22] an apply’s answer', () => {
   it('every code changes.apply declares is classified as the brief’s table says (the contract is the inventory)', () => {
     const codes = declared()
     expect([...codes].sort()).toEqual(Object.keys(EXPECTED).sort())
+    const kindOf = { not_saved: 'not-saved', stale: 'stale', unknown: 'unknown' } as const
     for (const code of codes) {
-      const o = outcomeOfError(serverError(code as ErrorCode))
+      // S1052: the generated outcomes are the table's (WRITES_PAUSED carries both; its `unknown` is the table's)
+      const outcomes = outcomesOf(code)
+      const want = code === 'WRITES_PAUSED' ? ['not_saved', 'unknown'] : [EXPECTED[code]?.replace('-', '_')]
+      expect([code, outcomes]).toEqual([code, want])
+      const outcome = code === 'WRITES_PAUSED' ? 'unknown' : (outcomes[0] ?? null)
+      const o = outcomeOfError(serverError(code as ErrorCode, null, false, outcome))
       expect([code, o.kind]).toEqual([code, EXPECTED[code]])
+      expect(o.kind).toBe(outcome === null ? 'unknown' : kindOf[outcome])
     }
+  })
+
+  // must-not-pass (S1052): a refusal read by its code's name instead of the server's outcome for it
+  it.each([
+    ['CHANGE_NOT_SAVED', 'unknown', 'unknown'],
+    ['ENGINE_STOPPED', null, 'unknown'],
+    ['PREVIEW_STALE', 'unknown', 'unknown'],
+    ['INTERNAL', 'not_saved', 'not-saved'],
+    ['CHANGE_OUTCOME_UNKNOWN', 'stale', 'stale'],
+  ] as const)('%s with the outcome %s reads %s', (code, outcome, kind) => {
+    expect(outcomeOfError(serverError(code, null, false, outcome)).kind).toBe(kind)
   })
 
   it('a refusal keeps its error (the registry’s reason and next step, and data_safe)', () => {
@@ -123,19 +167,20 @@ describe('[CAP-TXN-SAVE] [INV-22] an apply’s answer', () => {
     expect(outcomeOfError(s)).toEqual({ kind: 'stale', error: s })
   })
 
-  it('WRITES_PAUSED is Not saved only when an earlier unfinished save paused writing', () => {
-    const earlier = serverError('WRITES_PAUSED', { reason: 'earlier_unfinished' })
+  it('WRITES_PAUSED is Not saved only when the server says so (an earlier unfinished save paused writing)', () => {
+    const earlier = serverError('WRITES_PAUSED', { reason: 'earlier_unfinished' }, false, 'not_saved')
     expect(outcomeOfError(earlier).kind).toBe('not-saved')
-    // must-not-pass: this save's own journal left open (recovery decides) told "Not saved"
-    for (const details of [{ reason: 'unfinished_save' }, null, {}, { reason: 7 }, 'earlier_unfinished']) {
-      expect(outcomeOfError(serverError('WRITES_PAUSED', details)).kind).toBe('unknown')
+    // must-not-pass: this save's own journal left open (recovery decides) told "Not saved"; the details are never read
+    for (const details of [{ reason: 'unfinished_save' }, { reason: 'earlier_unfinished' }, null, {}]) {
+      expect(outcomeOfError(serverError('WRITES_PAUSED', details, false, 'unknown')).kind).toBe('unknown')
     }
   })
 
-  it('every server code changes.apply does not declare is Cannot tell (a code added later fails closed)', () => {
+  it('every server code changes.apply does not declare carries no outcome and is Cannot tell', () => {
     const codes = new Set(declared())
     for (const code of Object.keys(serverErrorClasses)) {
       if (codes.has(code)) continue
+      expect([code, outcomesOf(code)]).toEqual([code, []])
       expect([code, outcomeOfError(serverError(code as ErrorCode)).kind]).toEqual([code, 'unknown'])
     }
   })
@@ -171,27 +216,12 @@ describe('[INV-22] an answer that is not an Applied (fix round 1, red team RT-3)
   })
 })
 
-/** Every server code's `retryable` flag, read from the error registry's own source (backend
- * `app.platform.errors.registry`): the contract types `retryable` as a plain boolean, so the flag is nowhere else. Each
- * `ErrorSpec(` must be read, so a change of its form fails here, never silently; a comment line may stand before
- * `retryable` (S0267's `CHANGE_NOT_SETTLED`). */
-const retryableOf = (): Map<string, boolean> => {
-  const path = resolve(import.meta.dirname, '../../../../../backend/src/app/platform/errors/registry.py')
-  const source = readFileSync(path, 'utf8')
-  const read = [
-    ...source.matchAll(
-      /ErrorSpec\(\s*ErrorCode\.(\w+),\s*ErrorClass\.\w+,\s*(?:#[^\n]*\n\s*)*retryable=(True|False),/g,
-    ),
-  ]
-  expect(read.length).toBe(source.split('ErrorSpec(').length - 1)
-  return new Map(read.map((m) => [m[1] ?? '', m[2] === 'True']))
-}
-
 /** What a re-sent held plan's refusal proves (owner, 2026-12-08; `applyOutcome.ts`): only the plan codes the server
  * answers after it found the plan never claimed. Fix round 3 (owner, 2026-12-08: "Keep waiting"): the refusals the
  * server says may pass on their own (the registry's `retryable: true` among the codes `changes.apply` declares:
- * backend `app.platform.errors.registry`) are no answer about the plan (`lost`): the check asks again. Fix round 4: the
- * list is tied to the registry by the test "the refusals that may pass are exactly…" below. */
+ * backend `app.platform.errors.registry`) are no answer about the plan (`lost`): the check asks again. Since S1052 the
+ * window reads the server's `retryable` on each refusal (no list); this list is the oracle of which codes the registry
+ * marks so, pinned on the backend (`tests/platform/test_error_outcomes.py`). */
 const PASSING = [
   'ENGINE_QUEUE_FULL',
   'ENGINE_STOPPED',
@@ -209,7 +239,7 @@ const RECHECK: Record<string, 'stale' | 'unknown' | 'lost'> = Object.fromEntries
 describe('[INV-22] a held plan re-sent (owner, 2026-12-08: "Check again, same plan")', () => {
   it('every code changes.apply declares: stale only for PREVIEW_STALE and PLAN_EXPIRED, no answer for a refusal that may pass, else Cannot tell', () => {
     for (const code of declared()) {
-      const o = recheckOfError(serverError(code as ErrorCode))
+      const o = recheckOfError(serverError(code as ErrorCode, null, PASSING.includes(code)))
       expect([code, o.kind]).toEqual([code, RECHECK[code]])
     }
   })
@@ -229,18 +259,17 @@ describe('[INV-22] a held plan re-sent (owner, 2026-12-08: "Check again, same pl
     expect(recheckOfError(e)).toEqual({ kind: 'lost', error: e })
   })
 
-  // the verifier's test note (round 4): a code `changes.apply` declares that the registry later marks retryable (or no
-  // longer does) must be classified again, never silently left as Cannot tell or as no answer
-  it('the refusals that may pass are exactly the codes changes.apply declares that the registry marks retryable', () => {
-    const retryable = retryableOf()
-    for (const code of Object.keys(serverErrorClasses)) expect([code, retryable.has(code)]).toEqual([code, true])
-    const fromRegistry = declared().filter((code) => retryable.get(code) === true)
-    expect([...fromRegistry].sort()).toEqual([...PASSING].sort())
-    for (const code of declared())
-      expect([code, recheckOfError(serverError(code as ErrorCode)).kind === 'lost']).toEqual([
-        code,
-        retryable.get(code) === true,
-      ])
+  // S1052: the server's own `retryable` for this answer decides, on a code a save answers (one with an outcome); the
+  // list of the codes it marks so is the backend's (`tests/platform/test_error_outcomes.py`)
+  it('a refusal may pass exactly when the server marks it retryable and its code answers a save', () => {
+    for (const code of declared()) {
+      const outcome = code === 'WRITES_PAUSED' ? 'unknown' : (outcomesOf(code)[0] ?? null)
+      expect([code, recheckOfError(serverError(code as ErrorCode, null, true, outcome)).kind]).toEqual([code, 'lost'])
+      const kind = recheckOfError(serverError(code as ErrorCode, null, false, outcome)).kind
+      expect([code, kind]).toEqual([code, RECHECK[code] === 'lost' ? 'unknown' : RECHECK[code]])
+    }
+    // ENGINE_UNAVAILABLE for a damaged install: the server says it will not pass, so the check ends Cannot tell
+    expect(recheckOfError(serverError('ENGINE_UNAVAILABLE', { reason: 'incompatible' })).kind).toBe('unknown')
   })
 
   it('every client code and every other thrown value is no answer about the plan (fix round 3), with its words when it has some', () => {
@@ -261,7 +290,24 @@ describe('[INV-22] a held plan re-sent (owner, 2026-12-08: "Check again, same pl
   it('a server code the operation does not declare is Cannot tell, whatever its retryable flag', () => {
     for (const code of Object.keys(serverErrorClasses).filter((c) => !(c in EXPECTED)))
       expect([code, recheckOfError(serverError(code as ErrorCode, null, true)).kind]).toEqual([code, 'unknown'])
-    expect(recheckOfError(serverError('WRITES_PAUSED', { reason: 'earlier_unfinished' })).kind).toBe('unknown')
+    const earlier = serverError('WRITES_PAUSED', { reason: 'earlier_unfinished' }, false, 'not_saved')
+    expect(recheckOfError(earlier).kind).toBe('unknown') // about this request, never the earlier one's save
+  })
+
+  // must-not-pass (S1052): a re-send's Stale only for the two codes, and only when the server says `stale`
+  it('a re-sent plan is Stale only for PREVIEW_STALE and PLAN_EXPIRED that the server calls stale', () => {
+    expect(recheckOfError(serverError('PREVIEW_STALE', null, false, 'unknown')).kind).toBe('unknown')
+    expect(recheckOfError(serverError('PLAN_UNKNOWN', null, false, 'stale')).kind).toBe('unknown')
+    expect(recheckOfError(serverError('LEDGER_EXTERNALLY_CHANGED', null, false, 'stale')).kind).toBe('unknown')
+  })
+
+  // S1052 round 1 (V1): a plan the server no longer knows (a restart) is Cannot tell on the first apply and on every
+  // re-send, never "still running" or "no answer" (the hold's check would wait and ask for ever), never Stale
+  it('PLAN_UNKNOWN is Cannot tell on a first apply and on its re-send, so the hold ends in the review that warns', () => {
+    const e = serverError('PLAN_UNKNOWN')
+    expect(e.outcome).toBe('unknown')
+    expect(outcomeOfError(e)).toEqual({ kind: 'unknown', changeId: null })
+    expect(recheckOfError(e)).toEqual({ kind: 'unknown', changeId: null })
   })
 
   it('a stale answer keeps its error', () => {

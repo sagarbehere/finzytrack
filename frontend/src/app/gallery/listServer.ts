@@ -16,6 +16,7 @@
 import type { InjectionKey } from 'vue'
 
 import { HARNESS_WORKSPACE } from './tableSpecimen'
+import { outcomeOf } from './errorOutcome'
 
 export interface ListRead {
   readonly path: 'transactions.list' | 'transactions.totals' | 'accounts.list'
@@ -38,6 +39,13 @@ export interface ListServerOptions {
   accounts?: number
   /** Accounts per page, whatever the read's `limit` asks (to test paging with few accounts). */
   accountsPageSize?: number | undefined
+  /** S1046: the transactions (by index, 0 the newest) Beancount reports as not balancing, off by 0.10 EUR (default:
+   * transaction 17 only). */
+  unbalanced?: readonly number[]
+  /** S1046: how many documents transaction `i` names (default: none). */
+  documents?: Readonly<Record<number, number>>
+  /** S1046: the transactions no parsed entry stands at (a pad's): their `key_digest` is null. */
+  noKey?: readonly number[]
 }
 
 // The answers below carry the backend's canonical root names (ADR-0024) as the sidecar sends them, so EP-23's lint on
@@ -141,8 +149,11 @@ const GENERATED_KIND: string = 'Expenses'
 /** Transaction `i`'s amount in cents (the server's own sort key for `amount`; nothing is shown from it). */
 const centsOf = (i: number) => 100 + ((i * 7919) % 99000)
 
+/** Transaction `i`'s key digest: 64 hex digits, as the mirror's (S1046: Show Activity's `entry` filter takes it). */
+export const inventedKeyDigest = (i: number) => i.toString(16).padStart(64, '0')
+
 /** Invented transaction `i` of the list (newest first by date). */
-function transaction(i: number) {
+function transaction(i: number, options: ListServerOptions) {
   const cents = centsOf(i)
   const amount = `${String(Math.floor(cents / 100))}.${String(cents % 100).padStart(2, '0')}`
   const day = String(28 - (Math.floor(i / 40) % 28)).padStart(2, '0')
@@ -171,7 +182,7 @@ function transaction(i: number) {
   return {
     id: `t${String(i)}`,
     content_hash: `h${String(i)}`,
-    key_digest: `k${String(i)}`,
+    key_digest: (options.noKey ?? []).includes(i) ? null : inventedKeyDigest(i),
     date: `2026-${month}-${day}`,
     flag: i % 9 === 4 ? '!' : '*',
     payee: PAYEES[i % PAYEES.length] ?? null,
@@ -183,9 +194,11 @@ function transaction(i: number) {
     tags: i % 13 === 4 ? ['trip', 'summer'] : [],
     links: i % 13 === 4 ? ['lease-2026'] : [],
     memo: i % 5 === 2 ? 'Paid by card' : null,
-    document_count: 0,
+    document_count: options.documents?.[i] ?? 0,
     postings,
-    unbalanced: i === 17 ? [{ commodity: 'EUR', residual: '0.10', tolerance: '0.005' }] : null,
+    unbalanced: (options.unbalanced ?? [17]).includes(i)
+      ? [{ commodity: 'EUR', residual: '0.10', tolerance: '0.005' }]
+      : null,
   }
 }
 
@@ -211,6 +224,7 @@ function failure(code: 'CURSOR_STALE' | 'CURSOR_MISMATCH' | 'ENGINE_STOPPED', de
       retry_after_ms: null,
       details,
       correlation_id: 'invented-correlation-id',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
   })
 }
@@ -306,7 +320,7 @@ export function createListServer(options: ListServerOptions) {
         start = Math.max(0, end - pageSize)
       }
     }
-    const items = rows.slice(start, end).map(transaction)
+    const items = rows.slice(start, end).map((i) => transaction(i, options))
     const at = (direction: 'next' | 'prev', i: number) => `${String(generation)}.${direction}.${sort}.${String(i)}`
     return json(200, {
       data: {

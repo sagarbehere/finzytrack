@@ -806,15 +806,17 @@ describe('[INV-22] [INV-13] fix round 1: the workspace, unreadable answers, keys
     expect(applies(server)).toHaveLength(1)
   })
 
-  // must-not-pass: "Nothing was saved." for a plan the server no longer knows (red team RT-5)
-  it('PLAN_UNKNOWN: "This preview is no longer available." with the registry’s next step, never "Nothing was saved."', async () => {
+  // must-not-pass: "Nothing was saved." for a plan the server no longer knows (red team RT-5). S1052 round 1 (V1;
+  // owner, 2026-12-28: "Record plan in the trail (Rec.)", Cannot tell until BL-1153): its outcome is `unknown`, since
+  // an earlier apply may have saved it, so it is Cannot tell, never Stale ("Preview again" could save it twice)
+  it('PLAN_UNKNOWN: Cannot tell, never "Nothing was saved." or Preview again', async () => {
     const { server } = await open()
     server.apply({ error: 'PLAN_UNKNOWN' })
     await press('save')
     const t = dialogText()
-    expect(t).toContain('This preview is no longer available.')
-    expect(t).toContain('Check your ledger first: an earlier confirm may have saved this change.')
+    expect(t).toContain('Finzytrack cannot tell whether this change was saved.')
     expect(t).not.toContain('Nothing was saved.')
+    expect(t).not.toContain('Preview again')
   })
 
   it('every outcome names the plan it is about (red team RT-6)', async () => {

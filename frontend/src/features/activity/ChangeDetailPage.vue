@@ -41,6 +41,7 @@ import { useClipboard } from '../../components/app/clipboard'
 import { usePageKeys } from '../../components/app/pageKeys'
 import { useTablePort } from '../../components/app/table/tablePort'
 import { useTimeZone } from '../../components/app/timeZone'
+import { isAiApp } from '../../components/app/party'
 import { useLoadingLook } from '../../components/app/useLoadingLook'
 import { showToast } from '../../components/app/useToasts'
 import { Button } from '../../components/ui/button'
@@ -94,7 +95,7 @@ const change = computed(() => answer.value?.change ?? null)
 const status = computed(() => (answer.value === null ? null : detailStatus(answer.value)))
 const when = computed(() => (change.value === null ? null : (localMinute(change.value.at, zone) ?? change.value.at)))
 const who = computed(() => (change.value === null ? null : whoLines(change.value)))
-const agent = computed(() => change.value?.proposer.kind === 'agent')
+const agent = computed(() => change.value !== null && isAiApp(change.value.proposer))
 const undoneLine = computed(() => (answer.value === null ? null : undoneStatus(answer.value)))
 /** ChangeView's outcome (S1027, UX-5: a saved change since undone, or that cannot tell whether it is, speaks in the
  * past of the balance it broke). */

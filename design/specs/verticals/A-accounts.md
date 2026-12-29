@@ -610,7 +610,7 @@ Written 2026-12-11 against `next` at 9b2a0004 and `origin/lane/import` (a9c5c5fa
 | `changes.apply`, the trail (record bound `MAX_RECORD_BYTES` 32 MiB, `trail.py:141`), `changes.propose_undo`, Undo, ChangeView, ProposalReview, `useProposal`, Activity with the account filter | shared-layer §2.4, §3; S-U2 | |
 | The promotion guard: `PROMOTED = {txn.add, data.undo}` (`balance.add` added by S2001); a plan has exactly one mutator | `backend/src/app/workspaces/writes.py:121, 280-282` | **[T3]** every write here is one mutator per plan |
 | Intent rows `account.*`, `balance.*`, `doc.account-*` (decided); `recon.proceed` (draft) | `design/specs/write-path/intent-table.toml:116-340, 472-487` | amended in B.4 |
-| DataTable, row and cell mode; AccountCombobox; FilterBar, PeriodControl, `useFilters`; MoneyText (it still colours by sign, `MoneyText.vue:21`), `format.ts` | `frontend/src/components/app/table/DataTable.vue:171` | no tree rows yet; **[T23]** the neutral tone is UI1c's |
+| DataTable, row and cell mode; AccountCombobox; FilterBar, PeriodControl, `useFilters`; MoneyText (it still colours by sign, `MoneyText.vue:21`), `format.ts` | `frontend/src/components/app/table/DataTable.vue` (its props in `props.ts`) | no tree rows yet; **[T23]** the neutral tone is UI1c's |
 
 **On `lane/import`:** only slice I1 is built (the tabular reader, buckets, the rule model). The session store (I4), `parse_file` (I4b), the XLS and OFX readers (I2, I3), the rules read and auto-match (I11), the matcher (I5), `stage_rows` (I6), the commit producer (I7), the categorizer (I9a) and the page (I10) are designed, not built. **[T13]** Every Reconcile path needs I4's session store, Manual included; the File and From AI sources also need I2, I3, I4b, I5, I6, I9 and I11 (**[T32]**).
 
@@ -715,7 +715,7 @@ The Proposal of `propose_fix` adds the plan-native counts `{added, changed, dele
 | any but held | `discard` | `discarded` → deleted |
 | `reviewing` | the account renamed, merged or deleted (seen at revalidation) | `reviewing` with `account_gone` (Discard offered, propose refused `ACCOUNT_UNKNOWN`) (**[T11]**) |
 | agent's session | the window discards it (**[MR3-14]**; `take_over` dropped, no lapse) | deleted (its plan dropped); the agent's next call `SESSION_UNKNOWN`; the account free |
-| `proposed` | the held plan is gone from the plan store (pushed out of the window's 4, or expired: `PLAN_UNKNOWN`, `PLAN_EXPIRED`) | `reviewing`, "Preview again" (**[JB-20]**; a row of the shared I4 statechart) |
+| `proposed` | the held plan is gone from the plan store (pushed out of the window's 4, or expired: `PLAN_UNKNOWN`, `PLAN_EXPIRED`) | `reviewing`, "Preview again" (**[JB-20]**; a row of the shared I4 statechart; S1052: only for a session never applied, so the apply marks it `held` before it is sent, I8, BL-1154: `PLAN_UNKNOWN` is `unknown` after a restart) |
 | `reviewing` | a partial save's change undone elsewhere (seen at the owner's next call or refocus, `changes.get`) | `reviewing`, its decisions undecided again (**[JA-11]**) |
 
 **[T33]** A committed session is deleted, so Undo of the save cannot reopen it (Part A, "Saving"). **[Technical Q2]** is moot with no waiting state.

@@ -533,11 +533,14 @@ def test_a_repeat_apply_answers_the_same_change_and_never_saves_again(rig: Apply
     assert rig.saves() == 1
 
 
-def test_a_repeat_with_another_hash_is_preview_stale(rig: ApplyRig) -> None:
+def test_a_repeat_with_another_hash_is_already_confirmed_never_stale(rig: ApplyRig) -> None:
+    """S1052 round 1 (M-1; was `PREVIEW_STALE` since S0238): the plan was claimed and saved by the first apply, so a
+    request naming it with another hash is told it was already sent to be saved (`unknown`), never "nothing saved:
+    preview again", which would invite a second save of the same change."""
     p = rig.propose()
     rig.script_saved()
     assert isinstance(rig.apply(p), Applied)
-    assert code(rig.apply(p, preview_hash="0" * 64)) == ErrorCode.PREVIEW_STALE
+    assert code(rig.apply(p, preview_hash="0" * 64)) == ErrorCode.PLAN_ALREADY_CONFIRMED
 
 
 def test_a_second_apply_while_the_first_is_queued_names_the_first(rig: ApplyRig) -> None:
@@ -3253,3 +3256,16 @@ def test_a_claimed_plan_that_expires_before_its_job_takes_it_is_free_and_never_s
     assert rig.applies.release_plan(W1, p.plan_id) == "free"
     assert rig.plans.take(W1, p.plan_id, "c1") is None
     assert rig.saves() == 0
+
+
+def test_s1048_a_change_the_assistant_applied_is_not_the_windows() -> None:
+    """S1048 (BL-1138; verifier F3, mutant M19; the verifier's proposed test): a change the built-in assistant applied
+    is not the window's, so `changes.get` never calls it reviewed by rule (ADR-0076; S-U2 D1: only the person pressing
+    Save reviews)."""
+    from app.platform.callers import WINDOW, Caller
+    from app.workspaces.applies import _window_of  # pyright: ignore[reportPrivateUsage]
+    from tests.platform.test_trail import pending
+
+    chat = Caller("assistant", None, "chat-1")
+    assert _window_of(pending(proposer=chat, applier=chat)) is False
+    assert _window_of(pending(proposer=chat, applier=WINDOW)) is True

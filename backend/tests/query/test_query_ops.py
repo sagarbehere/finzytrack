@@ -283,3 +283,26 @@ def test_S1016_the_notes_say_a_real_sum_is_approximate_at_every_size_and_name_th
     for name in ("accounts.balances", "transactions.totals"):
         assert name in notes
         assert name in names
+
+
+def test_s1048_the_assistants_query_is_capped_as_an_ai_apps_is(rig: Rig) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M7): the built-in assistant is an AI caller (`is_ai_caller`), so its answer
+    is capped at `AGENT_MAX_ROWS`, as an AI app's; the window's is not."""
+    import asyncio
+
+    from anyio import to_thread
+
+    from app.ops.dispatcher import Dispatcher
+    from app.platform.callers import WINDOW, Caller
+    from app.query.operations import AGENT_MAX_ROWS
+
+    dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
+    payload = {"sql": "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT 1005) SELECT i FROM n"}
+
+    def rows(caller: Caller) -> int:
+        envelope = asyncio.run(dispatcher.call("query.sql", K, payload, caller)).envelope
+        data: Any = envelope.data
+        return len(data.rows)
+
+    assert rows(Caller("assistant", None, "chat-1")) == AGENT_MAX_ROWS
+    assert rows(WINDOW) == 1005

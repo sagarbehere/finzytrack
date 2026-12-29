@@ -78,7 +78,7 @@ from app.ops.op import Kind, Op
 from app.ops.ports import AppPorts
 from app.ops.registry import Registry
 from app.platform.agent_keys import May
-from app.platform.callers import Caller
+from app.platform.callers import Caller, is_ai_app, is_ai_caller
 from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
@@ -282,7 +282,7 @@ class Dispatcher:
         and only with a key the list admits now (`AGENT_NO_KEY`, S1006); answers that key's level now (S1008), None
         for the window and the assistant. The MCP adapter asks it too for a tool name no operation has, so a refused
         agent learns nothing of the names."""
-        if caller.kind != "agent":
+        if not is_ai_app(caller):
             return None
         if not self.host.agents_allowed():
             raise error(ErrorCode.AGENT_ACCESS_OFF)
@@ -371,7 +371,7 @@ class Dispatcher:
 def _offered(op: Op[Any, Any], caller: Caller) -> None:
     """Step 1's rule on the operation (the module's docstring): not offered to this caller, so not there for it (T7).
     An AI caller's apply is offered since S0317 (ADR-0076)."""
-    if caller.kind != "window" and not op.agents:
+    if is_ai_caller(caller) and not op.agents:
         raise error(ErrorCode.OPERATION_UNKNOWN)
 
 
@@ -385,7 +385,7 @@ def _allowed(op: Op[Any, Any], caller: Caller, may: May | None) -> None:
     """Step 1's rule on the key's level (S1008): an AI app whose key may not run this kind is `AGENT_READ_ONLY`, the
     key's name and level as details, before the address, the input and the gate. The window and the assistant have
     no key (`may` None) and no level."""
-    if caller.kind == "agent" and (may is None or not level_allows(may, op.kind)):
+    if is_ai_app(caller) and (may is None or not level_allows(may, op.kind)):
         raise error(ErrorCode.AGENT_READ_ONLY, AgentReadOnlyDetails(name=caller.client or "", may="read"))
 
 

@@ -321,6 +321,7 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
         retry_after_ms: null,
         details: { reason: 'missing' },
         correlation_id: 'invented-correlation-id',
+        outcome: 'not_saved', // S1052: the server's outcome for the code
       },
     })
 

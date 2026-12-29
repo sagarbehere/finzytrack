@@ -48,6 +48,26 @@ describe('[INV-33] the shell keymap', () => {
     expect(shortcutFor({ ...none, key: '?', shiftKey: true }, false)).toEqual({ kind: 'help' })
   })
 
+  it('S1046 (R2-D1): ⌘/ lists the keys everywhere, also while typing in a field (where `?` types)', () => {
+    expect(shortcutFor(mac('/'), true)).toEqual({ kind: 'help' })
+    expect(shortcutFor(pc('/'), false)).toEqual({ kind: 'help' })
+    expect(shortcutFor(mac('/', { inField: true }), true)).toEqual({ kind: 'help' })
+    expect(shortcutFor(pc('/', { inField: true }), false)).toEqual({ kind: 'help' })
+    // must not pass: `?` in a field types; a plain `/` is typing
+    expect(shortcutFor({ ...none, key: '?', shiftKey: true, inField: true }, true)).toBeNull()
+    expect(shortcutFor({ ...none, key: '/' }, true)).toBeNull()
+  })
+
+  it('S1046 (Q1): ⌘/ where `/` takes Shift (German ⇧7), on a Mac and with Ctrl elsewhere, in a field too', () => {
+    const german = { code: 'Digit7', shiftKey: true }
+    expect(shortcutFor(mac('/', german), true)).toEqual({ kind: 'help' })
+    expect(shortcutFor(mac('/', { ...german, inField: true }), true)).toEqual({ kind: 'help' })
+    expect(shortcutFor(pc('/', { ...german, inField: true }), false)).toEqual({ kind: 'help' })
+    // must not pass: German ⇧7 alone types "/"; US ⌘⇧/ makes "?", which is no chord
+    expect(shortcutFor({ ...none, ...german, key: '/', inField: true }, true)).toBeNull()
+    expect(shortcutFor(mac('?', { code: 'Slash', shiftKey: true }), true)).toBeNull()
+  })
+
   it('uses Ctrl, not ⌘, on Windows and Linux, and ⌘, not Ctrl, on Apple systems', () => {
     expect(shortcutFor(pc('1'), false)).toEqual({ kind: 'page', page: 'dashboards' })
     expect(shortcutFor(pc('k'), false)).toEqual({ kind: 'search' })
@@ -58,7 +78,8 @@ describe('[INV-33] the shell keymap', () => {
 
   it('ignores a chord with another modifier: Alt, Shift (except ?), or both ⌘ and Ctrl', () => {
     expect(shortcutFor(mac('1', { altKey: true }), true)).toBeNull()
-    expect(shortcutFor(mac('1', { shiftKey: true }), true)).toBeNull()
+    // (S1046 Q1: a ⌘ digit's Shift is the layout's; US ⌘⇧1 makes "!", which is no chord)
+    expect(shortcutFor(mac('!', { shiftKey: true }), true)).toBeNull()
     expect(shortcutFor(mac('1', { ctrlKey: true }), true)).toBeNull()
     expect(shortcutFor(pc('r', { shiftKey: true }), false)).toBeNull()
     expect(shortcutFor({ ...none, key: '?', shiftKey: true, altKey: true }, true)).toBeNull()
@@ -111,7 +132,8 @@ describe('[INV-33] the shell keymap', () => {
     expect(keysText(KEYS.shell.go.dashboards, true)).toBe('⌘1')
     expect(keysText(KEYS.shell.go.dashboards, false)).toBe('Ctrl+1')
     expect(keysText(KEYS.shell.go.settings, true)).toBe('⌘,')
-    expect(keysText(KEYS.shell.help, false)).toBe('?')
+    expect(keysText(KEYS.shell.help, false)).toBe('? Ctrl+/')
+    expect(keysText(KEYS.shell.help, true)).toBe('? ⌘/')
     expect(keysText(KEYS.shell.escape, true)).toBe('Esc')
   })
 
@@ -151,7 +173,7 @@ describe('[INV-33] the shell keymap', () => {
       '1–4',
       '⌥T',
       'Esc',
-      '?',
+      '? ⌘/',
       'Esc',
     ])
     const rows = (name: string) =>

@@ -47,9 +47,10 @@ test.describe('[L9-06] [INV-33] the "Add price" form by keyboard', () => {
     const panel = section.getByRole('tabpanel')
     const commodity = panel.getByRole('textbox', { name: 'Commodity', exact: true })
     await commodity.focus()
-    // reading order: Commodity, Date, Price, Currency, Note, the server checkbox, Cancel, Add price
+    // reading order: Commodity, Date, its calendar button, Price, Currency, Note, the server checkbox, Cancel, Add price
     for (const next of [
       panel.getByRole('textbox', { name: 'Date', exact: true }),
+      panel.getByRole('button', { name: 'Choose a date for Date' }),
       panel.getByRole('textbox', { name: 'Price', exact: true }),
       panel.getByRole('textbox', { name: 'Currency', exact: true }),
       panel.getByRole('textbox', { name: 'Note (optional)', exact: true }),
@@ -82,6 +83,10 @@ test.describe('[L9-06] [INV-33] the "Add price" form by keyboard', () => {
     const panel = section.getByRole('tabpanel')
     const date = panel.getByRole('textbox', { name: 'Date', exact: true })
     await date.fill('2026-12-09')
+    await expect(panel.getByText('A price cannot be dated after today.')).toHaveCount(0)
+    // the calendar button is part of the Date field (S1051): Tab to it does not leave the field yet
+    await page.keyboard.press('Tab')
+    await expect(panel.getByRole('button', { name: 'Choose a date for Date' })).toBeFocused()
     await expect(panel.getByText('A price cannot be dated after today.')).toHaveCount(0)
     await page.keyboard.press('Tab')
     await expect(panel.getByText('A price cannot be dated after today.')).toBeVisible()
@@ -119,7 +124,8 @@ test.describe('[L9-06] [INV-33] the "Add price" form by keyboard', () => {
     await expect(commodity).toHaveAttribute('readonly', '')
     await page.keyboard.press('Tab')
     await expect(dialog.getByRole('textbox', { name: 'Date', exact: true })).toBeFocused()
-    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab') // the calendar button
+    await page.keyboard.press('Tab') // Price
     await page.keyboard.press('Tab')
     // Currency is disabled ("Chosen by the commodity."), so Tab goes on to Note
     await expect(dialog.getByRole('textbox', { name: 'Note (optional)', exact: true })).toBeFocused()
@@ -129,6 +135,132 @@ test.describe('[L9-06] [INV-33] the "Add price" form by keyboard', () => {
     await expect(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeVisible()
     await page.keyboard.press('Enter') // Cancel has focus: the form stays
     await expect(dialog).toBeVisible()
+  })
+})
+
+// S1051 (BL-0360; A-transactions.md "Editing", board 3; visual-language §9 F4c, F5c): the real DateField and
+// MoneyInput in the form, by keyboard only.
+test.describe('[CAP-UI-PICKERS] [INV-33] [INV-06] DateField and MoneyInput in the "Add price" form', () => {
+  test('Alt+↓ opens the calendar from the box; a pick returns to the box, Esc too', async ({ page }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    const date = panel.getByRole('textbox', { name: 'Date', exact: true })
+    await date.focus()
+    await page.keyboard.press('Alt+ArrowDown')
+    const calendar = page.getByRole('dialog')
+    await expect(calendar).toContainText('December 2026')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Enter')
+    await expect(calendar).toHaveCount(0)
+    await expect(date).toBeFocused()
+    await expect(date).toHaveValue('2026-12-04')
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(calendar).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(calendar).toHaveCount(0)
+    await expect(date).toBeFocused()
+    await checkA11y(page)
+  })
+
+  test('a typed amount is grouped by its currency after leaving the box; the text is as typed while editing', async ({
+    page,
+  }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    const price = panel.getByRole('textbox', { name: 'Price', exact: true })
+    await expect(price).toHaveValue('1,234.50')
+    await price.fill('1234567.5')
+    await expect(price).toHaveValue('1234567.5')
+    await page.keyboard.press('Tab')
+    await expect(price).toHaveValue('1,234,567.5')
+    const currency = panel.getByRole('textbox', { name: 'Currency', exact: true })
+    await currency.fill('INR')
+    await expect(price).toHaveValue('12,34,567.5')
+  })
+
+  test('must not pass: a comma that could be a decimal comma is refused and marked; Save focuses it', async ({
+    page,
+  }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    await panel.getByRole('textbox', { name: 'Date', exact: true }).fill('2026-11-30')
+    const price = panel.getByRole('textbox', { name: 'Price', exact: true })
+    await price.fill('1,5')
+    await page.keyboard.press('Tab')
+    await expect(price).toHaveValue('1,5')
+    await expect(price).toHaveAttribute('aria-invalid', 'true')
+    await expect(price).toHaveAccessibleDescription(
+      'The price of one unit, in the currency below. Write the amount with the digits 0-9 and a point for decimals, for example 1234.50.',
+    )
+    await panel.getByRole('button', { name: 'Add price' }).press('Enter')
+    await expect(price).toBeFocused()
+    await price.fill('1.5')
+    await page.keyboard.press('Enter')
+    await expect(section.getByText('Added (not really): ACME 1.5 USD on 2026-11-30.')).toBeVisible()
+  })
+})
+
+// S1051 fix round 1 (verifier V1, V4).
+test.describe('[CAP-UI-PICKERS] [INV-06] fix round 1: an undone edit and the open calendar', () => {
+  test('must not pass (V1): after an edit undone before leaving, the box shows what the form saves', async ({
+    page,
+  }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    const date = panel.getByRole('textbox', { name: 'Date', exact: true })
+    await date.fill('2026-11-30')
+    const price = panel.getByRole('textbox', { name: 'Price', exact: true })
+    await price.fill('5')
+    await page.keyboard.press('Tab')
+    await price.focus()
+    await page.keyboard.press('End')
+    await page.keyboard.type('6')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Tab')
+    await panel.getByRole('button', { name: 'Add price' }).click()
+    await expect(section.getByText('Added (not really): ACME 5 USD on 2026-11-30.')).toBeVisible()
+    // the form is filled again: the box shows its price, and a second save saves what the box shows
+    await expect(price).toHaveValue('1,234.50')
+    await date.fill('2026-11-29')
+    await date.press('Enter')
+    await expect(section.getByText('Added (not really): ACME 1234.50 USD on 2026-11-29.')).toBeVisible()
+    await expect(price).toHaveValue('1,234.50')
+  })
+
+  test('the Date error waits while the field’s own calendar is open (V4)', async ({ page }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    const date = panel.getByRole('textbox', { name: 'Date', exact: true })
+    await date.fill('2026-12-09')
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(panel.getByText('A price cannot be dated after today.')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(date).toBeFocused()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(panel.getByText('A price cannot be dated after today.')).toBeVisible()
+  })
+})
+
+// S1051 fix round 2 (verifier M2): in WebKit (the macOS window's engine) a press on a button does not focus it; the
+// calendar button keeps focus in the field, so the Date error does not flash. Runs in both engines.
+test.describe('[CAP-UI-PICKERS] fix round 2: the calendar opened by its button', () => {
+  test('must not pass (M2): pressing the calendar button does not leave the field; the error waits', async ({
+    page,
+  }) => {
+    const section = await openGallery(page)
+    const panel = section.getByRole('tabpanel')
+    const date = panel.getByRole('textbox', { name: 'Date', exact: true })
+    await date.fill('2026-12-09')
+    await panel.getByRole('button', { name: 'Choose a date for Date' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(panel.getByText('A price cannot be dated after today.')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(panel.getByText('A price cannot be dated after today.')).toHaveCount(0)
+    await panel.getByRole('textbox', { name: 'Price', exact: true }).focus()
+    await expect(panel.getByText('A price cannot be dated after today.')).toBeVisible()
   })
 })
 

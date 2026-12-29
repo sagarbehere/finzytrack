@@ -920,6 +920,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
                 retry_after_ms: null,
                 details: null,
                 correlation_id: 'x',
+                outcome: null, // S1052: the server's outcome for the code
               },
             }),
             { status: 503, headers: { 'Content-Type': 'application/json' } },

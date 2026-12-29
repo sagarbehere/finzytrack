@@ -350,7 +350,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles. */
+        /** Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Each change is recorded with its reason in Finzytrack's Activity. Answers the change's id, its status and its link in the window; queued or pending: the save still runs, so call changes_get until it settles. A refusal's outcome: not_saved (this call saved nothing; retry with the same plan_id; if that answers not_applied, propose again), stale (propose it again) or unknown (it may be saved: never apply it again). */
         post: operations["changes_apply"];
         delete?: never;
         options?: never;
@@ -1095,6 +1095,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1132,6 +1134,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1161,6 +1165,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1307,6 +1313,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1349,6 +1357,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1378,6 +1388,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1422,6 +1434,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1463,6 +1477,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1492,6 +1508,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1521,6 +1539,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1550,6 +1570,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1611,6 +1633,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1640,6 +1664,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1678,6 +1704,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1709,6 +1737,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1751,6 +1781,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1780,6 +1812,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1882,6 +1916,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -1942,6 +1978,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2300,6 +2338,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2329,6 +2369,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2397,6 +2439,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2437,6 +2481,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2473,6 +2519,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2532,6 +2580,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2561,6 +2611,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2590,6 +2642,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2619,6 +2673,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2648,6 +2704,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "unknown" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2702,6 +2760,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2739,6 +2799,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2768,6 +2830,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "unknown" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2864,6 +2928,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2901,6 +2967,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2929,6 +2997,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -2994,6 +3064,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3170,6 +3242,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3301,6 +3375,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3339,6 +3415,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3368,6 +3446,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3476,6 +3556,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3504,6 +3586,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3532,6 +3616,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3560,6 +3646,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3597,6 +3685,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3633,6 +3723,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3662,6 +3754,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3690,6 +3784,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3718,6 +3814,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3763,6 +3861,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3834,6 +3934,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3863,6 +3965,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3899,6 +4003,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3928,6 +4034,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -3996,6 +4104,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4053,6 +4163,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4514,6 +4626,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4623,6 +4737,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4679,6 +4795,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "unknown" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4756,6 +4874,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4846,6 +4966,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4926,6 +5048,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "stale" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4955,6 +5079,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -4996,6 +5122,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5370,6 +5498,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5410,6 +5540,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5574,6 +5706,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5632,6 +5766,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5684,6 +5820,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5732,6 +5870,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5794,6 +5934,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5823,6 +5965,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -5919,6 +6063,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -6054,6 +6200,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "unknown" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -6083,6 +6231,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "stale" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -6112,6 +6262,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -6141,6 +6293,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "unknown" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -6357,6 +6511,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "stale" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -6593,6 +6749,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -6725,6 +6883,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -6962,6 +7122,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7071,6 +7233,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7100,6 +7264,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7140,6 +7306,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7227,6 +7395,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7293,6 +7463,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7322,6 +7494,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7500,6 +7674,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7612,6 +7788,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7640,6 +7818,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7676,6 +7856,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7772,6 +7954,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7801,6 +7985,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7830,6 +8016,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7859,6 +8047,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7888,6 +8078,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -7917,6 +8109,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8146,6 +8340,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8238,6 +8434,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8297,6 +8495,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8378,6 +8578,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8423,6 +8625,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8479,6 +8683,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8513,6 +8719,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8550,6 +8758,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: "not_saved" | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8578,6 +8788,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8619,6 +8831,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: ("not_saved" | "unknown") | null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */
@@ -8678,6 +8892,8 @@ export interface components {
             message: string;
             /** Next Step */
             next_step: string;
+            /** Outcome */
+            outcome: null;
             /** Retry After Ms */
             retry_after_ms: number | null;
             /** Retryable */

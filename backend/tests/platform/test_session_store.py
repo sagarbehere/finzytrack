@@ -510,6 +510,30 @@ def test_the_window_reads_an_agents_session_but_an_agent_never_reads_the_windows
     assert store.view(AGENT, mine) == Unknown()
 
 
+def test_the_assistant_reads_only_its_own_session_and_the_window_reads_the_assistants(store: SessionStore) -> None:
+    """S1048 (BL-1138; the mutant `assistant-sees-sessions`): the built-in assistant is an AI caller (`is_ai_caller`),
+    so like an AI app it never reads another caller's session, an AI app's or another chat's; the window reads its."""
+    chat = Caller("assistant", None, "chat-1")
+    agents, _ = created(store, owner=AGENT)
+    other_chat, _ = created(store, owner=Caller("assistant", None, "chat-2"))
+    its, _ = created(store, owner=chat)
+    assert [v.session_id for v in store.views(chat) if isinstance(v, View)] == [its]
+    assert store.view(chat, agents) == Unknown()
+    assert store.view(chat, other_chat) == Unknown()
+    assert its in {v.session_id for v in store.views(WINDOW) if isinstance(v, View)}
+
+
+def test_s1048_the_assistant_never_discards_another_callers_session(store: SessionStore, tmp_path: Path) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M18): only the window discards another caller's session; the built-in
+    assistant, an AI caller (`is_ai_caller`), discards only its own, as an AI app does."""
+    chat = Caller("assistant", None, "chat-1")
+    agents, _ = created(store, owner=AGENT)
+    its, _ = created(store, owner=chat)
+    assert store.discard(chat, agents, uid(), Step("discarded", echo)) == Unknown()
+    assert (root(tmp_path) / agents).exists()
+    assert isinstance(store.discard(chat, its, uid(), Step("discarded", echo)), Answered)
+
+
 def test_the_window_discards_an_agents_session_and_the_agents_next_call_is_unknown(
     store: SessionStore, tmp_path: Path
 ) -> None:

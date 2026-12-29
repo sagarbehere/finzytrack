@@ -35,7 +35,7 @@ from app.importing.session_family import FAMILY
 from app.ops.context import OpContext
 from app.ops.fields import RequestId, SessionId, Untrusted, request_digest
 from app.ops.op import NoInput, Op
-from app.platform.callers import Caller
+from app.platform.callers import Caller, is_ai_caller
 from app.platform.errors import ErrorCode, error
 from app.platform.sessions import (
     Answered,
@@ -115,7 +115,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
         sources=len(v.sources),
         drafts=sum(s.drafts for s in v.sources),
         files=[name for s in v.sources if isinstance(name := s.meta.get(SOURCE_NAME), str)],
-        client=None if v.owner.kind == "window" else v.owner.client,
+        client=v.owner.client if is_ai_caller(v.owner) else None,
         read_only=not mine,
         damaged=False,
     )

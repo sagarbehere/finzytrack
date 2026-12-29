@@ -739,6 +739,19 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     ])
   })
 
+  // S1052 round 2 (F4): a step answered PLAN_UNKNOWN (the server no longer knows the undo's plan: an earlier apply may
+  // have saved it) stops the chain as Cannot tell, never "the undo prepared for it is no longer available … not undone"
+  it('S1052: a step answered PLAN_UNKNOWN stops the chain as Cannot tell, never "not undone"', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.applyUndo({ status: 'applied' }, { error: 'PLAN_UNKNOWN' })
+    await startChain(w)
+    expect(dialog()).toBeNull()
+    expect(applies(server)).toHaveLength(2)
+    const [toast] = toasts()
+    expect(toast).toContain('Cannot tell whether “Add 3 transactions dated 2026-11-28 to 2026-11-30.” was undone.')
+    expect(toast).not.toContain('not undone')
+  })
+
   it('V2 (fix round 2): the newest change from the picked one on cannot be undone now: an error "Not undone." saying why', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     server.unsettle('c0')

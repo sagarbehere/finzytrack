@@ -2,6 +2,8 @@
 
 The attachment of IMP-0134 (owner, 2026-12-18: "I want C. ..."; "Yes, I approve the process rewrite answers from your previous message."). It is the plan for commit step P2 (BL-1022): every rule of the process documents as they stood, and where the rewrite puts it. P2's verifier checks every protected [P] row against the new text. The drafts it names (`new-PROCESS.md`, the proposed `design/process/PROCESS.md`; `new-GATES.md`, the proposed `design/process/GATES.md`; `dropped-for-owner.md`, §2 below) are in the owner's private archive (`review:process-rewrite-2026-12`) until P2 commits them. Pending the owner (asked 2026-12-19; S1017 verifier V-1): the map's merges of the 15-finding cap into "every reviewer reports every finding" and of the risk classes into the weight, and the seeded plants in the broad review (§2's last table); P2 keeps the rules of today for them until the owner answers. A history record: once P2 lands, this file is not updated.
 
+**After P2 (S1047, 2026-12-28; IMP-0148):** to keep PROCESS.md under 20,000 bytes, rows P6.8 (the hang detector's numbers, now checked in GATES.md by `test_gate_timer`) and P11.6 (the crash dialog) moved to GATES.md, and P3.5.1 (§3.4 item 4), P8.10 (§8.5's slots), the template pointer of P3.2.2 (§3.2), the old-code pointer (§3.3) and the reflections path (§9.3) were shortened in wording; no rule dropped.
+
 ## 1. Rule map
 
 Sources (branch `next` at 8d59d17b): `design/process/PROCESS.md` (71,171 B), root `CLAUDE.md`, `.claude/agents/implementer.md`, `.claude/agents/verifier.md`, `.claude/skills/slice/SKILL.md`. New homes: `new-PROCESS.md` (§n.m rule k), `new-GATES.md` (reference), and the named files.

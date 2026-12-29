@@ -561,7 +561,8 @@ def plan_gone(services: WriteServices, target: WriteTarget, plan_id: str) -> Err
     """Rule 2 and the truth of "not saved" (S0117 rounds 1 to 3, red team RT-F2, RT2-F2, verifier V-R3-5): a plan this
     session saw confirmed is `PLAN_ALREADY_CONFIRMED`; one let go unconfirmed (expired, pushed out, dropped by a
     switch) or another workspace's is `PLAN_EXPIRED` (preview again); an id the store does not know (an earlier run of
-    the app, or long ago) is `PLAN_UNKNOWN`, whose words ask the user to check the ledger first."""
+    the app, or long ago) is `PLAN_UNKNOWN`, whose words ask the user to check the ledger first (`changes.apply` first
+    looks such a plan up in the activity trail: `app.workspaces.applies`, step 2b)."""
     match services.plans.fate(target.workspace, plan_id):
         case "used":
             return ErrorCode.PLAN_ALREADY_CONFIRMED

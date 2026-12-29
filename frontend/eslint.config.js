@@ -8,6 +8,7 @@ import tseslint from 'typescript-eslint'
 import boundaries from './eslint.boundaries.js'
 import { keysPlugin, LISTENER_FILES, REGISTRY_FILES } from './scripts/keys-rule.mjs'
 import { plugin as rawColours } from './scripts/raw-colours.mjs'
+import { capPlugin, SCRIPT_CAP, SCRIPT_EXEMPT } from './scripts/sfc-script-cap.mjs'
 
 const today = 'INV-07: no system "today" or clock; use src/domain dates'
 const floatParse = 'INV-06: money is never parsed as a float; parse it through src/domain'
@@ -335,9 +336,38 @@ const restrictedImports = (apiAllowed, cacheAllowed, dialogsAllowed = false) => 
     ],
   },
 ]
+// BL-1138 (S1048; the dependency review's T11): whether a party is an outside AI app over MCP (`kind: 'agent'`: its
+// name as claimed, its key, its Undo chain) is `isAiApp` in components/app/party.ts; elsewhere the text 'agent' is
+// refused where it would be compared (`===`, `!==`, `==`, `!=`, a `case`, `Object.is`, `startsWith`/`endsWith`), listed
+// (an array: `['agent'].includes(k)`, `new Set(['agent']).has(k)`) or named (`const AGENT = 'agent'`), in script and
+// template and in every folder of src (S1048 verifier F2: src/api and src/platform too), so the built-in assistant is
+// never read as one by a new check, nor an AI app missed. Stated limits (left to review): the text built at run time
+// or taken from another module's export, a lookup keyed by kind (`{ agent: true }[p.kind]`), and a test of the other
+// two kinds (`p.kind !== 'window' && p.kind !== 'assistant'`; those words stay, they choose words and filter values).
+const callerKind = 'BL-1138: an outside AI app is isAiApp (components/app/party.ts); compare no kind with agent'
+const oneCallerKind = [
+  { selector: "BinaryExpression[operator=/^[!=]==?$/] > Literal[value='agent']", message: callerKind },
+  {
+    selector:
+      "BinaryExpression[operator=/^[!=]==?$/] > TemplateLiteral[expressions.length=0][quasis.0.value.cooked='agent']",
+    message: callerKind,
+  },
+  { selector: "SwitchCase > Literal.test[value='agent']", message: callerKind },
+  {
+    selector: "CallExpression[callee.object.name='Object'][callee.property.name='is'] > Literal[value='agent']",
+    message: callerKind,
+  },
+  {
+    selector: "CallExpression[callee.property.name=/^(startsWith|endsWith)$/] > Literal[value='agent']",
+    message: callerKind,
+  },
+  { selector: "ArrayExpression > Literal[value='agent']", message: callerKind },
+  { selector: "VariableDeclarator > Literal.init[value='agent']", message: callerKind },
+]
 // The INV-06/INV-07/EP-23 bans inside Vue templates, where display formatting happens.
 const templateBans = [
   ...systemTime,
+  ...oneCallerKind,
   {
     selector: "CallExpression[callee.property.name='toFixed']",
     message: 'INV-06: format money through src/domain',
@@ -413,12 +443,13 @@ const appSyntax = [
   ...appClock,
   ...kernelConcepts,
   ...oneWaySyntax,
+  ...oneCallerKind,
   ...unboundedCache,
   ...networkSyntax,
   ...nativeDialogSyntax,
 ]
 // Our own rules, one plugin (a flat config may name a plugin twice only as the same object).
-const ft = { rules: { ...rawColours.rules, ...keysPlugin.rules } }
+const ft = { rules: { ...rawColours.rules, ...keysPlugin.rules, ...capPlugin.rules } }
 const srcFiles = ['src/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}']
 
 const appProperties = [
@@ -514,6 +545,11 @@ export default tseslint.config(
     },
   },
   {
+    // BL-1138 (S1048): party.ts is the one reader of the kind 'agent' (`isAiApp`); the other bans stay.
+    files: ['src/components/app/party.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...appSyntax.filter((ban) => !oneCallerKind.includes(ban))] },
+  },
+  {
     // L2-06 (S0166): src/api may talk HTTP; the INV-06/INV-07 bans above are repeated (later config replaces options).
     files: ['src/api/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}'],
     rules: {
@@ -523,6 +559,7 @@ export default tseslint.config(
         ...appClock,
         ...kernelConcepts,
         ...unboundedCache,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
@@ -650,6 +687,7 @@ export default tseslint.config(
         ...kernelConcepts,
         ...unboundedCache,
         ...networkSyntax,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
@@ -679,6 +717,7 @@ export default tseslint.config(
         ...kernelConcepts,
         ...unboundedCache,
         ...networkSyntax,
+        ...oneCallerKind,
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
@@ -717,6 +756,19 @@ export default tseslint.config(
       ],
     },
   },
+  // INV-12 (S1049, BL-1046; R-24, C-7): a component's script (all its `<script>` blocks) holds its wiring, not its
+  // logic: at most SCRIPT_CAP lines; the components over it when the cap came are held at their length
+  // (`scripts/sfc-script-cap.mjs`), a list that only shrinks (tests/unit/sfcScriptCap.test.ts).
+  {
+    files: ['src/**/*.vue'],
+    plugins: { ft },
+    rules: { 'ft/sfc-script-cap': ['error', { max: SCRIPT_CAP }] },
+  },
+  ...Object.entries(SCRIPT_EXEMPT).map(([file, ceiling]) => ({
+    files: [file],
+    plugins: { ft },
+    rules: { 'ft/sfc-script-cap': ['error', { max: ceiling }] },
+  })),
   {
     files: srcTests,
     rules: {

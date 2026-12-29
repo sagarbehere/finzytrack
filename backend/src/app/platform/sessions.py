@@ -104,7 +104,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Final, cast
 
 from app.platform.adapters import session_files as files
-from app.platform.callers import BadCaller, Caller, caller_json, caller_of
+from app.platform.callers import BadCaller, Caller, caller_json, caller_of, is_ai_caller
 from app.platform.staged import SHRINK_HEADROOM, Chart, bound_for, bytes_bound, count_key
 
 __all__ = [
@@ -463,7 +463,7 @@ class SessionStore:
         try:
             loaded = self._read(session_id)
         except Unreadable:
-            if viewer.kind == "window":
+            if not is_ai_caller(viewer):
                 raise
             return Unknown()
         if loaded is None or loaded.ended or not _may_read(viewer, loaded.view.owner):
@@ -475,7 +475,7 @@ class SessionStore:
         out: list[View | Damaged] = []
         for got in self._scan():
             if isinstance(got, Damaged):
-                if viewer.kind == "window":
+                if not is_ai_caller(viewer):
                     out.append(got)
             elif not got.ended and _may_read(viewer, got.view.owner):
                 out.append(got.view)
@@ -485,7 +485,7 @@ class SessionStore:
 
     def remove_damaged(self, window: Caller, session_id: str) -> bool:
         """The window removes a damaged session (its way out); False when the session reads or is not there."""
-        if window.kind != "window" or not valid_id(session_id):
+        if is_ai_caller(window) or not valid_id(session_id):
             return False
         try:
             self._read(session_id)
@@ -510,7 +510,7 @@ class SessionStore:
         try:
             return self._settled(session_id, partial(self._read_edits, owner, session_id, read))
         except Unreadable:
-            if owner.kind == "window":
+            if not is_ai_caller(owner):
                 raise
             return Unknown()
 
@@ -538,7 +538,7 @@ class SessionStore:
         try:
             loaded = self._read(session_id)
         except Unreadable:
-            if owner.kind == "window":
+            if not is_ai_caller(owner):
                 raise
             return Unknown()
         if loaded is None or loaded.ended or not loaded.view.owner.same(owner):
@@ -546,7 +546,7 @@ class SessionStore:
         try:
             return loaded.view, ([] if loaded.last is None else _edits_of(loaded.last))
         except Unreadable:
-            if owner.kind == "window":
+            if not is_ai_caller(owner):
                 raise
             return Unknown()
 
@@ -570,7 +570,7 @@ class SessionStore:
         try:
             return self._settled(session_id, partial(self._page, viewer, session_id, source_id, start, count))
         except Unreadable:
-            if viewer.kind == "window":
+            if not is_ai_caller(viewer):
                 raise
             return []
 
@@ -725,7 +725,7 @@ class SessionStore:
         of any AI caller's session (the module's docstring, "One writer")."""
         if step.source is not None or step.edits:
             raise BadCall(BAD_CALL)  # a discard writes nothing but its line
-        return self._call(caller, session_id, request_id, step, None, lambda: False, anyones=caller.kind == "window")
+        return self._call(caller, session_id, request_id, step, None, lambda: False, anyones=not is_ai_caller(caller))
 
     def _call(
         self,
@@ -756,7 +756,7 @@ class SessionStore:
                 return earlier.outcome(step, v)
             self._repair(folder, loaded)
         except Unreadable:
-            if owner.kind == "window":
+            if not is_ai_caller(owner):
                 raise
             return Unknown()  # whose it is cannot be told: never told to an AI caller
         if expected_revision is not None and expected_revision != v.revision:
@@ -801,7 +801,7 @@ class SessionStore:
         now = self._now()
         kept: list[View] = []
         for v in open_:
-            if v.owner.kind != "window" and _idle_for(v, now, idle) and self._released(v):
+            if is_ai_caller(v.owner) and _idle_for(v, now, idle) and self._released(v):
                 continue
             kept.append(v)
         return kept
@@ -1215,7 +1215,7 @@ def _idle_for(v: View, now: datetime, idle: timedelta) -> bool:
 
 
 def _may_read(viewer: Caller, owner: Caller) -> bool:
-    return viewer.same(owner) or (viewer.kind == "window" and owner.kind != "window")
+    return viewer.same(owner) or (not is_ai_caller(viewer) and is_ai_caller(owner))
 
 
 def _write_source(folder: Path, source: NewSource, stop: Callable[[], bool], gen: int = 0) -> Source:

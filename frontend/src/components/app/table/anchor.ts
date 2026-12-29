@@ -1,5 +1,5 @@
 // How the DataTable keeps the view's place (S1032, BL-1076; it replaces S0226's virtualizer anchor, S1023's end rule
-// and S1030's `placeKeeper`). Pure (INV-12); `DataTable.vue` wires it.
+// and S1030's `placeKeeper`). Pure (INV-12); `useTablePlace.ts` and `useTableVirtual.ts` wire it.
 //
 // One mechanism, by what the page shows: the virtualizer never moves the view itself (`STILL`); the table notes the
 // row at the top of the view (`rowAtTop`) where it is drawn, in the region's content (its top plus the region's

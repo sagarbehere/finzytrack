@@ -31,6 +31,11 @@ export interface PartyView {
   readonly agent: 'named' | 'nameless' | null
 }
 
+/** Whether the party is an outside AI app over MCP (`kind: agent`; S1048, BL-1138): the one reading of that kind in
+ * src. Its name is as claimed and its key makes its Undo chain; the window and the built-in assistant are never one.
+ * The lint config refuses another comparison with 'agent' (eslint.config.js, `oneCallerKind`). */
+export const isAiApp = (p: Pick<ChangePartyFacts, 'kind'>): boolean => p.kind === 'agent'
+
 /** A party as the list draws it (S-U2 Part A "Words used on these screens"; S0269, the owner's pick on BL-0444): the
  * window is "You" (only `kind: window` is, never a claimed name); the built-in assistant "AI Assistant"; an agent the
  * name it gave (`claimedName`), or "An agent" when it gave none, followed by the agent mark. So a party without the

@@ -1354,6 +1354,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "frontend/tests/unit/oneWay.test.ts": "readdirSync under frontend/src (S1041: the import pins)",
         "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
         "frontend/tests/unit/app/heavyRunWorkers.test.ts": "readdirSync of its own scratch folder (S1002)",
+        "frontend/tests/unit/sfcScriptCap.test.ts": "readdirSync under frontend/src (S1049: the SFC script cap)",
     }
 
     def test_every_package_file_that_can_reach_design_is_reviewed(self) -> None:

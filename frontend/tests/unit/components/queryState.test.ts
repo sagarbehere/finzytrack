@@ -222,6 +222,7 @@ describe('[L9-14] [BL-0092] a first read that fails (E5a)', () => {
           retry_after_ms: null,
           details: { reason: 'crashed' },
           correlation_id: 'r1',
+          outcome: 'not_saved', // S1052: the server's outcome for the code
         },
         meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
       }),
@@ -338,6 +339,7 @@ describe('[L9-14] S0203 round 1', () => {
         retry_after_ms: null,
         details: { reason: 'incompatible' },
         correlation_id: 'r1',
+        outcome: 'not_saved', // S1052: the server's outcome for the code
       },
       meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
     })
@@ -439,6 +441,7 @@ describe('[BL-0442] S0255: the page’s own next step in the stale strip (the S0
         retry_after_ms: null,
         details: null,
         correlation_id: 'r1',
+        outcome: null, // S1052: the server's outcome for the code
       },
       meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
     })

@@ -174,7 +174,7 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await expect(chips(page)).toHaveText(['Account: Expenses (and sub-accounts)'])
     await expect.poll(() => url(page)['account']).toBe('Expenses')
     await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses', account_match: 'subtree' })
-    await expect(page.getByText('Expenses and sub-accounts, matching postings, whole filter:')).toBeVisible()
+    await expect(page.getByText('Expenses and sub-accounts:', { exact: true })).toBeVisible()
   })
 
   test('a deeper parent and its declared children: the parent first, unmarked; a pick by ↓ (S0245)', async ({
