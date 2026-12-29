@@ -20,6 +20,7 @@ import threading
 import tracemalloc
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -754,10 +755,10 @@ def test_a_reader_racing_batches_and_folds_sees_whole_batches_only(
 # -- formats (shared-layer §2.8) -------------------------------------------------------------------------------------
 
 
-def _as_format_3(folder: Path) -> None:
-    """The session's files as S1515's build wrote them: as this build's, under the number before (S1516 fix round 1)."""
+def _as_format(written: int, folder: Path) -> None:
+    """The session's files as S1515's build (3) or S1516's (4) wrote them: as this build's, under their number."""
     value = json.loads((folder / SESSION).read_bytes())
-    value["format"] = 3
+    value["format"] = written
     (folder / SESSION).write_bytes(json.dumps(value).encode())
 
 
@@ -801,7 +802,7 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
     assert state(store, session_id) == held
     ok(store.stage(WINDOW, session_id, uid(), batch(source_id, rows(30, 2))))
     value = json.loads((folder / SESSION).read_bytes())
-    assert value["format"] == 4
+    assert value["format"] == 5
     assert [len(s["segments"]) for s in value["sources"]] == [2, 1]
     ids = [[d["draft_id"] for d in s[1]] for s in state(store, session_id)[1]]
     assert ids == [[f"d{i}" for i in range(32)], ["d100", "d101"]]
@@ -809,7 +810,9 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
 
 @pytest.mark.inv("INV-17")
 @pytest.mark.usefixtures("keep_segments")
-@pytest.mark.parametrize(("written", "as_written"), [(2, _as_format_2), (3, _as_format_3)])
+@pytest.mark.parametrize(
+    ("written", "as_written"), [(2, _as_format_2), (3, partial(_as_format, 3)), (4, partial(_as_format, 4))]
+)
 def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
     store: SessionStore,
     tmp_path: Path,
@@ -846,7 +849,7 @@ def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
         if formats[-1] == written:
             assert {k: v for k, v in found.items() if k != SESSION + ".part"} == old
     assert formats == sorted(formats)
-    assert set(formats) == {written, 4}
+    assert set(formats) == {written, 5}
 
 
 # -- cost ----------------------------------------------------------------------------------------------------------

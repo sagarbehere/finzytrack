@@ -579,6 +579,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/import.drafts.totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save. */
+        get: operations["import_drafts_totals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/import.drafts.update": {
         parameters: {
             query?: never;
@@ -588,7 +605,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Give the lines of one of your open imports in Finzytrack their categories, payees, narrations, flags, tags and links: a change per line, or one change for many lines. All of it is applied, or nothing. A line's date, amount, currency and statement account cannot be changed. Your ledger is not changed. */
+        /** Change the lines of your open import in Finzytrack: categories, texts, flags, tags and links (edits or scope), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A line's date, amount and statement account stay as read. Your ledger is not changed. */
         post: operations["import_drafts_update"];
         delete?: never;
         options?: never;
@@ -4156,6 +4173,20 @@ export interface components {
                 readonly __ftBrand: 'CivilDate';
             };
         };
+        /**
+         * Decide
+         * @description One line's decision.
+         */
+        Decide: {
+            /**
+             * Decision
+             * @description keep: save the line though your ledger or another file may have it; leave_out: do not save it; undecided: take the decision back.
+             * @enum {string}
+             */
+            decision: "keep" | "leave_out" | "undecided";
+            /** Draft Id */
+            draft_id: string;
+        };
         /** DeleteAction */
         DeleteAction: {
             /**
@@ -4538,9 +4569,22 @@ export interface components {
         };
         /** DraftStatus */
         DraftStatus: {
+            /**
+             * Decision
+             * @description The decision on the line, made about the candidates it lists now; null when there is none.
+             */
+            decision: ("keep" | "leave_out") | null;
             match: components["schemas"]["DraftMatch"] | null;
-            /** Needs */
+            /**
+             * Needs
+             * @description What is still open; nothing for a line left out.
+             */
             needs: ("category" | "review")[];
+            /**
+             * Reopened
+             * @description What was decided before the line's candidates changed: it needs a decision again. Null otherwise.
+             */
+            reopened: ("keep" | "leave_out") | null;
         };
         /**
          * DraftTooLargeDetails
@@ -4734,6 +4778,22 @@ export interface components {
             /** Total */
             total: number | null;
         };
+        /** DraftsTotals */
+        DraftsTotals: {
+            counts: components["schemas"]["LineCounts"];
+            /**
+             * Kept
+             * @description How many of the lines to save were kept by a decision.
+             */
+            kept: number;
+            /** Session Revision */
+            session_revision: number;
+            /**
+             * Sources
+             * @description Each file apart: two files can hold the same lines, so they are never added up.
+             */
+            sources: components["schemas"]["SourceTotals"][];
+        };
         /** DraftsUpdated */
         DraftsUpdated: {
             /**
@@ -4743,7 +4803,7 @@ export interface components {
             changed: number;
             /**
              * Lines
-             * @description What each line still needs after `edits`, in the import's order; null for a `scope`.
+             * @description What each line still needs after `edits` or `decide`, in the import's order; null for a `scope`.
              */
             lines: components["schemas"]["ChangedLine"][] | null;
             /** Session Revision */
@@ -5202,6 +5262,11 @@ export interface components {
         /** Envelope[DraftsPage] */
         Envelope_DraftsPage_: {
             data: components["schemas"]["DraftsPage"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[DraftsTotals] */
+        Envelope_DraftsTotals_: {
+            data: components["schemas"]["DraftsTotals"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[DraftsUpdated] */
@@ -6153,6 +6218,21 @@ export interface components {
         };
         /** @enum {string} */
         LedgerUnavailableReason: "folder_missing" | "not_a_folder" | "not_a_workspace" | "ledger_missing" | "ledger_not_a_file" | "ledger_elsewhere" | "unreadable";
+        /**
+         * LineCounts
+         * @description Every line of the import, each in one count.
+         */
+        LineCounts: {
+            /** Left Out */
+            left_out: number;
+            /**
+             * To Decide
+             * @description Flagged and not decided, or flagged again since.
+             */
+            to_decide: number;
+            /** To Save */
+            to_save: number;
+        };
         /** LinksEdit */
         LinksEdit: {
             /** Add */
@@ -9085,6 +9165,27 @@ export interface components {
         /** @enum {string} */
         SignInsUnavailableWhy: "damaged" | "newer" | "unreadable" | "shared";
         /**
+         * SourceAmounts
+         * @description Money of one source, in its currency and the ledger's sign.
+         */
+        SourceAmounts: {
+            /** Money In */
+            money_in: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /**
+             * Money Out
+             * @description Without a minus.
+             */
+            money_out: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Net */
+            net: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
          * SourceFacts
          * @description One statement read into an import (`app.importing.reading`).
          */
@@ -9122,6 +9223,35 @@ export interface components {
             /** Source Id */
             source_id: string;
             statement: components["schemas"]["StatementCheck"];
+        };
+        /** SourceTotals */
+        SourceTotals: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** @description Every line of the file, those left out included, as its statement adds up. */
+            all_lines: components["schemas"]["SourceAmounts"];
+            /**
+             * Closing
+             * @description The statement's closing balance in the ledger's sign, when it states one. Whether the lines add up to it is the statement check's to say (`import.parse_file`).
+             */
+            closing: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Currency */
+            currency: string;
+            /**
+             * Opening
+             * @description The statement's opening balance in the ledger's sign, when it has one.
+             */
+            opening: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Source Id */
+            source_id: string;
+            /** @description The lines counted in `to_save` only. */
+            to_save: components["schemas"]["SourceAmounts"];
         };
         /** SourceUnknownError */
         SourceUnknownError: {
@@ -10144,9 +10274,11 @@ export interface components {
         };
         /** UpdateDrafts */
         UpdateDrafts: {
+            /** @description Keep one line, leave it out, or take that back. One line per call: ask the user about each flagged line first. Give edits, scope or decide. */
+            decide?: components["schemas"]["Decide"] | null;
             /**
              * Edits
-             * @description A change per line, each line once. Give edits or scope.
+             * @description A change per line, each line once. Give edits, scope or decide.
              */
             edits?: components["schemas"]["DraftEdit"][] | null;
             /**
@@ -10159,7 +10291,7 @@ export interface components {
              * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
              */
             request_id: string;
-            /** @description The same change for many lines, whatever their number. Give edits or scope. */
+            /** @description The same change for many lines, whatever their number. Give edits, scope or decide. */
             scope?: components["schemas"]["DraftScope"] | null;
             /** Session Id */
             session_id: string;
@@ -11784,6 +11916,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_DraftsPage_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_drafts_totals: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftsTotals_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

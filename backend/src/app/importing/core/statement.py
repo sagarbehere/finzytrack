@@ -48,13 +48,13 @@ account's balance after that row.
   team RT-F6): no balance follows them.
 - **The sign** (D2): the check runs in the file's own sign (each line's `statement_amount`, the balances as written
   times the rule's `balance_sign`, which the reader applied), so it holds whatever the rule's `sign`; the opening,
-  closing and `lines_sum` are in that sign, and `closing_ledger_sign` is the closing after the rule's flip, which the
-  window words as "you owe" or "in credit" on a Liabilities account. **"The wrong way round"** (`sign_reversed`; Part
-  A, D2: "when **every** checked row is off by exactly twice its own amount"; V-1): when every checked day breaks
-  (none agrees), every break is an arithmetic one (an unreadable balance cell is not checked) and each is off by
-  exactly twice its own lines' amount (-2 x their sum, not zero), the amounts and the balances count in opposite
-  directions ("check the rule's sign"; or set `balance_sign: flip`). One sign misread among rows that agree is a break
-  at its row, never this advice.
+  closing and `lines_sum` are in that sign, and `closing_ledger_sign` and `opening_ledger_sign` are the two after the
+  rule's flip, which the window words as "you owe" or "in credit" on a Liabilities account.
+  **"The wrong way round"** (`sign_reversed`; Part A, D2: "when **every** checked row is off by exactly twice its
+  own amount"; V-1): when every checked day breaks (none agrees), every break is an arithmetic one (an unreadable
+  balance cell is not checked) and each is off by exactly twice its own lines' amount (-2 x their sum, not zero), the
+  amounts and the balances count in opposite directions ("check the rule's sign"; or set `balance_sign: flip`). One
+  sign misread among rows that agree is a break at its row, never this advice.
 
 **OFX's closing balance** (`check_ofx`; `LEDGERBAL`, D16; the owner's answer of 2026-12-12, "Closed day only if proven
 (Recommended)", `design/inbox/answered/20261212-ofx-closing-balance-meaning.md`): one figure and the date of DTASOF
@@ -163,6 +163,7 @@ class Statement:
     lines_after: int | None = None
     stated_time: time | None = None
     zones_differ: bool | None = None
+    opening_ledger_sign: Decimal | None = None
 
 
 def _exact[**P, R](function: Callable[P, R]) -> Callable[P, R]:
@@ -395,6 +396,7 @@ def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> State
         breaks=breaks,
         not_checked=tuple(not_checked),
         sign_reversed=arithmetic > 0 and arithmetic == len(breaks) and twice,
+        opening_ledger_sign=None if opening is None else (negated(opening) if flip else opening),
     )
 
 

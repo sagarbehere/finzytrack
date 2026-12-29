@@ -90,6 +90,8 @@ JOBS: Final = (
     ),
     GuideJob("import.lines", "see the lines of an import in progress, a page at a time"),
     GuideJob("import.edit", "give the lines of an import in progress their categories, payees, narrations and tags"),
+    GuideJob("import.decide", "keep or leave out one flagged line of an import"),
+    GuideJob("import.totals", "see what each file of an import adds up to and how many lines are still to decide"),
     GuideJob("import.list", "see the imports in progress"),
     GuideJob("import.inspect", "look at one import in progress"),
     GuideJob("import.discard", "throw away an import in progress and the work in it"),

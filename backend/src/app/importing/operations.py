@@ -1,7 +1,7 @@
 """Import's operations (A-import B.2; shared-layer §2.1; S0307, S1500): `import.parse_file`, `import.drafts.list`,
-`import.drafts.update`, `import.sessions.list`, `import.sessions.get` and `import.sessions.discard`, over the one
-session store (`app.platform.sessions`) with Import's family (`app.importing.core.session`). There is no take-over
-(owner, 2026-12-12: "One rule, no take-over (Recommended)").
+`import.drafts.update`, `import.drafts.totals`, `import.sessions.list`, `import.sessions.get` and
+`import.sessions.discard`, over the one session store (`app.platform.sessions`) with Import's family
+(`app.importing.core.session`). There is no take-over (owner, 2026-12-12: "One rule, no take-over (Recommended)").
 
 - **`import.parse_file`** (stage; slice I4b, S1500: OFX and QFX; S1509: CSV, XLS and XLSX by rule): the statement
   named by its full path (T6), read through the one read-by-path port (`app.platform.file_read`; `FILE_UNREADABLE
@@ -50,7 +50,13 @@ session store (`app.platform.sessions`) with Import's family (`app.importing.cor
   not declare `ACCOUNT_UNKNOWN` (whether it is open on the date is Beancount's to say, at the save), a line the import
   does not hold `IMPORT_LINE_UNKNOWN`, a category for a line with several `SEVERAL_CATEGORIES`, a line's own statement
   account as its category and a scope that reaches no line `VALIDATION_FAILED`. A `proposed` import goes
-  back to reviewing and its plan is dropped (T3). It decides nothing about a flagged line, and matches nothing anew.
+  back to reviewing and its plan is dropped (T3). It matches nothing anew. **`decide`** (S1517, I6 part P3) keeps one
+  line, leaves it out or takes that back, one line per call, whoever calls; the summary tells an AI app to ask the user
+  first, and the caller is kept with the decision (the owner, 2026-12-29: "yes one line at a time"). A decision holds
+  for the candidates the line listed then (`app.importing.core.session`).
+- **`import.drafts.totals`** (query; S1517): each file's money in, out and net, and the import's counts
+  (`app.importing.totals`), from the whole import read once, never from a page (B-J17). `session_revision` is read
+  before the lines, so it is never later than what they say.
 - **`import.sessions.list`** and **`import.sessions.get`** (queries): the caller's own sessions, oldest first, each
   with its state, revision, when it was made, the time of its last stage call (its age, D9), its source and draft
   counts and its files' names (`files`, never a path). The window also gets the AI callers' sessions, read-only, with
@@ -79,6 +85,7 @@ import base64
 import binascii
 import json
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -94,7 +101,7 @@ from app.domain.match import Stopped as MatchStopped
 from app.domain.money import plain
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
-from app.importing.core.session import SOURCE_NAME, fold_draft
+from app.importing.core.session import SOURCE_NAME, fold_draft, shown_status
 from app.importing.core.statement import Statement, check_balance_column, check_ofx, no_balance
 from app.importing.core.tabular import ColumnsNotConfirmed
 from app.importing.edits import Change, UpdateDrafts, change_of
@@ -124,6 +131,7 @@ from app.importing.statement_files import (
     head_check,
     outcomes,
 )
+from app.importing.totals import Counted, amounts, counted
 from app.mirror import listing
 from app.mirror.files import MirrorUnavailable
 from app.mirror.reader import Reader
@@ -131,7 +139,7 @@ from app.ops.context import OpContext, unavailable
 from app.ops.fields import MAX_REASON, CivilDate, Money, RequestId, SessionId, Untrusted, request_digest
 from app.ops.op import NoInput, Op
 from app.ops.paging import Page, PageInput
-from app.platform.callers import Caller, is_ai_caller
+from app.platform.callers import Caller, caller_json, is_ai_caller
 from app.platform.errors import (
     AccountUnknownDetails,
     AnchorNotOpenDetails,
@@ -543,8 +551,14 @@ class DraftMatch(BaseModel, frozen=True):
 
 
 class DraftStatus(BaseModel, frozen=True):
-    needs: list[Literal["category", "review"]]
+    needs: list[Literal["category", "review"]] = Field(description="What is still open; nothing for a line left out.")
     match: DraftMatch | None
+    decision: Literal["keep", "leave_out"] | None = Field(
+        description="The decision on the line, made about the candidates it lists now; null when there is none."
+    )
+    reopened: Literal["keep", "leave_out"] | None = Field(
+        description="What was decided before the line's candidates changed: it needs a decision again. Null otherwise."
+    )
 
 
 class Draft(BaseModel, frozen=True):
@@ -583,6 +597,10 @@ class DraftsPage(Page[Draft], frozen=True):
 class ListDrafts(PageInput, frozen=True, extra="forbid"):
     session_id: SessionId
     source_id: SessionId | None = Field(default=None, description="One source's drafts; leave it out for every source.")
+
+
+def _draft(draft: Mapping[str, Any]) -> Draft:
+    return Draft.model_validate({**draft, "status": shown_status(draft)})
 
 
 def _cursor(session_id: str, only: str | None, source_id: str, offset: int) -> str:
@@ -1007,7 +1025,9 @@ def _own(store: SessionStore, owner: Caller, session_id: str) -> View:
 def _parsed(out: Outcome) -> Parsed:
     if isinstance(out, NotNow | Stale):  # pragma: no cover (no session is held before I8; parse takes no revision)
         raise error(ErrorCode.INTERNAL)
-    return Parsed.model_validate(_answered(out))
+    answer = _answered(out)
+    page = answer["drafts_page"]
+    return Parsed.model_validate({**answer, "drafts_page": {**page, "items": [_draft(d) for d in page["items"]]}})
 
 
 def _answered(out: Outcome) -> Any:
@@ -1073,7 +1093,7 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
     if i < len(sources):
         next_cursor = _cursor(v.session_id, inp.source_id, sources[i].source_id, offset)
     return DraftsPage(
-        items=[Draft.model_validate(d) for d in items],
+        items=[_draft(d) for d in items],
         next_cursor=next_cursor,
         prev_cursor=None,
         total=sum(x.drafts for x in sources),
@@ -1081,7 +1101,7 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
     )
 
 
-# --- import.drafts.update (S1516, I6 part P2) -------------------------------------------------------------------------
+# --- import.drafts.update (S1516, S1517; I6 parts P2 and P3) ----------------------------------------------------------
 
 LISTED_LINES: Final = 100
 """How many lines a refusal names (`ImportLinesDetails`)."""
@@ -1096,7 +1116,7 @@ class DraftsUpdated(BaseModel, frozen=True):
     session_revision: int
     changed: int = Field(description="How many lines the call wrote, those that had the value already included.")
     lines: list[ChangedLine] | None = Field(
-        description="What each line still needs after `edits`, in the import's order; null for a `scope`."
+        description="What each line still needs after `edits` or `decide`, in the import's order; null for a `scope`."
     )
 
 
@@ -1111,7 +1131,7 @@ def _update(ctx: OpContext, inp: UpdateDrafts) -> DraftsUpdated:
     held = _own(store, owner, inp.session_id)
     if held.revision != inp.expected_revision:  # first: the lines are judged as the caller read them
         raise error(ErrorCode.SESSION_STALE, SessionStaleDetails(held.revision))
-    change = change_of(inp)
+    change = change_of(inp, caller_json(owner))
     undeclared = tuple(a for a in change.accounts() if _mirror(reader.anchor_facts(a)) is None)
     if undeclared:
         raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails(undeclared))
@@ -1150,15 +1170,10 @@ def _judged(ctx: OpContext, store: SessionStore, held: View, inp: UpdateDrafts, 
                 several.append(draft_id)
             if ops.get("account") == draft["anchor"]["account"]:
                 own.append(draft_id)
-            needs[draft_id] = fold_draft(draft, ops)["status"]["needs"]
+            needs[draft_id] = shown_status(fold_draft(draft, ops))["needs"]
         return draft_id
 
-    try:
-        seen = store.drafts(held.owner, held.session_id, [s.source_id for s in held.sources], judge, ctx.stopped)
-    except Unreadable:
-        raise error(ErrorCode.SESSION_UNREADABLE) from None
-    except StoppedRead:
-        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    seen = _every(ctx, store, held, judge)
     missing = named.difference(seen)
     if missing:
         ids = tuple(d for d in change.named() if d in missing)
@@ -1185,6 +1200,92 @@ def _fits(ops: Mapping[str, Any], lines: int) -> None:
 
 def _update_queue(_caller: Caller, inp: UpdateDrafts) -> tuple[str, ...]:
     return (session_key(FAMILY.name, inp.session_id),)
+
+
+# --- import.drafts.totals (S1517, I6 part P3) -------------------------------------------------------------------------
+
+
+class SourceAmounts(BaseModel, frozen=True):
+    """Money of one source, in its currency and the ledger's sign."""
+
+    money_in: Money
+    money_out: Money = Field(description="Without a minus.")
+    net: Money
+
+
+class SourceTotals(BaseModel, frozen=True):
+    source_id: str
+    account: Untrusted
+    currency: str
+    all_lines: SourceAmounts = Field(
+        description="Every line of the file, those left out included, as its statement adds up."
+    )
+    to_save: SourceAmounts = Field(description="The lines counted in `to_save` only.")
+    opening: Money | None = Field(description="The statement's opening balance in the ledger's sign, when it has one.")
+    closing: Money | None = Field(
+        description=(
+            "The statement's closing balance in the ledger's sign, when it states one. Whether the lines add up to it "
+            "is the statement check's to say (`import.parse_file`)."
+        )
+    )
+
+
+class LineCounts(BaseModel, frozen=True):
+    """Every line of the import, each in one count."""
+
+    to_decide: int = Field(description="Flagged and not decided, or flagged again since.")
+    left_out: int
+    to_save: int
+
+
+class DraftsTotals(BaseModel, frozen=True):
+    session_revision: int
+    counts: LineCounts
+    kept: int = Field(description="How many of the lines to save were kept by a decision.")
+    sources: list[SourceTotals] = Field(
+        description="Each file apart: two files can hold the same lines, so they are never added up."
+    )
+
+
+def _totals(ctx: OpContext, inp: SessionRef) -> DraftsTotals:
+    ctx.read()  # the answer's ledger_version
+    store = _store(ctx)
+    held = _own(store, ctx.caller, inp.session_id)
+    lines = _every(ctx, store, held, counted)
+    counts = Counter(x.count for x in lines)
+    of: dict[str, list[Counted]] = {s.source_id: [] for s in held.sources}
+    for x in lines:
+        of[x.source_id].append(x)
+    sources: list[SourceTotals] = []
+    for s in held.sources:
+        facts, own = s.meta["facts"], of[s.source_id]
+        sources.append(
+            SourceTotals(
+                source_id=s.source_id,
+                account=facts["anchor_account"],
+                currency=facts["currency"],
+                all_lines=SourceAmounts(**amounts(own)),
+                to_save=SourceAmounts(**amounts(x for x in own if x.count == "to_save")),
+                opening=facts["statement"].get("opening_ledger_sign"),  # not kept before S1517
+                closing=facts["statement"]["closing_ledger_sign"],
+            )
+        )
+    return DraftsTotals(
+        session_revision=held.revision,
+        counts=LineCounts(to_decide=counts["to_decide"], left_out=counts["left_out"], to_save=counts["to_save"]),
+        kept=sum(x.kept for x in lines),
+        sources=sources,
+    )
+
+
+def _every[T](ctx: OpContext, store: SessionStore, held: View, keep: Callable[[dict[str, Any]], T]) -> list[T]:
+    """Every line of the import, read once, as `keep` answers it."""
+    try:
+        return store.drafts(held.owner, held.session_id, [s.source_id for s in held.sources], keep, ctx.stopped)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    except StoppedRead:
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
 
 
 DRAFTS_LIST: Final = "import.drafts.list"
@@ -1255,9 +1356,10 @@ UPDATE: Final[Op[Any, Any]] = Op(
     version=1,
     scope="ledger",
     summary=(
-        "Give the lines of one of your open imports in Finzytrack their categories, payees, narrations, flags, tags "
-        "and links: a change per line, or one change for many lines. All of it is applied, or nothing. A line's date, "
-        "amount, currency and statement account cannot be changed. Your ledger is not changed."
+        "Change the lines of your open import in Finzytrack: categories, texts, flags, tags and links (edits or "
+        "scope), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, "
+        "one line per call. All or nothing. A line's date, amount and statement account stay as read. Your ledger is "
+        "not changed."
     ),
     input=UpdateDrafts,
     output=DraftsUpdated,
@@ -1275,8 +1377,24 @@ UPDATE: Final[Op[Any, Any]] = Op(
     run=_update,
     queues=_update_queue,
     own_answers=True,
-    use_for=("import.edit",),
+    use_for=("import.edit", "import.decide"),
     not_for=("txn.change",),
+)
+
+TOTALS: Final[Op[Any, Any]] = Op(
+    kind="query",
+    name="import.drafts.totals",
+    version=1,
+    scope="ledger",
+    summary=(
+        "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's "
+        "balances) and how many lines are still to decide, left out and to save."
+    ),
+    input=SessionRef,
+    output=DraftsTotals,
+    errors=(ErrorCode.SESSION_UNKNOWN, ErrorCode.SESSION_UNREADABLE),
+    run=_totals,
+    use_for=("import.totals",),
 )
 
 LIST: Final[Op[Any, Any]] = Op(
@@ -1332,4 +1450,4 @@ DISCARD: Final[Op[Any, Any]] = Op(
     not_for=("change.undo",),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (PARSE_FILE, DRAFTS, UPDATE, LIST, GET, DISCARD)
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (PARSE_FILE, DRAFTS, UPDATE, TOTALS, LIST, GET, DISCARD)

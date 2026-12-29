@@ -311,14 +311,14 @@ def _snapshot(tmp_path: Path, session_id: str) -> tuple[Path, dict[str, Any]]:
 
 
 @pytest.mark.inv("INV-17")
-def test_a_session_is_written_in_format_4_with_its_owner_as_the_caller_codec_writes_it(
+def test_a_session_is_written_in_format_5_with_its_owner_as_the_caller_codec_writes_it(
     store: SessionStore, tmp_path: Path
 ) -> None:
     """S1035 (BL-1037): the session file's owner is the caller codec's object, the trail's shape (`caller_json`), by a
     format bump (shared-layer §2.8). Must not pass: the format-1 list, or format 1 with an object."""
     session_id, _ = created(store, owner=AGENT)
     _, value = _snapshot(tmp_path, session_id)
-    assert value["format"] == 4
+    assert value["format"] == 5
     assert value["owner"] == caller_json(AGENT)
     assert value["owner"] == {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1", "key": KEY_A}
 
@@ -336,12 +336,12 @@ KEYLESS = Caller("agent", "Claude Desktop", "conv-1", None)
         pytest.param(["window", None, None, None], WINDOW, id="the window, four items"),
     ],
 )
-def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_4(
+def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_5(
     store: SessionStore, tmp_path: Path, written: list[Any], owner: Caller
 ) -> None:
     """INV-21 as S1006 asked it, and shared-layer §2.8: a session written before this build (format 1, its owner a list
     of three items before keys or four since S1006) still reads, never damaged and never another caller's; its next
-    call replaces the snapshot, as every call does, in format 4. Must not pass: format 1 read as damage, or an old owner
+    call replaces the snapshot, as every call does, in format 5. Must not pass: format 1 read as damage, or an old owner
     read as another caller."""
     session_id, _ = created(store, owner=owner)
     path, value = _snapshot(tmp_path, session_id)
@@ -354,7 +354,7 @@ def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_4(
         assert store.view(AGENT, session_id) == Unknown()  # no app with a key owns a session written before keys
     assert isinstance(edit(store, session_id, "d0", owner=owner, payee="Y"), Answered)
     _, value = _snapshot(tmp_path, session_id)
-    assert (value["format"], value["owner"]) == (4, caller_json(owner))
+    assert (value["format"], value["owner"]) == (5, caller_json(owner))
 
 
 @pytest.mark.inv("INV-17")
@@ -443,7 +443,7 @@ def test_s1513_a_later_builds_session_answers_no_repeat_takes_no_place_and_shows
 def _as_newer(tmp_path: Path, session_id: str, **change: Any) -> None:
     """The session as a later build might write it: a higher format, an owner and a member this build cannot read."""
     path, value = _snapshot(tmp_path, session_id)
-    value.update({"format": 5, "owner": {"who": "a later build's owner"}, "later": [1, 2]}, **change)
+    value.update({"format": 6, "owner": {"who": "a later build's owner"}, "later": [1, 2]}, **change)
     path.write_bytes(json.dumps(value).encode())
 
 
@@ -485,8 +485,8 @@ def test_a_session_a_later_build_wrote_is_left_alone_and_never_called_damaged(
     [
         pytest.param({"id": "0b7e6c1a-0000-4000-8000-000000000000"}, id="another id"),
         pytest.param({"family": "transactions-draft"}, id="another family"),
-        pytest.param({"format": 5.0}, id="a fraction for the format"),
-        pytest.param({"format": -5}, id="a negative format"),
+        pytest.param({"format": 6.0}, id="a fraction for the format"),
+        pytest.param({"format": -6}, id="a negative format"),
     ],
 )
 def test_a_later_format_without_its_envelope_is_damaged(

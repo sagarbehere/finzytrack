@@ -33,7 +33,6 @@ the rules are `app.domain.match`'s.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -52,6 +51,7 @@ from app.domain.match import (
 )
 from app.domain.match import line_keys as domain_line_keys
 from app.importing.core.buckets import Line
+from app.importing.core.session import canonical, match_digest
 from app.mirror.listing import MatchRow
 
 __all__ = [
@@ -161,15 +161,6 @@ class Earlier:
     item: Item
 
 
-def _canonical(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-def _digest(value: Any) -> str:
-    """A match as `restatus` compares it: the SHA-256 of its canonical JSON (a large import keeps no copy of it)."""
-    return hashlib.sha256(_canonical(value).encode()).hexdigest()
-
-
 def earlier_line(draft: Mapping[str, Any]) -> Earlier:
     """What is kept of an earlier source's draft (the operation chose the sources): drafts staged before S1510 carry
     no `keys` and are compared by amount only. An edited payee or narration is read as the statement wrote it
@@ -185,19 +176,20 @@ def earlier_line(draft: Mapping[str, Any]) -> Earlier:
     )
     status: Mapping[str, Any] = draft.get("status") or {}
     rest = {k: v for k, v in status.items() if k != "match"}
-    return Earlier(draft["draft_id"], anchor["amount"], _canonical(rest), _digest(status.get("match")), item)
+    return Earlier(draft["draft_id"], anchor["amount"], canonical(rest), match_digest(status.get("match")), item)
 
 
 def restatus(line: Earlier, match: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """An earlier line's new `status` for its new candidates, or None when it is unchanged: `review` in `needs` when it
-    has a candidate, and kept on a line that was flagged before (its candidates changed, so its decision is re-opened,
-    never cleared; RT2-3, BL-1542 (4)), its other needs as held."""
+    has a candidate, and kept on a line that was flagged before (RT2-3), its other needs as held. A decision is not
+    touched: it is no part of the stored status, and it holds only while the match is the one it was made about
+    (`core.session.shown_status`; S1517, BL-1542 (4))."""
     status: dict[str, Any] = json.loads(line.status, parse_float=Decimal)
     held: list[str] = [str(n) for n in status.get("needs") or ()]
     needs = [n for n in held if n != "review"]
     if match is not None or "review" in held:  # every candidate is the user's to decide (owner, 2026-12-27: "1. A");
         needs.append("review")  # a flag is never cleared by a later file: a line whose candidates changed is re-opened
-    if _digest(match) == line.match and needs == held:
+    if match_digest(match) == line.match and needs == held:
         return None
     return {**status, "needs": needs, "match": None if match is None else dict(match)}
 

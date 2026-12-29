@@ -7786,6 +7786,33 @@
         "title": "Dates",
         "type": "object"
       },
+      "Decide": {
+        "additionalProperties": false,
+        "description": "One line's decision.",
+        "properties": {
+          "decision": {
+            "description": "keep: save the line though your ledger or another file may have it; leave_out: do not save it; undecided: take the decision back.",
+            "enum": [
+              "keep",
+              "leave_out",
+              "undecided"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Draft Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id",
+          "decision"
+        ],
+        "title": "Decide",
+        "type": "object"
+      },
       "DeleteAction": {
         "additionalProperties": false,
         "properties": {
@@ -8724,6 +8751,22 @@
       },
       "DraftStatus": {
         "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "leave_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decision on the line, made about the candidates it lists now; null when there is none.",
+            "title": "Decision"
+          },
           "match": {
             "anyOf": [
               {
@@ -8735,6 +8778,7 @@
             ]
           },
           "needs": {
+            "description": "What is still open; nothing for a line left out.",
             "items": {
               "enum": [
                 "category",
@@ -8744,11 +8788,29 @@
             },
             "title": "Needs",
             "type": "array"
+          },
+          "reopened": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "leave_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was decided before the line's candidates changed: it needs a decision again. Null otherwise.",
+            "title": "Reopened"
           }
         },
         "required": [
           "needs",
-          "match"
+          "match",
+          "decision",
+          "reopened"
         ],
         "title": "DraftStatus",
         "type": "object"
@@ -9232,6 +9294,38 @@
         "title": "DraftsPage",
         "type": "object"
       },
+      "DraftsTotals": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/LineCounts"
+          },
+          "kept": {
+            "description": "How many of the lines to save were kept by a decision.",
+            "title": "Kept",
+            "type": "integer"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "Each file apart: two files can hold the same lines, so they are never added up.",
+            "items": {
+              "$ref": "#/components/schemas/SourceTotals"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_revision",
+          "counts",
+          "kept",
+          "sources"
+        ],
+        "title": "DraftsTotals",
+        "type": "object"
+      },
       "DraftsUpdated": {
         "properties": {
           "changed": {
@@ -9251,7 +9345,7 @@
                 "type": "null"
               }
             ],
-            "description": "What each line still needs after `edits`, in the import's order; null for a `scope`.",
+            "description": "What each line still needs after `edits` or `decide`, in the import's order; null for a `scope`.",
             "title": "Lines"
           },
           "session_revision": {
@@ -10467,6 +10561,22 @@
           "meta"
         ],
         "title": "Envelope[DraftsPage]",
+        "type": "object"
+      },
+      "Envelope_DraftsTotals_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftsTotals"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[DraftsTotals]",
         "type": "object"
       },
       "Envelope_DraftsUpdated_": {
@@ -13562,6 +13672,31 @@
           "unreadable"
         ],
         "type": "string"
+      },
+      "LineCounts": {
+        "description": "Every line of the import, each in one count.",
+        "properties": {
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "to_decide": {
+            "description": "Flagged and not decided, or flagged again since.",
+            "title": "To Decide",
+            "type": "integer"
+          },
+          "to_save": {
+            "title": "To Save",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "to_decide",
+          "left_out",
+          "to_save"
+        ],
+        "title": "LineCounts",
+        "type": "object"
       },
       "LinksEdit": {
         "additionalProperties": false,
@@ -21394,6 +21529,34 @@
         ],
         "type": "string"
       },
+      "SourceAmounts": {
+        "description": "Money of one source, in its currency and the ledger's sign.",
+        "properties": {
+          "money_in": {
+            "title": "Money In",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "money_out": {
+            "description": "Without a minus.",
+            "title": "Money Out",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "net": {
+            "title": "Net",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "money_in",
+          "money_out",
+          "net"
+        ],
+        "title": "SourceAmounts",
+        "type": "object"
+      },
       "SourceFacts": {
         "description": "One statement read into an import (`app.importing.reading`).",
         "properties": {
@@ -21489,6 +21652,68 @@
           "statement"
         ],
         "title": "SourceFacts",
+        "type": "object"
+      },
+      "SourceTotals": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "all_lines": {
+            "$ref": "#/components/schemas/SourceAmounts",
+            "description": "Every line of the file, those left out included, as its statement adds up."
+          },
+          "closing": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's closing balance in the ledger's sign, when it states one. Whether the lines add up to it is the statement check's to say (`import.parse_file`).",
+            "title": "Closing"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's opening balance in the ledger's sign, when it has one.",
+            "title": "Opening"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "to_save": {
+            "$ref": "#/components/schemas/SourceAmounts",
+            "description": "The lines counted in `to_save` only."
+          }
+        },
+        "required": [
+          "source_id",
+          "account",
+          "currency",
+          "all_lines",
+          "to_save",
+          "opening",
+          "closing"
+        ],
+        "title": "SourceTotals",
         "type": "object"
       },
       "SourceUnknownError": {
@@ -24430,6 +24655,17 @@
       "UpdateDrafts": {
         "additionalProperties": false,
         "properties": {
+          "decide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Decide"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep one line, leave it out, or take that back. One line per call: ask the user about each flagged line first. Give edits, scope or decide."
+          },
           "edits": {
             "anyOf": [
               {
@@ -24443,7 +24679,7 @@
                 "type": "null"
               }
             ],
-            "description": "A change per line, each line once. Give edits or scope.",
+            "description": "A change per line, each line once. Give edits, scope or decide.",
             "title": "Edits"
           },
           "expected_revision": {
@@ -24468,7 +24704,7 @@
                 "type": "null"
               }
             ],
-            "description": "The same change for many lines, whatever their number. Give edits or scope."
+            "description": "The same change for many lines, whatever their number. Give edits, scope or decide."
           },
           "session_id": {
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -27579,6 +27815,57 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/w/{ws}/ops/import.drafts.totals": {
+      "get": {
+        "operationId": "import_drafts_totals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DraftsTotals_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/w/{ws}/ops/import.drafts.update": {
       "post": {
         "operationId": "import_drafts_update",
@@ -27625,7 +27912,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Give the lines of one of your open imports in Finzytrack their categories, payees, narrations, flags, tags and links: a change per line, or one change for many lines. All of it is applied, or nothing. A line's date, amount, currency and statement account cannot be changed. Your ledger is not changed.",
+        "summary": "Change the lines of your open import in Finzytrack: categories, texts, flags, tags and links (edits or scope), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A line's date, amount and statement account stay as read. Your ledger is not changed.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

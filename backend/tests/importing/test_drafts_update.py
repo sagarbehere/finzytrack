@@ -110,7 +110,7 @@ def test_a_line_takes_a_category_and_needs_none_then(imp: Import) -> None:
     assert now[0] == {
         **before[0],
         "other": [{"account": FOOD, "amount": "12.50", "currency": "EUR"}],
-        "status": {"needs": [], "match": None},
+        "status": {"needs": [], "match": None, "decision": None, "reopened": None},
     }
     assert now[1:] == before[1:]
 
@@ -454,7 +454,9 @@ def test_a_flagged_line_stays_flagged_whatever_its_category(rig: SessionRig, tmp
     imp.revision += 1
     match = [x["status"]["match"] for x in imp.lines()]
     imp.ok(scope={"all": True, "set": {"account": FOOD, "payee": "x"}})
-    assert [x["status"] for x in imp.lines()] == [{"needs": ["review"], "match": m} for m in match]
+    assert [x["status"] for x in imp.lines()] == [
+        {"needs": ["review"], "match": m, "decision": None, "reopened": None} for m in match
+    ]
     imp.ok(scope={"all": True, "clear": ["account"]})
     assert [x["status"]["needs"] for x in imp.lines()] == [["category", "review"]] * 2
 

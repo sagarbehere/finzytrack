@@ -83,6 +83,7 @@ def statement_json(s: Statement) -> dict[str, Any]:
         "closing": _money(s.closing),
         "as_of": _day(s.as_of),
         "closing_ledger_sign": _money(s.closing_ledger_sign),
+        "opening_ledger_sign": _money(s.opening_ledger_sign),  # kept for `import.drafts.totals`, which answers it
         "lines_sum": plain(s.lines_sum),
         "checked_rows": s.checked_rows,
         "breaks": [

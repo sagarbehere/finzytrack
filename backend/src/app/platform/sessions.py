@@ -51,12 +51,13 @@ session is `Unknown`. **A create's repeat** is found in the sessions of the very
 and conversation, never the name, since S1006), never another thread's. **The revision** rises by one per applied
 call; a call naming another `expected_revision` is `Stale`. **The owner** (the snapshot's `owner`, a line's `by`, an
 ended record's `owner`) is written as the caller codec's object (`app.platform.callers.caller_json`, the trail's shape;
-S1035). **Formats** (shared-layer §2.8): this build writes the session file in format 4 (`FORMAT`; S1516: an edit
-may hold operations an earlier build does not know, so that build finds the session not there, never without those
-edits) and reads format 3 (S1515: a source as its segments), of the same shape, format 2, whose source is one drafts
+S1035). **Formats** (shared-layer §2.8): this build writes the session file in format 5 (`FORMAT`; S1517: a
+decision on an import's line; S1516, format 4: an import's texts and categories: an edit may hold operations an earlier
+build does not know, so that build finds the session not there, never without those edits) and reads formats 4 and 3
+(S1515: a source as its segments), of the same shape, format 2, whose source is one drafts
 file (its one segment, under the same name), and format 1, whose owner is a list, `[kind, client, conversation, key]`
 (S1006) or three items with no key (before it). An earlier
-format's snapshot is written as format 4 by the session's next call before that call writes anything else, so an older
+format's snapshot is written as format 5 by the session's next call before that call writes anything else, so an older
 build finds a later format, never a line it cannot read. A line and an ended record carry no format and are read by
 the shape of their owner (a list is format 1's) and source. A snapshot of a higher format that
 holds the envelope every format keeps (an integer `format`, its folder's `id`, the store's `family`) is a later
@@ -171,10 +172,11 @@ ANSWERS: Final = "answers"
 ENDED: Final = ".ended"
 ENDED_KEPT: Final = 256
 """How many ended sessions of a family keep their ending call's answer for a repeat (the oldest goes first)."""
-FORMAT: Final = 4
+FORMAT: Final = 5
 """The session file's format this build writes. A new kind of edit raises it, whatever the family (S1516; shared-layer
-§2.8). Format 3, S1515: a source as its segments, the whole lines counted; format 2, S1035: the owner as the
-caller codec's object. It reads 1 to 3, and a higher one by its envelope as a later build's (`_newer`)."""
+§2.8): 5, S1517's decisions; 4, S1516's texts and categories. Format 3, S1515: a source as its segments, the whole lines
+counted; format 2, S1035: the owner as the caller codec's object. It reads 1 to 4, and a higher one by its envelope as a
+later build's (`_newer`)."""
 SEGMENT_CHARGE: Final = 1 << 16
 """What each segment past a source's first counts toward the fold, in bytes: a source appended to in any batches costs
 at most this much rewriting per batch, and at the 64 MiB bound a session holds about a thousand segments at most."""

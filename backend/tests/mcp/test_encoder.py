@@ -39,7 +39,7 @@ from app.changes.operations import (
     answer_of,
 )
 from app.changes.undone import Undone
-from app.importing.operations import Discarded, DraftsPage, Parsed, SessionInfo, SessionList
+from app.importing.operations import Discarded, DraftsPage, DraftsTotals, Parsed, SessionInfo, SessionList
 from app.main import REGISTRY
 from app.mcp.encoding import CELLS_MARK, TEXT_PIECE, TRUSTED_DETAILS, Wrapping, error_fields, tool_error, tool_result
 from app.ops.encoding import CHUNK, PIECE_BYTES, chunked_json, plain
@@ -153,6 +153,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "import_parse_file",  # S1500
         "import_drafts_list",
         "import_drafts_update",  # S1516
+        "import_drafts_totals",  # S1517
         "transactions_drafts_stage",  # S1012
         "transactions_drafts_get",
         "transactions_drafts_discard",
@@ -160,7 +161,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 33 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 34 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -337,6 +338,8 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                     }
                 ],
             },
+            "decision": None,
+            "reopened": "keep",
         },
     }
     facts: dict[str, Any] = {
@@ -393,6 +396,28 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
     listed_drafts = DraftsPage.model_validate({**drafts_raw, "session_revision": 1})
     drafts_page = Wrapping.of(DraftsPage).wrap(plain(listed_drafts))
     jsonschema.validate(drafts_page, listed["import_drafts_list"]["outputSchema"])
+    money = {"money_in": "0", "money_out": "12.50", "net": "-12.50"}  # S1517
+    totals = DraftsTotals.model_validate(
+        {
+            "session_revision": 1,
+            "counts": {"to_decide": 1, "left_out": 0, "to_save": 0},
+            "kept": 0,
+            "sources": [
+                {
+                    "source_id": "s1",
+                    "account": hostile,
+                    "currency": "EUR",
+                    "all_lines": money,
+                    "to_save": money,
+                    "opening": None,
+                    "closing": "1.00",
+                }
+            ],
+        }
+    )
+    wrapped_totals = Wrapping.of(DraftsTotals).wrap(plain(totals))
+    jsonschema.validate(wrapped_totals, listed["import_drafts_totals"]["outputSchema"])
+    assert wrapped_totals["sources"][0]["account"] == {"untrusted": hostile}
     # S1012: a draft's answers (a step's text is the caller's own, given back as sent)
     staged = Staged(draft_id="d", revision=1, added=["r.0"])
     jsonschema.validate(Wrapping.of(Staged).wrap(plain(staged)), listed["transactions_drafts_stage"]["outputSchema"])
@@ -797,8 +822,9 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S0238: changes_apply, changes_get; S0240: changes_list, changes_set_aside_damaged; S0267: changes_propose_undo;
     # S0324: accounts_balances; S0325: accounts_get; S0327: metadata_vocabulary; S0328: reconcile_status;
     # S0333: guide_get; S2000: reconcile_propose_check
-    # S1012: transactions_drafts_stage, _get, _discard; S1013: four transactions tools; S1516: import_drafts_update
-    assert len(listed.tools) == 33  # S0307: import_sessions_list, _get, _discard; S1500: parse_file, drafts_list
+    # S1012: transactions_drafts_stage, _get, _discard; S1013: four transactions tools; S1516: import_drafts_update;
+    # S1517: import_drafts_totals
+    assert len(listed.tools) == 34  # S0307: import_sessions_list, _get, _discard; S1500: parse_file, drafts_list
 
 
 def test_tool_results_are_mcp_models() -> None:

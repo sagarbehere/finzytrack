@@ -1,0 +1,406 @@
+"""`import.drafts.update {decide}`: one flagged line kept, left out or put back to undecided (
+`app.importing.operations`, `app.importing.edits`, `app.importing.core.session`; A-import B.2; S1517, I6 part P3;
+BL-1542), over the HTTP edge and through MCP, with a real session store and a synthetic mirror (INV-23).
+
+Spec (S1515's brief, P3, E9 and E14; S1517's): a call decides one line, named by its id; there is no form for two. A
+decision is kept with the candidates the line listed then and with who made it. It holds while the line lists those
+candidates; when they are others, the line needs review again and says what was decided before. `undecided` takes the
+decision away. A line left out needs nothing.
+
+Must not pass: two decisions in one call, in any shape; a decision in `edits` or `scope`; a decision that survives
+another candidate; one lost to a file that brings none; an undone Keep that reads "left out"; an evidence label
+deciding a line; another caller's import; a decision lost to a fold or read past by an older build.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.importing.core.session import fold_draft, shown_status
+from app.importing.operations import UPDATE as OP
+from app.platform import sessions
+from app.platform.callers import Caller, caller_json
+from app.platform.sessions import Answered, SessionStore, Unknown, View
+from tests.api.support import body
+from tests.importing.ofx_files import card, trn, v1
+from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
+from tests.importing.test_drafts_update import FOOD, UPDATE, Import
+from tests.importing.test_parse_file import ACCOUNTS, LEDGER, META, ofx, write
+from tests.mcp.support import data_of, error_of
+from tests.platform.steps import Step
+from tests.transactions.support import K
+
+pytestmark = [
+    pytest.mark.op("import.drafts.update"),
+    pytest.mark.cap("CAP-IMP-REVIEW"),
+    pytest.mark.cap("CAP-IMP-DEDUPE"),
+]
+
+BAKERY = trn("-12.50", "CORNER BAKERY", "20260304", "F-1")
+COFFEE = trn("-3.00", "COFFEE", "20260306", "F-3")
+AGAIN = trn("-12.50", "CORNER BAKERY", "20260304", "Z-9")
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> SessionRig:
+    return SessionRig(tmp_path, LEDGER, ACCOUNTS, META)
+
+
+def add(imp: Import, name: str, data: bytes) -> None:
+    """Another file read into the import."""
+    path = write(imp.tmp, data, name)
+    imp.rig.ok("import.parse_file", {"request_id": uid(), "session_id": imp.id, "file": {"path": path}})
+    imp.revision += 1
+
+
+@pytest.fixture
+def imp(rig: SessionRig, tmp_path: Path) -> Import:
+    """The bakery (flagged: another file has it too), a coffee nobody else lists, and the other file's bakery."""
+    made = Import(rig, tmp_path, BAKERY, COFFEE)
+    add(made, "b.ofx", ofx(AGAIN))
+    made.ids = [x["draft_id"] for x in made.lines()]
+    return made
+
+
+def decide(imp: Import, line: int, decision: str) -> Any:
+    return imp.ok(decide={"draft_id": imp.ids[line], "decision": decision})
+
+
+def status(imp: Import, line: int = 0) -> dict[str, Any]:
+    return imp.lines()[line]["status"]
+
+
+def said(imp: Import, line: int = 0) -> tuple[list[str], str | None, str | None]:
+    s = status(imp, line)
+    return s["needs"], s["decision"], s["reopened"]
+
+
+def stored(imp: Import, owner: Caller = WINDOW, session_id: str | None = None) -> list[Any]:
+    """Each line's decision as the store keeps it."""
+    store, at = imp.rig.store, session_id or imp.id
+    v = store.view(owner, at)
+    assert isinstance(v, View)
+    return store.drafts(owner, at, [s.source_id for s in v.sources], lambda d: d.get("decision"), lambda: False)
+
+
+# --- one line, one word -----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("decision", "needs"), [("keep", ["category"]), ("leave_out", [])])
+def test_a_flagged_line_is_decided_and_only_that_line(imp: Import, decision: str, needs: list[str]) -> None:
+    before = imp.lines()
+    assert [x["status"]["decision"] for x in before] == [None] * 3  # "same details" decides nothing
+    assert before[0]["status"]["needs"] == ["category", "review"]
+    data = decide(imp, 0, decision)
+    assert (data["changed"], data["lines"]) == (1, [{"draft_id": imp.ids[0], "needs": needs}])
+    now = imp.lines()
+    assert now[0] == {
+        **before[0],
+        "status": {**before[0]["status"], "needs": needs, "decision": decision, "reopened": None},
+    }
+    assert now[1:] == before[1:]  # its candidate, the other file's line, is a decision of its own
+
+
+@pytest.mark.parametrize("decision", ["keep", "leave_out"])
+def test_undecided_takes_the_decision_away_and_never_turns_it_round(imp: Import, decision: str) -> None:
+    before = imp.lines()
+    decide(imp, 0, decision)
+    data = decide(imp, 0, "undecided")
+    assert data["lines"] == [{"draft_id": imp.ids[0], "needs": ["category", "review"]}]
+    assert imp.lines() == before
+    assert stored(imp) == [None] * 3
+
+
+def test_a_decision_is_changed_by_another(imp: Import) -> None:
+    decide(imp, 0, "keep")
+    decide(imp, 0, "leave_out")
+    assert said(imp) == ([], "leave_out", None)
+    decide(imp, 0, "keep")
+    assert said(imp) == (["category"], "keep", None)
+
+
+def test_a_line_nobody_flagged_may_be_left_out_and_brought_back(imp: Import) -> None:
+    """The only way out for a wrong statement line (S1515). It is never said to be flagged."""
+    assert said(imp, 1) == (["category"], None, None)
+    decide(imp, 1, "leave_out")
+    assert said(imp, 1) == ([], "leave_out", None)
+    decide(imp, 1, "undecided")
+    assert said(imp, 1) == (["category"], None, None)
+
+
+SHAPES: list[Any] = [
+    {"decide": None},
+    {"decide": []},
+    {"decide": [{"draft_id": "D0", "decision": "keep"}]},
+    {"decide": [{"draft_id": "D0", "decision": "keep"}, {"draft_id": "D1", "decision": "keep"}]},
+    {"decide": {"draft_id": ["D0", "D1"], "decision": "keep"}},
+    {"decide": {"draft_ids": ["D0", "D1"], "decision": "keep"}},
+    {"decide": {"all": True, "decision": "leave_out"}},
+    {"decide": {"draft_id": "D0", "decision": "leave_out", "draft_ids": ["D1"]}},
+    {"decide": {"draft_id": "D0", "decision": "leave_out", "evidence": "identical"}},
+    {"decide": {"draft_id": "D0"}},
+    {"decide": {"decision": "keep"}},
+    {"decide": {"draft_id": "D0", "decision": None}},
+    {"decide": {"draft_id": "D0", "decision": "Keep"}},
+    {"decide": {"draft_id": "D0", "decision": "keep", "by": {"kind": "window"}}},
+    {"decide": {"draft_id": "D0", "decision": "keep"}, "edits": [{"draft_id": "D1", "set": {"flag": "!"}}]},
+    {"decide": {"draft_id": "D0", "decision": "keep"}, "scope": {"all": True, "set": {"flag": "!"}}},
+    {"edits": [{"draft_id": "D0", "decision": "keep"}, {"draft_id": "D1", "decision": "keep"}]},
+    {"edits": [{"draft_id": "D0", "decide": {"decision": "keep"}}]},
+    {"edits": [{"draft_id": "D0", "set": {"decision": "keep"}}]},
+    {"scope": {"all": True, "decision": "leave_out"}},
+    {"scope": {"draft_ids": ["D0"], "decide": {"decision": "leave_out"}}},
+    {"scope": {"all": True, "set": {"decision": "leave_out"}}},
+]
+
+
+def _named(value: Any, ids: list[str]) -> Any:
+    if isinstance(value, dict):
+        return {k: _named(v, ids) for k, v in value.items()}  # pyright: ignore[reportUnknownVariableType]
+    if isinstance(value, list):
+        return [_named(v, ids) for v in value]  # pyright: ignore[reportUnknownVariableType]
+    return ids[int(value[1])] if value in ("D0", "D1") else value
+
+
+@pytest.mark.parametrize("change", SHAPES)
+def test_no_shape_decides_two_lines_or_any_line_another_way(imp: Import, change: dict[str, Any]) -> None:
+    assert imp.refused(**_named(change, imp.ids))[0] == "VALIDATION_FAILED"
+
+
+def test_the_operation_tells_an_ai_app_to_ask_first() -> None:
+    assert "Ask the user about each flagged line before you decide it, one line per call" in OP.summary
+
+
+# --- a decision is about the candidates shown then (E9) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("decision", ["keep", "leave_out"])
+def test_another_candidate_flags_the_line_again_and_says_what_was_decided(imp: Import, decision: str) -> None:
+    decide(imp, 0, decision)
+    add(imp, "c.ofx", ofx(trn("-12.50", "BAKERY CORNER", "20260305", "Y-1")))
+    assert status(imp)["match"]["total"] == 2
+    assert said(imp) == (["category", "review"], None, decision)
+    decide(imp, 0, decision)  # decided again, about the two
+    assert said(imp) == (["category"] if decision == "keep" else [], decision, None)
+
+
+@pytest.mark.parametrize("decision", ["keep", "leave_out"])
+def test_a_file_that_brings_no_candidate_keeps_the_decision(imp: Import, decision: str) -> None:
+    """Of the same account and of another one, read twice over. Must not pass: flagged again at every file."""
+    decide(imp, 0, decision)
+    held = status(imp)
+    add(imp, "c.ofx", ofx(trn("-99.00", "SHOES", "20260304", "Y-1")))
+    assert status(imp) == held
+    add(imp, "card.qfx", v1(cards=card(trn("-12.50", "CORNER BAKERY", "20260304", "C-1"))))
+    assert status(imp) == held
+    add(imp, "d.ofx", ofx(trn("-98.00", "HAT", "20260304", "Y-2")))
+    assert status(imp) == held
+
+
+def test_a_line_left_out_before_it_was_flagged_is_flagged_when_a_candidate_comes(imp: Import) -> None:
+    decide(imp, 1, "leave_out")
+    add(imp, "c.ofx", ofx(trn("-3.00", "COFFEE", "20260306", "Y-1")))
+    assert said(imp, 1) == (["category", "review"], None, "leave_out")
+
+
+def _match(*payees: str) -> dict[str, Any]:
+    return {
+        "strongest": "nearby",
+        "total": len(payees),
+        "total_exact": True,
+        "candidates": [{"payee": p} for p in payees],
+    }
+
+
+def _line(match: Any, needs: tuple[str, ...] = ("category", "review")) -> dict[str, Any]:
+    return {
+        "draft_id": "d",
+        "source_id": "s",
+        "other": [{"account": None}],
+        "status": {"needs": [*needs], "match": match},
+    }
+
+
+def _decided(draft: dict[str, Any], decision: str) -> dict[str, Any]:
+    return fold_draft(draft, {"decide": {"decision": decision, "by": caller_json(WINDOW)}})
+
+
+def _then(draft: dict[str, Any], match: Any, needs: tuple[str, ...] = ("category", "review")) -> dict[str, Any]:
+    return fold_draft(draft, {"set": {"status": {"needs": [*needs], "match": match}}})
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        _match("a", "b", "c"),
+        _match("a"),
+        _match("a", "x"),
+        _match("b", "a"),
+        {**_match("a", "b"), "total": 3},
+        {**_match("a", "b"), "strongest": "identical"},
+        None,
+    ],
+)
+def test_any_other_list_of_candidates_opens_the_decision_again(later: Any) -> None:
+    """One more, one less, another one, another order, count or evidence, and none at all (D1)."""
+    held = _then(_decided(_line(_match("a", "b")), "leave_out"), later)
+    assert shown_status(held) == {
+        "needs": ["category", "review"],
+        "match": later,
+        "decision": None,
+        "reopened": "leave_out",
+    }
+    again = shown_status(_decided(held, "keep"))
+    assert (again["needs"], again["decision"], again["reopened"]) == (["category"], "keep", None)
+    assert shown_status(_decided(held, "undecided"))["reopened"] is None
+
+
+def test_the_same_candidates_again_are_what_was_decided() -> None:
+    """They changed and changed back: the line lists what the decision was made about."""
+    held = _then(_decided(_line(_match("a")), "keep"), _match("a", "b"))
+    assert shown_status(held)["decision"] is None
+    assert shown_status(_then(held, _match("a")))["decision"] == "keep"
+
+
+def test_a_change_that_forgot_the_flag_still_needs_review() -> None:
+    """The flag follows from the two stored facts, not from what the last writer of the status remembered."""
+    held = _then(_decided(_line(None, ("category",)), "leave_out"), _match("a"), ("category",))
+    assert shown_status(held)["needs"] == ["category", "review"]
+
+
+# --- beside the other edits, a fold, an older build -------------------------------------------------------------------
+
+
+def test_edits_leave_a_decision_and_a_line_left_out_needs_nothing(imp: Import) -> None:
+    decide(imp, 0, "leave_out")
+    decide(imp, 2, "keep")
+    data = imp.ok(edits=[{"draft_id": imp.ids[0], "set": {"payee": "Lunch"}}])
+    assert data["lines"] == [{"draft_id": imp.ids[0], "needs": []}]
+    imp.ok(scope={"all": True, "set": {"account": FOOD}})
+    assert [said(imp, i) for i in range(3)] == [([], "leave_out", None), ([], None, None), ([], "keep", None)]
+    imp.ok(scope={"all": True, "clear": ["account"]})
+    assert [said(imp, i)[0] for i in range(3)] == [[], ["category"], ["category"]]
+    decide(imp, 0, "undecided")
+    assert said(imp) == (["category", "review"], None, None)
+
+
+def test_a_fold_keeps_each_decision_with_its_candidates(imp: Import, monkeypatch: pytest.MonkeyPatch) -> None:
+    with monkeypatch.context() as m:
+        m.setattr(SessionStore, "_maybe_fold", lambda *_a: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+        decide(imp, 0, "leave_out")
+        decide(imp, 1, "keep")
+        decide(imp, 2, "keep")
+        decide(imp, 2, "undecided")
+        kept, before = stored(imp), imp.lines()
+        view = imp.rig.store.view(WINDOW, imp.id)
+        assert isinstance(view, View)
+        assert view.folded_through < imp.revision
+        folder = imp.rig.sessions_dir / imp.id
+        assert imp.rig.store._fold(folder, view, lambda: False, None) is not None  # pyright: ignore[reportPrivateUsage]
+    assert (stored(imp), imp.lines()) == (kept, before)
+    add(imp, "c.ofx", ofx(trn("-12.50", "BAKERY CORNER", "20260305", "Y-1")))
+    assert [said(imp, i)[1:] for i in range(3)] == [(None, "leave_out"), ("keep", None), (None, None)]
+
+
+@pytest.mark.inv("INV-17")
+def test_an_older_build_finds_a_decided_import_not_there_and_changes_no_byte(
+    imp: Import, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A build that writes format 4 (S1516's) knows no decision: it would show a line left out as undecided, and its
+    next fold would drop the decision."""
+    decide(imp, 0, "leave_out")
+    held, store = imp.rig.files(), imp.rig.store
+    monkeypatch.setattr(sessions, "FORMAT", 4)
+    assert store.views(WINDOW) == []
+    assert store.view(WINDOW, imp.id) == Unknown()
+    assert store.stage(WINDOW, imp.id, uid(), Step("edited", echo)) == Unknown()
+    assert store.remove_damaged(WINDOW, imp.id) is False
+    assert imp.rig.files() == held
+
+
+# --- whose, and refused -----------------------------------------------------------------------------------------------
+
+
+def test_who_decided_is_kept_with_the_decision(imp: Import, tmp_path: Path) -> None:
+    decide(imp, 0, "keep")
+    assert [d and (d["decision"], d["by"]) for d in stored(imp)] == [("keep", caller_json(WINDOW)), None, None]
+    agent = imp.rig.agent()
+    path = write(tmp_path, ofx(BAKERY), "theirs.ofx")
+    theirs = data_of(agent.call("import_parse_file", {"workspace": K, "request_id": uid(), "file": {"path": path}}))
+    at, line = theirs["session_id"], theirs["drafts_page"]["items"][0]["draft_id"]
+    args = {
+        "workspace": K,
+        "request_id": uid(),
+        "session_id": at,
+        "expected_revision": 1,
+        "decide": {"draft_id": line, "decision": "leave_out"},
+    }
+    done = data_of(agent.call("import_drafts_update", args))
+    assert (done["changed"], done["lines"][0]["needs"]) == (1, [])
+    (kept,) = stored(imp, AGENT, at)
+    assert (kept["decision"], kept["by"]["kind"], kept["by"]["key"]) == ("leave_out", "agent", AGENT.key)
+
+
+@pytest.mark.error_code("SESSION_UNKNOWN")
+def test_nobody_decides_in_another_callers_import(imp: Import, tmp_path: Path) -> None:
+    rig, agent = imp.rig, imp.rig.agent()
+    args = {
+        "request_id": uid(),
+        "session_id": imp.id,
+        "expected_revision": imp.revision,
+        "decide": {"draft_id": imp.ids[0], "decision": "leave_out"},
+    }
+    before = rig.files()
+    assert error_of(agent.call("import_drafts_update", {"workspace": K, **args}))["code"] == "SESSION_UNKNOWN"
+    assert rig.files() == before
+    path = write(tmp_path, ofx(BAKERY), "theirs.ofx")
+    theirs = data_of(agent.call("import_parse_file", {"workspace": K, "request_id": uid(), "file": {"path": path}}))
+    line = theirs["drafts_page"]["items"][0]["draft_id"]
+    before = rig.files()
+    mine = {**args, "session_id": theirs["session_id"], "expected_revision": 1}
+    mine["decide"] = {"draft_id": line, "decision": "leave_out"}
+    assert body(rig.post(UPDATE, mine))["error"]["code"] == "SESSION_UNKNOWN"
+    assert rig.files() == before
+
+
+def test_a_decision_is_refused_whole(imp: Import) -> None:
+    other = uid()
+    told = ("IMPORT_LINE_UNKNOWN", {"draft_ids": [other], "total": 1})
+    assert imp.refused(decide={"draft_id": other, "decision": "keep"}) == told
+    imp.revision -= 1  # decided on candidates read before the last file
+    change = {"draft_id": imp.ids[0], "decision": "keep"}
+    assert imp.refused(decide=change) == ("SESSION_STALE", {"revision": imp.revision + 1})
+    imp.revision += 1
+    for event in ("proposed", "outcome_unknown"):
+        assert isinstance(imp.rig.store.stage(WINDOW, imp.id, uid(), Step(event, echo, plan_id="p1")), Answered)
+        imp.revision += 1
+    assert imp.refused(decide=change)[0] == "SESSION_HELD"
+
+
+def test_a_decision_in_a_proposed_import_drops_its_plan(imp: Import) -> None:
+    assert isinstance(imp.rig.store.stage(WINDOW, imp.id, uid(), Step("proposed", echo, plan_id="p1")), Answered)
+    imp.revision += 1
+    decide(imp, 0, "keep")
+    v = imp.rig.store.view(WINDOW, imp.id)
+    assert (getattr(v, "state", None), getattr(v, "plan_id", "?")) == ("reviewing", None)
+
+
+def test_a_repeat_decides_nothing_again(imp: Import) -> None:
+    payload: dict[str, Any] = {
+        "request_id": uid(),
+        "session_id": imp.id,
+        "expected_revision": imp.revision,
+        "decide": {"draft_id": imp.ids[0], "decision": "leave_out"},
+    }
+    first = imp.rig.ok(UPDATE, payload)
+    imp.revision += 1
+    decide(imp, 0, "keep")
+    before = imp.rig.files()
+    assert imp.rig.ok(UPDATE, payload) == first
+    assert imp.rig.files() == before
+    assert said(imp)[1] == "keep"
+    payload["decide"] = {"draft_id": imp.ids[0], "decision": "keep"}
+    assert body(imp.rig.post(UPDATE, payload))["error"]["code"] == "REQUEST_ID_REUSED"
