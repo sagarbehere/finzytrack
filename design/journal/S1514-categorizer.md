@@ -49,3 +49,18 @@
 **As built (S1514, I9a part 1):** the package `app.categorizer`, below the slices. `core.suggest.to_fill(accounts, uncategorised)` names the one posting to fill, or `none` or `several`. `ledger.read_ledger(reader)` reads one mirror generation: the declared accounts and what "last time" learns. `core.suggest.suggest(lines, rules, history, classifier, accounts, uncategorised)` answers each line in order: `ByRule {account, number}`, `ByHistory {account, times, last}`, `ByClassifier {account, confidence}`, `Offered {choices (at most 5), total}` or nothing. Tier 1 is the port `CategoryRules` (`rules.NoCategoryRules` until CR3a). **"Last time" acts on stated facts only:** the payee as written, letter case and runs of spaces aside (no digits or bank words dropped, no likeness); learned from transactions with exactly two written postings, in one commodity, without cost or price; money in and out apart; a transaction between two of your own accounts teaches only lines on the same account; no payee, no answer. One account every time fills; several are offered, ranked by times, then latest, and the classifier is not asked. An account is suggested only when it is declared, open on the line's date and takes its currency, and is neither the uncategorised account nor the line's own. **Stated limits:** a split teaches nothing and is not answered by "last time" (a rule still is); a bank that writes a new number in every payee gets no "last time"; the reference field is not used. I9a part 2 (the classifier, its training and holder) is BL-1560.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
+- Base run: the tests against `64f3fe24`'s source (`PYTHONPATH` on an export of it, `app.__file__` checked there) fail at import, `No module named 'app.categorizer'`.
+- Checks that accept or refuse, each with its must-not-pass test (`backend/tests/categorizer/`; `test_suggest.py` unless named):
+  - the one posting to fill → `test_several_postings_to_fill_are_never_chosen_between`, `test_INV_15_no_uncategorised_account_is_assumed`, `test_v03_target_rule_is_kept` (v0.3's own four cases);
+  - an account is usable → `test_N9_…`, `test_a_rule_with_an_unusable_account_is_skipped_for_the_next`, `test_a_guess_on_an_unusable_account_is_no_answer`;
+  - what teaches → `test_N3_…` in both files, `test_N2_…`, `test_two_transactions_with_one_id_stay_two` (`test_ledger.py`);
+  - when it fills → `test_N1_…`, `test_N4_L4_08_…`, `test_N5_…`, `test_N6_…`, `test_N7_J_D5_…`;
+  - the mirror's values → `test_a_mirror_that_cannot_be_read_is_said_never_an_empty_answer`, `test_an_amount_the_mirror_never_writes_is_said` (`test_ledger.py`);
+  - layers and purity → four plants in `backend/tests/architecture/test_contracts.py`.
+- Characterised from v0.3 (tag `legacy-final`): the target rule only, from its own test's cases. v0.3 had no rules and no "last time"; its classifier's behaviour goes with BL-1560.
+- Self-mutation: not run (Light; no ledger data, finance result, privacy or security check here).
+- On a real mirror (the 54k demo ledger built by the engine, 54,018 entries, 108,241 postings): the read and the learning took 0.51 s of CPU, 53,759 transactions qualified, and asking for all of them took 0.11 s. The demo repeats a few payees, so this shows cost and that the engine's columns read as expected, not accuracy.
+- New regexes: none (`PLAIN_NOTATION` is `app.domain.money`'s).
+
+## Retro
+- Cheaper gate: none. Process: one base run was started while the load rule said wait (`;` for `&&`); its result was dropped and the run repeated under the rule.
