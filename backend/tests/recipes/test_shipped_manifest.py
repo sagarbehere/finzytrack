@@ -14,6 +14,7 @@ clone without the tags (CI's has none of `v0.3.0`) reads the same facts.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -73,6 +74,21 @@ def test_the_generator_reads_no_git() -> None:
     )
     assert out.returncode == 0, out.stderr.decode(errors="replace")[-2000:]
     assert out.stdout.decode("utf-8") == (ROOT / "backend/src/app/content/shipped_gen.py").read_text(encoding="utf-8")
+
+
+def test_releases_are_numbered_by_number_not_as_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """B.10 "in release order": 0.2.2 comes before 0.2.10, whatever order the folder lists them in."""
+    spec = importlib.util.spec_from_file_location("gen_shipped_pack", ROOT / "backend/scripts/gen_shipped_pack.py")
+    assert spec is not None
+    assert spec.loader is not None
+    generator = importlib.util.module_from_spec(spec)
+    monkeypatch.setattr(sys, "path", [*sys.path])  # the script adds the source folder to it
+    spec.loader.exec_module(generator)
+    for name in ("v0.3.0", "v0.2.10", "v0.2.2", "v0.2.0"):
+        (tmp_path / name / "dashboards").mkdir(parents=True)
+        (tmp_path / name / "dashboards" / "one.json").write_bytes(name.encode())
+    monkeypatch.setattr(generator, "RELEASES", tmp_path)
+    assert [data for _, _, data in generator.history()] == [b"v0.2.0", b"v0.2.2", b"v0.2.10", b"v0.3.0"]
 
 
 PACKED = from_data(manifest(), pack())

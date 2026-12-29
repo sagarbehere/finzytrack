@@ -30,9 +30,15 @@
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test: the harness carries every character → `test_S2506_a_timing_child_gets_every_character_under_a_code_page_locale` (its parent interpreter runs under an ASCII locale on POSIX, the runner's cp1252 on Windows; it asserts that locale is not UTF-8, that the text holds U+2191, that `_measured`'s child counts the same issues as an in-process check, and that `_seconds` is finite). On the base harness the same calls fail with `UnicodeEncodeError` (evidence above).
 - Self-mutation: not run; test-harness only (no check guarding ledger data, finance, real-data privacy or product security). The mutant that matters, `run_child` back to `text=True`, is the base run above.
-- Population: tests that pipe text to a child process (`grep input=` with `text=True` in `backend/tests`): 5 sites. 3 carry recipe text that may be non-ASCII: fixed (`test_parse._seconds`, `test_parse._measured`, `test_bounds._run`). 2 send `json.dumps` with its default `ensure_ascii=True`, ASCII by construction: left (`tests/test_g1_runner.py`, `tests/platform/test_windows_paths.py`). Product code under `app/recipes`, `app/workspaces` and `app/mirror/prepare_apart.py` opens no text-mode pipe (`prepare_apart` writes `.encode("ascii")` of ASCII JSON).
+- Population: tests that pipe text to a child process (`grep input=` with `text=True` in `backend/tests`): 6 sites. 3 carry recipe text that may be non-ASCII: fixed (`test_parse._seconds`, `test_parse._measured`, `test_bounds._run`). 3 send `json.dumps` with its default `ensure_ascii=True`, ASCII by construction: left (`tests/test_g1_runner.py`, two in `tests/platform/test_windows_paths.py`). Product code under `app/recipes`, `app/workspaces` and `app/mirror/prepare_apart.py` opens no text-mode pipe (`prepare_apart` writes `.encode("ascii")` of ASCII JSON).
 - Windows: cannot be run here; the cause is read from the job log's own traceback, and the fix removes the text layer that raised. CI on the orchestrator's push confirms.
 
 ## Verifier
+- Round 1, head 2fbbc697: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). Recorded from the archive's session 12 handover, which keeps the verdict and the two findings and not the report; the IDs are given here.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| L1 | Low | c | `test_bounds.py`'s child decodes its stdin itself, and no test runs that line under another locale: dropped, since it reads bytes and names UTF-8, so no locale reaches it. |
+| L2 | Low | d | The hand-off counted 5 sites that pipe text to a child; there are 6 (two in `test_windows_paths.py`). Corrected. |
 
 ## Retro

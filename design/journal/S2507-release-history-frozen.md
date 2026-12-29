@@ -41,5 +41,12 @@
 - Population: readers of git tags in `backend`, `scripts`, `frontend/scripts`, `engine` (`grep` for `tag --list`, `refs/tags`, `ls-remote`, `git show v0…`): the generator and the manifest test (fixed); `freeze_release_history.py` (the one-off, by design); `scripts/tests/test_mirror_surface.py` and `scripts/oracle/tests/test_inv21_released_code.py` check committed goldens against a tag and skip without it (left: the committed goldens are already the stated fact; the tag check is an extra fidelity check); `check_push.py` reads branch heads, not tags.
 
 ## Verifier
+- Round 1, head 19b11de1: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low); 4 min. Attacks: 7 (the frozen bytes against the tags and `legacy-final`, a clone without tags, damaged files, generator mutants, line endings, the freeze script, CI's logs).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | CI at the head was not green: `backend-windows (rest)` was cut at 60 minutes, 19 of them in three tests of `test_xss_corpus.py`. Not this slice's cause; fixed in S2509. |
+| F2 | Low | c | No test held the numeric release order. Fixed: `test_releases_are_numbered_by_number_not_as_text`, which fails when the numbers are compared as text. |
+| F3 | Low | d | The freeze script needs the tag `v0.3.0`, which stays in the owner's clone. Its docstring now says so and names `legacy-final`, the same commit. |
 
 ## Retro

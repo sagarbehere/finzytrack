@@ -1,7 +1,10 @@
 """Freeze the 0.2/0.3 releases' seed dashboards and themes into `backend/content/releases/` (S2507; B-core B.10).
 
-usage (from the repo root, in a clone that holds the release tags): python3 -I backend/scripts/freeze_release_history.py
-[--check]
+usage (from the repo root, in a clone that holds every release tag):
+python3 -I backend/scripts/freeze_release_history.py [--check]
+
+Only the owner's clone holds the tag `v0.3.0`: it is never pushed, and this script refuses to run without it. Elsewhere
+the 0.3.0 files can be compared by hand with the tag `legacy-final`, the same commit (`0b2f855d`, ADR-0002).
 
 A one-off, run by hand when a 0.2.x or 0.3.x release is tagged (none is planned): it copies, byte for byte, every
 `backend/resources/seed_config/recipes/dashboards/*.json` and `.../dashboard-themes/*.json` of every tag `v0.2.<n>` and
