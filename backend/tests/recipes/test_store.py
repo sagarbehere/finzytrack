@@ -418,6 +418,7 @@ def test_the_cache_stays_under_its_bound_for_many_files() -> None:
 
 
 def test_f1_a_call_holds_one_files_bytes_and_parse_at_a_time() -> None:
+    import gc
     import tracemalloc
 
     body = b"[" + b",".join([b"{}"] * 170_000) + b"]"  # 512 KiB of the costliest parse a file may have
@@ -428,6 +429,7 @@ def test_f1_a_call_holds_one_files_bytes_and_parse_at_a_time() -> None:
         the_pack, cache = pack(), RecipeCache(max_bytes=0)
         tracemalloc.start()
         s = Store(the_pack, folder, cache, None)
+        gc.collect()  # empties CPython's free lists: up to 2,000 freed tuples (110 KB) are the interpreter's, not kept
         held = tracemalloc.get_traced_memory()[0]
         s.entries()
         top = tracemalloc.get_traced_memory()[1]
