@@ -301,26 +301,26 @@ describe('decode: a step read back is the step staged', () => {
   it('[inventory] the one required part of a step that may be null is set’s value (I10)', () => {
     const found = new Set<string>()
     const seen = new Set<string>()
-    const walk = (s: Schema, at: string): void => {
+    const visit = (s: Schema, at: string): void => {
       if (s.$ref !== undefined) {
         const name = s.$ref.split('/').at(-1) as string
         if (seen.has(name)) return
         seen.add(name)
-        walk(SCHEMAS[name] as Schema, name)
+        visit(SCHEMAS[name] as Schema, name)
         return
       }
-      for (const b of [...(s.anyOf ?? []), ...(s.oneOf ?? [])]) walk(b, at)
-      if (s.items !== undefined) walk(s.items, at)
+      for (const b of [...(s.anyOf ?? []), ...(s.oneOf ?? [])]) visit(b, at)
+      if (s.items !== undefined) visit(s.items, at)
       for (const [k, sub] of Object.entries(s.properties ?? {})) {
         const r = resolve(sub)
         const nullable = (r.anyOf ?? []).some((b) => resolve(b).type === 'null') || r.type === 'null'
         if (nullable && (s.required ?? []).includes(k)) found.add(`${at}.${k}`)
-        walk(sub, at)
+        visit(sub, at)
       }
     }
-    walk({ $ref: '#/components/schemas/StepInput' }, 'StepInput')
+    visit({ $ref: '#/components/schemas/StepInput' }, 'StepInput')
     expect([...found]).toEqual(['SetField.value'])
-    // the walk reached every action kind (counts in): twelve actions, two scopes
+    // the visit reached every action kind (counts in): twelve actions, two scopes
     for (const name of [
       'SetField',
       'AppendText',
