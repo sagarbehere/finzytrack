@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import sys
 import unittest
-from collections.abc import Callable
+from collections.abc import Collection
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -105,45 +105,57 @@ def matrix_shards(block: str) -> dict[str, str]:
     return out
 
 
-def shard_problems(shards: dict[str, str], exists: Callable[[str], bool]) -> list[str]:
-    """Why the shards would not run each test once: every shard but one names its paths; the one catch-all is `tests`
-    with an `--ignore=` for exactly the paths the others name (so a folder no shard names runs there, and none twice);
-    each named path exists (`exists`, relative to `backend/`); no shard name is given twice (`matrix_shards` keys a
-    repeat as `name#n`), since the job's name is how a failing shard is found (S1053)."""
+def under(path: str, root: str) -> bool:
+    """`path` is `root` or lies inside the folder `root` (paths relative to `backend/`, `/`-separated)."""
+    return path == root or path.startswith(root + "/")
+
+
+def shard_problems(shards: dict[str, str], files: Collection[str]) -> list[str]:
+    """Why the shards would not run each test file once. `files` is every `.py` file under `backend/tests` (relative
+    to `backend/`). A shard's paths are files or folders under tests/, then `--ignore=` paths, each inside one of that
+    shard's own paths (S1053: a folder's slowest file may run in another shard, ignored where its folder runs). The one
+    catch-all runs `tests` with `--ignore=` paths only, so a new folder or file no shard names runs there. Every path
+    exists; every file runs in exactly one shard, as pytest picks it (a path given, no `--ignore=` around it); no shard
+    name is given twice (`matrix_shards` keys a repeat as `name#n`), since the job's name says which shard failed."""
     problems: list[str] = []
-    named: list[str] = []
-    catch_alls: list[set[str]] = []
+    catch_alls = 0
+    runs: dict[str, list[str]] = {f: [] for f in files}
     for name, paths in shards.items():
-        words = paths.split()
-        if words[:1] == ["tests"]:
-            rest = words[1:]
-            ignored = {w.removeprefix("--ignore=") for w in rest if w.startswith("--ignore=")}
-            if len(ignored) != len(rest):
-                problems.append(f"{name}: the catch-all takes only --ignore= after tests: {paths}")
-            catch_alls.append(ignored)
-            continue
-        for w in words:
-            if w.startswith("-") or not w.startswith("tests/"):
+        words = [w.rstrip("/") for w in paths.split()]
+        given = [w for w in words if not w.startswith("--ignore=")]
+        ignored = [w.removeprefix("--ignore=") for w in words if w.startswith("--ignore=")]
+        if given == ["tests"]:
+            catch_alls += 1
+        elif "tests" in given:
+            problems.append(f"{name}: the catch-all takes only --ignore= after tests: {paths}")
+        for w in given + ignored:
+            if w != "tests" and (w.startswith("-") or not w.startswith("tests/")):
                 problems.append(f"{name}: {w} is not a path under tests/")
-            named.append(w.rstrip("/"))
+            elif not any(under(f, w) for f in files):
+                problems.append(f"{name}: {w} does not exist")
+        for w in ignored:
+            if not any(under(w, g) and w != g for g in given):
+                problems.append(f"{name}: --ignore={w} lies inside none of the shard's own paths")
+        for f in files:
+            if any(under(f, g) for g in given) and not any(under(f, x) for x in ignored):
+                runs[f].append(name)
     repeated = sorted({name.split("#")[0] for name in shards if "#" in name})
     if repeated:
         problems.append(f"shard names given twice (each job's name must say which shard failed): {repeated}")
-    if len(catch_alls) != 1:
-        problems.append(f"{len(catch_alls)} catch-all shards (exactly one runs `tests` with the others ignored)")
-    dupes = sorted({p for p in named if named.count(p) > 1})
-    if dupes:
-        problems.append(f"named by two shards: {dupes}")
-    for p in sorted(set(named)):
-        if not exists(p):
-            problems.append(f"{p} does not exist")
-    if catch_alls:
-        ignored = {p.rstrip("/") for p in catch_alls[0]}
-        if ignored - set(named):
-            problems.append(f"ignored by the catch-all but run by no shard: {sorted(ignored - set(named))}")
-        if set(named) - ignored:
-            problems.append(f"run twice (named and not ignored by the catch-all): {sorted(set(named) - ignored)}")
+    if catch_alls != 1:
+        problems.append(f"{catch_alls} catch-all shards (exactly one runs `tests` with the others ignored)")
+    none = sorted(f for f, by in runs.items() if not by)
+    if none:
+        problems.append(f"run by no shard: {none}")
+    twice = sorted(f"{f} ({', '.join(by)})" for f, by in runs.items() if len(by) > 1)
+    if twice:
+        problems.append(f"run by two or more shards: {twice}")
     return problems
+
+
+def test_files(backend: Path) -> list[str]:
+    """Every `.py` file under `backend/tests`, relative to `backend/` and `/`-separated."""
+    return sorted(f.relative_to(backend).as_posix() for f in (backend / "tests").rglob("*.py"))
 
 
 class BackendJobsTest(unittest.TestCase):
@@ -170,7 +182,7 @@ class BackendJobsTest(unittest.TestCase):
 
     def test_the_shards_run_each_test_folder_once(self) -> None:
         backend = REPO / "backend"
-        problems = shard_problems(matrix_shards(self.windows), lambda p: (backend / p).exists())
+        problems = shard_problems(matrix_shards(self.windows), test_files(backend))
         self.assertEqual(problems, [])
 
     def test_the_windows_job_keeps_its_slow_test_trail(self) -> None:
@@ -205,20 +217,40 @@ class BackendJobsTest(unittest.TestCase):
         self.assertTrue(runs_serial("pytest -v -rs --durations=25 --no-header tests"))
 
     def test_shards_that_lose_or_repeat_a_folder_are_refused(self) -> None:  # @regression-guard
-        # Must not pass: a folder run twice, a folder run by none, no or two catch-alls, a missing path, a flag as a
-        # path, a shard named twice.
-        def problems(**shards: str) -> list[str]:
-            return shard_problems(shards, lambda p: p != "tests/gone")
+        # Must not pass: a file run twice or by none (a folder or a file moved to another shard and not ignored where
+        # its folder runs), no or two catch-alls, a missing path, a flag as a path, an ignore outside the shard's own
+        # paths, a shard named twice.
+        files = [
+            "tests/test_top.py",
+            "tests/x/test_a.py",
+            "tests/y/test_b.py",
+            "tests/z/test_c.py",
+            "tests/z/test_d.py",
+        ]
 
-        good = {"a": "tests/x tests/y", "b": "tests/z", "rest": "tests --ignore=tests/x --ignore=tests/y --ignore=tests/z"}
+        def problems(**shards: str) -> list[str]:
+            return shard_problems(shards, files)
+
+        good = {
+            "a": "tests/x tests/y",
+            "b": "tests/z",
+            "rest": "tests --ignore=tests/x --ignore=tests/y --ignore=tests/z",
+        }
         self.assertEqual(problems(**good), [])
+        moved = {**good, "b": "tests/z --ignore=tests/z/test_d.py", "c": "tests/z/test_d.py"}
+        self.assertEqual(problems(**moved), [])  # a folder's slow file in a shard of its own (S1053)
         cases = {
             "run twice": {**good, "rest": "tests --ignore=tests/x --ignore=tests/y"},
-            "run by none": {**good, "rest": good["rest"] + " --ignore=tests/w"},
+            "run by none": {**good, "rest": good["rest"] + " --ignore=tests/test_top.py"},
             "named twice": {**good, "b": "tests/z tests/x"},
+            "a file moved, its folder still running it": {**good, "c": "tests/z/test_d.py"},
+            "a file ignored and run nowhere": {**good, "b": "tests/z --ignore=tests/z/test_d.py"},
+            "an ignore outside the shard's paths": {**moved, "a": "tests/x tests/y --ignore=tests/z/test_c.py"},
+            "an ignore of the shard's own path": {**good, "b": "tests/z --ignore=tests/z"},
             "no catch-all": {"a": "tests/x", "b": "tests/z"},
             "two catch-alls": {**good, "rest2": good["rest"]},
             "missing path": {**good, "b": "tests/gone", "rest": good["rest"].replace("tests/z", "tests/gone")},
+            "a missing ignore": {**good, "rest": good["rest"] + " --ignore=tests/gone"},
             "a flag as a path": {**good, "b": "tests/z -n auto"},
             "the catch-all with a path": {**good, "rest": good["rest"] + " tests/x"},
             "a shard name given twice": {"a": "tests/x", "a#1": "tests/y", "b": "tests/z", "rest": good["rest"]},
@@ -228,6 +260,20 @@ class BackendJobsTest(unittest.TestCase):
                 self.assertNotEqual(problems(**shards), [])
         block = "          - shard: a\n            paths: tests/x\n          - shard: a\n            paths: tests/y\n"
         self.assertEqual(len(matrix_shards(block)), 2)  # a name given twice is not merged away
+
+    def test_a_repeated_shard_name_in_the_workflow_is_refused(self) -> None:  # @regression-guard
+        # S1053 verifier F2: end to end, from the workflow's text through `matrix_shards` to `shard_problems`, so the
+        # refusal does not hang on one function's key format alone.
+        files = ["tests/x/test_a.py", "tests/y/test_b.py", "tests/z/test_c.py"]
+        block = (
+            "          - shard: a\n            paths: tests/x\n"
+            "          - shard: a\n            paths: tests/y\n"
+            "          - shard: rest\n            paths: tests --ignore=tests/x --ignore=tests/y\n"
+        )
+        found = shard_problems(matrix_shards(block), files)
+        self.assertTrue(any("given twice" in p for p in found), found)
+        unique = block.replace("shard: a\n            paths: tests/y", "shard: b\n            paths: tests/y")
+        self.assertEqual(shard_problems(matrix_shards(unique), files), [])
 
 
 E2E_COMMAND = re.compile(r"(?m)^        run: pnpm -s e2e(.*)$")

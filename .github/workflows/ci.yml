@@ -257,28 +257,34 @@ jobs:
     # process-heavy ones 1.5 times, so something the workers share on one runner, such as its disk, was the limit,
     # not its 4 CPUs). Separate runners share nothing. `rest` runs every folder the others do not name, so a new
     # folder is never left out (`scripts/tests/test_ci_workflows.py` holds the split: each named path runs once).
-    # S1053: six shards, from three. The serial per-folder times of the 2026-12-28 runs (the `-v` log's stamps) on
-    # `next` and on a slower runner (up to 1.7 times): changes+query 20.4 to 20.5 min, accounts 17.3 to 18.9,
-    # transactions+ops 18.6 to 25.4 (`test_transactions_list.py` alone 7.5 to 10.4), api+contract+content 12.3 to
-    # 20.4, mcp+importing+platform 16.8 to 17.6, rest 13.6 to 14.3; each runner adds about a minute of setup (uv
-    # sync, the scratch volumes). Add a shard when a shard nears 25 minutes; the 60-minute backstop stays.
+    # S1053: seven shards, from three, sized on the slowest of the seven Windows runs of 2026-12-28 for each folder or
+    # file (serial times from the `-v` log's stamps; runners differ up to about 1.8 times). Per shard, fastest to
+    # slowest run: changes 15.4 to 21.8 min, accounts (with `test_propose_undo.py`) 14.8 to 23.7, transactions (with
+    # ops and query) 11.2 to 22.2, api (with contract and content) 11.3 to 20.5, large-files (the two slowest files:
+    # 6.8 to 13.4 and 4.2 to 7.5 alone) 11.0 to 20.9, mcp-importing (with platform; three runs) 16.2 to 17.8, rest
+    # (three runs) 11.2 to 16.3. A file runs in another shard when its folder is too large for one, and is ignored
+    # where its folder runs (the meta-test checks that each test file runs in exactly one shard). Each runner adds
+    # about a minute of setup (uv sync, the scratch volumes). Add a shard when a shard nears 25 minutes; the 60-minute
+    # backstop stays.
     name: backend-windows (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: changes
-            paths: tests/changes tests/query
+            paths: tests/changes --ignore=tests/changes/test_propose_undo.py
           - shard: accounts
-            paths: tests/accounts
+            paths: tests/accounts tests/changes/test_propose_undo.py --ignore=tests/accounts/test_reconcile_status.py
           - shard: transactions
-            paths: tests/transactions tests/ops
+            paths: tests/transactions tests/ops tests/query --ignore=tests/transactions/test_transactions_list.py
           - shard: api
             paths: tests/api tests/contract tests/content
+          - shard: large-files
+            paths: tests/transactions/test_transactions_list.py tests/accounts/test_reconcile_status.py
           - shard: mcp-importing
             paths: tests/mcp tests/importing tests/platform
           - shard: rest
-            paths: tests --ignore=tests/changes --ignore=tests/query --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/ops --ignore=tests/api --ignore=tests/contract --ignore=tests/content --ignore=tests/mcp --ignore=tests/importing --ignore=tests/platform
+            paths: tests --ignore=tests/changes --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/ops --ignore=tests/query --ignore=tests/api --ignore=tests/contract --ignore=tests/content --ignore=tests/mcp --ignore=tests/importing --ignore=tests/platform
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
