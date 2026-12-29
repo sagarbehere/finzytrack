@@ -1014,8 +1014,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing
             next_step="Check your ledger first: an earlier confirm may have saved this change.",
             details=None,
-            # S1052 round 1 (V1, RT H-1; owner, 2026-12-28: "Record plan in the trail (Rec.)", until then "can't tell"):
-            # a re-send after a restart, or after the store forgot the plan, may follow an apply that saved it
+            # S1052 round 1 (V1, RT H-1): a re-send after a restart, or after the store forgot the plan, may follow an
+            # apply that saved it. Since S1054 (BL-1153; owner, 2026-12-29: "Look up; miss = can't tell (Rec.)")
+            # `changes.apply` answers such a plan from the trail when its record is found, so this code is a miss:
+            # the trail keeps only its newest changes, so the change may still have been saved
             outcome="unknown",
         ),
         # S0286 (BL-0476; S0269 verifier F3; INV-13): an AI caller applies only a plan it proposed itself; the window

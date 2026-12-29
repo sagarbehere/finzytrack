@@ -30,7 +30,8 @@ S0120 the byte budget) or by its TTL before its job starts; that confirm then wr
 (red team RT-F3). The TTL follows the injected wall clock: a clock set back before a plan was made expires it; under the
 test-only `--frozen-clock` no plan expires by age, only by count (red team RT-F5, verifier V1). A used id let go after
 `max_used` later confirms, or from an earlier run of the app, is `unknown` to `fate` and answered `PLAN_UNKNOWN`, whose
-words ask the user to check the ledger first (S0117 round 3; BL-0268).
+words ask the user to check the ledger first (S0117 round 3; BL-0268); `changes.apply` first looks it up in the
+activity trail (S1054, `app.workspaces.applies` step 2b).
 """
 
 from __future__ import annotations

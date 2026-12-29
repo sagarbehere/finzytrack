@@ -939,11 +939,11 @@ APPLY: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors "
-        "to save anyway. Each applied change is recorded with its reason in Finzytrack's Activity. Answers the "
+        "to save anyway. Each change is recorded with its reason in Finzytrack's Activity. Answers the "
         "change's id, its status and its link in the window; queued or pending: the save still runs, so "
-        "call changes_get until it settles. A refusal's outcome: not_saved (this call saved nothing; to retry, "
-        "send the same plan_id again, never a new proposal), stale (propose it again) or unknown (it may be saved: "
-        "never apply it again)."
+        "call changes_get until it settles. A refusal's outcome: not_saved (this call saved nothing; retry with "
+        "the same plan_id; if that answers not_applied, propose again), stale (propose it again) or "
+        "unknown (it may be saved: never apply it again)."
     ),
     input=ApplyInput,
     output=Applied,

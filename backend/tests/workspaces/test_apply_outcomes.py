@@ -113,11 +113,14 @@ def preview_stale(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
 def plan_unknown(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
     """Round 1 (V1, the red team's H-1): a plan applied and saved, then the app restarted (a new plan store and memory
     over the same trail): the re-send is `PLAN_UNKNOWN`, and its change was saved, so "stale: propose it again" would
-    save it twice."""
+    save it twice. Since S1054 (BL-1153) the re-send is answered from the trail when its record is there
+    (`test_plan_lookup.py`), so the code's remaining site is a trail that no longer holds the record (trimmed by an
+    earlier run): a miss proves nothing."""
     p = rig.propose()
     rig.script_saved()
     first = rig.apply(p)
     assert isinstance(first, Applied)
+    trimmed_record = (rig.trail.pending.pop(first.change_id), rig.trail.outcomes.pop(first.change_id))
     restarted = PlanStore(rig.clock, PlanPolicy(ttl_seconds=15 * 60, max_plans=4))
     rig.services = dataclasses.replace(rig.services, plans=restarted)
     rig.applies = WorkspaceApplies(
@@ -130,9 +133,8 @@ def plan_unknown(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
         limit=rig.limit,
     )
     refused = refusal(rig.apply(p))
-    status = rig.applies.status(W1, first.change_id)
-    assert not isinstance(status, DomainError)
-    assert status.status == "applied"  # what the refusal cannot tell
+    assert trimmed_record[1].status == "applied"  # what the refusal cannot tell: the change was saved
+    assert rig.saves() == 1
     return refused
 
 
