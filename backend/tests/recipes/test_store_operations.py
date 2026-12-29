@@ -386,3 +386,27 @@ def test_f4_validate_reads_the_other_dashboards_without_checking_them(
     r = rig.call("dashboards.validate", {"text": json.dumps(dash("new-one"))})
     assert r.status_code == 200
     assert calls == []  # no check of another dashboard, so no SQL-check child for one either
+
+
+@pytest.mark.cap("CAP-DASH-PARAMS")
+def test_get_says_which_parameters_each_card_reads(rig: Rig) -> None:
+    """B.11 `param_deps` (BL-2515): the names SQLite asks for; null for a card whose SQL did not pass."""
+    doc = dash("travel", "Travel")
+    doc["params"] = [{"name": "year", "type": "number"}, {"name": HOSTILE, "type": "number"}]
+    card = doc["widgets"][0]
+    card.update(id="one", title="{{params." + HOSTILE + "}}")
+    card["steps"] = [{"id": "main", "kind": "sql", "sql": "SELECT account FROM postings WHERE year = :year"}]
+    broken = {**card, "id": "two", "steps": [{"id": "main", "kind": "sql", "sql": "PRAGMA x"}]}
+    doc["widgets"] = [card, broken]
+    rig.write("travel.json", doc)
+    data = body(rig.call("dashboards.get", {"id": "travel"}))["data"]
+    assert data["param_deps"] == [
+        {"widget": "one", "params": sorted([HOSTILE, "year"])},
+        {"widget": "two", "params": None},
+    ]
+    again = body(rig.call("dashboards.get", {"id": "travel"}))["data"]  # from the cached check
+    assert again["param_deps"] == data["param_deps"]
+    seen = data_of(rig.agent().call("dashboards_get", {"workspace": K, "id": "travel"}))["param_deps"]
+    assert HOSTILE not in seen[0]["params"]
+    rig.write("travel.json", {**doc, "nope": 1})
+    assert body(rig.call("dashboards.get", {"id": "travel"}))["data"]["param_deps"] is None

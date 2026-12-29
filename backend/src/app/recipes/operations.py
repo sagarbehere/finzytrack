@@ -26,6 +26,9 @@ our own models. **The document is one untrusted text** (ADR-0038's B-core amendm
 is one untrusted text"): the version 3 document written as JSON, so its keys reach an AI wrapped with its values (a
 mark on an object wraps only its values; S2500 V1-F4).
 
+`dashboard_themes.list` (S2513, BC18) reads the shipped colour themes and the workspace's
+(`app.recipes.usecases.themes`), each checked; scope `config`. A theme, like a recipe, is one untrusted text.
+
 **Bounded answers** (S2500 V1-F2, fix rounds 2 and 3): at most `MAX_ISSUES` issues and `MAX_ISSUE_BYTES` of them as
 this answer writes them, the first in the list's order, and `issues_total`, the count of all of them (the owner's "Cap
 now, page later", 2026-12-26); a recipe over one of the format's count limits gets `TOO_MANY` issues only (B-core B.1).
@@ -58,14 +61,16 @@ from app.recipes.usecases.check import (
     check_text,
     check_value,
 )
-from app.recipes.usecases.store import MAX_ID, NotShipped, Store, TooManyFiles, Unknown
+from app.recipes.usecases.store import MAX_ID, NotShipped, NotShown, Store, TooManyFiles, Unknown
 from app.recipes.usecases.store import Entry as StoreEntry
+from app.recipes.usecases.themes import MAX_THEME_BYTES, MAX_THEME_ISSUES, THEMES, ThemeEntry, fallback, list_themes
 
 __all__ = [
     "CATALOG",
     "GET",
     "LIST",
     "OPERATIONS",
+    "THEMES_LIST",
     "VALIDATE",
     "CatalogInput",
     "CatalogOutput",
@@ -74,6 +79,9 @@ __all__ = [
     "ListInput",
     "ListOutput",
     "RecipeIssue",
+    "ThemeItem",
+    "ThemesInput",
+    "ThemesOutput",
     "ValidateInput",
     "ValidateOutput",
 ]
@@ -389,6 +397,12 @@ class ListOutput(BaseModel, frozen=True):
     dashboards: list[ListItem]
 
 
+def _not_shown(why: NotShown | None) -> NotShownOut | None:
+    if why is None:
+        return None
+    return NotShownOut(code=why.code, template=why.template, next_step=why.next_step, args=dict(why.args))
+
+
 def _item(entry: StoreEntry) -> ListItem:
     errors, warnings, notes = entry.counts
     return ListItem(
@@ -407,14 +421,7 @@ def _item(entry: StoreEntry) -> ListItem:
         shipped_sha256=entry.shipped_sha256,
         duplicate_of=entry.duplicate_of,
         unreadable=entry.unreadable,
-        not_shown=None
-        if entry.not_shown is None
-        else NotShownOut(
-            code=entry.not_shown.code,
-            template=entry.not_shown.template,
-            next_step=entry.not_shown.next_step,
-            args=dict(entry.not_shown.args),
-        ),
+        not_shown=_not_shown(entry.not_shown),
     )
 
 
@@ -448,6 +455,14 @@ class GetInput(BaseModel, frozen=True, extra="forbid"):
     source: Literal["shipped"] | None = None
 
 
+class CardParams(BaseModel, frozen=True):
+    """The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose
+    SQL did not pass the check): run that card again on every change."""
+
+    widget: Untrusted
+    params: list[Untrusted] | None
+
+
 class GetOutput(BaseModel, frozen=True):
     """The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the
     right shape)."""
@@ -459,6 +474,9 @@ class GetOutput(BaseModel, frozen=True):
     """The version 3 document, written as JSON text, when its shape is right."""
     issues: list[RecipeIssue]
     issues_total: int
+    param_deps: list[CardParams] | None
+    """Which of the dashboard's parameters each card reads, so a change runs only those again; null without a
+    `document`."""
 
 
 def get_dashboard(ctx: OpContext, inp: GetInput) -> GetOutput:
@@ -472,12 +490,16 @@ def get_dashboard(ctx: OpContext, inp: GetInput) -> GetOutput:
     checked = served.reading.checked
     document = None if checked is None or checked.document is None else json.dumps(checked.document, ensure_ascii=False)
     issues = [] if checked is None else [_issue(one) for one in checked.issues]
+    deps = None if checked is None else checked.param_deps
     return GetOutput(
         dashboard=_item(served.entry),
         text=served.text,
         document=document,
         issues=issues,
         issues_total=0 if checked is None else checked.total,
+        param_deps=None
+        if deps is None
+        else [CardParams(widget=w, params=None if p is None else list(p)) for w, p in deps.items()],
     )
 
 
@@ -487,7 +509,8 @@ GET = Op(
     kind="query",
     scope="config",
     summary=(
-        "One dashboard's recipe as Finzytrack serves it, with its mistakes; `source: shipped` gives the shipped version"
+        "One dashboard's recipe as Finzytrack serves it, with its mistakes and the parameters each card reads;"
+        " `source: shipped` gives the shipped version"
         " of a dashboard that was edited. Reads no ledger."
     ),
     input=GetInput,
@@ -497,4 +520,90 @@ GET = Op(
     use_for=("dashboards.read",),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (VALIDATE, CATALOG, LIST, GET)
+# -- dashboard_themes.list (S2513, BC18) -------------------------------------------------------------------------------
+
+
+class ThemesInput(BaseModel, frozen=True, extra="forbid"):
+    """Nothing: every colour theme of the workspace."""
+
+
+class ThemeItem(BaseModel, frozen=True):
+    """One colour theme, or one file of the themes folder that is not shown (`source` null: `not_shown` says why)."""
+
+    id: str | None
+    source: Literal["shipped", "edited", "yours"] | None
+    """As a dashboard's: `shipped`, `edited` (a workspace file with a shipped id) or `yours`."""
+    path: Untrusted | None
+    """The workspace file's name in `.finzytrack/dashboard-themes/`."""
+    name: Untrusted | None
+    description: Untrusted | None
+    version: int | None
+    """A shipped theme's version."""
+    status: Literal["ok", "errors"]
+    issues: list[RecipeIssue]
+    """At most 50, errors first; a note says a colour is hard to see and stops nothing."""
+    issues_total: int
+    document: Untrusted | None
+    """The theme with its colours, written as JSON text; null when it has a mistake (draw with `fallback`)."""
+    sha256: str | None
+    duplicate_of: Untrusted | None
+    unreadable: Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed"] | None
+    not_shown: NotShownOut | None
+
+
+class ThemesOutput(BaseModel, frozen=True):
+    themes: list[ThemeItem]
+    fallback: ThemeItem
+    """The shipped Quiet Slate: what dashboards draw with when the theme in use is missing or has a mistake."""
+
+
+def _theme(entry: ThemeEntry) -> ThemeItem:
+    checked = entry.checked
+    document = None if checked is None else checked.document
+    return ThemeItem(
+        id=entry.id,
+        source=entry.source,
+        path=entry.path,
+        name=entry.name,
+        description=entry.description,
+        version=entry.version,
+        status="ok" if entry.source is not None and document is not None else "errors",
+        issues=[] if checked is None else [_issue(one) for one in checked.issues[:MAX_THEME_ISSUES]],
+        issues_total=0 if checked is None else checked.total,
+        document=None if document is None else json.dumps(document, ensure_ascii=False),
+        sha256=entry.sha256,
+        duplicate_of=entry.duplicate_of,
+        unreadable=entry.unreadable,
+        not_shown=_not_shown(entry.not_shown),
+    )
+
+
+def read_themes(ctx: OpContext, inp: ThemesInput) -> ThemesOutput:
+    """The themes and the fallback (`TOO_MANY_THEMES` past the folder's bound)."""
+    where = ctx.ws.folder()
+    folder = NoFolder() if where is None else DashboardsFolder(where, MAX_THEME_BYTES, THEMES)
+    shipped = from_data(manifest(), pack())
+    try:
+        entries = list_themes(shipped, folder)
+    except TooManyFiles:
+        raise error(ErrorCode.TOO_MANY_THEMES) from None
+    return ThemesOutput(themes=[_theme(one) for one in entries], fallback=_theme(fallback(shipped)))
+
+
+THEMES_LIST = Op(
+    name="dashboard_themes.list",
+    version=1,
+    kind="query",
+    scope="config",
+    summary=(
+        "Every colour theme the dashboards can use: the shipped ones, edited copies of them and the workspace's own,"
+        " each with its colours or its mistakes. Reads no ledger."
+    ),
+    input=ThemesInput,
+    output=ThemesOutput,
+    errors=(ErrorCode.TOO_MANY_THEMES,),
+    run=read_themes,
+    use_for=("dashboards.themes",),
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (VALIDATE, CATALOG, LIST, GET, THEMES_LIST)

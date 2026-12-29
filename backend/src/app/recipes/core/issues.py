@@ -78,6 +78,10 @@ class Code(StrEnum):
     BQL_REFUSED = "BQL_REFUSED"
     DASHBOARD_LINK_TARGET = "DASHBOARD_LINK_TARGET"
     DASHBOARD_LINK_PARAM = "DASHBOARD_LINK_PARAM"
+    PARAM_UNSET = "PARAM_UNSET"
+    BAD_ARG = "BAD_ARG"
+    NOT_BUILT_YET = "NOT_BUILT_YET"
+    LOW_CONTRAST = "LOW_CONTRAST"
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +240,30 @@ def spec_for(code: Code) -> CodeSpec:
                 "warning",
                 'This link gives "{key}" to the dashboard "{tab}", but {why}.',
                 "Use one of that dashboard's parameters, with a value it offers, or remove the key.",
+            )
+        case Code.PARAM_UNSET:
+            # S2513 (BC6a, a run's; Part A 1's words, [UX-D3]): `label` is the parameter's own
+            return CodeSpec(
+                code, "error", 'Choose a value for "{label}" to see this chart.', "Choose one, or give it a default."
+            )
+        case Code.BAD_ARG:
+            # S2513 (BC6a, a run's): `rule` is ours, with the recipe's names in it
+            return CodeSpec(code, "error", "This cannot be used here: {rule}.", "Change the step or the value.")
+        case Code.NOT_BUILT_YET:
+            # S2513, interim (S2512's Brief, item 1): each owning slice takes its names out of `core.plan.NOT_BUILT`
+            return CodeSpec(
+                code,
+                "error",
+                '"{name}" does not work yet in this version of Finzytrack.',
+                "Wait for the version that has it, or do without it.",
+            )
+        case Code.LOW_CONTRAST:
+            # S2513 (BC18; B.9 "Advice", WCAG 1.4.11): `mode` and `ratio` are ours
+            return CodeSpec(
+                code,
+                "note",
+                "This colour is hard to see on a card in {mode} mode: its contrast is {ratio} to 1.",
+                "Choose a colour with a contrast of at least 3 to 1.",
             )
 
 

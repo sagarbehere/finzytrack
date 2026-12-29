@@ -32,7 +32,9 @@ def b3_codes() -> frozenset[str]:
     return frozenset(re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z]{4,})`", listed))
 
 
-INTERIM = frozenset({"FORMAT_NOT_YET_READ"})  # BL-2500: until BC3a (named in B.3's "Bounded answers" as BL-2500's)
+INTERIM = frozenset({"FORMAT_NOT_YET_READ", "NOT_BUILT_YET"})
+"""BL-2500: until BC3a (named in B.3's "Bounded answers" as BL-2500's); S2513: until every slice took its names out of
+`app.recipes.core.plan.NOT_BUILT`."""
 
 
 def test_every_code_is_b3s_or_the_named_interim_one_and_has_its_words() -> None:

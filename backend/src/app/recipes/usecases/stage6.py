@@ -33,9 +33,13 @@ TOO_COSTLY: Final = "checking it needs more time or memory than a check may use"
 NOT_CHECKED: Final = "the check stopped before it"
 
 
-def stage6(doc: dict[str, object], add: Callable[[Issue], None], children: SqlChildren | None = None) -> None:
+def stage6(
+    doc: dict[str, object], add: Callable[[Issue], None], children: SqlChildren | None = None
+) -> dict[Parts, tuple[str, ...] | None]:
     """Stage 6's SQL and BQL checks over `doc`'s steps (the module's docstring); each issue goes to `add`, in the
-    document's order."""
+    document's order. Answers the parameter names each `sql` step's statement asks for, by the step's place (S2513;
+    `Passed.params`), None for one that did not pass."""
+    asked: dict[Parts, tuple[str, ...] | None] = {}
     steps = list(_steps(doc))
     statements: list[Statement] = []
     for _, kind, step in steps:
@@ -49,15 +53,17 @@ def stage6(doc: dict[str, object], add: Callable[[Issue], None], children: SqlCh
         if _sql(step) is None:
             continue
         place: Parts = (*at, "sql")
+        asked[at] = None
         match next(answers):
-            case Passed():
-                pass
+            case Passed(params=params):
+                asked[at] = params
             case Refused(what=what):
                 add(issue(Code.SQL_REFUSED, place, what=cut_middle(what)))
             case Mistake(reason=reason):
                 add(issue(Code.SQL_ERROR, place, reason=reason.removesuffix(".")))
             case Unchecked(why=why):
                 add(issue(Code.SQL_UNCHECKED, place, why=_words(why)))
+    return asked
 
 
 def _words(why: Why) -> str:

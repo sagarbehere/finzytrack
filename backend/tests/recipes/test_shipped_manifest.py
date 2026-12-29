@@ -146,10 +146,12 @@ def test_the_manifest_gives_a_re_spaced_0_3_seed_its_version_and_an_edited_one_n
     assert PACKED.version_of("dashboard", "travel", data) == 0
 
 
-def test_no_id_is_shipped_now_until_its_pack_file_lands() -> None:
-    # B-boards' seed slices add the v0.4 files (format 3); until then each id is in the history only
-    assert pack() == {"dashboard": {}, "theme": {}}
-    assert all(e.current is None for kind in ("dashboard", "theme") for e in PACKED.manifest[kind].values())
+def test_no_dashboard_is_shipped_now_until_its_pack_file_lands() -> None:
+    # B-boards' seed slices add the v0.4 files (format 3); until then each id is in the history only. The themes are
+    # shipped since S2513 (`test_themes.py`)
+    assert pack()["dashboard"] == {}
+    assert all(e.current is None for e in PACKED.manifest["dashboard"].values())
+    assert all(e.current == 1 for e in PACKED.manifest["theme"].values())
 
 
 # -- build's rules -----------------------------------------------------------------------------------------------------

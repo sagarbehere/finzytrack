@@ -3745,6 +3745,37 @@
         "title": "CallerNotAllowedError",
         "type": "object"
       },
+      "CardParams": {
+        "description": "The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose\nSQL did not pass the check): run that card again on every change.",
+        "properties": {
+          "params": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "widget": {
+            "title": "Widget",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "widget",
+          "params"
+        ],
+        "title": "CardParams",
+        "type": "object"
+      },
       "CatalogEntry": {
         "description": "One entry whole (B-core B.8's fields): `args` is the JSON Schema of its arguments (of a visualization: its keys;\nof a page: its query keys); `replaced_by` says what to use instead of a dropped or deprecated one.",
         "properties": {
@@ -5677,7 +5708,11 @@
           "SQL_UNCHECKED",
           "BQL_REFUSED",
           "DASHBOARD_LINK_TARGET",
-          "DASHBOARD_LINK_PARAM"
+          "DASHBOARD_LINK_PARAM",
+          "PARAM_UNSET",
+          "BAD_ARG",
+          "NOT_BUILT_YET",
+          "LOW_CONTRAST"
         ],
         "title": "Code",
         "type": "string"
@@ -9003,6 +9038,22 @@
         "title": "Envelope[SwitchData]",
         "type": "object"
       },
+      "Envelope_ThemesOutput_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ThemesOutput"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ThemesOutput]",
+        "type": "object"
+      },
       "Envelope_TransactionDetail_": {
         "properties": {
           "data": {
@@ -9212,6 +9263,7 @@
                 "TARGET_CHANGED": "#/components/schemas/TargetChangedError",
                 "TARGET_NOT_EDITABLE": "#/components/schemas/TargetNotEditableError",
                 "TOO_MANY_DASHBOARDS": "#/components/schemas/TooManyDashboardsError",
+                "TOO_MANY_THEMES": "#/components/schemas/TooManyThemesError",
                 "TRAIL_RECORDS_DAMAGED": "#/components/schemas/TrailRecordsDamagedError",
                 "TRAIL_RECORD_UNREADABLE": "#/components/schemas/TrailRecordUnreadableError",
                 "TRAIL_SET_ASIDE_FAILED": "#/components/schemas/TrailSetAsideFailedError",
@@ -9438,6 +9490,9 @@
               },
               {
                 "$ref": "#/components/schemas/TooManyDashboardsError"
+              },
+              {
+                "$ref": "#/components/schemas/TooManyThemesError"
               },
               {
                 "$ref": "#/components/schemas/SessionUnknownError"
@@ -10146,6 +10201,20 @@
             "title": "Issues Total",
             "type": "integer"
           },
+          "param_deps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CardParams"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Param Deps"
+          },
           "text": {
             "title": "Text",
             "type": "string",
@@ -10157,7 +10226,8 @@
           "text",
           "document",
           "issues",
-          "issues_total"
+          "issues_total",
+          "param_deps"
         ],
         "title": "GetOutput",
         "type": "object"
@@ -19045,6 +19115,206 @@
         "title": "TargetsScopeAnswer",
         "type": "object"
       },
+      "ThemeItem": {
+        "description": "One colour theme, or one file of the themes folder that is not shown (`source` null: `not_shown` says why).",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "not_shown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotShownOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "shipped",
+                  "edited",
+                  "yours"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "errors"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unreadable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "too_large",
+                  "not_a_file",
+                  "unreadable",
+                  "not_utf8",
+                  "bad_name",
+                  "changed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreadable"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "path",
+          "name",
+          "description",
+          "version",
+          "status",
+          "issues",
+          "issues_total",
+          "document",
+          "sha256",
+          "duplicate_of",
+          "unreadable",
+          "not_shown"
+        ],
+        "title": "ThemeItem",
+        "type": "object"
+      },
+      "ThemesOutput": {
+        "properties": {
+          "fallback": {
+            "$ref": "#/components/schemas/ThemeItem"
+          },
+          "themes": {
+            "items": {
+              "$ref": "#/components/schemas/ThemeItem"
+            },
+            "title": "Themes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "themes",
+          "fallback"
+        ],
+        "title": "ThemesOutput",
+        "type": "object"
+      },
       "ThroughCheck": {
         "description": "The newest passing check: its reference (null: no file holds it), its amount as written and the padding that\nfed it (a padded check counts as reconciled; the amount padded is shown).",
         "properties": {
@@ -19155,6 +19425,81 @@
           "outcome"
         ],
         "title": "TooManyDashboardsError",
+        "type": "object"
+      },
+      "TooManyThemesError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TOO_MANY_THEMES",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "TooManyThemesError",
         "type": "object"
       },
       "TrailRecordUnreadableError": {
@@ -23353,6 +23698,47 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/w/{ws}/ops/dashboard_themes.list": {
+      "get": {
+        "operationId": "dashboard_themes_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ThemesOutput_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Every colour theme the dashboards can use: the shipped ones, edited copies of them and the workspace's own, each with its colours or its mistakes. Reads no ledger.",
+        "x-ft-scope": "config",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/w/{ws}/ops/dashboards.get": {
       "get": {
         "operationId": "dashboards_get",
@@ -23418,7 +23804,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "One dashboard's recipe as Finzytrack serves it, with its mistakes; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.",
+        "summary": "One dashboard's recipe as Finzytrack serves it, with its mistakes and the parameters each card reads; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.",
         "x-ft-scope": "config",
         "x-ft-writes": "none"
       }

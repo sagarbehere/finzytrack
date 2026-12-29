@@ -160,6 +160,7 @@ describe('[S0046] the generated API types', () => {
       | 'DASHBOARD_UNKNOWN' // S2505: the dashboards store's reads
       | 'NOT_SHIPPED'
       | 'TOO_MANY_DASHBOARDS'
+      | 'TOO_MANY_THEMES' // S2513: dashboard_themes.list
       | 'INTERNAL'
     >()
   })

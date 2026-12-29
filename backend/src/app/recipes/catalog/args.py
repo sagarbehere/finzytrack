@@ -11,8 +11,9 @@ parameter's type"): a number or a yes/no argument may instead be one `{{…}}` t
 at run time; text around a token makes text, so a number written `"{{params.n}} rows"` is refused here. An argument
 whose value is text of a set form (a date, one of a few words) may be text holding tokens (`Built`, such as v0.3's
 `"{{params.year}}-01-01"`): what it becomes is known only after substitution, so its form is checked there, by the run
-reading the substituted arguments with the same model (BC6a, BL-2506); with no token its form is checked here. Stage
-3 checks what each token names.
+reading the substituted arguments with the same model (`app.recipes.usecases.arguments`, BL-2506); with no token its
+form is checked here. Stage 3 checks what each token names. A generator's arguments take no token (S2513): a parameter
+never reads another one.
 
 **Money** (S2500's journal, carried to BC2): no argument of a function or generator here is money; an argument that held
 money would be typed as Money text, never a JSON number.
@@ -157,9 +158,6 @@ def function_args(name: str) -> type[_Args] | None:
             return None
 
 
-Offset = int | Tok
-
-
 class _Gen(_Args, frozen=True):
     gen: Text = Field(alias="$gen")
 
@@ -173,12 +171,12 @@ class TodayArgs(_Gen, frozen=True):
 
 
 class OffsetArgs(_Gen, frozen=True):
-    offset: Offset | None = None
+    offset: int | None = None
 
 
 class YearRangeArgs(_Gen, frozen=True):
-    count: Annotated[int, Field(ge=1)] | Tok | None = None
-    startYear: int | Tok | None = None
+    count: Annotated[int, Field(ge=1)] | None = None
+    startYear: int | None = None
 
 
 class MonthOptionsArgs(_Gen, frozen=True):

@@ -149,6 +149,7 @@ class ErrorCode(StrEnum):
     DASHBOARD_UNKNOWN = "DASHBOARD_UNKNOWN"
     NOT_SHIPPED = "NOT_SHIPPED"
     TOO_MANY_DASHBOARDS = "TOO_MANY_DASHBOARDS"
+    TOO_MANY_THEMES = "TOO_MANY_THEMES"
     INTERNAL = "INTERNAL"
 
 
@@ -1441,6 +1442,16 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="The workspace's dashboards folder holds more than 256 files, more than Finzytrack reads.",
             data_safe=True,  # refused before any file was read: nothing is written
             next_step="Move some files out of the folder .finzytrack/dashboards in the workspace, then try again.",
+            details=None,
+        ),
+        # S2513 (B-core B.9, BC18): `dashboard_themes.list`
+        ErrorSpec(
+            ErrorCode.TOO_MANY_THEMES,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The workspace's dashboard-themes folder holds more than 256 files, more than Finzytrack reads.",
+            data_safe=True,  # refused before any file was read: nothing is written
+            next_step="Move some files out of the workspace's folder .finzytrack/dashboard-themes, then try again.",
             details=None,
         ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,

@@ -120,6 +120,7 @@ OPERATIONS = [
     "changes.mark_reviewed",
     "changes.propose_undo",
     "changes.set_aside_damaged",
+    "dashboard_themes.list",  # S2513
     "dashboards.catalog",  # S2502
     "dashboards.get",  # S2505
     "dashboards.list",  # S2505
@@ -181,6 +182,7 @@ def test_the_lists_are_the_registrys() -> None:
         "changes.mark_reviewed",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "dashboard_themes.list",  # S2513
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
@@ -248,6 +250,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "changes.mark_reviewed",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "dashboard_themes.list",  # S2513
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505

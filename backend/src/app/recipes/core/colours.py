@@ -23,7 +23,7 @@ from typing import Final
 
 from app.recipes.core.tokens import theme_name
 
-__all__ = ["COLOUR_RULE", "NAMED", "colour_rule"]
+__all__ = ["COLOUR_RULE", "NAMED", "colour_rule", "contrast"]
 
 COLOUR_RULE: Final = (
     "a colour is #rgb, #rrggbb, #rrggbbaa, rgb() or rgba() of numbers or of percentages, hsl() or hsla() of a hue"
@@ -69,3 +69,22 @@ def colour_rule(text: str) -> str | None:
     if text in NAMED or _HEX.fullmatch(text) or _FUNCTION.fullmatch(text) or theme_name(text) is not None:
         return None
     return COLOUR_RULE
+
+
+_OPAQUE: Final = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
+
+
+def contrast(one: str, other: str) -> float | None:
+    """WCAG 2's contrast ratio of two colours, 1 to 21; None unless both are written `#rgb` or `#rrggbb` (a colour
+    written another way is not judged: this only feeds a note, S2513)."""
+    if _OPAQUE.fullmatch(one) is None or _OPAQUE.fullmatch(other) is None:
+        return None
+    low, high = sorted((_luminance(one), _luminance(other)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def _luminance(colour: str) -> float:
+    digits = colour[1:] if len(colour) == 7 else "".join(c * 2 for c in colour[1:])
+    parts = [int(digits[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    red, green, blue = (p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue

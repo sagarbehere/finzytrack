@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, Literal, Protocol, cast
@@ -71,6 +72,7 @@ __all__ = [
     "NotShown",
     "Reading",
     "Served",
+    "Source",
     "Status",
     "Store",
     "TooManyFiles",
@@ -79,6 +81,8 @@ __all__ = [
     "display_name",
     "facts_of",
     "not_shown_words",
+    "opens",
+    "why_unreadable",
 ]
 
 DASHBOARDS: Final = (".finzytrack", "dashboards")
@@ -133,10 +137,10 @@ class Cache(Protocol):
     def put(self, key: tuple[str, str], value: object, weight: int) -> None: ...
 
 
-def _why(why: Unreadable) -> str:
+def why_unreadable(why: Unreadable, too_large: str = "it is larger than 512 KiB, more than any dashboard needs") -> str:
     match why:
         case "too_large":
-            return "it is larger than 512 KiB, more than any dashboard needs"
+            return too_large
         case "not_a_file":
             return "it is not a regular file (a link, a folder or a pipe)"
         case "unreadable":
@@ -276,8 +280,9 @@ def _format(value: object) -> int | None:
     return found if isinstance(found, int) and not isinstance(found, bool) else None
 
 
-def facts_of(name: str, data: bytes) -> Facts | Unreadable:
-    """A file's facts from its bytes (`not_utf8` when they are not UTF-8); its bytes and parse are let go after."""
+def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable:
+    """A file's facts from its bytes (`not_utf8` when they are not UTF-8); its bytes and parse are let go after. `title`
+    is the key its title stands under."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -296,10 +301,17 @@ def facts_of(name: str, data: bytes) -> Facts | Unreadable:
         isinstance(found, str) and len(found) > MAX_ID,
         _origin(value),
         _format(value),
-        _text_of(value, "title", 120),
+        _text_of(value, title, 120),
         _text_of(value, "description", MAX_DESCRIPTION),
         target_of(value),
     )
+
+
+def opens(fid: str, group: Sequence[Facts]) -> Facts:
+    """Which of the files with the id `fid`, in file-name order, opens (the module's docstring, [OWN-Q2])."""
+    exact = [f for f in group if f.name == f"{fid}.json"]
+    folded = [f for f in group if f.name.casefold() == f"{fid}.json"]
+    return (exact or folded or group)[0]
 
 
 def _status(counts: tuple[int, int, int], checked: bool = True) -> Status:
@@ -346,9 +358,7 @@ class Store:
                 continue
             groups.setdefault(found.id, []).append(found)
         for fid, group in groups.items():
-            exact = [f for f in group if f.name == f"{fid}.json"]
-            folded = [f for f in group if f.name.casefold() == f"{fid}.json"]
-            winner = (exact or folded or group)[0]
+            winner = opens(fid, group)
             self._winners[fid] = winner
             self._others.extend(_duplicate(f, fid, winner.name) for f in group if f is not winner)
 
@@ -533,7 +543,7 @@ def _unreadable(name: str, why: Unreadable, fid: str | None = None) -> Entry:
         (1, 0, 0),
         None,
         unreadable=why,
-        not_shown=NotShown("FILE_UNREADABLE", (("why", _why(why)),)),
+        not_shown=NotShown("FILE_UNREADABLE", (("why", why_unreadable(why)),)),
     )
 
 

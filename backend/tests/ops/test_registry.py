@@ -340,6 +340,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "changes.mark_reviewed",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "dashboard_themes.list",  # S2513
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505

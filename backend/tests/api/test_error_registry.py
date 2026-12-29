@@ -167,6 +167,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "DASHBOARD_UNKNOWN": ErrorClass.NOT_FOUND,  # S2505: dashboards.get, validate {id}
         "NOT_SHIPPED": ErrorClass.NOT_FOUND,  # S2505: dashboards.get {source: shipped}
         "TOO_MANY_DASHBOARDS": ErrorClass.CONFLICT,  # S2505: the folder's state, not the request's
+        "TOO_MANY_THEMES": ErrorClass.CONFLICT,  # S2513: the same, of the themes' folder
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,

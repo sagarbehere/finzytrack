@@ -43,10 +43,11 @@ class NoFolder:
 
 
 class DashboardsFolder:
-    """The folder of the workspace folder `workspace` (the module's docstring)."""
+    """The folder of the workspace folder `workspace` (the module's docstring); `where`, another folder of `.json`
+    files inside the workspace, read by the same rules (the themes', S2513)."""
 
-    def __init__(self, workspace: Path, max_bytes: int) -> None:
-        self.folder = workspace.joinpath(*DASHBOARDS)
+    def __init__(self, workspace: Path, max_bytes: int, where: tuple[str, ...] = DASHBOARDS) -> None:
+        self.folder = workspace.joinpath(*where)
         self.max_bytes = max_bytes
 
     def names(self) -> tuple[FolderEntry, ...]:

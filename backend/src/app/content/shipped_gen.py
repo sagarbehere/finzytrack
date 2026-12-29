@@ -162,7 +162,7 @@ def manifest() -> ManifestData:
         },
         "theme": {
             "dusty-spectrum": (
-                None,
+                1,
                 (
                     {
                         "files": ({"sha256": "563901c81da9b82a6bb13f7f4ace707f32aa95042a309fb4c2031ecc00bed019"},),
@@ -172,7 +172,7 @@ def manifest() -> ManifestData:
                 ),
             ),
             "quiet-slate": (
-                None,
+                1,
                 (
                     {
                         "files": ({"sha256": "ff92653d12ecb26db8f3e059d7bd8a26e78427ec1ee95ee773324722f8f1537e"},),
@@ -182,7 +182,7 @@ def manifest() -> ManifestData:
                 ),
             ),
             "vivid-jewel": (
-                None,
+                1,
                 (
                     {
                         "files": ({"sha256": "716bbd53fd11110fbcf65155075d292dd8ab9942373ac4f663e91b33ee42487c"},),
@@ -197,4 +197,214 @@ def manifest() -> ManifestData:
 
 def pack() -> PackData:
     """The pack's current files, made afresh for each call."""
-    return {"dashboard": {}, "theme": {}}
+    return {
+        "dashboard": {},
+        "theme": {
+            "dusty-spectrum": (
+                1,
+                "{\n"
+                '  "id": "dusty-spectrum",\n'
+                '  "name": "Dusty Spectrum",\n'
+                '  "description": "Fresh, balanced colors with calm budget-status shades. The '
+                'default.",\n'
+                '  "version": 1,\n'
+                "\n"
+                '  "readme": "To recolor: (1) edit \'valence\' (the budget bars), '
+                "'categorical' (pie/treemap identity), and 'brand'. (2) Optionally 'baseline', "
+                "'series', 'accountPins'. (3) The rest — 'thresholds', 'stickiness', "
+                "'overflow', 'states', 'tints' — are fine knobs with sensible defaults; touch "
+                "only if you really want to. Every color has a 'light' and a 'dark' "
+                'variant.",\n'
+                "\n"
+                '  "brand":    { "light": "#4f6bb0", "dark": "#7b93d6" },\n'
+                '  "baseline": { "light": "#9aa5b1", "dark": "#8a95a3" },\n'
+                "\n"
+                '  "valence": {\n'
+                '    "good":     { "light": "#4e8f66", "dark": "#5faf7f" },\n'
+                '    "warn":     { "light": "#b8863a", "dark": "#d8a24a" },\n'
+                '    "bad":      { "light": "#bf5b52", "dark": "#d97066" },\n'
+                '    "complete": { "light": "#3a80b0", "dark": "#5aa0d8" }\n'
+                "  },\n"
+                "\n"
+                '  "categorical": {\n'
+                '    "light": ["#3f89c3", "#ce724d", "#32a281", "#cba243", "#826dc1", '
+                '"#c96d97", "#47a8af", "#7db04f", "#ae8157", "#976ec1", "#ca606b", '
+                '"#6b94c1"],\n'
+                '    "dark":  ["#4ba3e8", "#f5885c", "#3cc199", "#f2c150", "#9b82e6", '
+                '"#ef82b4", "#54c8d0", "#95d15e", "#cf9a68", "#b483e6", "#f0727f", "#7fb0e6"]\n'
+                "  },\n"
+                "\n"
+                '  "series": {\n'
+                '    "budget":  "{{theme.baseline}}",\n'
+                '    "actual":  "{{theme.brand}}",\n'
+                '    "income":  "{{theme.categorical.0}}",\n'
+                '    "expense": "{{theme.categorical.5}}",\n'
+                '    "savings": "{{theme.brand}}"\n'
+                "  },\n"
+                "\n"
+                '  "accountPins": {},\n'
+                "\n"
+                '  "thresholds": { "warnAt": 0.85 },\n'
+                '  "stickiness": { "hierarchical": "family-depth", "flat": "hash", '
+                '"depthLightenStep": 0.18 },\n'
+                '  "overflow": { "mode": "lightness-cycle", "lightenStep": 0.15 },\n'
+                '  "states": { "hoverLighten": 0.12, "muteOpacity": 0.35, "selectedLighten": '
+                "0.08 },\n"
+                '  "tints": { "heatmapAlpha": 0.30 }\n'
+                "}\n",
+            ),
+            "quiet-slate": (
+                1,
+                "{\n"
+                '  "id": "quiet-slate",\n'
+                '  "name": "Quiet Slate",\n'
+                '  "description": "Soft, muted colors that stay quiet in the background.",\n'
+                '  "version": 1,\n'
+                "  \"readme\": \"To recolor: (1) edit 'valence' (the budget bars), 'categorical' "
+                "(pie/treemap identity), and 'brand'. (2) Optionally 'baseline', 'series', "
+                "'accountPins'. (3) The rest are fine knobs with sensible defaults. Every color "
+                "has a 'light' and a 'dark' variant.\",\n"
+                '  "brand": {\n'
+                '    "light": "#5f6a82",\n'
+                '    "dark": "#8b95ad"\n'
+                "  },\n"
+                '  "baseline": {\n'
+                '    "light": "#a2a9b2",\n'
+                '    "dark": "#8a9099"\n'
+                "  },\n"
+                '  "valence": {\n'
+                '    "good": {\n'
+                '      "light": "#5f8570",\n'
+                '      "dark": "#74a088"\n'
+                "    },\n"
+                '    "warn": {\n'
+                '      "light": "#9c8a5f",\n'
+                '      "dark": "#b6a074"\n'
+                "    },\n"
+                '    "bad": {\n'
+                '      "light": "#a5726a",\n'
+                '      "dark": "#bd8a82"\n'
+                "    },\n"
+                '    "complete": {\n'
+                '      "light": "#647d99",\n'
+                '      "dark": "#7e97b0"\n'
+                "    }\n"
+                "  },\n"
+                '  "categorical": {\n'
+                '    "dark": [\n'
+                '      "#7f95b0",\n'
+                '      "#b09a86",\n'
+                '      "#84a89a",\n'
+                '      "#a695ac",\n'
+                '      "#95a884",\n'
+                '      "#b0929a",\n'
+                '      "#8a93a8",\n'
+                '      "#b3a888",\n'
+                '      "#9a8fac",\n'
+                '      "#83a3a8",\n'
+                '      "#a89484",\n'
+                '      "#909caf"\n'
+                "    ],\n"
+                '    "light": [\n'
+                '      "#6b7d94",\n'
+                '      "#948171",\n'
+                '      "#6f8d81",\n'
+                '      "#8b7d90",\n'
+                '      "#7d8d6f",\n'
+                '      "#947b81",\n'
+                '      "#747b8d",\n'
+                '      "#968d72",\n'
+                '      "#817890",\n'
+                '      "#6e898d",\n'
+                '      "#8d7c6f",\n'
+                '      "#798393"\n'
+                "    ]\n"
+                "  },\n"
+                '  "series": {\n'
+                '    "budget": "{{theme.baseline}}",\n'
+                '    "actual": "{{theme.brand}}",\n'
+                '    "income": "{{theme.categorical.0}}",\n'
+                '    "expense": "{{theme.categorical.5}}",\n'
+                '    "savings": "{{theme.brand}}"\n'
+                "  }\n"
+                "}\n",
+            ),
+            "vivid-jewel": (
+                1,
+                "{\n"
+                '  "id": "vivid-jewel",\n'
+                '  "name": "Vivid Jewel",\n'
+                '  "description": "Bold, saturated colors with strong contrast between '
+                'categories.",\n'
+                '  "version": 1,\n'
+                "  \"readme\": \"To recolor: (1) edit 'valence' (the budget bars), 'categorical' "
+                "(pie/treemap identity), and 'brand'. (2) Optionally 'baseline', 'series', "
+                "'accountPins'. (3) The rest are fine knobs with sensible defaults. Every color "
+                "has a 'light' and a 'dark' variant.\",\n"
+                '  "brand": {\n'
+                '    "light": "#6a3fd0",\n'
+                '    "dark": "#9166f0"\n'
+                "  },\n"
+                '  "baseline": {\n'
+                '    "light": "#94a3b8",\n'
+                '    "dark": "#8592a3"\n'
+                "  },\n"
+                '  "valence": {\n'
+                '    "good": {\n'
+                '      "light": "#1f9d57",\n'
+                '      "dark": "#28c46e"\n'
+                "    },\n"
+                '    "warn": {\n'
+                '      "light": "#e08a12",\n'
+                '      "dark": "#f5a623"\n'
+                "    },\n"
+                '    "bad": {\n'
+                '      "light": "#d62828",\n'
+                '      "dark": "#f04444"\n'
+                "    },\n"
+                '    "complete": {\n'
+                '      "light": "#2f6fe0",\n'
+                '      "dark": "#4f97ff"\n'
+                "    }\n"
+                "  },\n"
+                '  "categorical": {\n'
+                '    "dark": [\n'
+                '      "#3b6fd6",\n'
+                '      "#e8703a",\n'
+                '      "#2fa36b",\n'
+                '      "#d64550",\n'
+                '      "#8a54c8",\n'
+                '      "#d9a520",\n'
+                '      "#d95a9a",\n'
+                '      "#3fa8b0",\n'
+                '      "#7a9f2e",\n'
+                '      "#a2653f",\n'
+                '      "#6a4fd0",\n'
+                '      "#c23f6a"\n'
+                "    ],\n"
+                '    "light": [\n'
+                '      "#325db4",\n'
+                '      "#c35e31",\n'
+                '      "#27895a",\n'
+                '      "#b43a43",\n'
+                '      "#7447a8",\n'
+                '      "#b68b1b",\n'
+                '      "#b64c81",\n'
+                '      "#358d94",\n'
+                '      "#668627",\n'
+                '      "#885535",\n'
+                '      "#5942af",\n'
+                '      "#a33559"\n'
+                "    ]\n"
+                "  },\n"
+                '  "series": {\n'
+                '    "budget": "{{theme.baseline}}",\n'
+                '    "actual": "{{theme.brand}}",\n'
+                '    "income": "{{theme.categorical.0}}",\n'
+                '    "expense": "{{theme.categorical.5}}",\n'
+                '    "savings": "{{theme.brand}}"\n'
+                "  }\n"
+                "}\n",
+            ),
+        },
+    }

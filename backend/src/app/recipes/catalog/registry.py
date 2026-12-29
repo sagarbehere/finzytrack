@@ -443,7 +443,11 @@ def _generators() -> tuple[Entry, ...]:
     return (
         _gen("currentYear", "This year.", "value"),
         _gen("currentMonth", "This month, 1 to 12.", "value"),
-        _gen("defaultCurrency", "The workspace's default currency, else the most used one.", "value"),
+        _gen(
+            "defaultCurrency",
+            "The ledger's default currency, or its only one; with several and none stated, the card asks.",
+            "value",
+        ),
         _gen("today", "Today's date (or its year or month).", "value", {"format": "iso"}),
         _gen("startOfMonth", "The first day of this month, or of one `offset` months away.", "value", {"offset": -1}),
         _gen("endOfMonth", "The last day of this month, or of one `offset` months away.", "value", {"offset": -1}),

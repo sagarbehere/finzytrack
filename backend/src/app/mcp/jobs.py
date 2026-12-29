@@ -91,6 +91,7 @@ JOBS: Final = (
     GuideJob("dashboards.find", "find which dashboards exist and what each shows"),
     GuideJob("dashboards.read", "read a dashboard's recipe, or the shipped version of it"),
     GuideJob("dashboards.check", "check a dashboard recipe for mistakes before saving it"),
+    GuideJob("dashboards.themes", "see the dashboards' colour themes"),
     GuideJob(
         "dashboards.learn",
         "learn what a dashboard recipe can use: steps, functions, charts, formats and their settings",

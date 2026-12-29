@@ -53,11 +53,13 @@ from app.recipes.core.dashboard_links import Target, dashboard_links
 from app.recipes.core.issues import SEVERITIES, Code, Issue, Parts, cut, issue
 from app.recipes.core.limits import over_limits
 from app.recipes.core.locate import Places, places
+from app.recipes.core.plan import param_deps
 from app.recipes.core.references import references
 from app.recipes.core.scan import scan
 from app.recipes.core.walk import texts
 from app.recipes.format import v3
 from app.recipes.format.options import COLOUR_PLACES
+from app.recipes.format.theme import Theme, theme_advice
 from app.recipes.usecases.shape import Reader, lower
 from app.recipes.usecases.stage4 import stage4
 from app.recipes.usecases.stage6 import READS_STEP, stage6
@@ -71,6 +73,7 @@ __all__ = [
     "FormatNewer",
     "RecipeTooLarge",
     "check_text",
+    "check_theme",
     "check_value",
 ]
 
@@ -110,6 +113,9 @@ class Checked:
     settled: bool = True
     """False when an issue depends on the machine's load (a SQL statement left unchecked for its time or memory, or a
     check stopped before it; S2505): such a check is never cached (`app.recipes.usecases.store`)."""
+    param_deps: Mapping[str, tuple[str, ...] | None] | None = None
+    """The dashboard's parameters each card reads, by the card's id (`app.recipes.core.plan`, S2513), None for a card
+    nobody can say it of; None as a whole without a `document`."""
 
 
 def check_text(text: str, children: SqlChildren | None = None, links: Mapping[str, Target] | None = None) -> Checked:
@@ -118,6 +124,35 @@ def check_text(text: str, children: SqlChildren | None = None, links: Mapping[st
     each link to a dashboard (`app.recipes.core.dashboard_links`, S2505; not judged when None)."""
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
+    value = _parse(text)
+    return value if isinstance(value, Checked) else _check(value, text, children, links)
+
+
+def check_theme(text: str) -> Checked:
+    """Checks a colour theme's text (B-core B.9; S2513, BC18; the caller bounds its size) as a recipe's is: its JSON,
+    its depth and its characters, its closed model (`app.recipes.format.theme`), INV-09's scan, then the advice on its
+    colours. Its `document` is the theme when nothing in it is an error."""
+    value = _parse(text)
+    if isinstance(value, Checked):
+        return value
+    listing = _Listing(value)
+    if _depth(value) > MAX_DEPTH:
+        listing.add(issue(Code.BAD_VALUE, (), rule="a theme is nested at most 64 levels deep"))
+    elif (bad := _surrogate_at(value)) is not None:
+        listing.add(issue(Code.BAD_VALUE, bad, rule=SURROGATE_RULE))
+    elif not isinstance(value, dict):
+        listing.add(issue(Code.BAD_VALUE, (), rule="a theme is a JSON object"))
+    else:
+        theme = cast("dict[str, Any]", value)
+        Reader(listing.add).read(Theme, theme, ())
+        scan(theme, listing.add)
+        theme_advice(theme, listing.add)
+        return _done(listing, theme, text, theme if listing.counts[0] == 0 else None)
+    return _done(listing, None, text, None)
+
+
+def _parse(text: str) -> object:
+    """Stage 1's JSON half: the text's value, or the finished `Checked` of a text that has none."""
     if (bad := _SURROGATE.search(text)) is not None:
         line, column = _line_column(text, bad.start())
         found = issue(Code.BAD_VALUE, (), rule=SURROGATE_RULE)
@@ -136,7 +171,7 @@ def check_text(text: str, children: SqlChildren | None = None, links: Mapping[st
     except (RecursionError, ValueError):
         found = issue(Code.JSON_SYNTAX, (), line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
         return Checked((_placed(found, line=1, column=1),), None, 1, (1, 0, 0))
-    return _check(value, text, children, links)
+    return value
 
 
 def check_value(
@@ -258,8 +293,8 @@ def _check(
     if links is not None:
         dashboard_links(doc, listing.add, links)
     scan(doc, listing.add)
-    stage6(doc, listing.add, children)
-    return _done(listing, doc, text, doc if shaped else None)
+    asked = stage6(doc, listing.add, children)
+    return _done(listing, doc, text, doc if shaped else None, param_deps(doc, asked) if shaped else None)
 
 
 class _Listing:
@@ -291,7 +326,13 @@ class _Listing:
         return [one for _, one in self.kept]
 
 
-def _done(listing: _Listing, doc: object, text: str | None, document: dict[str, Any] | None) -> Checked:
+def _done(
+    listing: _Listing,
+    doc: object,
+    text: str | None,
+    document: dict[str, Any] | None,
+    deps: Mapping[str, tuple[str, ...] | None] | None = None,
+) -> Checked:
     """The answer: the first issues within `MAX_ISSUES` and `MAX_ISSUE_BYTES`, each with its widget and step named
     (cut), and, for text, its line and column, found in one pass for the listed ones only (RT-H1)."""
     listed = [_named(one, doc) for one in listing.first()]
@@ -305,7 +346,7 @@ def _done(listing: _Listing, doc: object, text: str | None, document: dict[str, 
             listed = listed[:n]
             break
     errors, warnings, notes = listing.counts
-    return Checked(tuple(listed), document, listing.total, (errors, warnings, notes), listing.settled)
+    return Checked(tuple(listed), document, listing.total, (errors, warnings, notes), listing.settled, deps)
 
 
 def _size(one: Issue) -> int:

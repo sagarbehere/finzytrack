@@ -5148,6 +5148,424 @@
       "description": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.\nUse for: move damaged change records aside so the activity list and saving work again."
     },
     {
+      "name": "dashboard_themes.list",
+      "mcp_name": "dashboard_themes_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "config",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/dashboard_themes.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Nothing: every colour theme of the workspace.",
+        "properties": {},
+        "title": "ThemesInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Code": {
+            "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
+            "enum": [
+              "JSON_SYNTAX",
+              "FORMAT_TOO_OLD",
+              "FORMAT_NOT_YET_READ",
+              "UNKNOWN_KEY",
+              "MISSING_KEY",
+              "BAD_VALUE",
+              "DUPLICATE_ID",
+              "UNKNOWN_REF",
+              "CYCLE",
+              "AREA_OVERLAP",
+              "NOT_SHOWN",
+              "TOO_MANY",
+              "UNKNOWN_NAME",
+              "DROPPED",
+              "DEPRECATED",
+              "MARKUP",
+              "URL_IN_OPTION",
+              "SQL_REFUSED",
+              "SQL_ERROR",
+              "SQL_UNCHECKED",
+              "BQL_REFUSED",
+              "DASHBOARD_LINK_TARGET",
+              "DASHBOARD_LINK_PARAM",
+              "PARAM_UNSET",
+              "BAD_ARG",
+              "NOT_BUILT_YET",
+              "LOW_CONTRAST"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "NotShownOut": {
+            "description": "Why a file is not shown: its code, and its words as a template with values (as an issue's).",
+            "properties": {
+              "code": {
+                "enum": [
+                  "DUPLICATE_ID",
+                  "ID_TOO_LONG",
+                  "NO_ID",
+                  "FILE_UNREADABLE"
+                ],
+                "title": "Code",
+                "type": "string"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "next_step": {
+                "title": "Next Step",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "code",
+              "template",
+              "next_step",
+              "args"
+            ],
+            "title": "NotShownOut",
+            "type": "object"
+          },
+          "RecipeIssue": {
+            "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
+            "properties": {
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "note"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              },
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "widget": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Widget"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Step"
+              },
+              "line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Line"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Column"
+              },
+              "suggestion": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suggestion"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "template",
+              "args",
+              "path",
+              "widget",
+              "step",
+              "line",
+              "column",
+              "suggestion"
+            ],
+            "title": "RecipeIssue",
+            "type": "object"
+          },
+          "ThemeItem": {
+            "description": "One colour theme, or one file of the themes folder that is not shown (`source` null: `not_shown` says why).",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "shipped",
+                      "edited",
+                      "yours"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source"
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Path"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Name"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Description"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Version"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "errors"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "issues": {
+                "items": {
+                  "$ref": "#/$defs/RecipeIssue"
+                },
+                "title": "Issues",
+                "type": "array"
+              },
+              "issues_total": {
+                "title": "Issues Total",
+                "type": "integer"
+              },
+              "document": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Document"
+              },
+              "sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Sha256"
+              },
+              "duplicate_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Duplicate Of"
+              },
+              "unreadable": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "too_large",
+                      "not_a_file",
+                      "unreadable",
+                      "not_utf8",
+                      "bad_name",
+                      "changed"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unreadable"
+              },
+              "not_shown": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NotShownOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "path",
+              "name",
+              "description",
+              "version",
+              "status",
+              "issues",
+              "issues_total",
+              "document",
+              "sha256",
+              "duplicate_of",
+              "unreadable",
+              "not_shown"
+            ],
+            "title": "ThemeItem",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "themes": {
+            "items": {
+              "$ref": "#/$defs/ThemeItem"
+            },
+            "title": "Themes",
+            "type": "array"
+          },
+          "fallback": {
+            "$ref": "#/$defs/ThemeItem"
+          }
+        },
+        "required": [
+          "themes",
+          "fallback"
+        ],
+        "title": "ThemesOutput",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "TOO_MANY_THEMES",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Every colour theme the dashboards can use: the shipped ones, edited copies of them and the workspace's own, each with its colours or its mistakes. Reads no ledger.\nUse for: see the dashboards' colour themes."
+    },
+    {
       "name": "dashboards.catalog",
       "mcp_name": "dashboards_catalog",
       "version": 1,
@@ -5483,6 +5901,37 @@
       },
       "output": {
         "$defs": {
+          "CardParams": {
+            "description": "The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose\nSQL did not pass the check): run that card again on every change.",
+            "properties": {
+              "widget": {
+                "title": "Widget",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "params": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Params"
+              }
+            },
+            "required": [
+              "widget",
+              "params"
+            ],
+            "title": "CardParams",
+            "type": "object"
+          },
           "Code": {
             "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
             "enum": [
@@ -5508,7 +5957,11 @@
               "SQL_UNCHECKED",
               "BQL_REFUSED",
               "DASHBOARD_LINK_TARGET",
-              "DASHBOARD_LINK_PARAM"
+              "DASHBOARD_LINK_PARAM",
+              "PARAM_UNSET",
+              "BAD_ARG",
+              "NOT_BUILT_YET",
+              "LOW_CONTRAST"
             ],
             "title": "Code",
             "type": "string"
@@ -5946,6 +6399,20 @@
           "issues_total": {
             "title": "Issues Total",
             "type": "integer"
+          },
+          "param_deps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/CardParams"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Param Deps"
           }
         },
         "required": [
@@ -5953,7 +6420,8 @@
           "text",
           "document",
           "issues",
-          "issues_total"
+          "issues_total",
+          "param_deps"
         ],
         "title": "GetOutput",
         "type": "object"
@@ -5968,7 +6436,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "One dashboard's recipe as Finzytrack serves it, with its mistakes; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.\nUse for: read a dashboard's recipe, or the shipped version of it."
+      "description": "One dashboard's recipe as Finzytrack serves it, with its mistakes and the parameters each card reads; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.\nUse for: read a dashboard's recipe, or the shipped version of it."
     },
     {
       "name": "dashboards.list",
@@ -6396,7 +6864,11 @@
               "SQL_UNCHECKED",
               "BQL_REFUSED",
               "DASHBOARD_LINK_TARGET",
-              "DASHBOARD_LINK_PARAM"
+              "DASHBOARD_LINK_PARAM",
+              "PARAM_UNSET",
+              "BAD_ARG",
+              "NOT_BUILT_YET",
+              "LOW_CONTRAST"
             ],
             "title": "Code",
             "type": "string"
