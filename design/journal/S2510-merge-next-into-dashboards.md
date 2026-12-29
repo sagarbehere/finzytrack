@@ -25,6 +25,8 @@
 - **Windows shards (S1053):** `tests/recipes` runs in `rest`, whose cost S2509 cut.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
+- `next`'s CI at 4ed688db is red in one tooling test's clean-up (`test_heavy_gate.TheMonitor`, `gh run view 52466945257`; every other job green, nothing under `scripts/` changed since the green 64f3fe24): orchestrator A's.
+- Gates on the mini PC run under `umask 022` (BL-2518), with `TMPDIR` on an ext4 RAM disk.
 - Checks added: none. Population: `git merge-tree` listed one conflict; `check_generated.py --all` named the three stale files.
 
 ## Verifier
