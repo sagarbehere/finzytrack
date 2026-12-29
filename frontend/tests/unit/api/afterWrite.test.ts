@@ -11,11 +11,11 @@
 // - `none`: nothing.
 // Must not pass: a write whose declared scope has no rule; another workspace's, the app's or another scope's reads
 // touched; a ledger write that invalidates the ledger reads itself (they would read the generation before the save).
-import { InfiniteQueryObserver, QueryObserver, type QueryClient } from '@tanstack/vue-query'
+import { CancelledError, InfiniteQueryObserver, QueryObserver, type QueryClient } from '@tanstack/vue-query'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { createAfterWrite, writesOf } from '../../../src/api/afterWrite'
-import { createApi } from '../../../src/api/client'
+import { createApi, readQuery } from '../../../src/api/client'
 import { operations } from '../../../src/api/generated/keys.gen'
 import { createErrorSink } from '../../../src/app/errors'
 import { createLedgerVersions } from '../../../src/app/ledgerVersions'
@@ -31,6 +31,17 @@ const unsubscribe: (() => void)[] = []
 afterEach(() => {
   for (const u of unsubscribe.splice(0)) u()
 })
+
+/** 'ended' when `p` ends within `ms`, else 'timed out' (the unit tests set no time limit of their own: S0181). */
+const within = (p: Promise<unknown>, ms = 2000) =>
+  Promise.race([
+    p.then(() => 'ended'),
+    new Promise<string>((r) =>
+      setTimeout(() => {
+        r('timed out')
+      }, ms),
+    ),
+  ])
 
 const settle = async () => {
   for (let i = 0; i < 10; i += 1) await new Promise((r) => setTimeout(r, 0))
@@ -179,7 +190,8 @@ describe('[CAP-ACT-REVIEWED] a change-log write reads the log again', () => {
     await settle()
     expect(s.reads.get('trail')).toBe(1) // the first read is held open
     s.holding.delete('trail')
-    await s.afterWrite('/api/w/{ws}/ops/changes.mark_reviewed', A)
+    // a bounded wait (verifier round 1, F4): a refresh that joined the held read would never end; it fails here
+    expect(await within(s.afterWrite('/api/w/{ws}/ops/changes.mark_reviewed', A))).toBe('ended')
     await settle()
     expect(s.reads.get('trail')).toBe(2)
   })
@@ -202,5 +214,53 @@ describe('[CAP-ACT-REVIEWED] a change-log write reads the log again', () => {
     await settle()
     await s.afterWrite('/api/w/{ws}/ops/changes.set_aside_damaged', A)
     expect(s.reads.get('list')).toBe(2)
+  })
+})
+
+// Verifier round 1, F1 (its repro, `zzVerifier.test.ts`): a one-off read of the change log with no screen
+// (`client.query`: Show Transactions, the undo's later changes) is never cancelled by a log write, else its caller
+// would get nothing; once it answers it is marked stale, so the answer it may have read before the write is not kept as
+// current. Must not pass: the one-off read rejected with CancelledError; its answer kept fresh.
+describe('[BL-1043] a one-off read of the change log survives a change-log write', () => {
+  function held() {
+    const client: QueryClient = createAppQueryClient(DESKTOP_CACHE_BOUNDS, createErrorSink())
+    const versions = createLedgerVersions(client)
+    versions.setOpen(A)
+    let release: (() => void) | null = null
+    const fetch = ((input: Request) => {
+      const url = new URL(input.url)
+      const body = JSON.stringify({
+        data: { change_id: 'x', status: 'applied', change: null, code: null },
+        meta: { request_id: 'r', workspace_id: A, ledger_version: ver(1), config_version: null },
+      })
+      const answer = () => new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (url.pathname.endsWith('changes.get'))
+        return new Promise<Response>((resolve) => {
+          release = () => {
+            resolve(answer())
+          }
+        })
+      return Promise.resolve(answer())
+    }) as unknown as typeof globalThis.fetch
+    const api = createApi({ baseUrl: 'http://127.0.0.1:9', token: null, fetch, versions })
+    return { client, api, afterWrite: createAfterWrite(api, client), release: () => release?.() }
+  }
+
+  it.each([
+    ['/api/w/{ws}/ops/changes.mark_reviewed', { keepPagedLists: true }],
+    ['/api/w/{ws}/ops/changes.set_aside_damaged', {}],
+  ] as const)('%s', async (path, opts) => {
+    const s = held()
+    const read = readQuery(s.api, '/api/w/{ws}/ops/changes.get', { path: { ws: A }, query: { change_id: 'x' } })
+    const outcome = s.client.query(read).then(
+      () => 'answered',
+      (e: unknown) => (e instanceof CancelledError ? 'cancelled' : `failed ${String(e)}`),
+    )
+    await new Promise((r) => setTimeout(r, 0))
+    expect(await within(s.afterWrite(path, A, opts))).toBe('ended')
+    s.release()
+    expect(await outcome).toBe('answered')
+    await settle()
+    expect(s.client.getQueryState(read.queryKey)?.isInvalidated).toBe(true)
   })
 })

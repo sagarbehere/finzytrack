@@ -679,6 +679,17 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(t).toContain('Finzytrack cannot tell yet whether this change, or a change after it, was saved.')
   })
 
+  // S1057 (BL-1043; verifier round 1, F2): the chain's one refresh (`afterWrite`, a ledger write: the version read)
+  // runs only when an apply was sent; a chain refused at its first propose wrote nothing and asks nothing
+  it('[BL-1043] a chain refused before any apply asks no ledger version', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.proposeUndo({ error: 'CHANGE_NOT_SETTLED', details: { change_id: 'c0' } })
+    const before = server.reads.filter((r) => r.path === 'workspace.version').length
+    await startChain(w)
+    expect(applies(server)).toHaveLength(0)
+    expect(server.reads.filter((r) => r.path === 'workspace.version')).toHaveLength(before)
+  })
+
   it('must not pass: going on past an undo that was not undone (no dialog; the summary says why it stopped)', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     server.applyUndo({ status: 'applied' }, { error: 'TRAIL_UNAVAILABLE' })

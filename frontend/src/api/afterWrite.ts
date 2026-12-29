@@ -11,9 +11,10 @@
 //   its rules once it moved (the Activity list after its 1 s pause). A failed ask shows nothing; the next focus or ⌘R
 //   asks again.
 // - `trail` (Mark as reviewed, Set aside damaged records: the change log alone, the ledger's version does not move):
-//   every read of the workspace's change log (`['ws', ws, 'trail']`) is out of date. A read still running is
-//   cancelled first (it may have seen the log before the write: joining it would keep its rows as fresh; S0257 fix
-//   round 3), and read again if it is on screen; the others read when next shown. `keepPagedLists` (Mark one change,
+//   every read of the workspace's change log (`['ws', ws, 'trail']`) is out of date. A read on screen still running
+//   is cancelled first (it may have seen the log before the write: joining it would keep its rows as fresh; S0257 fix
+//   round 3), and read again; the others read when next shown. A one-off fetch with no screen (`client.query`) is
+//   never cancelled (S1057 verifier round 1, F1). `keepPagedLists` (Mark one change,
 //   S0257 fix round 3, owner 2026-12-07: "One last small fix (Recommended)"): a paged list on screen that was not
 //   reading is only marked stale, so its rows and focus stay; it reads when next shown. The returned promise ends
 //   once the reads on screen have answered (Mark all's "busy").
@@ -22,7 +23,7 @@
 // - `none`: nothing (a propose, a stage of working state).
 // The assistant chat's "change" messages (BL-1139, D9) call it too, with the operation the change names.
 // Built over `useApi()` and the app's QueryClient, so a caller needs nothing installed beyond them.
-import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
+import { useQueryClient, type Query, type QueryClient } from '@tanstack/vue-query'
 
 import { useApi, type Api, type WritePath } from './client'
 import { operations } from './generated/keys.gen'
@@ -49,26 +50,47 @@ export function writesOf(path: WritePath, table: Table = operations): Writes {
 }
 
 export function createAfterWrite(api: Api, client: QueryClient): AfterWrite {
+  /** Marks `query` stale once its fetch ends (a fetch that ends clears the mark an invalidation set while it ran). */
+  function staleOnceDone(query: Query): void {
+    const cache = client.getQueryCache()
+    const stop = cache.subscribe((event) => {
+      if (event.query !== query) return
+      if (event.type === 'removed') {
+        stop()
+        return
+      }
+      if (query.state.fetchStatus === 'fetching') return
+      stop()
+      void client.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' })
+    })
+  }
+
   async function trail(ws: string, keepPagedLists: boolean): Promise<void> {
     const log = { queryKey: ['ws', ws, 'trail'] }
-    const running = new Set(
-      client
-        .getQueryCache()
-        .findAll({ ...log, fetchStatus: 'fetching' })
-        .map((q) => q.queryHash),
-    )
-    await client.cancelQueries(log)
+    // Only a read a screen shows (one with an observer) is cancelled: it may have seen the log before the write, and
+    // joining it would keep its rows as fresh (S0257). A one-off fetch with no observer (`client.query`: Show
+    // Transactions, the undo's later changes) is left to finish, else its caller would get nothing (verifier round 1,
+    // F1); once it lands it is marked stale (`staleOnceDone`), so its answer, possibly read before the write, is not
+    // kept as current for a later screen.
+    const fetching = client.getQueryCache().findAll({ ...log, fetchStatus: 'fetching' })
+    const running = fetching.filter((q) => q.getObserversCount() > 0)
+    for (const q of fetching) if (q.getObserversCount() === 0) staleOnceDone(q)
+    await Promise.all(running.map((q) => client.cancelQueries({ queryKey: q.queryKey, exact: true })))
+    const cancelled = new Set(running.map((q) => q.queryHash))
     if (!keepPagedLists) {
-      await client.invalidateQueries(log)
+      await client.invalidateQueries(log, { cancelRefetch: false })
       return
     }
     await client.invalidateQueries({ ...log, refetchType: 'none' })
-    await client.refetchQueries({
-      ...log,
-      type: 'active',
-      // a paged list's key ends with 'pages' (`api/pages.ts`); one that was reading was cancelled, so it reads again
-      predicate: (q) => running.has(q.queryHash) || q.queryKey.at(-1) !== 'pages',
-    })
+    await client.refetchQueries(
+      {
+        ...log,
+        type: 'active',
+        // a paged list's key ends with 'pages' (`api/pages.ts`); one that was reading was cancelled, so it reads again
+        predicate: (q) => cancelled.has(q.queryHash) || q.queryKey.at(-1) !== 'pages',
+      },
+      { cancelRefetch: false },
+    )
   }
 
   return async (path, ws, options = {}) => {

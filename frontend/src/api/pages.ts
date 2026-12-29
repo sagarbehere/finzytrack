@@ -289,8 +289,9 @@ export function useCursorPages<P extends PagedPath>(
   const app = inject(boundKey, DEFAULT_MAX_LIST_PAGES)
   const maxPages = options.maxPages === undefined ? app : Math.min(app, checked(options.maxPages))
   // The generated key of the op with its input, marked as the pages of that read: a plain read of the same input
-  // (`readQuery`) holds another shape and must never share its entry. It keeps the ['ws', ws, 'ledger'] prefix, so a
-  // new ledger version invalidates it like every ledger read.
+  // (`readQuery`) holds another shape and must never share its entry. It keeps the op's ['ws', ws, scope] prefix
+  // (`ledger`, or `trail` for the change log's list, S1057), so a new ledger version invalidates it like every such
+  // read.
   const key = computed((): QueryKey => [...queryKey(path, toValue(params)), 'pages'])
 
   const result = useInfiniteQuery(

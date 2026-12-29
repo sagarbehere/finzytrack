@@ -40,7 +40,7 @@
 - Base failure (PROCESS.md §3.3), base 12f47d57 code with the new tests, backend run as this tree's code (`PYTHONPATH=<tree>/backend/src:<tree>/engine/src:<tree>/backend`, `app.__file__` in this tree): `test_trail_scope.py` 10 failed (4 passed as regression guards: a query and a propose declaring trail is refused by the old config rule's words; the apply declares ledger; the log reads already checked the disk as `ledger`), and the dispatcher's trail test failed (DID NOT RAISE). Frontend: `afterWrite.test.ts` (no module), `afterWriteCallers.test.ts` (6 of 8), `clientVersions` (trail tracked), `keys.test.ts` (trail generated), `ledgerVersions.test.ts` (2 new and 9 first-page tests on the `trail` key), `activityPage.test.ts` (the band after set-aside), and the three lint bans in `gates.test.ts` failed; 20 + 3 failed in all.
 
 ## Golden changes
-- `backend/tests/changes/test_mark_reviewed_operation.py::test_the_declaration_is_a_stage_the_agents_are_not_offered`: `writes` `"none"` → `"trail"`. The old expectation pinned the declaration this slice corrects (the mark writes the change log; owner, 2026-12-29: "Mark and set-aside declare the log"); found by the full suite at 9545e1a8. Verifier verdict: to come.
+- `backend/tests/changes/test_mark_reviewed_operation.py::test_the_declaration_is_a_stage_the_agents_are_not_offered`: `writes` `"none"` → `"trail"`. The old expectation pinned the declaration this slice corrects (the mark writes the change log; owner, 2026-12-29: "Mark and set-aside declare the log"); found by the full suite at 9545e1a8. Verifier verdict: round 1 (head 35b1b6a9) raised no finding on it.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:
@@ -59,3 +59,27 @@
 - Self-mutation (the backend checks guarding workspace isolation, INV-28, and the AI app's fresh read; plan `s1057/mutants.toml` in the session scratchpad): 8 tried, 8 killed, 0 survived (declare's app-trail refusal, the route check's two `trail` rules, the registry's two `trail` rules, the dispatcher's version rule, `reads_ledger`, the mark's declaration). The frontend's `afterWrite` and tracker were not mutated: the tool copies the tree without `node_modules`, and they guard no ledger byte, money, privacy or security (screen refresh only); their must-not-pass tests are listed above.
 - Population: the contract's POSTs that declare a write, read from `keys.gen.ts` (built from the registry, not the names): 9 (`ledger` 1: `changes.apply`; `trail` 2: `changes.mark_reviewed`, `changes.set_aside_damaged`; `config` 6: `agents.allow`, `agents.keys.create`, `.change`, `.remove`, `.revoke`, the workspace open), every one covered by `afterWrite.test.ts`'s per-path rows. Window callers (files that `.post(` such a path): 7 (`useProposal`, `useUndo`, `useMarkReviewed`, `useSetAside`, `useAgents`, `ConnectAppDialog.vue`, `useSwitch`); `agents.keys.change/remove/revoke` have no window caller yet (S-K's key list is not built), 3 out. The log's GET readers, by behaviour (operations calling the trail store: `ctx.ws.change`, `ctx.ws.changes`): `changes.get`, `changes.list` (2 in); `changes.propose_undo` reads it too but is a POST with no key (out). Oracle: S-U2 Part A (marks, set-aside), S-K (keys), CAP-WS-SWITCH (the open).
 - New regexes: one lint selector (`/^(invalidateQueries|refetchQueries|resetQueries)$/`, anchored, no repetition), run on identifiers only; nothing to time.
+
+## Verifier
+- Round 1, head 35b1b6a9: PASS WITH FINDINGS (0 High, 2 Medium, 4 Low), 25 wall minutes. Evidence (the repro `zzVerifier.test.ts`, mutant runs) in the session scratchpad `s1057-verify1/`.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | e | `trail`'s refresh cancelled one-off `client.query` reads of `changes.get` (Show Transactions, the undo's later changes), so they came back with nothing. Fixed: only reads with an observer are cancelled; a one-off read finishes and is marked stale once done; `afterWrite.test.ts` "[BL-1043] a one-off read of the change log survives a change-log write" (the verifier's two cases, plus the stale mark). |
+| F2 | Medium | c | No test failed when the refresh after Cannot tell was removed (M2). Fixed: `proposalReview.test.ts` "[BL-1043] the refresh after a save follows its outcome" (Saved and Cannot tell ask the version once; Not saved and stale never), `undoHost.test.ts` "[BL-1043] a chain refused before any apply asks no ledger version"; `afterWriteCallers.test.ts` now ties each posted write path to an `afterWrite(` naming that same path, with its stated limits. |
+| F3 | Low | c | The lint missed `.refetch()` and `c['invalidateQueries']`. Fixed: both refused in features, components and the catalog, with a retry list of three files (each a user's Try again); limits stated in the rule's comment; `gates.test.ts` rows. |
+| F4 | Low | c | "cancels a read still running" hung under M6 (no test time limit). Fixed: a bounded wait (`within`, 2 s) in that test and the new one-off tests. |
+| F5 | Low | d | Stale scope lists. Fixed: ADR-0038 note of 2026-12-29 (append-only, pointing to ADR-0037's amendment), `ops_routes.py`'s docstring, `pages.ts`'s comment. |
+| F6 | Low | d | The capability decision was open. Decided: no new row (the refresh is no user capability of its own); noted in CAP-TXN-SAVE (the refresh after a save) and CAP-ACT-REVIEWED (the change log's part). |
+
+## Decisions, fix round 1
+- One round only (Light, PROCESS.md §3.5 item 4); every finding fixed here, none to a row.
+- F1: a one-off read is marked stale once its fetch ends (`staleOnceDone`), since a fetch that ends clears an invalidation set while it ran (agent; the verifier asked only for no cancel; this keeps the pre-write answer from being shown as current to a later screen).
+- F2: the undo chain's refresh runs when any apply was sent, whatever that apply's outcome (an earlier step may have saved): unchanged from S0280; the new test pins the "nothing sent, nothing asked" side. The marks refresh on an answer (a refusal marked nothing), Set aside on any end (records moved stay moved): unchanged, covered by `activityPage.test.ts`.
+
+## Hand-off, fix round 1
+- Must-not-pass tests on the changed lines: the rows of the table above. Hand mutants on the changed lines, each killed: the round-1 `afterWrite.ts` (cancels the one-off read) fails the two one-off tests; dropping `staleOnceDone` fails them; dropping the Cannot tell refresh in `useProposal.ts` (M2) fails "Cannot tell … asked 1 time(s)"; asking the version after every chain fails the undo test.
+
+## Retro
+- Build 240 min, fix 70 min, 1 verifier round, findings 0H/2M/4L. Cheaper gate: a caller-outcome test per write caller at the brief (F2) and a rule that a refresh never cancels a fetch it does not own (F1) would have caught both Mediums before review. Process checks: check_generated 0 catch / 0 false positive; the meta-tests' docs inventory 1 catch / 0 false positive (a new test that globs src); the full backend suite 1 catch (a golden declaration test) / 0 false positive; sfc-script-cap 1 catch (a ceiling to lower) / 0 false positive. Owner touches: 1.
+- For the owner: the refresh after a write is now one function driven by what each write declares; the Activity alert band now refreshes after Set aside.

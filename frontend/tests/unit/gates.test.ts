@@ -591,6 +591,10 @@ describe('[BL-1043] one refresh after a write', () => {
     ['invalidateQueries', 'declare const c: { invalidateQueries(o: object): void }\nc.invalidateQueries({})\n'],
     ['refetchQueries', 'declare const c: { refetchQueries(o: object): void }\nc.refetchQueries({})\n'],
     ['resetQueries', 'declare const c: { resetQueries(o: object): void }\nc.resetQueries({})\n'],
+    // verifier round 1, F3: a literal computed name, and one query read again by hand
+    ["c['invalidateQueries']", "declare const c: { invalidateQueries(o: object): void }\nc['invalidateQueries']({})\n"],
+    ['refetch', 'declare const q: { refetch(): void }\nq.refetch()\n'],
+    ["q['refetch']", "declare const q: { refetch(): void }\nq['refetch']()\n"],
   ] as const
   it.each(calls)('refuses %s in a feature, a component and the catalog', async (_name, code) => {
     expect(await ruleIds(code, 'useMarkReviewed.ts', 'src/features/activity')).toContain('no-restricted-syntax')
@@ -602,6 +606,18 @@ describe('[BL-1043] one refresh after a write', () => {
   it.each(calls)('accepts %s in src/api and src/app', async (_name, code) => {
     expect(await ruleIds(code, 'pages.ts', 'src/api')).not.toContain('no-restricted-syntax')
     expect(await ruleIds(code, 'ledgerVersions.ts', 'src/app')).not.toContain('no-restricted-syntax')
+  })
+
+  // @regression-guard: a user's own Try again (the retry list) may read its query again; its other bans stay
+  it('accepts refetch in a file of the retry list, and keeps the cache bans there', async () => {
+    const refetch = 'declare const q: { refetch(): void }\nq.refetch()\n'
+    const invalidate = 'declare const c: { invalidateQueries(o: object): void }\nc.invalidateQueries({})\n'
+    expect(await ruleIds(refetch, 'useQueryState.ts', 'src/components/app')).not.toContain('no-restricted-syntax')
+    expect(await ruleIds(refetch, 'useActivityAlerts.ts', 'src/features/activity')).not.toContain(
+      'no-restricted-syntax',
+    )
+    expect(await ruleIds(invalidate, 'useQueryState.ts', 'src/components/app')).toContain('no-restricted-syntax')
+    expect(await ruleIds(invalidate, 'useActivityAlerts.ts', 'src/features/activity')).toContain('no-restricted-syntax')
   })
 
   it('keeps the other app bans in src/app', async () => {
