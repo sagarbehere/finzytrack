@@ -5,10 +5,11 @@ JA-9, L4-09; S1518, I6 part P5). Pure: the operation (`app.importing.operations`
 try to do something clever or make a guess about the data, edge cases come back to bite us"): the account, the currency,
 the date order and the sign.
 
-- **A row** (`read_row`) is a date in the stated order with a four-digit year, its parts split by one of `-`, `/` and
-  `.`; an amount as a plain number (`-?digits[.digits]`: no grouping, no `Dr`, no plus) with no more decimals than the
-  currency has; and up to four texts of at most 1,024 characters. One that is not is listed with its reason, quoting
-  nothing of it, and never repaired. A row of another shape (an unknown field, a JSON number) refuses the call.
+- **A row** (`read_rows`) is a date in the stated order with a four-digit year, its parts split by one of `-`, `/` and
+  `.`; an amount as a plain number (`-?digits[.digits]`: no grouping, no `Dr`, no plus, no zeros in front) with no more
+  decimals than the currency has; and up to four texts of at most 1,024 characters. One that is not is listed with its
+  reason, quoting nothing of it, and never repaired. A row of another shape (an unknown field, a JSON number) refuses
+  the call.
 - **A balance** (`Balance`) is a plain number in the rows' own sign and what the statement calls it: `you_owe` or
   `you_have` (owner, 2026-12-29: "Ask what the statement says (recommended)"). Without that word it is refused, unless
   it is zero, which has no side. What contradicts the sign is `app.importing.core.statement.check_stated`'s to say.
@@ -18,7 +19,6 @@ the date order and the sign.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
@@ -27,7 +27,7 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from app.domain.minor_units import fits_minor_unit, minor_unit
-from app.domain.money import MAX_AMOUNT_DIGITS, PLAIN_NOTATION, negated
+from app.domain.money import negated, plain
 from app.domain.parse import (
     AMOUNT_EMPTY,
     AMOUNT_TOO_LONG,
@@ -36,6 +36,7 @@ from app.domain.parse import (
     DateFormat,
     Unreadable,
     date_format,
+    parse_amount,
     parse_date,
 )
 from app.domain.text import UntrustedText
@@ -216,14 +217,13 @@ def _date(text: str, formats: Mapping[str, DateFormat]) -> date | Unreadable:
 def _amount(text: str, unit: int | None) -> Decimal | Unreadable:
     if not text.strip():
         return AMOUNT_EMPTY
-    if re.fullmatch(PLAIN_NOTATION, text) is None:
-        return AMOUNT_NOT_PLAIN
-    if sum(c.isdigit() for c in text) > MAX_AMOUNT_DIGITS:
+    amount = parse_amount(text, ".")
+    if amount == AMOUNT_TOO_LONG:
         return AMOUNT_TOO_LONG
-    amount = Decimal(text)  # exact: digits and one dot
-    if not fits_minor_unit(amount, unit):
-        return AMOUNT_MINOR_UNIT
-    return amount if amount != 0 else amount.copy_abs()  # a zero has no sign (INV-06)
+    # the kernel's parser reads more than a plain number: only a text that is the number as we write it is taken
+    if isinstance(amount, Unreadable) or plain(amount.copy_abs()) != text.removeprefix("-"):
+        return AMOUNT_NOT_PLAIN
+    return amount if fits_minor_unit(amount, unit) else AMOUNT_MINOR_UNIT
 
 
 def _rejected(number: int, why: Unreadable) -> Rejected:

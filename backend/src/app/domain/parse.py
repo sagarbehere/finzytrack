@@ -2,8 +2,8 @@
 reader on the kernel parsers"; `design/specs/verticals/A-import.md` F6 and B.7 slice I1).
 
 One amount parser and one date parser for every source the import reads (a rule's CSV cells now; spreadsheet cells,
-OFX), so every file reads every sign form alike. (The dates of an AI app's `import.stage_rows` rows are read here
-too; its amounts are plain numbers, since nobody states a decimal mark for them: `app.importing.staging`.) Each
+OFX), so every file reads every sign form alike. (An AI app's `import.stage_rows` rows are read here
+too, an amount taken only when it is a plain number, since nobody states a decimal mark: `app.importing.staging`.) Each
 returns the value or an `Unreadable` whose message quotes nothing of the text: the reason may reach an agent, which
 never gets a file's own text back (A-import T15).
 
