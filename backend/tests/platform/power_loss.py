@@ -13,6 +13,7 @@ import contextlib
 import copy
 import errno
 import os
+import shutil
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -98,6 +99,7 @@ class Disk:
         """The calls inside recorded; the sync number `fail_sync` (from 1) fails, nothing synced by it."""
         real_open, real_write, real_sync = os.open, os.write, session_files.full_sync
         real_folder, real_unlink, real_mkdir = session_files.sync_folder, os.unlink, os.mkdir
+        real_tree = shutil.rmtree
 
         def opened(path: Any, flags: int, mode: int = 0o777, **more: Any) -> int:
             parts = self._parts(path)
@@ -127,6 +129,13 @@ class Disk:
                 self._keep()
                 self._at(parts[:-1]).names.pop(parts[-1])
             real_unlink(path, **more)
+
+        def tree_removed(path: Any, **more: Any) -> None:
+            self._keep()
+            real_tree(path, **more)
+            parts = self._parts(path)
+            if parts is not None:
+                self._at(parts[:-1]).names.pop(parts[-1])
 
         def made(path: Any, mode: int = 0o777, **more: Any) -> None:
             real_mkdir(path, mode, **more)
@@ -167,6 +176,7 @@ class Disk:
             m.setattr(os, "replace", moved(os.replace))
             m.setattr(os, "unlink", unlinked)
             m.setattr(os, "mkdir", made)
+            m.setattr(shutil, "rmtree", tree_removed)
             m.setattr(session_files, "full_sync", synced)
             m.setattr(session_files, "sync_folder", folder_synced)
             yield

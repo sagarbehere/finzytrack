@@ -16,6 +16,7 @@ import json
 import os
 import tracemalloc
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,7 @@ from app.platform.sessions import (
     draft_target,
 )
 from tests.platform.power_loss import LOSSES, Disk, Node, lay
-from tests.platform.steps import Step
+from tests.platform.steps import TEST_BODY, Step
 from tests.platform.test_session_segments import (
     State,
     _append_only,  # pyright: ignore[reportPrivateUsage]
@@ -137,13 +138,14 @@ def test_a_power_loss_at_any_moment_leaves_the_state_before_or_after_and_never_l
 
 
 @pytest.mark.parametrize("shape", SHAPES)
-@pytest.mark.parametrize("next_call", ["the repeat", "another call, refused", "another call"])
+@pytest.mark.parametrize("next_call", ["the repeat", "earlier", "another call, refused", "another call"])
 def test_what_a_new_process_answers_after_a_crash_survives_a_power_loss(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str, next_call: str
 ) -> None:
     """RT-1: the app dies at any moment of a call, so its line may be in the file and not synced; a new process answers
     from it, and the power goes. Must not pass: a repeat answered "done" for a call that is then gone; an answer file
-    or a snapshot kept without the line it was written from (the repeat would answer "done" for ever)."""
+    or a snapshot kept without the line it was written from (the repeat would answer "done" for ever); a create's
+    repeat answered by `earlier` while its folder's name is not synced (fix round 2, RT2-1)."""
     case = Case(shape, tmp_path / "live", monkeypatch)
     disk = Disk(case.base)
     with disk.recording(monkeypatch):
@@ -158,6 +160,9 @@ def test_what_a_new_process_answers_after_a_crash_survives_a_power_loss(
             if next_call == "the repeat":
                 out = ok(case.call(base))
                 assert out.repeated == applied, i
+            elif next_call == "earlier":  # as `import.parse_file` does, before it reads its file
+                first = store.earlier(WINDOW, None if shape == "create" else sid, case.rid, TEST_BODY)
+                assert isinstance(first, Answered) == applied, i
             elif next_call == "another call, refused":
                 out = store.stage(WINDOW, sid, uid(), setting("d2", payee="Z"), expected_revision=99)
                 assert isinstance(out, (Stale, Unknown)), i
@@ -224,38 +229,106 @@ def test_a_sync_that_fails_never_costs_an_answered_call_at_a_power_loss(
     assert failed > 1
 
 
-def test_a_fold_drops_a_line_only_when_its_answer_file_survives_a_power_loss(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("next_call", ["folds", "appends"])
+@pytest.mark.parametrize("how", ["killed", "its sync failed"])
+def test_a_line_is_followed_or_folded_only_when_its_answer_file_survives_a_power_loss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str, next_call: str
 ) -> None:
-    """The app dies when the answer file is in place and its name not synced; the next call folds at the bound, and the
-    power goes at any moment. Must not pass: the line and its answer both gone, so the repeat adds the batch twice."""
+    """A call's answer file is in place and its name not synced (the app died there, or the disk refused that sync);
+    the next call folds or adds its line, and the power goes at any moment of it. Must not pass: the answer gone and
+    its line folded away, or no longer the last one, so the repeat adds the batch twice (fix round 2, RT2-3)."""
     case = Case("append", tmp_path / "live", monkeypatch)
     disk = Disk(case.base)
     folder = (*root(case.base).relative_to(case.base).parts, case.session_id, "answers")
-    with disk.recording(monkeypatch):
-        ok(case.call(case.base))
+    name = f"{case.rid}.json"
 
     def answers(node: Node) -> Node:
         for part in folder:
             node = node.names[part]
         return node
 
-    name = f"{case.rid}.json"
-    held = next(s for s in disk.states if name in answers(s).names and name not in answers(s).synced_names)
+    with disk.recording(monkeypatch), monkeypatch.context() as m:
+        synced = session_files.sync_folder
+
+        def refused(path: Path) -> None:
+            if how != "killed" and (path / name).exists():
+                raise OSError(errno.EIO, "sync")
+            synced(path)
+
+        m.setattr(session_files, "sync_folder", refused)
+        ok(case.call(case.base))
+    unsynced = [s for s in disk.states if name in answers(s).names and name not in answers(s).synced_names]
+    held = unsynced[0 if how == "killed" else -1]
     base = lay(held, tmp_path / "second", names=True, content=True)
     second, store = Disk(base, held), open_store(base)
-    bounded(monkeypatch, held_bytes(base, case.session_id, store) + 100)
+    if next_call == "folds":
+        bounded(monkeypatch, held_bytes(base, case.session_id, store) + 100)
     with second.recording(monkeypatch):
         ok(store.stage(WINDOW, case.session_id, uid(), setting("d1", payee="B")))
-    assert seen(store, case.session_id).folded_through > 0
+    assert (seen(store, case.session_id).folded_through > 0) == (next_call == "folds")
     bounded(monkeypatch, 1 << 30)
     for i, state_ in enumerate(second.states):
         for k, (names, content) in enumerate(LOSSES):
             left = lay(state_, tmp_path / f"{i}-{k}", names=names, content=content)
-            ok(case.call(left))
+            assert ok(case.call(left)).repeated, (i, k)
             found = case.found(left)
             assert found is not None
             assert len(found[1][0][1]) == 33, (i, k)
+
+
+def test_a_create_whose_sync_failed_survives_a_power_loss_once_the_next_call_is_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each sync of a create fails in turn. Must not pass: a session left by a create that was told as failed, or one
+    still at risk after the next call (until that call it is: a stated limit, shared-layer §2.8, RT2-2)."""
+    answered = 0
+    for at in range(1, 100):
+        case = Case("create", tmp_path / f"{at}", monkeypatch)
+        disk, store = Disk(case.base), open_store(case.base)
+        with disk.recording(monkeypatch, fail_sync=at):
+            try:
+                ok(case.call(case.base))
+            except (OSError, IndexError):  # IndexError: BL-1552
+                assert case.found(case.base) is None, at
+                continue
+            if disk.syncs < at:
+                break  # every sync of a create was tried
+            ok(store.stage(WINDOW, case.session_id, uid(), setting("d1", payee="B")))
+        answered += 1
+        for k, (names, content) in enumerate(LOSSES):
+            left = lay(disk.states[-1], tmp_path / f"{at}-{k}", names=names, content=content)
+            assert case.found(left) == case.found(case.base), (at, k)
+            assert ok(case.call(left)).repeated, (at, k)
+    else:
+        pytest.fail("more syncs than tried")
+    assert answered > 1
+
+
+@pytest.mark.parametrize("refused", ["sessions", "answers"])
+def test_nothing_is_answered_while_the_disk_refuses_to_sync_what_it_rests_on(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refused: str
+) -> None:
+    """Must not pass: a create's repeat told as done by `earlier`, or the next line written, on a name not synced."""
+    session_id, rid = uid(), uid()
+    ok(store.create(WINDOW, session_id, rid, batch(uid(), rows(0, 3), append=False)))
+    folder = root(tmp_path) if refused == "sessions" else root(tmp_path) / session_id / "answers"
+    before = state(store, session_id)
+    call: Callable[[], Any] = partial(store.stage, WINDOW, session_id, uid(), setting("d1", payee="B"))
+    if refused == "sessions":
+        call = partial(store.earlier, WINDOW, None, rid, TEST_BODY)
+    synced = session_files.sync_folder
+
+    def fails(path: Path) -> None:
+        if path == folder:
+            raise OSError(errno.EIO, "disk")
+        synced(path)
+
+    with monkeypatch.context() as m:
+        m.setattr(session_files, "sync_folder", fails)
+        with pytest.raises(OSError, match="disk"):
+            call()
+    assert state(store, session_id) == before
+    assert isinstance(store.earlier(WINDOW, None, rid, TEST_BODY), Answered)
 
 
 def test_a_repeat_from_a_log_whose_new_name_was_never_synced_survives_a_power_loss(

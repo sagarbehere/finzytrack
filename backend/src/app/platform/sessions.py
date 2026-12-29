@@ -20,7 +20,8 @@ file and the snapshot, each best effort: a failure there never turns the applied
 the line carries both (S0307 fix round 1, F2/RT-4). **The log is synced before anything is based on it** (S1515 RT-1):
 a line whose sync did not come (the app died first, or the disk refused it) is synced before a repeat is answered from
 it and before an answer file, a snapshot or an ending record is written from it, and a create's folder before its repeat
-is answered or a second call applied; a sync that fails fails that call, and the line is told as a failure until it is
+is answered or a second call applied. The last line's answer file is synced by name before another line follows it
+(fix round 2, RT2-3). A sync that fails fails that call, and the line is told as a failure until it is
 synced. The next call on the session repairs what is missing before it
 applies anything: a torn last line (no line break; never applied) is cut away, the last line's answer file is written
 (a failure here fails that next call, so only the last line can ever lack its answer file, and a repeat of it is
@@ -38,7 +39,8 @@ Every read and every write reads these, so the list, a get, a page and a stage a
 line damaged in place (its size kept; in a session with no sources, any) is read only by a page and a fold (a stage
 stays O(1), A-import B.2's cost table): a page refuses it whole, a fold that meets it leaves the session as it is, and
 a stage still appends, but not at the byte bound, where it needs the fold. The lines a fold kept (hand lines) are
-counted nowhere: one of them lost is not noticed.
+counted nowhere: one of them lost is not noticed. What a disk that refuses a sync and then a power loss can still
+cost (a create told as done; a call whose cut back was refused too): shared-layer §2.8 (RT2-2, RT2-4).
 
 **A repeated `request_id`** (B-J13) answers the first answer and changes nothing: found by its answer file in O(1),
 or the last line when its file is missing, before the revision check, so a retry after a lost answer is never applied
@@ -579,10 +581,12 @@ class SessionStore:
 
     def earlier(self, owner: Caller, session_id: str | None, request_id: str, body: str) -> Answered | Reused | None:
         """The first answer of `request_id` when `owner` applied it before (in `session_id`, or, for a create, in any of
-        its open sessions), `Reused` when that was another request (`body`), else None: a read, taken before a call
-        does work that a repeat must not redo (S1500: `import.parse_file` reads its file only for a new request, so a
+        its open sessions), `Reused` when that was another request (`body`), else None: taken before a call does work
+        that a repeat must not redo (S1500: `import.parse_file` reads its file only for a new request, so a
         retry after a lost answer answers the first result even when the file is gone since). A damaged session, an
-        ended one or another caller's is None here: the call itself then answers as it would."""
+        ended one or another caller's is None here: the call itself then answers as it would. It changes nothing a
+        reader sees, but is no mere read: what it answers from is synced first, as `create` and `stage` do (RT-1,
+        RT2-1), so a sync that fails fails it."""
         if not valid_id(request_id):
             return None
         try:
@@ -597,6 +601,7 @@ class SessionStore:
                     continue
                 found = self._repeat(v.session_id, request_id, loaded)
                 if found is not None:
+                    files.sync_folder(self._root)  # a crash may have come before the create's own sync (RT2-1)
                     return Answered(found.answer, v, repeated=True) if found.body == body else Reused()
         except Unreadable:
             return None
@@ -1163,8 +1168,8 @@ class SessionStore:
 
     def _repair(self, folder: Path, loaded: _Loaded) -> None:
         """What a crash or a failed write after a commit point left, mended before this call applies anything: the
-        torn last line cut away, the log synced before anything is written from it (RT-1) and the last line's answer
-        file written (a failure fails this call, nothing applied),
+        torn last line cut away, the log synced before anything is written from it (RT-1), the last line's answer
+        file written and its name synced (a failure of either fails this call, nothing applied),
         then the snapshot replaced (best effort). A snapshot of an earlier format is replaced first of all writes of
         this build's shapes, and its failure fails this call: an older build then finds a later format, not a line it
         would call damage (S1515)."""
@@ -1178,6 +1183,8 @@ class SessionStore:
         if last is not None and not loaded.answered:
             with contextlib.suppress(files.NotDurable):  # in place
                 self._write_answer(folder, last.q, _earlier_of(last.raw))
+        if last is not None:  # once another line follows, only this file has its answer (RT2-3)
+            files.sync_folder(folder / ANSWERS)
         if loaded.earlier_format:
             with contextlib.suppress(files.NotDurable):  # in place
                 self._snapshot(folder, loaded.view)

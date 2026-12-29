@@ -196,6 +196,15 @@ Built: `NewSource.append`, the fold at the bound and its trigger, the streamed f
 | V-2 | Low | e | A fold over hand lines held the log three times. Fixed: the kept lines are written as they are read (`test_a_fold_over_hand_lines_holds_the_log_once_as_bytes`). |
 | V-3 | Low | e | Batches with no draft never joined. Fixed: a session is folded when it has a source, with or without drafts (`test_batches_with_no_draft_are_joined_too`). |
 
+- Round 2, P1, head 81854bc1: PASS WITH FINDINGS (0 High, 1 Medium, 3 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Medium | a | RT2-1, below. |
+| V2-2 | Low | – | Its text did not reach this round; the orchestrator adds it. The verifier's probe of a create whose last sync fails is RT2-2, below. |
+| V2-3 | Low | c | The power model did not cover `earlier`, nor a create whose syncs fail. Added: `test_what_a_new_process_answers_after_a_crash_survives_a_power_loss` (`earlier`) and `test_a_create_whose_sync_failed_survives_a_power_loss_once_the_next_call_is_answered`. |
+| V2-4 | Low | e | A create raises `IndexError` instead of the disk's error. BL-1552: this round changes no line there. |
+
 ## Data-safety red team
 - Run 1, P1, head b94a9930: FAIL (1 High, 1 Medium, 3 Low).
 
@@ -207,7 +216,19 @@ Built: `NewSource.append`, the fold at the bound and its trigger, the streamed f
 | RT-4 | Low | e | A batch was refused before the fold that would have made room, and the comment there was wrong. Fixed: it is judged after the fold; only a batch larger than the whole bound stops early (`test_a_batch_that_fits_once_the_fold_shortened_the_drafts_goes_in`). |
 | RT-5 | Low | e | With hand lines in the log, every refused call at the bound rewrote the import. Fixed: a fold with nothing to free is not run (`test_a_call_refused_again_at_the_bound_does_not_fold_again`). |
 
-The fix round had only the numbers and classes of RT-3 to RT-5, so it read what they are from the red team's scripts (`a8_confirm.py`, `a2_misc.py`, `a3_cap.py`); the red team's second run confirms or corrects that. The same scripts show a decimal number in an edit read as text after a fold: a stated limit (shared-layer §2.8).
+- Run 2, P1, head 81854bc1: FAIL (4 High, 3 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT2-1 | High | a | `earlier` answered a create's repeat before the import's folder name was synced, so a power loss removed an import told as done. Fixed: it syncs the sessions folder first (`test_what_a_new_process_answers_after_a_crash_survives_a_power_loss`, `earlier`). |
+| RT2-2 | High | a | A create whose folder sync the disk refuses still answers done. A stated limit by the owner's answer (shared-layer §2.8); the next answered change ends the risk (`test_a_create_whose_sync_failed_…`). |
+| RT2-3 | High | a | A call's answer file with an unsynced name was followed by the next call's line, and after a power loss the repeat added the batch again. Fixed: a call syncs the answers folder before it adds its line (`test_a_line_is_followed_or_folded_only_when_its_answer_file_survives_a_power_loss`). |
+| RT2-4 | High | a | A line's sync and its cut back's sync both refused, then a power loss: the import is unreadable. A stated limit by the owner's answer (shared-layer §2.8). |
+| RT2-5 | Low | – | Its text did not reach this round; the orchestrator adds it. |
+| RT2-6 | Low | e | V2-4: BL-1552. |
+| RT2-7 | Low | – | As RT2-5. |
+
+Fix round 1 had only the numbers and classes of RT-3 to RT-5, so it read what they are from the red team's scripts (`a8_confirm.py`, `a2_misc.py`, `a3_cap.py`); the red team's second run confirms or corrects that. The same scripts show a decimal number in an edit read as text after a fold: a stated limit (shared-layer §2.8).
 
 ## Decisions, fix round 1
 - **A line whose sync and cut back both failed is told as a failure** (agent). It counted as done before. Its repeat syncs it and answers; the segment it names stays. The same call may leave half a line, which was also told as done.
@@ -225,4 +246,26 @@ The fix round had only the numbers and classes of RT-3 to RT-5, so it read what 
 - **Tests changed because the behaviour did:** a batch is stopped at the whole bound, not at what the drafts leave of it; a damaged earlier line in `test_session_store_faults.py` keeps its size (one of another size is now damage at once); `session_files.replace` takes pieces, so the tests that stand in for it do too.
 - **Cost:** one more folder sync per call; one more line read per call; a batch refused at the bound may first write up to the bound's size.
 - **For `next`:** its copy of the store has RT-1, RT-2 and RT-3, the create's folder name and the answers folder; V-1 to V-3, RT-4 and RT-5 come from S1515 P1 and are not there.
+- **New regexes:** none. **Population:** none claimed.
+
+## The owner's options note before the next round
+Options note: asked on 2026-12-29, before this round, about the shortcut that answers a retried create without reading the file again (`SessionStore.earlier`): "A. Keep the shortcut and fix it (recommended): it makes sure the import is safely stored before saying "done". The normal path already does this, so it should be a very small change." or "B. Remove the shortcut: less code, and that gap goes with it. But a retry reads the statement again, and if you've since moved or deleted the file, you get an error even though the import exists." The owner's answer (verbatim): "keep the shortcut and fix it".
+
+- **The scope of the round**, asked the same day, of the four gaps left: "A. Stop here / B. Fix the two that can happen on a healthy disk, and document the two that also need disk errors (recommended) / C. Fix all four". The owner's answer (verbatim): "B and A", so B here; the "A" answers another question, on currency.
+- That question came first and offered no removal, so `check_fix_rounds.py` refused it as the options note and the round stopped until the one above was asked.
+
+## Decisions, fix round 2
+- **RT2-3: the sync runs at every call that finds an answered last line** (agent), not only after a crash. A disk that refused the answers folder's sync leaves no trace that says so, and the same batch would then be added twice. Cost: one more folder sync per change. Rejected: only when the snapshot is behind (a crash alone; the mutant `repair-answers-only-when-behind` shows the hole).
+- **RT2-1: `earlier` syncs the sessions folder for any repeat it answers** (agent), a create's or a later call's: one line, and no second rule for when it is needed. A disk that refuses that sync fails the call, as `create` does.
+- **No new mechanism.** Both fixes are one sync at a place that already mended or answered.
+- **BL-1552 is a row, not a fix** (agent): it is in lines this round does not change. It also holds one fault read in the red team's own runs (a discard's repeat after a crash and a power loss), since the text of RT2-5 and RT2-7 did not reach this round.
+
+## Hand-off, fix round 2
+- **Seen failing on 81854bc1's source** (`app.__file__` in this checkout, `sessions.py` unchanged then): three cases. RT2-1: `test_what_a_new_process_answers_after_a_crash_survives_a_power_loss` (`earlier`, create). RT2-3: `test_a_line_is_followed_or_folded_only_when_its_answer_file_survives_a_power_loss` (the next call appends; the app killed, and the sync refused). The cases where the next call folds passed there: they are fix round 1's guard, now the same test.
+- **Added after the fix:** `test_nothing_is_answered_while_the_disk_refuses_to_sync_what_it_rests_on`, both cases.
+- **The red team's `repro.py`:** B and C (the two fixes) no longer lose or double anything; A and D still show the two stated limits.
+- **The power model** now covers `earlier` (every shape, a crash at every file call, then a loss) and a create whose syncs fail one by one; it follows a removed folder (`shutil.rmtree`).
+- **Checks and their must-not-pass tests:** the round 2 tables above. **Limits:** shared-layer §2.8 (RT2-2, RT2-4).
+- **Mutants:** 6 on the changed lines, all killed.
+- **For `next`** (read at 4cccbb72, format 2): from round 1, RT-1, RT-2, RT-3, the create's folder name and the fold's sync of the answers folder; from this round, RT2-3's sync in `_repair` and the two limits. RT2-1 is not there: `next` has no `earlier`.
 - **New regexes:** none. **Population:** none claimed.
