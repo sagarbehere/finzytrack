@@ -17,8 +17,7 @@ import pytest
 
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.engine import AppFolderChangedError
-from tests.platform.fake_win32 import windows_files
-from tests.platform.test_app_files_windows_fake import (
+from tests.platform.app_files_windows_fake_support import (
     DELETE,
     FILE_CREATE,
     FILE_DIRECTORY_FILE,
@@ -32,6 +31,7 @@ from tests.platform.test_app_files_windows_fake import (
     TEMP_HANDLE,
     FakeNt,
 )
+from tests.platform.fake_win32 import windows_files
 
 pytestmark = pytest.mark.inv("INV-13")
 

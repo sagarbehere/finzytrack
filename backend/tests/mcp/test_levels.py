@@ -22,8 +22,8 @@ from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS, READ_INSTRUCTIONS
 from app.ops.dispatcher import level_allows
 from app.platform.agent_keys import Created
 from tests.api.support import create_app
+from tests.mcp.keys_gate_support import Rig, rig
 from tests.mcp.support import Agent, data_of, error_of
-from tests.mcp.test_keys_gate import Rig, rig
 
 pytestmark = [pytest.mark.cap("CAP-MCP-KEYS"), pytest.mark.inv("INV-22")]
 

@@ -44,12 +44,12 @@ from app.workspaces.access import NotOpen, Unknown, WorkspaceKey
 from app.workspaces.applies import Applied, ChangeMemory, WorkspaceApplies, no_mark
 from app.workspaces.writes import Previewed
 from tests.api.support import create_app
-from tests.changes.test_apply_operation import HASH, ChangesRig, agent_apply
+from tests.changes.apply_operation_support import HASH, ChangesRig, agent_apply
 from tests.mcp.support import Agent, error_of
+from tests.platform.error_outcomes_support import ORACLE
 from tests.platform.fake_job_engine import CRASH, CRASH_TO_BOUND, GATE_DIE
-from tests.platform.test_error_outcomes import ORACLE
 from tests.transactions.support import K
-from tests.workspaces.test_applies import (
+from tests.workspaces.applies_support import (
     AGENT,
     APP_KEY,
     BINDING,
@@ -61,7 +61,7 @@ from tests.workspaces.test_applies import (
     queue_blocked,
     scanning,
 )
-from tests.workspaces.test_writes import DEADLINE, KEY_A, SAVED, W1, threading_wait
+from tests.workspaces.writes_support import DEADLINE, KEY_A, SAVED, W1, threading_wait
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.op("changes.apply")]
 

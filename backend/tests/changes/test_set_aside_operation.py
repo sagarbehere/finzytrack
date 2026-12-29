@@ -17,9 +17,9 @@ import pytest
 
 from app.platform.errors import ErrorCode, error
 from tests.api.support import body, client, create_app
-from tests.changes.test_list_operation import ListRig, agent_of
+from tests.changes.list_operation_support import ListRig, agent_of
 from tests.mcp.support import data_of, error_of
-from tests.mcp.test_tools import tools
+from tests.mcp.tools_support import tools
 from tests.transactions.support import K
 
 pytestmark = [pytest.mark.op("changes.set_aside_damaged"), pytest.mark.inv("INV-22")]

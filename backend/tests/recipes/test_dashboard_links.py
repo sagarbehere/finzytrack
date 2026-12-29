@@ -19,8 +19,8 @@ import pytest
 from app.recipes.core.dashboard_links import NO_PARAM, NO_VALUE, Target, target_of
 from app.recipes.usecases.check import check_value
 from tests.api.support import body
-from tests.recipes.test_store import dash
-from tests.recipes.test_store_operations import Rig
+from tests.recipes.store_operations_support import Rig
+from tests.recipes.store_support import dash
 
 pytestmark = [pytest.mark.cap("CAP-DASH-VALIDATION")]
 

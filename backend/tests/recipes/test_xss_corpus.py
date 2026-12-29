@@ -29,7 +29,7 @@ from app.mirror.schema_only import Passed, Prepared
 from app.recipes.core.walk import texts
 from app.recipes.usecases.check import check_value
 from tests.recipes.support import month
-from tests.recipes.test_viz import EVERY_KEY
+from tests.recipes.viz_support import EVERY_KEY
 
 pytestmark = [pytest.mark.inv("INV-09"), pytest.mark.cap("CAP-DASH-OPTIONS-SAFE")]
 

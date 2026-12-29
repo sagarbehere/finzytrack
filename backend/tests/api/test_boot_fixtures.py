@@ -39,7 +39,8 @@ from app.platform.engine_jobs.recovery_text import undone_notice
 from app.platform.engine_jobs.scheduler import Failed
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, error
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, WorkspaceProbe
-from tests.api.test_boot_route import LINEAGE, boot_answer
+from tests.api.boot_fixtures_support import masked
+from tests.api.boot_route_support import LINEAGE, boot_answer
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 
@@ -95,18 +96,6 @@ def answers() -> dict[str, Any]:
             Ended(str(FOLDER), None, None, AppConfigUnreadable(REGISTRY, errno.EACCES))
         ),
     }
-
-
-CONFIRM_ID = "<confirm id>"
-
-
-def masked(value: Any) -> Any:
-    """`value` with every offer's `confirm` id replaced by `CONFIRM_ID` (the module's docstring)."""
-    if isinstance(value, dict):
-        return {k: CONFIRM_ID if k == "confirm" else masked(v) for k, v in value.items()}  # pyright: ignore[reportUnknownVariableType]
-    if isinstance(value, list):
-        return [masked(v) for v in value]  # pyright: ignore[reportUnknownVariableType]
-    return value
 
 
 def rendered() -> str:

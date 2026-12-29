@@ -22,8 +22,8 @@ import pytest
 from app.mirror import query, schema_only
 from app.mirror.query import QueryLimits, QueryRefused, QueryRunner, UserSql
 from app.mirror.schema_only import Mistake, Passed, Refused, SchemaOnly, Unchecked, starts_a_select
+from tests.mirror.query_support import REFUSED
 from tests.mirror.support import make_mirror
-from tests.mirror.test_query import REFUSED
 
 pytestmark = [pytest.mark.inv("INV-09"), pytest.mark.cap("CAP-DASH-VALIDATION")]
 

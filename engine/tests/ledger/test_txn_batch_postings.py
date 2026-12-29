@@ -29,8 +29,7 @@ from ledger_engine.ledger.core import entry_keys, postings, targets, txn_batch
 from ledger_engine.ledger.core import entry_text as et
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
-from tests.ledger.lookup import mirror_of
-from tests.ledger.test_contract import (
+from tests.ledger.contract_support import (
     CORPUS,
     LOAD_CASES,
     SUFFIXES,
@@ -39,7 +38,8 @@ from tests.ledger.test_contract import (
     oracle_new_errors,
     strip_entries,
 )
-from tests.ledger.test_txn_batch import Ledger, edit, refusal
+from tests.ledger.lookup import mirror_of
+from tests.ledger.txn_batch_support import Ledger, edit, refusal
 
 pytestmark = [
     pytest.mark.inv("INV-01"),

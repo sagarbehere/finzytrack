@@ -30,7 +30,7 @@ from app.platform.errors import CursorStaleDetails, ErrorCode
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
-from tests.ops.test_dispatcher import Everyone
+from tests.ops.dispatcher_support import Everyone
 
 DIGEST = filters_digest({"account": "Assets:Bank", "sort": "date"})
 G7 = "gen-7-" + "7" * 16

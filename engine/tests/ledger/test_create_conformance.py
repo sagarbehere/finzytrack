@@ -69,8 +69,8 @@ from ledger_engine.ledger.core.journal import State as JState
 from ledger_engine.ledger.create import MANIFEST_DIR, Created, CreateOutcome, CreatePlan, NewFile, NotCreated
 from ledger_engine.ledger.paths import path_key
 from tests.fakes.memfs import Crash, MemFS
-from tests.ledger import test_copy as tc
-from tests.ledger.test_save_conformance import REPO, Divergence, State, corpus
+from tests.ledger import copy_support as tc
+from tests.ledger.save_conformance_support import REPO, Divergence, State, corpus
 from tests.ledger.worlds import with_folders
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-01"), pytest.mark.inv("INV-32")]

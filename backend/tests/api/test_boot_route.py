@@ -18,8 +18,6 @@ from typing import Any, get_args
 
 import pytest
 
-from app.api.boot import boot_router
-from app.api.health import health_router
 from app.boot.core import (
     AppConfigInvalid,
     AppConfigUnreadable,
@@ -63,23 +61,12 @@ from app.platform.errors import (
 )
 from app.workspaces.access import Unknown
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, WorkspaceProbe
-from app.workspaces.format.manifest import LineageId
-from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedBoot, body, client, create_app
+from tests.api.boot_route_support import LINEAGE, boot_answer
+from tests.api.support import VERSION, FakeContainer, FixedAccess, body, client, create_app
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 
 FOLDER = Path("/books/Personal")
-LINEAGE = LineageId("0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6")
-
-
-def boot_answer(state: object) -> dict[str, Any]:
-    container = FakeContainer(FixedAccess(Unknown()), boot=FixedBoot(state))  # pyright: ignore[reportArgumentType]
-    app = create_app(lambda: container, routers=(health_router(), boot_router()))
-    response = client(app).get("/api/boot")
-    assert response.status_code == 200, response.text
-    answer = body(response)
-    assert answer["meta"]["workspace_id"] is None  # app-scoped
-    return answer["data"]
 
 
 def problem_of(data: dict[str, Any], code: str) -> dict[str, Any]:

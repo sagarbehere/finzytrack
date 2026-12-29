@@ -37,16 +37,15 @@ from app.platform.sessions import (
     draft_target,
 )
 from tests.platform.power_loss import LOSSES, Disk, Node, lay
-from tests.platform.steps import TEST_BODY, Step
-from tests.platform.test_session_segments import (
+from tests.platform.session_segments_support import (
     State,
-    _append_only,  # pyright: ignore[reportPrivateUsage]
-    _append_then_fold,  # pyright: ignore[reportPrivateUsage]
-    _as_format_2,  # pyright: ignore[reportPrivateUsage]
-    _counted,  # pyright: ignore[reportPrivateUsage]
+    append_only,
+    append_then_fold,
+    as_format_2,
     batch,
     begun,
     bounded,
+    counted,
     files_of,
     held_bytes,
     never,
@@ -57,7 +56,8 @@ from tests.platform.test_session_segments import (
     setting,
     state,
 )
-from tests.platform.test_session_store import AGENT, WINDOW, echo, root, uid
+from tests.platform.session_store_support import AGENT, WINDOW, echo, root, uid
+from tests.platform.steps import TEST_BODY, Step
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
 
@@ -90,7 +90,7 @@ class Case:
         if shape == "create":
             self.session_id, self.source_id = uid(), uid()
             return
-        made = _append_only if shape in ("append", "edit") else _append_then_fold
+        made = append_only if shape in ("append", "edit") else append_then_fold
         self.session_id, self.source_id = made(store)
         self.before = state(store, self.session_id)
         if shape == "bound":
@@ -373,7 +373,7 @@ def test_a_line_neither_synced_nor_cut_back_is_not_answered_until_it_is_synced(
 ) -> None:
     """The disk refuses the line's sync (or the end of its write) and the cut back. Must not pass: the call answered,
     or its answer file written; the segment its line names removed, or a torn line counted as applied."""
-    session_id, source_id = _append_only(store)
+    session_id, source_id = append_only(store)
     folder, rid = root(tmp_path) / session_id, uid()
     real_write = os.write
 
@@ -416,7 +416,7 @@ def test_an_ending_found_after_a_crash_is_synced_before_it_is_told_or_recorded(
     monkeypatch: pytest.MonkeyPatch,
     finisher: str,
 ) -> None:
-    session_id, _ = _append_only(store)
+    session_id, _ = append_only(store)
     rid = uid()
     base = tmp_path / "local"
 
@@ -490,7 +490,7 @@ def test_a_log_that_lost_lines_is_damage_to_every_read_and_call(
     for k in range(4):
         ok(store.stage(owner, session_id, uid(), setting(f"d{k}", payee=f"E{k}")))
     if fold == "an earlier format":
-        _as_format_2(folder)
+        as_format_2(folder)
     assert state(store, session_id)[1][0][1][3]["payee"] == "E3"
     if lost == "missing":
         (folder / EDITS).unlink()
@@ -546,7 +546,7 @@ def test_an_earlier_formats_line_in_anothers_place_is_damage(
     for k in range(5):
         ok(store.stage(WINDOW, session_id, uid(), setting(f"d{k}", payee=f"E{k}")))
     folder = root(tmp_path) / session_id
-    _as_format_2(folder)
+    as_format_2(folder)
     lines = (folder / EDITS).read_bytes().splitlines(keepends=True)
     lines[1] = lines[2]
     (folder / EDITS).write_bytes(b"".join(lines))
@@ -700,7 +700,7 @@ def test_a_fold_over_hand_lines_holds_the_log_once_as_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """V-2: the hand lines a fold keeps are written as they are read. It held them three times."""
-    _counted(monkeypatch)
+    counted(monkeypatch)
     session_id, _ = begun(store, rows(0, 60, pad=80_000))
     match = {"candidates": [{"date": "2026-01-01", "amount": "1.00", "n": k} for k in range(20)]}
     for i in range(60):  # a line of about 40 KB each
@@ -724,7 +724,7 @@ def test_batches_with_no_draft_are_joined_too(
     store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """V-3: an empty batch costs a line and two files, so a source of nothing else is folded as any other."""
-    _counted(monkeypatch)
+    counted(monkeypatch)
     session_id, source_id = begun(store, [])
     ok(store.stage(WINDOW, session_id, uid(), setting("hand", payee="Cash")))
     for i in range(100):

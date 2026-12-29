@@ -22,7 +22,7 @@ from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 from tests.mcp.support import Agent, data_of, error_of
-from tests.ops.test_dispatcher import Everyone
+from tests.ops.dispatcher_support import Everyone
 from tests.recipes.support import changed, month, text_of
 
 pytestmark = [pytest.mark.op("dashboards.validate"), pytest.mark.cap("CAP-DASH-VALIDATION")]

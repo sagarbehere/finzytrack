@@ -9,13 +9,13 @@ the plan's is never shown.
 
 from __future__ import annotations
 
-import difflib
 import re
 
 import pytest
 
 from app.platform.engine import PreviewSplice
 from app.workspaces.diff import hunks, old_text
+from tests.workspaces.diff_hunks_support import nl_lines, unified
 
 pytestmark = pytest.mark.inv("INV-22")
 
@@ -25,13 +25,6 @@ OLD = "".join(f"line {n}\n" for n in range(1, 21))
 def splice(old: str, start: int, end: int, new: str, at: int) -> PreviewSplice:
     assert old_text  # the module under test is imported
     return PreviewSplice(start, end, old[start:end], new, at)
-
-
-def nl_lines(text: str) -> list[str]:
-    """`text`'s lines ended by `\\n` only (S0236 round 1, F1/DS-2: never `str.splitlines`, which also breaks at a form
-    feed, U+2028 and others): written independently of the module."""
-    parts = text.split("\n")
-    return [p + "\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
 
 
 def apply_hunks(old: str, out: list[str]) -> str:
@@ -58,18 +51,6 @@ def apply_hunks(old: str, out: list[str]) -> str:
             if line[0] in " +":
                 result.append(text)
     return "".join(result + lines[at:])
-
-
-def unified(old: str, new: str) -> list[str]:
-    """`difflib`'s hunks, one string each, with `diff`'s marker after a last line with no line end."""
-    out: list[str] = []
-    for line in list(difflib.unified_diff(nl_lines(old), nl_lines(new), n=3))[2:]:
-        text = line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
-        if text.startswith("@@"):
-            out.append(text)
-        else:
-            out[-1] += text
-    return out
 
 
 ADD = 'X * "new"\n  A  1 USD\n  B\n'

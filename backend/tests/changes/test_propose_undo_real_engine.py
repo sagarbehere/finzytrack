@@ -31,9 +31,9 @@ from app.platform.engine import PreviewSplice
 from app.platform.errors import ErrorCode
 from app.platform.trail import MAX_RECORD_BYTES, OutcomeRecord, RecordedFile
 from app.workspaces import containers
-from tests.changes.test_apply_real_engine import dinner, marked
-from tests.ops.test_operations_real_engine import LINEAGE, call, ledger_bytes, stopped
-from tests.platform.test_trail import pending
+from tests.changes.apply_real_engine_support import dinner, marked
+from tests.ops.operations_real_engine_support import LINEAGE, call, ledger_bytes, stopped
+from tests.platform.trail_support import pending
 
 pytestmark = [
     pytest.mark.needs_process_control,

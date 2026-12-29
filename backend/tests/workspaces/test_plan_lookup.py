@@ -39,8 +39,8 @@ from app.platform.plans import PlanPolicy, PlanStore
 from app.platform.trail import ScannedChange, Unreadable
 from app.workspaces.applies import Applied, ChangeMemory
 from app.workspaces.writes import Previewed
-from tests.workspaces.test_applies import AGENT, APP_KEY, OTHER_KEY, WINDOW, ApplyRig, uuid_like
-from tests.workspaces.test_writes import SAVED, W1
+from tests.workspaces.applies_support import AGENT, APP_KEY, OTHER_KEY, WINDOW, ApplyRig, uuid_like
+from tests.workspaces.writes_support import SAVED, W1
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.op("changes.apply")]
 

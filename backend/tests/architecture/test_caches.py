@@ -75,7 +75,7 @@ from app.platform.state_registry import REGISTRY, StateEntry
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from app.workspaces.open_record import RecoveryRunning, Shut, WorkspaceLoaded
-from tests.architecture.test_globals import MEMOIZER_MODULES, MEMOIZER_NAMES, dotted, import_aliases, scan
+from tests.architecture.globals_support import MEMOIZER_MODULES, MEMOIZER_NAMES, dotted, import_aliases, scan
 
 pytestmark = pytest.mark.inv("INV-10")
 

@@ -29,7 +29,7 @@ from app.ops.dispatcher import Dispatcher
 from app.platform.callers import Caller
 from app.platform.sessions import ANSWERS, EDITS, SESSION
 from tests.api.support import AGENT_KEY_ID, body
-from tests.mcp.test_tools import tools
+from tests.mcp.tools_support import tools
 from tests.transactions.draft_support import DraftRig, step, uid
 from tests.transactions.support import K
 

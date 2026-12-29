@@ -20,8 +20,8 @@ import pytest
 
 from app import main
 from app.workspaces.applies import WorkspaceApplies
-from tests.ops.test_operations_real_engine import call, started, stopped
-from tests.workspaces.test_writes_end_to_end import recorded_mark
+from tests.ops.operations_real_engine_support import call, started, stopped
+from tests.workspaces.writes_end_to_end_support import recorded_mark
 
 pytestmark = [
     pytest.mark.needs_process_control,

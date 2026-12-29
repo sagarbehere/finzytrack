@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 
 from app import main
-from tests.changes.test_apply_real_engine import dinner, marked
-from tests.ops.test_operations_real_engine import call, stopped
+from tests.changes.apply_real_engine_support import dinner, marked
+from tests.ops.operations_real_engine_support import call, stopped
 
 pytestmark = [pytest.mark.needs_process_control, pytest.mark.op("changes.propose_undo")]
 

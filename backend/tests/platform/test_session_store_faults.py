@@ -42,8 +42,18 @@ from app.platform.sessions import (
     View,
     draft_target,
 )
+from tests.platform.session_store_support import (
+    AGENT,
+    AGENT_OTHER_THREAD,
+    OTHER,
+    WINDOW,
+    Clock,
+    created,
+    echo,
+    root,
+    uid,
+)
 from tests.platform.steps import Step
-from tests.platform.test_session_store import AGENT, AGENT_OTHER_THREAD, OTHER, WINDOW, Clock, created, echo, root, uid
 
 pytestmark = [pytest.mark.inv("INV-22")]
 

@@ -23,10 +23,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.copy_ops_support import copy, params
+from tests.mirror.inv21_support import INSTALL_GOLDENS, copy_install, first_difference, golden_postings, snapshot
+from tests.mirror.inv21_support import mirror_postings as copy_postings
 from tests.mirror.support import build_loaded, load_root
-from tests.mirror.test_inv21 import INSTALL_GOLDENS, copy_install, first_difference, golden_postings, snapshot
-from tests.mirror.test_inv21 import mirror_postings as copy_postings
-from tests.test_copy_ops import copy, params
 
 pytestmark = [
     pytest.mark.inv("INV-21"),

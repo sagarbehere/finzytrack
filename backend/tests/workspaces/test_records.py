@@ -14,17 +14,15 @@ from typing import Final
 import pytest
 
 from app.platform.callers import Caller
-from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewOld, PreviewPosting, PreviewSplice
-from app.platform.plans import Binding, PlanId, PlannedFile, WritePlan, new_plan
+from app.platform.engine import PreviewEntry, PreviewError, PreviewOld, PreviewPosting, PreviewSplice
+from app.platform.plans import PlannedFile, WritePlan
 from app.platform.trail import MAX_RECORD_BYTES, MAX_SEQ, PendingRecord, encode_pending
 from app.workspaces import records
+from tests.workspaces.records_support import PATH, T0, TEXT, UNDONE, plan, undo_plan
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-32")]
 
-T0 = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
 CID = "0193a8f0-1234-7abc-8def-0123456789ab"
-PATH = "/L/main.bean"
-TEXT = '2026-12-03 * "Shop" "lunch"\n  Expenses:Food  1 USD\n  Assets:Cash\n'
 BUDGET = MAX_RECORD_BYTES - records.APPLY_ROOM
 
 
@@ -45,29 +43,6 @@ def entry(narration: str, n: int = 2, word: str = "Food", k: int = 0) -> Preview
         legs(n, word),
         "changed",
         PreviewOld(("postings",), postings=legs(n, word + "Old")),
-    )
-
-
-def plan(entries: tuple[PreviewEntry, ...] | None, errors: tuple[PreviewError, ...] = ()) -> WritePlan:
-    return new_plan(
-        plan_id=PlanId("p1"),
-        workspace="ws-1",
-        root=PATH,
-        mutator="txn.add",
-        generation=3,
-        fingerprint="f",
-        files=(PlannedFile(PATH, "a" * 64, "b" * 64, TEXT, (PreviewSplice(0, 0, "", TEXT, 0),)),),
-        new_error_keys=tuple(e.key for e in errors),
-        made_at=T0,
-        binding=Binding(
-            op="transactions.add@1",
-            proposer=Caller("agent", "Claude", "c1"),
-            summary="Rename an account.",
-            net_effect=(PreviewDelta("Expenses:Food", "JPY", "1"),),
-            entries=entries,
-            breaks_reconciled=(),
-        ),
-        new_errors=errors,
     )
 
 
@@ -150,14 +125,6 @@ def test_a_plan_whose_splices_make_no_hunks_keeps_no_list() -> None:
 
 
 # -- S0276 (S-W2 part W2d, BL-0453): an undo's record names the change it undoes ---------------------------------------
-
-UNDONE = "0193a8f0-1234-7abc-8def-0123456789aa"
-
-
-def undo_plan(p: WritePlan, undoes: tuple[str, ...] = (UNDONE,)) -> WritePlan:
-    """`p` as an undo's plan: its binding names `undoes` (as `changes.propose_undo` binds it)."""
-    binding = dataclasses.replace(p.binding, op="changes.propose_undo@1", summary="Undo 1 change.", undoes=undoes)
-    return dataclasses.replace(p, mutator="data.undo", binding=binding)
 
 
 def written(p: WritePlan) -> PendingRecord:

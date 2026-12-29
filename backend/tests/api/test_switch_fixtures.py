@@ -53,7 +53,7 @@ from app.workspaces.switch import (
     SwitchState,
     Target,
 )
-from tests.api.test_boot_fixtures import masked
+from tests.api.boot_fixtures_support import masked
 
 pytestmark = pytest.mark.cap("CAP-WS-SWITCH")
 

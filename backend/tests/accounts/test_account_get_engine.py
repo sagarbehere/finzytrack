@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from app import main
-from tests.ops.test_operations_real_engine import LINEAGE
-from tests.transactions.test_totals_oracle import call, running
+from tests.ops.operations_real_engine_support import LINEAGE
+from tests.transactions.totals_oracle_support import call, running
 
 pytestmark = [
     pytest.mark.needs_process_control,  # the real engine, through an EngineClient the container holds

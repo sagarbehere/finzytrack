@@ -4,10 +4,9 @@ in its Windows mode: `/w/L` on a volume without the swap, with the exclusive ren
 (ADR-0069), and a hold told by the adapter's `InUseError` (`fs.port`).
 
 The save tells `in_use` only on a "not saved" outcome whose rollback (if any) resolved, naming a file of the save, and
-"unchanged" only when every file is at its old bytes (the oracle `test_writer.check_told`); a rollback or recovery that
-meets a held file keeps today's outcome (unfinished, writes paused; recovery fails with the error kept, `EBUSY`). A
-plain `OSError` of any errno never becomes `in_use`: macOS's and Linux's own `EBUSY` (a mount point) included.
-"""
+"unchanged" only when every file is at its old bytes (the oracle `writer_support.check_told`); a rollback or recovery
+that meets a held file keeps today's outcome (unfinished, writes paused; recovery fails with the error kept, `EBUSY`). A
+plain `OSError` of any errno never becomes `in_use`: macOS's and Linux's own `EBUSY` (a mount point) included."""
 
 from __future__ import annotations
 
@@ -21,8 +20,8 @@ from ledger_engine.ledger.core.journal import State
 from ledger_engine.ledger.restore import Failed, Resolved
 from ledger_engine.ledger.writer import Landed, NotSaved, Reason, Step, Unfinished, durable_commit
 from tests.fakes.memfs import Crash
-from tests.ledger.test_writer import check_told
 from tests.ledger.worlds import World, check_disk, commit_for, journals, recover, world
+from tests.ledger.writer_support import check_told
 
 pytestmark = [pytest.mark.inv("INV-01"), pytest.mark.inv("INV-22")]
 

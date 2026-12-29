@@ -31,8 +31,8 @@ from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
 from tests.api.support import body, client, create_app
+from tests.transactions.add_operation_support import MADE, FakePreviews
 from tests.transactions.support import K, P, Rig, T, refusal
-from tests.transactions.test_add_operation import MADE, FakePreviews
 
 pytestmark = [
     pytest.mark.op("reconcile.propose_check"),
@@ -695,7 +695,7 @@ def test_an_input_that_is_not_one_check_is_refused_at_its_field_and_nothing_is_p
 
 
 def test_a_plan_listing_a_changed_transaction_is_never_shown_as_an_addition(rig: CheckRig) -> None:
-    from tests.transactions.test_add_operation import kept as added
+    from tests.transactions.add_operation_support import kept as added
 
     listed = added().entries
     assert listed is not None

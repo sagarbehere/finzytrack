@@ -22,9 +22,9 @@ from app.platform.errors import ErrorCode
 from app.workspaces.access import Unknown
 from tests.api.support import FakeContainer, FixedAccess, create_app
 from tests.mcp.support import Agent
-from tests.ops.test_operations_real_engine import LINEAGE
+from tests.ops.operations_real_engine_support import LINEAGE
 from tests.transactions.support import GEN2, Rig, refusal
-from tests.transactions.test_totals_oracle import call, running
+from tests.transactions.totals_oracle_support import call, running
 
 pytestmark = [pytest.mark.op("commodities.list"), pytest.mark.cap("CAP-UI-PICKERS")]
 

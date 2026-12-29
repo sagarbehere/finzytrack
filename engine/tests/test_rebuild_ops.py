@@ -15,8 +15,9 @@ import pytest
 from ledger_engine.protocol.server import Engine
 from tests.fresh_engine import fresh_engine
 from tests.mirror.publish_support import current_in
-from tests.test_save_ops import Channel, engine, request, save_setup
-from tests.test_save_ops import setup as setup  # the fixture, shared
+from tests.open_ops_support import on_a_share, tree
+from tests.save_ops_support import Channel, engine, request, save_setup
+from tests.save_ops_support import setup as setup  # the fixture, shared
 
 pytestmark = [
     pytest.mark.inv("INV-22"),
@@ -177,8 +178,6 @@ def test_a_cache_folder_on_a_network_share_refuses_the_rebuild_by_name(
     """S0134 (owner, 2026-11-19: "Ok. Option 1 for Bl-0298."): as the open's case (`tests/test_open_ops.py`), for the
     rebuild: refused `cache_on_share` before any effect, the folder named, never `engine.internal`."""
     import os
-
-    from tests.test_open_ops import on_a_share, tree
 
     _, ald, params = setup
     target = saved(ald, params)

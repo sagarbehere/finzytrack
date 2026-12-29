@@ -50,6 +50,7 @@ from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import AGENT_KEY_ID, FakeContainer
 from tests.mirror.support import META, make_mirror, publish
+from tests.ops.dispatcher_support import Everyone
 
 K = WorkspaceKey("000000000000000a")
 KB = WorkspaceKey("000000000000000b")
@@ -66,11 +67,6 @@ class Limit(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     limit: int = Field(default=1, ge=1, le=10)
-
-
-class Everyone:
-    def registered(self, key: str) -> bool:
-        return True
 
 
 class Gate:

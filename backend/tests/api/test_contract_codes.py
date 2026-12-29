@@ -36,7 +36,7 @@ from app.workspaces.access import Unknown
 from app.workspaces.writes import submit_preview
 from tests.api.support import Counted, body, client, make_app
 from tests.host_paths import host
-from tests.workspaces.test_writes import KEY_A, MUTATOR, Rig
+from tests.workspaces.writes_support import KEY_A, MUTATOR, Rig
 
 DEADLINE = 20.0
 

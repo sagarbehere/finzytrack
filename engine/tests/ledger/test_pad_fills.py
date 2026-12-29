@@ -18,7 +18,8 @@ import pytest
 
 from ledger_engine.ledger.core import pads
 from ledger_engine.ledger.core import source_edit as se
-from tests.ledger.test_balance_add import amt, ok, prepare, req, write
+from tests.ledger.balance_add_support import amt, prepare, req, write
+from tests.ledger.contract_support import ok
 
 pytestmark = [pytest.mark.inv("INV-22")]
 
