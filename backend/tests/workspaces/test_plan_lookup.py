@@ -248,7 +248,11 @@ def test_a_record_that_leaves_between_the_lookup_and_the_status_is_never_not_app
 def test_a_trail_that_cannot_be_read_is_plan_unknown(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch) -> None:
     p, _cid = saved_plan(rig)
     restart(rig)
-    monkeypatch.setattr(rig.trail, "scan", lambda _w, _k: Unreadable(passing=True))
+
+    def cannot_read(_workspace: str, _keep: Callable[[ScannedChange], Any]) -> Unreadable:
+        return Unreadable(passing=True)
+
+    monkeypatch.setattr(rig.trail, "scan", cannot_read)
     unknown_plan(rig.apply(p))
     assert rig.saves() == 1
 
