@@ -538,3 +538,72 @@ def test_busy_before_a_call_runs_tells_not_saved_only_for_the_save(
     refused = error_of(json.loads(answer)["result"])
     assert (refused["code"], refused["outcome"]) == ("BUSY", outcome)
     assert op_rig.applies.applied == []
+
+
+# -- round 2 (F1, the verifier's probes): INTERNAL answered to changes.apply is `unknown` on every path ---------------
+
+
+def _a_bug_of_ours(*_a: object, **_k: object) -> Applied:
+    msg = "a bug of ours inside the apply"
+    raise RuntimeError(msg)
+
+
+def test_the_edges_catch_all_on_the_apply_route_tells_unknown(
+    op_rig: ChangesRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An exception inside `changes.apply` is the edge's `INTERNAL`: the save may have run, so `unknown`, never null."""
+    monkeypatch.setattr(op_rig.applies, "apply", _a_bug_of_ours)
+    answered = op_rig.post({"plan_id": "plan-1", "preview_hash": HASH}).json()["error"]
+    assert (answered["code"], answered["outcome"]) == ("INTERNAL", "unknown")
+
+
+def test_a_malformed_refusal_of_the_apply_is_internal_unknown_for_the_window_and_an_ai_app(op_rig: ChangesRig) -> None:
+    """A refusal the registry does not describe (a declared code with another class) is answered `INTERNAL`; the
+    envelope and the tool error agree on `unknown`."""
+    from app.domain.errors import NotFound
+
+    op_rig.applies.answer = NotFound(ErrorCode.PREVIEW_STALE)
+    window = op_rig.post({"plan_id": "plan-1", "preview_hash": HASH}).json()["error"]
+    agent = error_of(agent_apply(op_rig, plan_id="plan-1", preview_hash=HASH))
+    assert (window["code"], window["outcome"]) == ("INTERNAL", "unknown")
+    assert (agent["code"], agent["outcome"]) == ("INTERNAL", "unknown")
+
+
+def test_plan_already_confirmed_reaches_the_window_and_an_ai_app_as_unknown(op_rig: ChangesRig) -> None:
+    op_rig.applies.answer = error(ErrorCode.PLAN_ALREADY_CONFIRMED)
+    window = op_rig.post({"plan_id": "plan-1", "preview_hash": HASH}).json()["error"]
+    agent = error_of(agent_apply(op_rig, plan_id="plan-1", preview_hash=HASH))
+    assert (window["code"], window["outcome"]) == ("PLAN_ALREADY_CONFIRMED", "unknown")
+    assert (agent["code"], agent["outcome"]) == ("PLAN_ALREADY_CONFIRMED", "unknown")
+
+
+def test_the_mcp_servers_internal_on_changes_apply_tells_unknown(
+    op_rig: ChangesRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The product's server (not strict): an exception inside `changes_apply` is `INTERNAL` with `unknown`."""
+    from starlette.concurrency import run_in_threadpool
+
+    from app.main import REGISTRY
+    from app.mcp.server import McpServer
+    from app.ops.dispatcher import Dispatcher
+    from app.platform.callers import Caller
+    from tests.api.support import AGENT_KEY_ID
+    from tests.served_loop import run_as_served
+
+    monkeypatch.setattr(op_rig.applies, "apply", _a_bug_of_ours)
+    op_rig.container.agents = True
+    server = McpServer(REGISTRY, strict=False)
+    key = op_rig.container.keys.in_force(AGENT_KEY_ID)
+    caller = Caller("agent", client="Tests", key=AGENT_KEY_ID)
+    dispatcher = Dispatcher(REGISTRY, op_rig.container, run_in_threadpool, strict=False)
+    args = {"workspace": K, "plan_id": "plan-1", "preview_hash": HASH}
+    message = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "changes_apply", "arguments": args},
+    }
+    answer = run_as_served(server.handle(json.dumps(message).encode(), caller, dispatcher, "0", key=key))
+    assert answer is not None
+    refused = error_of(json.loads(answer)["result"])
+    assert (refused["code"], refused["outcome"]) == ("INTERNAL", "unknown")

@@ -715,7 +715,7 @@ The Proposal of `propose_fix` adds the plan-native counts `{added, changed, dele
 | any but held | `discard` | `discarded` → deleted |
 | `reviewing` | the account renamed, merged or deleted (seen at revalidation) | `reviewing` with `account_gone` (Discard offered, propose refused `ACCOUNT_UNKNOWN`) (**[T11]**) |
 | agent's session | the window discards it (**[MR3-14]**; `take_over` dropped, no lapse) | deleted (its plan dropped); the agent's next call `SESSION_UNKNOWN`; the account free |
-| `proposed` | the held plan is gone from the plan store (pushed out of the window's 4, or expired: `PLAN_UNKNOWN`, `PLAN_EXPIRED`) | `reviewing`, "Preview again" (**[JB-20]**; a row of the shared I4 statechart) |
+| `proposed` | the held plan is gone from the plan store (pushed out of the window's 4, or expired: `PLAN_UNKNOWN`, `PLAN_EXPIRED`) | `reviewing`, "Preview again" (**[JB-20]**; a row of the shared I4 statechart; S1052: only for a session never applied, so the apply marks it `held` before it is sent, I8, BL-1154: `PLAN_UNKNOWN` is `unknown` after a restart) |
 | `reviewing` | a partial save's change undone elsewhere (seen at the owner's next call or refocus, `changes.get`) | `reviewing`, its decisions undecided again (**[JA-11]**) |
 
 **[T33]** A committed session is deleted, so Undo of the save cannot reopen it (Part A, "Saving"). **[Technical Q2]** is moot with no waiting state.

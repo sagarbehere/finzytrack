@@ -118,9 +118,8 @@ describe('[CAP-DATA-UNDO] [INV-22] the words after an undo (S0276’s table)', (
     expect(w.cannotTell).toBe('Finzytrack cannot tell whether this change was undone.')
     const stale = refusal('PREVIEW_STALE', 'This preview is out of date.', 'Preview the change again.')
     expect(w.stale(stale)).toBe('The ledger changed since this preview. Nothing was undone.')
-    const unknown = refusal('PLAN_UNKNOWN', 'Finzytrack does not know this preview.', 'Check your ledger first.')
-    // PLAN_UNKNOWN claims no outcome (S0264 RT-5)
-    expect(w.stale(unknown)).toBe('This preview is no longer available.')
+    const gone = refusal('PLAN_EXPIRED', 'This preview has expired.', 'Preview the change again.')
+    expect(w.stale(gone)).toBe('This preview is no longer available. Nothing was undone.')
     expect(w.reason({ kind: 'breaks', count: 1 })).toBe('This undo breaks a balance that matched your statement.')
     expect(w.reason({ kind: 'errors', count: 2 })).toBe('This undo adds 2 new ledger errors.')
     // the save's words are unchanged
@@ -373,7 +372,6 @@ describe('[CAP-DATA-UNDO] the chain’s stale stop says why by its code', () => 
       'Stopped at “S”: the ledger changed meanwhile, so it was not undone.',
     ],
     ['PLAN_EXPIRED', '', 'Stopped at “S”: the undo prepared for it is no longer available, so it was not undone.'],
-    ['PLAN_UNKNOWN', '', 'Stopped at “S”: the undo prepared for it is no longer available, so it was not undone.'],
   ] as const)('%s %s', (code, _tag, body) => {
     expect(chainToast(0, 2, 'X', { kind: 'stale', summary: 'S', error: refusal(code, 'm', 'n') }).body).toBe(body)
   })

@@ -333,7 +333,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles. A refusal's outcome is not_saved, stale (propose it again) or unknown (it may be saved: do not apply it again). */
+        /** Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Each applied change is recorded with its reason in Finzytrack's Activity. Answers the change's id, its status and its link in the window; queued or pending: the save still runs, so call changes_get until it settles. A refusal's outcome: not_saved (this call saved nothing; to retry, send the same plan_id again, never a new proposal), stale (propose it again) or unknown (it may be saved: never apply it again). */
         post: operations["changes_apply"];
         delete?: never;
         options?: never;
