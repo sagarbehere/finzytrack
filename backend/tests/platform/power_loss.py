@@ -99,7 +99,7 @@ class Disk:
         """The calls inside recorded; the sync number `fail_sync` (from 1) fails, nothing synced by it."""
         real_open, real_write, real_sync = os.open, os.write, session_files.full_sync
         real_folder, real_unlink, real_mkdir = session_files.sync_folder, os.unlink, os.mkdir
-        real_tree = shutil.rmtree
+        real_tree: Any = shutil.rmtree
 
         def opened(path: Any, flags: int, mode: int = 0o777, **more: Any) -> int:
             parts = self._parts(path)
