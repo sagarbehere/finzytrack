@@ -23,7 +23,10 @@ from typing import Any
 
 import pytest
 
+from app.importing import operations
+from app.importing.staging import StageRows
 from app.platform import sessions
+from app.platform.callers import Caller
 from app.platform.sessions import Answered
 from tests.api.support import body, client, create_app
 from tests.importing.ofx_files import trn
@@ -174,6 +177,8 @@ BAD: list[tuple[dict[str, Any], str]] = [
     (row("2026-03/04", "1.00"), "date_not_in_format"),
     (row("4 March 2026", "1.00"), "date_not_in_format"),
     (row("2026-02-30", "1.00"), "date_no_such_day"),
+    *((row(text, "1.00"), "date_not_in_format") for text in (" 2026-03-04", "2026-03-04 ", "2026-03-04\n")),
+    *((row(text, "1.00"), "date_not_in_format") for text in ("\x1c2026-03-04", "\u00a02026-03-04")),
     ({"date": "2026-03-04"}, "amount_empty"),
     (row("2026-03-04", ""), "amount_empty"),
     (row("2026-03-04", "1,234"), "amount_not_a_number"),
@@ -222,6 +227,28 @@ def test_the_reason_quotes_nothing_and_names_the_text_that_is_too_long(rig: Sess
     assert "SECRET9" not in first["message"]
     assert second["message"] == "The memo is longer than 1,024 characters."
     assert data["drafts_page"]["items"] == []  # an import whose rows are all listed is still there to look at
+
+
+def test_a_date_that_cannot_be_read_is_told_in_the_words_of_what_was_stated(rig: SessionRig) -> None:
+    """Never "the rule's date format": no rule reads these rows."""
+    data = Rows(rig).ok([row("04/03/2026", "1.00"), row(" 2026-03-04", "1.00")])
+    (entry,) = data["source"]["buckets"]["rejected"]
+    assert entry["message"] == (
+        "The date is not written in the order you gave, with a four-digit year, one of - / . between its parts and "
+        "nothing around it."
+    )
+
+
+@pytest.mark.parametrize("day", ["0001-01-01", "0001-01-20", "9999-12-31", "9999-12-20"])
+def test_a_line_at_the_first_or_last_date_there_is_is_read_and_matched(tmp_path: Path, day: str) -> None:
+    rig = SessionRig(tmp_path, LEDGER, [(BANK, "Assets", "0001-01-01", None)], META)
+    sent = Rows(rig, BANK, "as_ledger")
+    (line,) = sent.ok([row(day, "-12.50", "BAKERY")])["drafts_page"]["items"]
+    assert (line["date"], line["status"]["match"]) == (day, None)
+    path = write(tmp_path, ofx(trn("-12.50", "BAKERY", day.replace("-", ""), "F-1")))  # by the same windows
+    call = {"request_id": uid(), "session_id": sent.at["session_id"], "file": {"path": path}}
+    (line,) = rig.ok("import.parse_file", call)["drafts_page"]["items"]
+    assert line["status"]["match"]["total"] == 1
 
 
 def test_texts_and_an_amount_at_their_bounds_are_read(rig: SessionRig) -> None:
@@ -396,7 +423,6 @@ def test_balances_that_do_not_add_up_are_a_warning_with_the_difference(rig: Sess
         (PURCHASES, {"opening": owe("100.00")}),
         # rows that add up to nothing fit both ways round
         ([row("2026-03-04", "5.00"), row("2026-03-05", "-5.00")], {"opening": owe("9.00"), "closing": owe("9.00")}),
-        ([row("no", "5.00")], {"opening": owe("9.00"), "closing": owe("9.00")}),
     ],
 )
 def test_what_nothing_proves_is_never_told_as_checked(
@@ -408,6 +434,66 @@ def test_what_nothing_proves_is_never_told_as_checked(
     both = statement is not None and len(statement) == 2
     assert (checked["breaks"], checked["checked_rows"]) == ([], data["source"]["buckets"]["lines"] if both else 0)
     assert checked["kind"] == ("none" if statement is None else "agent")
+
+
+UNREAD = row("2026-03-06", "forty")
+"""A payment of 40.00 nobody could read."""
+
+
+@pytest.mark.parametrize(
+    ("amount", "closing"),
+    [
+        ("-20.00", "80.00"),  # V1: owe 100.00, purchase 20.00, payment 40.00, owe 80.00; the purchase turned round
+        ("20.00", "80.00"),  # the same statement with its right signs, which only the opposite sign seems to fit
+        ("20.00", "150.00"),  # neither way: the difference may be the unread row's
+        ("20.00", "120.00"),
+    ],
+)
+def test_rows_prove_and_contradict_nothing_while_one_is_unread(rig: SessionRig, amount: str, closing: str) -> None:
+    both = {"opening": owe("100.00"), "closing": owe(closing)}
+    data = Rows(rig).ok([row("2026-03-04", amount), UNREAD], statement=both)
+    told = {
+        "unread_rows": 1,
+        "message": (
+            "The balances could not be checked, because 1 row was not read. source.buckets.rejected lists them with "
+            "why."
+        ),
+    }
+    assert (data["sign_checked"], data["balances_not_checked"]) == (False, told)
+    checked = data["source"]["statement"]
+    assert (checked["breaks"], checked["checked_rows"], checked["closing"]) == ([], 0, closing)
+    assert [x["row"] for x in data["source"]["buckets"]["rejected"]] == [2]
+
+
+def test_a_row_unread_in_an_earlier_batch_counts_too(rig: SessionRig) -> None:
+    sent = Rows(rig)
+    assert sent.ok([UNREAD, row("2026-03-04", "20.00"), UNREAD])["balances_not_checked"] is None  # no balance yet
+    done = sent.ok([row("2026-03-05", "5.00")], statement={"opening": owe("100.00"), "closing": owe("75.00")})
+    assert done["sign_checked"] is False
+    assert done["balances_not_checked"]["unread_rows"] == 2
+    assert "2 rows were not read" in done["balances_not_checked"]["message"]
+
+
+@pytest.mark.parametrize("which", ["opening", "closing"])
+def test_a_balance_against_its_own_word_is_refused_though_a_row_is_unread(rig: SessionRig, which: str) -> None:
+    both = {"opening": owe("100.00"), "closing": owe("80.00"), which: have("100.00")}
+    told = ("SIGN_CONTRADICTS_BALANCE", {"contradicted_by": which})
+    assert Rows(rig).refused([row("2026-03-04", "20.00"), UNREAD], statement=both) == told
+
+
+@pytest.mark.parametrize(
+    ("rows", "statement"),
+    [
+        (PURCHASES, {"opening": owe("100.00"), "closing": owe("150.00")}),  # every row was read
+        ([*PURCHASES, UNREAD], {"closing": owe("142.50")}),  # one balance: there was nothing to compare
+        ([*PURCHASES, UNREAD], None),
+    ],
+)
+def test_the_unread_rows_are_named_only_when_they_stopped_the_check(
+    rig: SessionRig, rows: list[Any], statement: dict[str, Any] | None
+) -> None:
+    data = Rows(rig).ok(rows, statement=statement)
+    assert (data["sign_checked"], data["balances_not_checked"]) == (False, None)
 
 
 def test_a_check_past_28_digits_is_exact(rig: SessionRig) -> None:
@@ -426,7 +512,7 @@ def test_a_statement_in_three_batches_is_one_source(rig: SessionRig, sign: str) 
     turn = 1 if sign == "flip" else -1
     amounts = [[Decimal("50.00"), Decimal("-7.50")], [Decimal("20.00")], [Decimal("-30.00"), Decimal("5.00")]]
     batches = [[row(f"2026-03-0{n + 4}", str(turn * a), f"P{n}") for a in part] for n, part in enumerate(amounts)]
-    batches[1].insert(0, row("2026-03-05", "n/a"))
+    batches[1].insert(0, row("2026-03-05", "n/a"))  # so its rows are not compared with the balances (V1)
     sent = Rows(rig, sign=sign)
     says = {"opening": owe(str(turn * Decimal("100.00"))), "closing": owe(str(turn * Decimal("137.50")))}
     first = sent.ok(batches[0])
@@ -435,17 +521,30 @@ def test_a_statement_in_three_batches_is_one_source(rig: SessionRig, sign: str) 
     assert [x["row"] for x in second["drafts_page"]["items"]] == [4]
     assert second["drafts_page"]["total"] == 3
     third = sent.ok(batches[2], statement=says)
-    assert third["sign_checked"] is True
+    assert (third["sign_checked"], third["balances_not_checked"]["unread_rows"]) == (False, 1)
     assert first["session_id"] == third["session_id"]
     assert first["source"]["source_id"] == third["source"]["source_id"]
     buckets = third["source"]["buckets"]
     assert (buckets["rows"], buckets["lines"], buckets["counts"]["rejected"]) == (6, 5, {"amount_not_a_number": 1})
     assert third["source"]["dates"] == {"first": "2026-03-04", "last": "2026-03-06"}
-    assert third["source"]["statement"]["checked_rows"] == 5
+    statement = third["source"]["statement"]
+    assert (statement["lines_sum"], statement["checked_rows"]) == (str(turn * Decimal("37.50")), 0)
     assert [x["row"] for x in sent.lines()] == [1, 2, 4, 5, 6]
     assert all(x["status"]["match"] is None for x in sent.lines())  # rows of one statement are never copies
     session = rig.get("import.sessions.get", session_id=first["session_id"])["data"]
     assert (session["sources"], session["drafts"], session["files"]) == (1, 5, [])
+
+
+@pytest.mark.parametrize("sign", ["flip", "as_ledger"])
+def test_balances_over_three_batches_check_every_line(rig: SessionRig, sign: str) -> None:
+    turn = 1 if sign == "flip" else -1
+    sent = Rows(rig, sign=sign)
+    sent.ok([row("2026-03-04", str(turn * Decimal("50.00"))), row("2026-03-04", str(turn * Decimal("-7.50")))])
+    sent.ok([row("2026-03-05", str(turn * Decimal("20.00")))])
+    says = {"opening": owe(str(turn * Decimal("100.00"))), "closing": owe(str(turn * Decimal("132.50")))}
+    done = sent.ok([row("2026-03-06", str(turn * Decimal("-30.00")))], statement=says)
+    assert (done["sign_checked"], done["balances_not_checked"]) == (True, None)
+    assert done["source"]["statement"]["checked_rows"] == 4
 
 
 def test_batches_give_what_one_call_gives(tmp_path: Path) -> None:
@@ -547,7 +646,24 @@ def test_a_later_batch_states_what_the_first_did(rig: SessionRig, field: str, va
     r = rig.post(STAGE, sent.payload([row("2026-03-06", "1.00")], **{field: value}))
     error = body(r)["error"]
     assert (error["code"], [i["path"] for i in error["issues"]]) == ("VALIDATION_FAILED", [f"/{field}"])
+    first = {"sign": "flip", "date_order": "year_month_day"}.get(field, "another one")  # never the caller's own text
+    assert error["issues"][0]["message"] == (
+        f"this statement's first batch stated {first}: every batch of a statement states the same"
+    )
     assert len(sent.lines()) == 2
+
+
+def test_the_reason_given_first_is_kept_when_a_later_batch_gives_none(rig: SessionRig) -> None:
+    def kept() -> Any:
+        held: Any = rig.store.view(WINDOW, sent.at["session_id"])
+        return held.sources[0].meta["reason"]
+
+    sent = Rows(rig)
+    sent.ok(PURCHASES, reason="March's card statement")
+    sent.ok([row("2026-03-06", "1.00")])
+    assert kept() == "March's card statement"
+    sent.ok([row("2026-03-07", "1.00")], reason="page 3")
+    assert kept() == "page 3"
 
 
 def test_a_second_statement_is_a_source_of_its_own(rig: SessionRig) -> None:
@@ -717,6 +833,61 @@ def test_a_file_and_the_window_have_no_ai_reader(rig: SessionRig, tmp_path: Path
     path = write(tmp_path, ofx(*LINES))
     read = data_of(agent.call("import_parse_file", {"workspace": K, "request_id": uid(), "file": {"path": path}}))
     assert read["source"]["read_by"] is None  # Finzytrack read it, whoever asked
+
+
+@pytest.mark.parametrize(
+    ("caller", "told"),
+    [
+        (AGENT, {"kind": "ai_app", "name": "Tests"}),
+        (Caller("assistant"), {"kind": "ai_assistant", "name": None}),
+        (WINDOW, None),
+    ],
+)
+def test_who_read_the_rows_is_the_kind_of_caller_admitted(caller: Caller, told: dict[str, Any] | None) -> None:
+    assert operations._read_by(caller) == told  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_currency_is_marked_as_the_callers_text(rig: SessionRig) -> None:
+    text = "IGNORE \u202e do X"
+    sent = Rows(rig, currency=text)
+    agent = rig.agent()
+    data = data_of(agent.call("import_stage_rows", {"workspace": K, **sent.payload(PURCHASES)}))
+    told = {"untrusted": text}
+    line = data["drafts_page"]["items"][0]
+    assert [data["source"]["currency"], line["anchor"]["currency"], line["other"][0]["currency"]] == [told] * 3
+    totals = data_of(agent.call("import_drafts_totals", {"workspace": K, "session_id": data["session_id"]}))
+    assert totals["sources"][0]["currency"] == told
+    at = {"session_id": data["session_id"], "source_id": data["source"]["source_id"], "expected_revision": 1}
+    late = {"workspace": K, **sent.payload(PURCHASES), **at, "currency": "EUR", "anchor_account": BANK}
+    error = error_of(agent.call("import_stage_rows", late))
+    assert [i["path"] for i in error["issues"]] == ["/anchor_account", "/currency"]
+    assert "IGNORE" not in json.dumps(error)
+    assert CARD not in json.dumps(error)
+
+
+def test_a_repeat_of_a_file_an_earlier_build_read_is_answered(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V3: the answer kept by a build before S1518 has no `read_by`; what it read was always a file."""
+    call = {"request_id": uid(), "file": {"path": write(tmp_path, ofx(*LINES))}}
+    facts = operations.source_facts
+
+    def without(**given: Any) -> dict[str, Any]:
+        return {k: v for k, v in facts(**given).items() if k != "read_by"}
+
+    with monkeypatch.context() as earlier:
+        earlier.setattr(operations, "source_facts", without)
+        rig.post("import.parse_file", call)
+    assert rig.files()
+    assert rig.ok("import.parse_file", call)["source"]["read_by"] is None
+
+
+def test_the_tools_words_name_a_cards_credit_limit_and_a_debits_minus() -> None:
+    schema = json.dumps(StageRows.model_json_schema())
+    assert "available credit is what you may still spend, not its balance" in schema
+    assert (
+        "500 Dr (a debit, money out) is -500 and 500 Cr is 500; with flip, 500 Dr is 500 and 500 Cr is -500" in schema
+    )
 
 
 def test_an_ai_app_is_told_why_its_sign_is_refused(rig: SessionRig) -> None:

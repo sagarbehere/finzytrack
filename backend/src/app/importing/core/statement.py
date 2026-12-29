@@ -78,9 +78,11 @@ the rows' own sign and each with what the statement calls it, money owed or mone
 statement says (recommended)"). Three things contradict the declared sign, and then nothing is staged (`Contradiction`):
 an opening or a closing that is owed but not negative in the ledger's sign, or held but not positive; and rows that lead
 from the opening to the closing only when turned round (S1515, E3). A balance of zero has no side. The account's type is
-never read. A sum that holds neither way is a break with its difference, a warning (D1). `proves_sign`: the sign is
-shown to be right only when both balances are there, they agree, and the rows do not add up to zero, which reads the
-same both ways round.
+never read. A sum that holds neither way is a break with its difference, a warning (D1). **While any row of the source
+is unread, the rows are not compared with the balances at all** (S1518 fix round 1, V1): their sum lacks an amount
+nobody knows, so it neither proves nor contradicts anything, and `checked_rows` is 0; each balance is still held to its
+own word. `proves_sign`: the sign is shown to be right only when the rows were compared with both balances, they agree,
+and the rows do not add up to zero, which reads the same both ways round.
 
 **`day_groups` and `day_end` are exported** (A-accounts JA-18): Reconcile's closing and its day-ends use the same
 functions, owned here; `day_end(before, rows)` is the one home of D5's rule (each row its amount and its stated
@@ -312,13 +314,14 @@ def check_stated(
     lines_sum: Decimal,
     lines: int,
     *,
+    unread: int,
     opening: StatedBalance | None,
     closing: StatedBalance | None,
     as_of: date | None,
     flip: bool,
 ) -> Statement | Contradiction:
     """A source whose balances the caller states (the module's docstring), its `lines` lines adding up to `lines_sum`
-    in the rows' own sign; `flip`: the declared sign flips amounts."""
+    in the rows' own sign; `unread`: how many of its rows could not be read; `flip`: the declared sign flips amounts."""
     ledger: dict[str, Decimal | None] = {"opening": None, "closing": None}
     sides: tuple[tuple[Literal["opening", "closing"], StatedBalance | None], ...] = (
         ("opening", opening),
@@ -332,8 +335,8 @@ def check_stated(
             return name
         ledger[name] = amount
     breaks: tuple[Break, ...] = ()
-    both = opening is not None and closing is not None
-    if opening is not None and closing is not None and opening.amount + lines_sum != closing.amount:
+    compared = opening is not None and closing is not None and unread == 0
+    if opening is not None and closing is not None and compared and opening.amount + lines_sum != closing.amount:
         if opening.amount - lines_sum == closing.amount:
             return "rows"
         expected = opening.amount + lines_sum
@@ -345,7 +348,7 @@ def check_stated(
         as_of=as_of,
         closing_ledger_sign=ledger["closing"],
         lines_sum=lines_sum,
-        checked_rows=lines if both else 0,
+        checked_rows=lines if compared else 0,
         breaks=breaks,
         opening_ledger_sign=ledger["opening"],
     )
@@ -354,7 +357,7 @@ def check_stated(
 def proves_sign(s: Statement) -> bool:
     """Whether the balances of `check_stated`'s verdict, or `no_balance`'s, show that the declared sign is right (the
     module's docstring)."""
-    return s.opening is not None and s.closing is not None and not s.breaks and s.lines_sum != 0
+    return s.checked_rows > 0 and not s.breaks and s.lines_sum != 0
 
 
 # --- the Balance column -----------------------------------------------------------------------------------------------
@@ -534,6 +537,7 @@ def check_ofx(
     after = sum(1 for x in lines if x.date > stated)
     listed = any(isinstance(o, Rejected) for o in outcomes)
     proven = on_day == 0 and not listed and isinstance(end, date) and end > stated and not zones_differ
+    proven = proven and stated > date.min  # the first date there is has no day before it
     return Statement(
         source="ofx",
         opening=None,

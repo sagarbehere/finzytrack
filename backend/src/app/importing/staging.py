@@ -6,10 +6,10 @@ try to do something clever or make a guess about the data, edge cases come back 
 the date order and the sign.
 
 - **A row** (`read_rows`) is a date in the stated order with a four-digit year, its parts split by one of `-`, `/` and
-  `.`; an amount as a plain number (`-?digits[.digits]`: no grouping, no `Dr`, no plus, no zeros in front) with no more
-  decimals than the currency has; and up to four texts of at most 1,024 characters. One that is not is listed with its
-  reason, quoting nothing of it, and never repaired. A row of another shape (an unknown field, a JSON number) refuses
-  the call.
+  `.` and nothing around it, white space included; an amount as a plain number (`-?digits[.digits]`: no grouping, no
+  `Dr`, no plus, no zeros in front) with no more decimals than the currency has; and up to four texts of at most 1,024
+  characters. One that is not is listed with its reason, quoting nothing of it, and never repaired. A row of another
+  shape (an unknown field, a JSON number) refuses the call.
 - **A balance** (`Balance`) is a plain number in the rows' own sign and what the statement calls it: `you_owe` or
   `you_have` (owner, 2026-12-29: "Ask what the statement says (recommended)"). Without that word it is refused, unless
   it is zero, which has no side. What contradicts the sign is `app.importing.core.statement.check_stated`'s to say.
@@ -55,7 +55,8 @@ _TEXTS: Final = ("payee", "narration", "memo", "reference")
 
 DATE_NOT_IN_ORDER: Final = Unreadable(
     DATE_NOT_IN_FORMAT.why,
-    "The date is not written in the order you gave, with a four-digit year and one of - / . between its parts.",
+    "The date is not written in the order you gave, with a four-digit year, one of - / . between its parts "
+    "and nothing around it.",
 )
 AMOUNT_NOT_PLAIN: Final = Unreadable(
     "amount_not_a_number", "The amount is not a plain number, such as 1234.50 or -1234.50."
@@ -69,7 +70,11 @@ class Row(BaseModel, frozen=True, extra="forbid"):
     date: Text | None = Field(default=None, description="In the order date_order says, such as 2026-03-04.")
     amount: Text | None = Field(
         default=None,
-        description="A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr.",
+        description=(
+            "A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr. Never just drop "
+            "a Dr or Cr, or the column an amount stands in: write what it says as the sign. With sign as_ledger, "
+            "500 Dr (a debit, money out) is -500 and 500 Cr is 500; with flip, 500 Dr is 500 and 500 Cr is -500."
+        ),
     )
     payee: Text | None = None
     narration: Text | None = None
@@ -85,8 +90,9 @@ class Balance(BaseModel, frozen=True, extra="forbid"):
         default=None,
         description=(
             "What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have "
-            "(available, in credit). Read it from the statement, never from the kind of account. Required unless the "
-            "balance is zero."
+            "(in credit, or a bank account's available balance). A card's available credit is what you may still "
+            "spend, not its balance: never send it. Read the word from the statement, never from the kind of account. "
+            "Required unless the balance is zero."
         ),
     )
 
@@ -154,7 +160,8 @@ class StageRows(BaseModel, frozen=True, extra="forbid"):
         default=None,
         description=(
             "The statement's balances, sent once, with its last batch: they are checked over all its rows, and it "
-            "then takes no more. Leave it out when the statement prints none: nothing then checks the sign."
+            "then takes no more. Leave it out when the statement prints none: nothing then checks the sign. Nor does "
+            "anything when a row could not be read."
         ),
     )
     reason: str | None = Field(
@@ -209,6 +216,8 @@ def _read_row(
 def _date(text: str, formats: Mapping[str, DateFormat]) -> date | Unreadable:
     if not text.strip():
         return DATE_EMPTY
+    if text != text.strip():  # `parse_date` takes white space around a file's cell; here the date is as stated
+        return DATE_NOT_IN_ORDER
     fmt = next((f for s, f in formats.items() if s in text), None)
     day = DATE_NOT_IN_FORMAT if fmt is None else parse_date(text, fmt)
     return DATE_NOT_IN_ORDER if day == DATE_NOT_IN_FORMAT else day

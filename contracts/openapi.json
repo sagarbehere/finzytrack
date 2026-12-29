@@ -3586,7 +3586,8 @@
           },
           "currency": {
             "title": "Currency",
-            "type": "string"
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           }
         },
         "required": [
@@ -4383,7 +4384,7 @@
                 "type": "null"
               }
             ],
-            "description": "What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (available, in credit). Read it from the statement, never from the kind of account. Required unless the balance is zero.",
+            "description": "What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (in credit, or a bank account's available balance). A card's available credit is what you may still spend, not its balance: never send it. Read the word from the statement, never from the kind of account. Required unless the balance is zero.",
             "title": "Statement Says"
           }
         },
@@ -4491,6 +4492,26 @@
           "tolerance"
         ],
         "title": "BalanceCheck",
+        "type": "object"
+      },
+      "BalancesNotChecked": {
+        "description": "Why the statement's two balances were not compared with its rows (S1518 fix round 1, V1).",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "unread_rows": {
+            "description": "How many rows of the statement could not be read, over all its batches.",
+            "title": "Unread Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread_rows",
+          "message"
+        ],
+        "title": "BalancesNotChecked",
         "type": "object"
       },
       "BankId": {
@@ -15958,7 +15979,8 @@
           },
           "currency": {
             "title": "Currency",
-            "type": "string"
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           }
         },
         "required": [
@@ -20030,7 +20052,7 @@
                 "type": "null"
               }
             ],
-            "description": "A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr.",
+            "description": "A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr. Never just drop a Dr or Cr, or the column an amount stands in: write what it says as the sign. With sign as_ledger, 500 Dr (a debit, money out) is -500 and 500 Cr is 500; with flip, 500 Dr is 500 and 500 Cr is -500.",
             "title": "Amount"
           },
           "date": {
@@ -20097,6 +20119,17 @@
       "RowsStaged": {
         "description": "As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.",
         "properties": {
+          "balances_not_checked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalancesNotChecked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when both balances were given and could not be checked because some rows were not read: tell the user. Null otherwise."
+          },
           "drafts_page": {
             "$ref": "#/components/schemas/Page_Draft_"
           },
@@ -20122,7 +20155,8 @@
           "session_revision",
           "source",
           "drafts_page",
-          "sign_checked"
+          "sign_checked",
+          "balances_not_checked"
         ],
         "title": "RowsStaged",
         "type": "object"
@@ -21961,7 +21995,8 @@
           },
           "currency": {
             "title": "Currency",
-            "type": "string"
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           },
           "dates": {
             "anyOf": [
@@ -22083,7 +22118,8 @@
           },
           "currency": {
             "title": "Currency",
-            "type": "string"
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           },
           "opening": {
             "anyOf": [
@@ -22454,7 +22490,7 @@
                 "type": "null"
               }
             ],
-            "description": "The statement's balances, sent once, with its last batch: they are checked over all its rows, and it then takes no more. Leave it out when the statement prints none: nothing then checks the sign."
+            "description": "The statement's balances, sent once, with its last batch: they are checked over all its rows, and it then takes no more. Leave it out when the statement prints none: nothing then checks the sign. Nor does anything when a row could not be read."
           }
         },
         "required": [

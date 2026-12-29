@@ -2499,7 +2499,9 @@ export interface components {
                 readonly __ftBrand: 'Money';
             };
             /** Currency */
-            currency: string;
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /**
          * AnchorWrongCurrencyDetails
@@ -2820,7 +2822,7 @@ export interface components {
             amount: string;
             /**
              * Statement Says
-             * @description What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (available, in credit). Read it from the statement, never from the kind of account. Required unless the balance is zero.
+             * @description What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (in credit, or a bank account's available balance). A card's available credit is what you may still spend, not its balance: never send it. Read the word from the statement, never from the kind of account. Required unless the balance is zero.
              */
             statement_says?: ("you_owe" | "you_have") | null;
         };
@@ -2869,6 +2871,19 @@ export interface components {
             tolerance: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
+        };
+        /**
+         * BalancesNotChecked
+         * @description Why the statement's two balances were not compared with its rows (S1518 fix round 1, V1).
+         */
+        BalancesNotChecked: {
+            /** Message */
+            message: string;
+            /**
+             * Unread Rows
+             * @description How many rows of the statement could not be read, over all its batches.
+             */
+            unread_rows: number;
         };
         /**
          * BankId
@@ -7110,7 +7125,9 @@ export interface components {
                 readonly __ftBrand: 'Money';
             };
             /** Currency */
-            currency: string;
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /**
          * OutsideChange
@@ -8549,7 +8566,7 @@ export interface components {
         Row: {
             /**
              * Amount
-             * @description A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr.
+             * @description A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr. Never just drop a Dr or Cr, or the column an amount stands in: write what it says as the sign. With sign as_ledger, 500 Dr (a debit, money out) is -500 and 500 Cr is 500; with flip, 500 Dr is 500 and 500 Cr is -500.
              */
             amount?: string | null;
             /**
@@ -8574,6 +8591,8 @@ export interface components {
          * @description As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.
          */
         RowsStaged: {
+            /** @description Set when both balances were given and could not be checked because some rows were not read: tell the user. Null otherwise. */
+            balances_not_checked: components["schemas"]["BalancesNotChecked"] | null;
             drafts_page: components["schemas"]["Page_Draft_"];
             /** Session Id */
             session_id: string;
@@ -9373,7 +9392,9 @@ export interface components {
             anchor_from: "detected" | "given" | "rule";
             buckets: components["schemas"]["Buckets"];
             /** Currency */
-            currency: string;
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
             dates: components["schemas"]["Dates"] | null;
             /**
              * Kind
@@ -9417,7 +9438,9 @@ export interface components {
                 readonly __ftBrand: 'Money';
             }) | null;
             /** Currency */
-            currency: string;
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
             /**
              * Opening
              * @description The statement's opening balance in the ledger's sign, when it has one.
@@ -9558,7 +9581,7 @@ export interface components {
              * @description The statement to add this batch to: the source_id its first batch answered. Leave it out for a statement's first batch.
              */
             source_id?: string | null;
-            /** @description The statement's balances, sent once, with its last batch: they are checked over all its rows, and it then takes no more. Leave it out when the statement prints none: nothing then checks the sign. */
+            /** @description The statement's balances, sent once, with its last batch: they are checked over all its rows, and it then takes no more. Leave it out when the statement prints none: nothing then checks the sign. Nor does anything when a row could not be read. */
             statement?: components["schemas"]["StatedStatement"] | null;
         };
         /**

@@ -171,6 +171,11 @@ class SourceRows:
         return len(self.lines) + (0 if self.before is None else self.before["buckets"]["lines"])
 
     @property
+    def unread(self) -> int:
+        """How many of the source's rows could not be read, those of its earlier batches included."""
+        return self.rejected.counts.total()
+
+    @property
     def dates(self) -> dict[str, str] | None:
         """The first and last date of the source's lines, as ISO texts (which order as their days do)."""
         days = [x.date.isoformat() for x in self.lines]

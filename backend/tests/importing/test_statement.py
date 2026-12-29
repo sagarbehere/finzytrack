@@ -657,6 +657,11 @@ def test_an_ofx_closing_is_at_the_end_of_the_day_before_dtasof_when_the_file_pro
     assert s.lines_sum == D("-9.00")
 
 
+def test_an_ofx_closing_on_the_first_date_there_is_claims_no_day_before_it() -> None:
+    s = check_ofx([], closing=D("1"), closing_ledger=D("1"), stated=date.min, end=date(2026, 3, 17))
+    assert (s.as_of, s.closed_day) == (date.min, False)
+
+
 def test_an_ofx_closing_keeps_dtasofs_time_of_day() -> None:
     # V-12: the owner's wording "1,000.00 on 16 March, as the bank states it (time given: 09:12)" needs the time
     s = check_ofx(

@@ -125,11 +125,14 @@ def line_items(
 
 def windows(days: Iterable[date]) -> list[tuple[str, str]]:
     """The dates within `WIDE_WINDOW_DAYS` of any of `days`, as merged ISO intervals in order: the ledger is read only
-    around each line's date (S1510 fix round 2, the security red team's SR-M)."""
+    around each line's date (S1510 fix round 2, the security red team's SR-M). A window ends at the first and the last
+    date there is, beyond which no line lies (S1518 fix round 1, V2)."""
+    wide = timedelta(days=WIDE_WINDOW_DAYS)
     out: list[tuple[date, date]] = []
     for d in sorted(set(days)):
-        lo, hi = d - timedelta(days=WIDE_WINDOW_DAYS), d + timedelta(days=WIDE_WINDOW_DAYS)
-        if out and lo <= out[-1][1] + timedelta(days=1):
+        lo = d - min(wide, d - date.min)
+        hi = d + min(wide, date.max - d)
+        if out and lo - out[-1][1] <= timedelta(days=1):
             out[-1] = (out[-1][0], hi)
         else:
             out.append((lo, hi))

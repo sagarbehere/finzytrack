@@ -44,8 +44,10 @@ and `import.sessions.discard`, over the one session store (`app.platform.session
   account is held to `parse_file`'s anchor check. The source's facts go on over the batches; `statement`, with the last
   one, is checked over all its rows (`app.importing.core.statement.check_stated`; `SIGN_CONTRADICTS_BALANCE
   {contradicted_by}`), and the source then takes no more, as a file never does (`SOURCE_COMPLETE`). `sign_checked` says
-  whether anything shows that the sign is right. A line has the `h:` key only, whatever its `reference`. `read_by` is
-  the AI caller the kernel admitted, and null for the window. Matching, bounds and repeats are `parse_file`'s.
+  whether anything shows that the sign is right; while a row of the source is unread the balances are not compared with
+  its rows, and `balances_not_checked` says so (fix round 1, V1). A line has the `h:` key only, whatever its
+  `reference`. `read_by` is the AI caller the kernel admitted, and null for the window. Matching, bounds and repeats are
+  `parse_file`'s.
 - **`import.drafts.list`** (query): the drafts of the caller's own import, every source in order or one
   (`source_id`; one the import does not hold is `SOURCE_UNKNOWN`, V-7), each with its edits folded in, a page at a
   time, with the import's `session_revision`; its cursor is the import's own (`[session, filter, source, offset]`:
@@ -509,12 +511,12 @@ class SourceFacts(BaseModel, frozen=True):
     name: Untrusted | None = Field(description="The file's name; null for rows sent with `import.stage_rows`.")
     kind: Literal["ofx", "csv", "xlsx", "xls", "rows"]
     read_by: ReadBy | None = Field(
-        description="The AI that read the lines itself; null when Finzytrack read them from a file."
+        description="The AI that read the lines itself; null when Finzytrack read them from a file.",
     )
     rule: Untrusted | None
     anchor_account: Untrusted
     anchor_from: Literal["detected", "given", "rule"]
-    currency: str
+    currency: Untrusted
     dates: Dates | None
     ledger_ends: CivilDate | None
     buckets: Buckets
@@ -524,13 +526,13 @@ class SourceFacts(BaseModel, frozen=True):
 class AnchorPosting(BaseModel, frozen=True):
     account: Untrusted
     amount: Money
-    currency: str
+    currency: Untrusted
 
 
 class OtherPosting(BaseModel, frozen=True):
     account: Untrusted | None
     amount: Money
-    currency: str
+    currency: Untrusted
 
 
 class MatchTarget(BaseModel, frozen=True):
@@ -637,6 +639,13 @@ class Parsed(BaseModel, frozen=True):
     drafts_page: Page[Draft]
 
 
+class BalancesNotChecked(BaseModel, frozen=True):
+    """Why the statement's two balances were not compared with its rows (S1518 fix round 1, V1)."""
+
+    unread_rows: int = Field(description="How many rows of the statement could not be read, over all its batches.")
+    message: str
+
+
 class RowsStaged(Parsed, frozen=True):
     """As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines."""
 
@@ -644,6 +653,12 @@ class RowsStaged(Parsed, frozen=True):
         description=(
             "True only when both balances are given and the rows lead from one to the other with the sign you gave. "
             "False: nothing shows that the plus and minus are right, so tell the user to check them."
+        )
+    )
+    balances_not_checked: BalancesNotChecked | None = Field(
+        description=(
+            "Set when both balances were given and could not be checked because some rows were not read: tell the "
+            "user. Null otherwise."
         )
     )
 
@@ -955,7 +970,9 @@ def _add(
             "total": held + len(lines),
         }
         out = {"session_id": v.session_id, "session_revision": v.revision, "source": facts, "drafts_page": page}
-        return {**out, "sign_checked": proves_sign(read.statement)} if read.kind == "rows" else out
+        if read.kind != "rows":
+            return out
+        return {**out, "sign_checked": proves_sign(read.statement), "balances_not_checked": _not_checked(read)}
 
     kept = {**meta, _WINDOW: read.thresholds.window_days, "facts": facts}
     if read.name is not None:
@@ -1112,10 +1129,12 @@ def _parsed(out: Outcome) -> Parsed:
 
 
 def _paged(out: Outcome) -> dict[str, Any]:
-    """A stage's answer that holds a page of drafts, each as `drafts.list` answers it."""
+    """A stage's answer that holds a page of drafts, each as `drafts.list` answers it. An answer kept by a build before
+    S1518 has no `read_by`: it was always a file's, which no AI reads itself (fix round 1, V3)."""
     answer = _answered(out)
     page = answer["drafts_page"]
-    return {**answer, "drafts_page": {**page, "items": [_draft(d) for d in page["items"]]}}
+    source = {"read_by": None, **answer["source"]}
+    return {**answer, "source": source, "drafts_page": {**page, "items": [_draft(d) for d in page["items"]]}}
 
 
 def _answered(out: Outcome) -> Any:
@@ -1213,7 +1232,11 @@ def _place(store: SessionStore, owner: Caller, inp: StageRows, body: str) -> _Pl
         raise error(ErrorCode.SOURCE_COMPLETE)
     first = source.meta["stated"]
     why = "this statement's first batch stated {}: every batch of a statement states the same"
-    issues = tuple(Issue(f"/{k}", why.format(first[k])) for k, v in _stated_facts(inp).items() if first[k] != v)
+    # the account and the currency are the caller's own texts: not quoted here, marked in the source's facts (INV-09)
+    ours = {k: first[k] for k in ("date_order", "sign")}
+    issues = tuple(
+        Issue(f"/{k}", why.format(ours.get(k, "another one"))) for k, v in _stated_facts(inp).items() if first[k] != v
+    )
     if issues:
         raise error(ErrorCode.VALIDATION_FAILED, issues=issues)
     return replace(to, source=source, index=index)
@@ -1239,6 +1262,7 @@ def _stated(inp: StageRows, rows: SourceRows) -> Statement:
     checked = check_stated(
         exact_sum([before, *(x.statement_amount for x in rows.lines)]),
         rows.line_count,
+        unread=rows.unread,
         opening=balances.get("opening"),
         closing=balances.get("closing"),
         as_of=None if stated.as_of is None else date.fromisoformat(stated.as_of),
@@ -1247,6 +1271,18 @@ def _stated(inp: StageRows, rows: SourceRows) -> Statement:
     if not isinstance(checked, Statement):
         raise error(ErrorCode.SIGN_CONTRADICTS_BALANCE, SignContradictsBalanceDetails(checked))
     return checked
+
+
+def _not_checked(read: _Read) -> dict[str, Any] | None:
+    """`RowsStaged.balances_not_checked`."""
+    n, s = read.rows.unread, read.statement
+    if n == 0 or s.opening is None or s.closing is None:
+        return None
+    rows = "1 row was" if n == 1 else f"{n} rows were"
+    message = (
+        f"The balances could not be checked, because {rows} not read. source.buckets.rejected lists them with why."
+    )
+    return {"unread_rows": n, "message": message}
 
 
 def _read_by(caller: Caller) -> dict[str, Any] | None:
@@ -1412,7 +1448,7 @@ class SourceAmounts(BaseModel, frozen=True):
 class SourceTotals(BaseModel, frozen=True):
     source_id: str
     account: Untrusted
-    currency: str
+    currency: Untrusted
     all_lines: SourceAmounts = Field(
         description="Every line of the file, those left out included, as its statement adds up."
     )
