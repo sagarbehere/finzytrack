@@ -101,8 +101,22 @@ def test_check_only_gives_issues_and_no_frame(rig: Rig) -> None:
         card("none", sql("z", many + " LIMIT 0")),
     )
     got = rig.run(doc, check_only=True)["widgets"]
-    assert [(one["status"], one["frame"]) for one in got] == [("ok", None), ("error", None), ("empty", None)]
+    assert [(one["status"], one["frame"]) for one in got] == [("not_judged", None), ("error", None), ("empty", None)]
     assert [codes(one) for one in got] == [[], ["SHAPE"], []]
+
+
+def test_check_only_never_says_empty_of_what_it_did_not_read(rig: Rig) -> None:
+    many = "SELECT account, currency FROM r_postings ORDER BY posting_id"
+    away = card("a", sql("x", many), fn("w", "where", "x", field="account", equals="Expenses:Food"))
+    none = card("n", sql("y", many + " LIMIT 1"), fn("v", "where", "y", field="account", equals="Expenses:Food"))
+    assert [one["status"] for one in rig.run(board(away, none))["widgets"]] == ["ok", "empty"]
+    assert [one["status"] for one in rig.run(board(away, none), check_only=True)["widgets"]] == ["not_judged", "empty"]
+
+
+def test_check_only_with_no_room_for_a_row_is_an_error(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(frames_bytes=60))
+    doc = board(card("a", sql("x", "SELECT account FROM r_postings")))
+    assert [rig.run(doc, check_only=c)["widgets"][0]["status"] for c in (True, False)] == ["error", "error"]
 
 
 def test_check_only_reads_one_row_of_each_query(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:

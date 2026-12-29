@@ -1,22 +1,33 @@
 """Every cap of a run, at its limit and one past it (S2512's Brief, "One cap per input and per run"; S2514's; IMP-0146).
 The use case is given small limits here; `test_the_limits_are_the_briefs` holds the product's."""
 
+# ruff: noqa: S608 (the statements are fixed texts, joined here)
+
 from __future__ import annotations
 
 import json
+import sys
+import time
+from bisect import bisect_left
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from app.mirror.listing import Choices
-from app.mirror.query import QueryLimits, QueryRefused, QueryRunner, UserSql
+from app.mirror.prepare_apart import prepare_apart
+from app.mirror.query import RECIPE_LIMITS, SLOT, QueryLimits, QueryRefused, QueryRunner, UserSql
 from app.mirror.reader import Reader
+from app.mirror.schema_only import Passed, Unchecked
 from app.recipes.core import functions
-from app.recipes.usecases.check import check_value
-from app.recipes.usecases.run import Asked, Ran, RecipeInvalid, RunDeadline, RunLimits, Stopped, run
+from app.recipes.core.issues import Code, issue
+from app.recipes.core.limits import MAX_WIDGETS
+from app.recipes.usecases.check import MAX_DEPTH, check_value, issue_size
+from app.recipes.usecases.run import ISSUES_PART, Asked, Ran, RecipeInvalid, RunDeadline, RunLimits, Stopped, run
 from tests.recipes.run_support import GEN1, Rig, board, card, fn, make, sql
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.inv("INV-10")]
@@ -59,7 +70,7 @@ def ran(
 
 
 def rows(n: int, cell: str = "x") -> str:
-    return f"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < {n}) SELECT {cell} AS x FROM n"  # noqa: S608
+    return f"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < {n}) SELECT {cell} AS x FROM n"
 
 
 def test_the_limits_are_the_briefs() -> None:
@@ -135,24 +146,80 @@ def test_a_slow_query_is_its_cards_and_the_runs_end_is_the_runs(path: Path, monk
 
 
 def test_a_query_without_end_is_stopped_in_time(path: Path) -> None:
-    import time
-
-    endless = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) AS x FROM n"
-    (one,) = ran(path, board(card("a", sql("s", endless))), RunLimits(query_s=0.2), time.monotonic).cards
+    (one,) = ran(path, board(card("a", sql("s", ENDLESS))), RunLimits(query_s=0.2), time.monotonic).cards
     assert [i.code.value for i in one.issues] == ["RUN_TIMEOUT"]
 
 
-def test_a_workspace_that_closed_stops_the_run_between_steps(path: Path) -> None:
-    asked: list[int] = []
+ENDLESS = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) AS x FROM n"
 
-    def stopped() -> bool:
-        asked.append(1)
-        return len(asked) > 2
 
-    doc = board(*(card(f"c{i}", sql(f"s{i}", "SELECT 1 AS x")) for i in range(9)))
+def test_a_workspace_that_closed_stops_the_run_in_a_query_too(path: Path) -> None:
+    started = time.monotonic()
     with pytest.raises(Stopped):
-        ran(path, doc, stopped=stopped)
-    assert len(asked) == 3
+        ran(path, board(card("a", sql("s", ENDLESS))), stopped=lambda: time.monotonic() > started + 0.5)
+    assert time.monotonic() - started < 15  # never the query's 30 s
+
+
+def test_the_parameters_of_each_card_are_read_within_the_time(path: Path) -> None:
+    """RT-L1: long lists of accounts, many parameters, many cards."""
+    clock = Clock()
+
+    def now() -> float:
+        clock.at += 1
+        return clock.at
+
+    doc = board(*(card(f"c{i}", sql("s", "SELECT 1 AS x")) for i in range(9)))
+    with pytest.raises(RunDeadline):
+        ran(path, doc, RunLimits(run_s=5), now)
+    assert clock.at < 9
+
+
+HEAVY = {
+    "glob": ("'a'", 8000, "'*'", 60, "'b'", "x GLOB '*'||y"),
+    "like": ("'a'", 8000, "'a'", 90, "'b'", "x LIKE '%'||y"),
+    "instr": ("'a'", 8000, "'a'", 4000, "'b'", "instr(x, y)"),
+    "trim": ("'z'", 8000, "'b'", 500, "'z'", "trim(x, y) = ''"),
+    "unhex": ("'q'", 8000, "'p'", 4000, "'q'", "unhex(x, y) IS NULL"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(HEAVY))
+def test_no_statement_keeps_the_clock_from_being_looked_at(path: Path, shape: str) -> None:
+    """RT-H3: the longest time between two looks, for the costliest functions and as many calls as a statement may hold.
+    Measured at most 5.2 s; the margin is for a slow machine."""
+    a, n, b, m, end, call = HEAVY[shape]
+
+    def heavy(calls: int) -> str:
+        def text(char: str, size: int) -> str:
+            return f"replace(hex(zeroblob({size // 2})), '0', {char})"
+
+        every = "+".join(f"({call})" for _ in range(calls))
+        return (
+            f"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n), a AS MATERIALIZED (SELECT {text(a, n)}"
+            f" AS x), b AS MATERIALIZED (SELECT {text(b, m)}||{end} AS y) SELECT sum({every}) AS s FROM n, a, b"
+        )
+
+    counts = range(350, 0, -50)
+    judged = prepare_apart([(UserSql(heavy(k)), []) for k in counts])
+    calls = next(k for k, one in zip(counts, judged, strict=True) if isinstance(one, Passed))
+    assert calls >= 150
+    looks = [time.monotonic()]
+
+    def look() -> bool:
+        looks.append(time.monotonic())
+        return looks[-1] > looks[0] + 1
+
+    got = QueryRunner(str(path), RECIPE_LIMITS).run_user_sql(UserSql(heavy(calls)), stopped=look)
+    assert isinstance(got, QueryRefused)
+    assert (got.reason, len(looks) > 1) == ("timed_out", True)
+    assert max(b - a for a, b in pairwise(looks)) < 40
+
+
+def test_a_statement_too_large_for_a_run_does_not_pass_the_check() -> None:
+    column = "+".join("instr(name, account_kind)" for _ in range(500))
+    longest = f"SELECT {column} AS a, {column} AS b, {column} AS c FROM m_accounts"
+    (judged,) = prepare_apart([(UserSql(longest), [])])
+    assert judged == Unchecked("too_costly")
 
 
 def test_all_frames_share_one_memory(path: Path) -> None:
@@ -186,17 +253,74 @@ def test_each_query_is_given_the_memory_that_is_left(path: Path, monkeypatch: py
     assert given[0] > given[1] > given[2] > 0
 
 
+def test_no_answer_is_larger_than_the_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RT-H2, RT-L2: the names of an empty frame's columns, filled help, values, issues at long places: over HTTP."""
+    limit = 400_000
+    monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(answer_bytes=limit))
+    rig = Rig(tmp_path)
+    names = ", ".join(f'1 AS "{chr(1) * 200}{i}"' for i in range(20))
+    empty = board(*(card(f"c{i}", output="s") for i in range(50)), steps=[sql("s", f"SELECT {names} WHERE 0")])
+    long = {"name": "p", "type": "select", "default": "\u0001" * 1000}
+    helped = board(
+        *(card(f"c{i}", sql("s", "SELECT 1 AS x"), helpText="{{params.p}}" * 40) for i in range(50)), params=[long]
+    )
+    own = {"name": "p", "type": "select", "inherits": True}
+    valued = board(*(card(f"c{i}", sql("s", "SELECT 1 AS x"), params=[own]) for i in range(50)), params=[long])
+    columns = {f"{chr(1) * 150}{i}": "number" for i in range(30)}
+    wrong = ", ".join(f"'x' AS \"{name}\"" for name in columns)
+    mistaken = board(
+        *(card(f"c{i}", output="s") for i in range(200)), steps=[sql("s", f"SELECT {wrong}", columns=columns)]
+    )
+    sizes: list[int] = []
+    for doc in (empty, helped, valued, mistaken):
+        r = rig.post("dashboards.run", {"document": doc})
+        assert r.status_code in (200, 422)
+        sizes.append(len(r.content))
+        if r.status_code == 200:
+            assert all(one["issues"] for one in r.json()["data"]["widgets"] if one["status"] == "error")
+    assert max(sizes[:3]) <= limit
+    assert sizes[3] <= limit + 200 * 5_000  # each card says at least one issue, whatever the share of a tiny limit
+
+
+def test_the_share_for_issues_holds_the_longest_one() -> None:
+    """One issue's place has at most 64 parts of 64 characters, each written in six bytes (`MAX_DEPTH`, `MAX_PART`)."""
+    share = RunLimits().answer_bytes // ISSUES_PART // MAX_WIDGETS
+    found = issue(Code.BAD_ARG, tuple("\u0001" * 80 for _ in range(MAX_DEPTH)), rule="\u0001" * 200)
+    assert issue_size(replace(found, widget="\u0001" * 120, step="\u0001" * 120)) < share
+
+
+def test_the_last_row_fits_exactly_or_not_at_all(path: Path) -> None:
+    doc = board(card("a", sql("s", rows(50)), fn("f", "sortBy", "s", field="x")))
+
+    def kept(**limits: int) -> int:
+        return len(ran(path, doc, RunLimits(**limits)).cards[0].rows)
+
+    cells = [str(n) for n in range(1, 51)]
+    row = SLOT + sys.getsizeof((1,))
+    both = 50 * (2 * row + sys.getsizeof(1))  # the query's rows and cells, then the function's rows over those cells
+    assert (kept(frames_bytes=both), kept(frames_bytes=both - 1)) == (50, 49)
+    doc = board(card("a", output="s"), steps=[sql("s", rows(50))])
+    column = len(json.dumps([{"name": "x", "type": "number", "currency_column": None}]))
+    frame = column + sum(len(json.dumps([c])) + 1 for c in cells)
+    exact = bisect_left(range(4 * frame), 50, key=lambda n: kept(answer_bytes=n) if n >= frame else 0)
+    assert kept(answer_bytes=exact - 2) == 49
+    part = exact - exact // ISSUES_PART
+    others = part - frame  # what every other part of the answer takes
+    assert 0 < others < 300
+
+
 def test_the_answers_bytes_are_counted_for_each_card(path: Path) -> None:
     """A shared step drawn by many cards is sent once for each."""
     doc = board(*(card(f"c{i}", output="s") for i in range(4)), steps=[sql("s", rows(100, "'\u0001\u0001'"))])
     whole = ran(path, doc).cards
     each = len(json.dumps(whole[0].rows, separators=(",", ":")).encode())
-    cards = ran(path, doc, RunLimits(answer_bytes=each * 2 + each // 2 + 200)).cards
+    budget = (each * 2 + each // 2) * 4 // 3  # a part of it is the issues'
+    cards = ran(path, doc, RunLimits(answer_bytes=budget)).cards
     assert [len(c.rows) == 100 for c in cards] == [True, True, False, False]
     assert (cards[2].status, cards[2].truncated) == ("ok", True)
     assert (cards[3].status, cards[3].rows) == ("error", ())  # never `empty`
     total = sum(len(json.dumps(c.rows, separators=(",", ":")).encode()) for c in cards)
-    assert total <= each * 2 + each // 2 + 200
+    assert total <= budget
 
 
 def test_a_cards_issues_are_listed_up_to_their_limit_and_all_counted(path: Path) -> None:

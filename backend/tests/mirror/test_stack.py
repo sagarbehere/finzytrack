@@ -14,9 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from app.mirror.prepare_apart import CHILD_STACK, prepare_apart
-from app.mirror.query import THREAD_STACK, UserSql
-from app.mirror.schema_only import Passed
+from app.mirror.prepare_apart import CHILD_STACK
+from app.mirror.query import THREAD_STACK
 from tests.mirror.support import make_mirror
 
 pytestmark = pytest.mark.inv("INV-09")
@@ -55,14 +54,22 @@ def runs(path: Path, text: str, stack: int) -> str | None:
     return done.stdout.decode("utf-8").strip() if done.returncode == 0 else None
 
 
-def test_the_deepest_statement_that_passes_runs_on_the_apps_threads(tmp_path: Path) -> None:
+def test_the_deepest_statements_run_on_the_apps_threads(tmp_path: Path) -> None:
+    """Under the runner's own limits (`query.sql`'s): a recipe's are lower."""
     text = deep(2400)
     assert len(text) < 100_000
-    (judged,) = prepare_apart([(UserSql(text), [])])
-    assert isinstance(judged, Passed)
     mirror = make_mirror(tmp_path / "m.db")
     assert runs(mirror, text, THREAD_STACK) == "QueryRows"
     assert runs(mirror, text, 1024 * 1024) is None  # the danger is real: a small stack ends the process
+
+
+@pytest.mark.parametrize(("operator", "wildcard"), [("LIKE", "%"), ("GLOB", "*")])
+def test_the_longest_pattern_runs_on_the_apps_threads(tmp_path: Path, operator: str, wildcard: str) -> None:
+    """Each wildcard of a pattern is one call deeper: about 25,000 of them fit SQLite's 50,000 bytes."""
+    pattern = f"replace(hex(zeroblob(24900)), '00', '{wildcard}a')"
+    text = f"SELECT replace(hex(zeroblob(24950)), '00', 'a') {operator} {pattern} AS x"
+    mirror = make_mirror(tmp_path / "m.db")
+    assert runs(mirror, text, THREAD_STACK) == "QueryRows"
 
 
 def test_the_child_has_half_of_what_the_run_has() -> None:

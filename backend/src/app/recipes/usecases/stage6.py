@@ -30,7 +30,7 @@ __all__ = ["gate_issue", "stage6"]
 
 READS_STEP: Final = "it reads another step"
 NO_STEPS_YET: Final = "it reads another step, which does not work yet in this version of Finzytrack"
-TOO_COSTLY: Final = "checking it needs more time or memory than a check may use"
+TOO_COSTLY: Final = "it is too large, or checking it needs more time or memory than a check may use"
 NOT_CHECKED: Final = "the check stopped before it"
 
 

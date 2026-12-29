@@ -313,6 +313,25 @@ def test_today_is_the_civil_date_of_one_reading(tmp_path: Path) -> None:
     assert rig.run(board(card("c", sql("a", "SELECT 1 AS x"))))["today"] == "2026-03-31"
 
 
+def test_a_cards_own_period_and_one_that_makes_no_dates(rig: Rig) -> None:
+    params = [{"name": n, "type": "number", "default": v} for n, v in (("y", 2026), ("m", 2), ("z", 2024))]
+    text = "SELECT :period_from AS a, :period_to AS b"
+    doc = board(
+        card("dash", sql("s", text), helpText="{{period.to}}"),
+        card("own", sql("s", text), period={"year": "z", "month": "m"}, helpText="{{period.to}}"),
+        params=params,
+        period={"year": "y", "month": "m"},
+    )
+    dash, own = rig.run(doc)["widgets"]
+    assert (dash["frame"]["rows"], dash["help"]["template"]) == ([["2026-02-01", "2026-02-28"]], "2026-02-28")
+    assert (own["frame"]["rows"], own["help"]["template"]) == ([["2024-02-01", "2024-02-29"]], "2024-02-29")
+    for one in rig.run(doc, params={"m": 13})["widgets"]:
+        assert codes(one) == ["BAD_ARG"]
+        assert "make no dates" in said(one["issues"][0])
+    none = board(card("c", sql("s", text)))
+    assert set(codes(rig.run(none)["widgets"][0])) == {"UNKNOWN_REF"}  # no period is stated at all
+
+
 # -- help --------------------------------------------------------------------------------------------------------------
 
 
@@ -377,6 +396,13 @@ def test_a_figure_with_two_amounts_is_the_authors_to_choose(rig: Rig) -> None:
     step = sql("a", "SELECT '1' AS n, '2' AS m, 'INR' AS c", columns={"n": "money:c", "m": "money:c"})
     (got,) = rig.run(board(card("c", step, visualization={"type": "kpi"})))["widgets"]
     assert (got["status"], codes(got)) == ("error", ["SHAPE"])
+
+
+def test_a_column_of_no_type_unlocks_no_choice(rig: Rig) -> None:
+    """F2: the window would have to guess between two numbers."""
+    for text in ("SELECT 1 AS n, 2 AS m, NULL AS note", "SELECT 1 AS n, 2 AS m, NULL AS note WHERE 1"):
+        (got,) = rig.run(board(card("c", sql("a", text), visualization={"type": "kpi"})))["widgets"]
+        assert (got["status"], codes(got)) == ("error", ["SHAPE"])
 
 
 def test_a_shared_step_the_checker_has_an_error_on_never_runs(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:

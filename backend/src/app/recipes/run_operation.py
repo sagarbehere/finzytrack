@@ -133,18 +133,21 @@ class FrameOut(BaseModel, frozen=True):
 
 class HelpOut(BaseModel, frozen=True):
     template: Untrusted
-    """The card's `helpText` with its values filled; a `{{…}}` still in it is the window's to write."""
+    """The card's `helpText` with its values filled; a `{{…}}` still in it is the window's to write. Plain text: values
+    can make `<img onerror=…>` or `javascript:` of it, so it is only ever shown as text, never as markup or a link."""
 
 
 class CardOut(BaseModel, frozen=True):
-    """One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`."""
+    """One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`;
+    `not_judged` (`check_only` alone): no mistake was found in one row of each query, which says nothing of the
+    figures."""
 
     id: Untrusted
-    status: Literal["ok", "empty", "error"]
+    status: Literal["ok", "empty", "error", "not_judged"]
     frame: FrameOut | None
     """Null for an error, and with `check_only`."""
     issues: list[RecipeIssue]
-    """At most 20, errors first; `issues_total` counts them all."""
+    """At most 20 and 40 KiB, errors first; `issues_total` counts them all."""
     issues_total: int
     params: list[RunParam]
     help: HelpOut | None

@@ -6,6 +6,7 @@ only what SQLite says of its cells."""
 
 from __future__ import annotations
 
+import tracemalloc
 from decimal import Decimal
 from typing import Any
 
@@ -64,12 +65,15 @@ def test_money_goes_out_as_written_with_its_currency_column() -> None:
     assert got.rows == (("-10.50", "INR"), (None, None))
 
 
-@pytest.mark.parametrize("cell", [10.5, 10, "1e3", "1,000", "1_000", "+5", "\u0665", " 5", "", "abc", "5\n", "NaN"])
+PLAIN_ONLY = ["1e3", "1,000", "1_000", "+5", "\u0665", " 5", "", "abc", "5\n", "NaN", "-", "--5", ".5", "5.", "1.2.3"]
+
+
+@pytest.mark.parametrize("cell", [10.5, 10, *PLAIN_ONLY, "1" * 129])
 @pytest.mark.parametrize("kind", ["money", "units"])
 def test_a_money_cell_is_decimal_text_or_refused(cell: Any, kind: str) -> None:
     path, rule = refused(["amount", "c"], [("1", "INR"), (cell, "INR")], amount=f"{kind}:c")
     assert path == "/steps/0/columns/amount"
-    assert "row 2" in rule
+    assert rule.startswith('"amount": row 2 ')
 
 
 @pytest.mark.parametrize("currency", [None, "", 5])
@@ -96,6 +100,17 @@ def test_a_typed_cell_is_checked_never_converted(kind: str, good_cells: list[Any
     assert [type(r[0]) for r in got.rows] == [*map(type, out), type(None)]
     for cell in bad:
         assert refused(["x"], [(cell,)], x=kind)[0] == "/steps/0/columns/x"
+
+
+def test_an_exponent_is_never_written_out() -> None:
+    """RT-H1: `1E+1000000000` is a text of 13 characters, and a billion digits in plain notation."""
+    tracemalloc.start()
+    try:
+        refused(["amount", "c"], [("1E+100000000", "INR")], amount="money:c")
+        assert tracemalloc.get_traced_memory()[1] < 1_000_000
+    finally:
+        tracemalloc.stop()
+    assert good(["amount", "c"], [("-" + "9" * 127, "INR")], amount="money:c").rows
 
 
 def test_an_infinity_and_a_blob_are_refused_in_any_column() -> None:

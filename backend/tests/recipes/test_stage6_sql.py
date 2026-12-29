@@ -27,7 +27,7 @@ from tests.recipes.support import both, found, month, text_of
 pytestmark = [pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.inv("INV-09")]
 
 SQL_AT = "/widgets/0/steps/0/sql"
-TOO_COSTLY = "checking it needs more time or memory than a check may use"
+TOO_COSTLY = "it is too large, or checking it needs more time or memory than a check may use"
 
 
 def with_sql(sql: str, **step: Any) -> dict[str, Any]:

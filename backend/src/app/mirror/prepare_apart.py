@@ -32,6 +32,9 @@ statement is `not_checked` and that child is ended (V2-F1). The text goes as JSO
 escaped, so a lone surrogate reaches `SchemaOnly.prepare`, which calls it a mistake. A pass answers with the names of
 the statement's parameters; the statement a `Passed` holds is the main process's own copy, never the child's.
 
+**The same limits as the run's** (`app.mirror.query.RECIPE_LIMITS`; S2514), but for the heap: a statement too large for
+them is `too_costly` here, never a surprise there.
+
 **This is the one gate** a recipe's SQL passes before it may run (`schema_only`, "The gate").
 """
 
@@ -46,12 +49,12 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO, Final, Literal, cast
 
-from app.mirror.query import QueryLimits, UserSql
+from app.mirror.query import RECIPE_LIMITS, UserSql
 from app.mirror.schema_only import Mistake, Passed, Prepared, Refused, SchemaOnly, Unchecked
 from app.platform.observability.events import SQL_CHECK_CHILD_FAILED, EventSink
 
@@ -324,7 +327,7 @@ def _child_work() -> None:
     timer.daemon = True
     timer.start()
     out = sys.stdout.buffer
-    with SchemaOnly(QueryLimits(max_sqlite_heap_bytes=heap)) as db:
+    with SchemaOnly(replace(RECIPE_LIMITS, max_sqlite_heap_bytes=heap)) as db:
         _send(out, READY)
         for at, sql, inputs in _requests():
             _send(out, (at, *_encode(db.prepare(UserSql(sql), inputs))))

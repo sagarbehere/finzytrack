@@ -76,6 +76,7 @@ __all__ = [
     "check_text",
     "check_theme",
     "check_value",
+    "issue_size",
     "named",
 ]
 
@@ -355,7 +356,7 @@ def _done(
         listed = [_placed_in(one, where) for one in listed]
     size = 2  # the list's brackets
     for n, one in enumerate(listed):
-        size += _size(one) + (1 if n else 0)
+        size += issue_size(one) + (1 if n else 0)
         if size > MAX_ISSUE_BYTES:
             listed = listed[:n]
             break
@@ -363,7 +364,7 @@ def _done(
     return Checked(tuple(listed), document, listing.total, (errors, warnings, notes), listing.settled, deps)
 
 
-def _size(one: Issue) -> int:
+def issue_size(one: Issue) -> int:
     """The bytes `one` takes in the HTTP answer: its fields in the operation's order, written as JSON (UTF-8)."""
     wire = {
         "severity": one.severity,

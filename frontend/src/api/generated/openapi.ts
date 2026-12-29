@@ -2412,7 +2412,9 @@ export interface components {
         };
         /**
          * CardOut
-         * @description One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.
+         * @description One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`;
+         *     `not_judged` (`check_only` alone): no mistake was found in one row of each query, which says nothing of the
+         *     figures.
          */
         CardOut: {
             frame: components["schemas"]["FrameOut"] | null;
@@ -2431,7 +2433,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "ok" | "empty" | "error";
+            status: "ok" | "empty" | "error" | "not_judged";
         };
         /**
          * CardParams

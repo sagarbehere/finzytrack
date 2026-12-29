@@ -2,8 +2,9 @@
 
 Each setting of a visualization that names a column names one the frame has; a pivot is drawn from a pivot's frame,
 which no step gives before BC8; and a figure (`kpi`) with no named field has one column to draw: the frame's one money
-column, else its one number column (B.1). Two of them are the author's to choose between, never ours; a column that
-says no type decides nothing. A setting that names nothing is the window's to read by the columns' types.
+column, else its one number column (B.1). Two of them are the author's to choose between, never ours: a column that says
+no type is never the one, and unlocks no choice (S2514 F2). A setting that names nothing is the window's to read by the
+columns' types.
 
 Not judged: the columns a chart's `options` name (`encode`), which ECharts reads by name or by place. Pure.
 """
@@ -47,9 +48,8 @@ def can_draw(viz: Mapping[str, object], frame: Frame, at: Parts, add: Callable[[
 def _one_figure(frame: Frame) -> bool:
     types = [column.type for column in frame.columns]
     money = types.count("money")
-    if money or None in types:
-        return money <= 1
-    return sum(kind in NUMERIC for kind in types) == 1
+    numbers = sum(kind in NUMERIC for kind in types)
+    return money == 1 or (money == 0 and (numbers == 1 or (numbers == 0 and None in types)))
 
 
 def _named(viz: Mapping[str, object]) -> Iterator[tuple[Parts, str]]:

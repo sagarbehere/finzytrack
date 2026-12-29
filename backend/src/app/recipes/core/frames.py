@@ -24,11 +24,10 @@ import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Final, Literal, cast
 
-from app.domain.money import plain
-from app.recipes.core.issues import Code, Issue, Parts, issue
+from app.recipes.core.issues import Code, Issue, Parts, cut, issue
 from app.recipes.core.params import is_date
 
 __all__ = ["NUMERIC", "TYPE_WORDS", "Cell", "Column", "ColumnType", "Frame", "column_type", "typed"]
@@ -39,6 +38,8 @@ NUMERIC: Final = ("money", "units", "number", "percent")
 """The types whose cells compare as decimals."""
 _AMOUNT_OF: Final = re.compile(r"(money|units):(.+)", re.DOTALL)
 """An amount's type, and the column that names its currency or commodity."""
+MAX_AMOUNT: Final = 128
+"""The characters of an amount: twice the 64 digits an amount a user writes may have, for a sum of them."""
 PLAIN: Final = ("number", "percent", "text", "date", "bool", "account")
 TYPE_WORDS: Final = (
     'a column type is "money:<currency column>", "units:<commodity column>", number, percent, text, date, bool or'
@@ -69,12 +70,12 @@ def column_type(text: str) -> tuple[ColumnType, str | None] | None:
 
 
 def _is_amount(text: str) -> bool:
-    """Whether `text` is a number in the wire's own notation (`app.domain.money.plain`), as the ledger's amounts are."""
-    try:
-        number = Decimal(text)  # exact: a text
-    except InvalidOperation:
+    """Whether `text` is a number in the wire's plain notation (`app.domain.money`), as the ledger's amounts are. Judged
+    on the text: a number made of `1E+1000000000` would be written out as a billion digits (S2514 RT-H1)."""
+    if len(text) > MAX_AMOUNT:
         return False
-    return number.is_finite() and plain(number) == text
+    whole, point, part = text.removeprefix("-").partition(".")
+    return all(digits.isascii() and digits.isdigit() for digits in ((whole, part) if point else (whole,)))
 
 
 class _Shape(Exception):
@@ -113,7 +114,7 @@ def typed(
         try:
             column, read = _column(name, found, stated.get(name), names, rows)
         except _Shape as bad:
-            refuse(("columns", name) if name in stated else ("sql",), str(bad))
+            refuse(("columns", name) if name in stated else ("sql",), f'"{cut(name, 40)}": {bad}')
             continue
         columns.append(column)
         cells.append(read)
@@ -124,7 +125,7 @@ def _column(
     name: str, found: Sequence[object], stated: str | None, names: Sequence[str], rows: Sequence[tuple[object, ...]]
 ) -> tuple[Column, Sequence[Cell]]:
     if stated is None:
-        return Column(name, _said(found)), [_untyped(name, n, cell) for n, cell in enumerate(found, start=1)]
+        return Column(name, _said(found)), [_untyped(n, cell) for n, cell in enumerate(found, start=1)]
     known = column_type(stated)
     if known is None:
         raise _Shape(None, TYPE_WORDS)
@@ -148,11 +149,11 @@ def _said(found: Sequence[object]) -> ColumnType | None:
     return "number" if kinds and kinds <= {int, float} else None  # not money: an untyped column
 
 
-def _untyped(name: str, row: int, cell: object) -> Cell:
+def _untyped(row: int, cell: object) -> Cell:
     if cell is None or isinstance(cell, str):
         return cell
     if isinstance(cell, bytes):
-        raise _Shape(row, f'of "{name}" is binary data')
+        raise _Shape(row, "is binary data")
     return _number(row, cell)
 
 

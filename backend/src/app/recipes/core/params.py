@@ -44,6 +44,7 @@ __all__ = [
     "ALL",
     "MAX_SENT",
     "MAX_TEXT",
+    "NO_DATES",
     "SOURCES",
     "Ledger",
     "Option",
@@ -472,15 +473,22 @@ def period_of(period: Mapping[str, Json] | None, values: Mapping[str, Resolved])
     return None if start is None or end is None else (start, end)
 
 
+PERIOD_NAMES: Final = ("period_from", "period_to")
+NO_DATES: Final = "the values of the period's parameters make no dates (a month is 1 to 12, a year four digits)"
+
+
 def bind(
     names: Sequence[str],
     values: Mapping[str, Resolved],
     period: tuple[str, str] | None,
     at: Parts,
     add: Callable[[Issue], None],
+    *,
+    dated: bool = False,
 ) -> dict[str, int | str]:
     """The values SQLite binds for `names`, the names a passed statement asks for (`Passed.params`); a name with no
-    value to bind gives an issue at `at` (the step's SQL)."""
+    value to bind gives an issue at `at` (the step's SQL); `dated`: a period is stated, so one that makes no dates has a
+    wrong value."""
     dates = {} if period is None else {"period_from": period[0], "period_to": period[1]}
     out: dict[str, int | str] = {}
     for name in names:
@@ -492,6 +500,8 @@ def bind(
             out[name] = int(value) if isinstance(value, bool) else value
         elif found is not None and found.problem is not None:
             add(found.problem)
+        elif dated and found is None and name in PERIOD_NAMES:
+            add(issue(Code.BAD_ARG, at, rule=NO_DATES))
         else:
             add(issue(Code.UNKNOWN_REF, at, name=name, what="parameter"))
     return out

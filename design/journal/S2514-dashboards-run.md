@@ -66,3 +66,47 @@ Part 3 of `S2512-dashboards-run.md`'s Brief. That Brief settles the split, the p
 - Self-mutation: `scripts/mutants.py`, plan in the session scratchpad: 53 loosening mutants on the gate, the plan's refusals, the types, the caps, the places, the stack and the input. 48 killed at first; the 5 survivors (a shared step's own error, the clock between functions, the memory left for a query, two amounts for one figure, a query's shorter time) each got a test, and are killed.
 - Population: none claimed beyond `NOT_BUILT`. New regexes: `frames._AMOUNT_OF` (one fixed word and the rest of the text, matched whole).
 - Contracts: the operation `dashboards.run`; the errors `RECIPE_INVALID`, `WIDGET_UNKNOWN`, `PARAM_UNKNOWN`, `RUN_DEADLINE`, `RUN_BUSY` (`outcome` none: a read, S1052); the issue codes `SHAPE`, `RUN_TIMEOUT`, `ROWS_CAPPED`; `dashboard-catalog.json` (`yearRange`'s `count` at most 200, the `sql` step's column types, the version).
+
+## Verifier
+- Round 1, head b0fb3d6f: PASS WITH FINDINGS (0 High, 2 Medium, 5 Low). Attacks: 18 probes over HTTP (currencies, periods, binding, every cap, the functions against a second reading of 300 rows, the 0.3 dashboards) and 18 mutants (3 survived).
+- Security red team, run 1, head b0fb3d6f: FAIL (3 High, 1 Medium, 3 Low). Attacks: 11 (exponents, column names, one step out of the clock's reach, nested binary JSON, error texts, parameters, two runs at once, quitting, 60 shapes of deep statements, the held heap, four slow checks).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-H1 | High | e | A money cell `1E+9000000000` was written out in full (8.7 GB, then 500). An amount is judged on its text, at most 128 characters: `test_an_exponent_is_never_written_out`. |
+| RT-H2 | High | e | The column names of an empty frame were not counted (720 MB answered). `_Answer` counts every part of the answer: `test_no_answer_is_larger_than_the_limit`. |
+| RT-H3 | High | e | One step of SQLite could take 2 s and many could stand between two looks at the clock (a run of 106 s). `RECIPE_LIMITS` bounds the time between two looks: `test_no_statement_keeps_the_clock_from_being_looked_at`, `test_a_workspace_that_closed_stops_the_run_in_a_query_too`. |
+| RT-M1, F1 | Medium | a | `check_only` said `empty` of what it had not read. It says `not_judged`, or the error when no row fits: `test_check_only_never_says_empty_of_what_it_did_not_read`, `test_check_only_with_no_room_for_a_row_is_an_error`. |
+| F2 | Medium | b | An untyped extra column unlocked a figure with two candidates. `test_a_column_of_no_type_unlocks_no_choice`. |
+| RT-L1 | Low | e | Parameters were read out of the deadline's sight (24.7 s). It is asked before each card: `test_the_parameters_of_each_card_are_read_within_the_time`. |
+| RT-L2 | Low | e | Filled help was outside the cap (60 MB). In RT-H2's count, refused past half of it. |
+| RT-L3 | Low | d | Values can make a tag of a help text. The answer's schema and BB1b's row say it is plain text, with the test BB1b owes. |
+| F3 | Low | d | Messages about a cell name its column: `test_a_money_cell_is_decimal_text_or_refused`. |
+| F4 | Low | c | A card's own `period` had no test: `test_a_cards_own_period_and_one_that_makes_no_dates`. |
+| F5 | Low | c | Two mutants of the caps survived: `test_the_last_row_fits_exactly_or_not_at_all`. |
+| F6 | Low | d | A month of 13 was "names no parameter". It says the values make no dates; the test is F4's. |
+| F7 | Low | d | B-boards B.8 item 23 now has the answer as built. |
+
+## Decisions, fix round 1
+- **RT-H3 is bounded with SQLite's own limits** (agent), so no option goes to the owner. SQLite asks for the time only where a statement jumps, so what counts is how many steps can stand in a row and what the dearest one costs. A lower step count alone does not help: 374 calls in one expression have no jump between them. Three limits bound the product: the value length (`LENGTH`, 8 KiB), the pattern length (`LIKE_PATTERN_LENGTH`, 100) and the statement's size (`VDBE_OP`, 4,096). They are fields of `QueryLimits`, set by `confine`, so the check and the run cannot differ; `query.sql` keeps its own.
+- **What it costs a user**: a query that reads or makes a text over 8 KiB, or compiles to over 2,048 to 4,096 steps (0.3's largest: 777), is refused with a reason. 0.3's 53 queries over 54,000 postings and 2,000 accounts: the same 53 outcomes (47 answers, 6 mistakes against v0.4's schema), 0.341 s for all before and after.
+- **The worst found, time between two looks** (agent; Linux x86-64, SQLite 3.53.1; statements built to the size limit; 14 functions, 6 sorts):
+
+| Shape | Before, one step or one row | Now, between two looks |
+|---|---|---|
+| `LIKE`, `GLOB` | 7.3 s a call | 0.36 s for 654 calls |
+| `unhex(x, y)` | not measured alone | 5.2 s for 374 calls |
+| `trim(x, y)` | 38 s stopped a row of 255 calls at 32 KiB | 4.0 s for 409 calls |
+| `json_patch` | 0.19 s a call | 1.0 s for 314 calls |
+| `instr`, `replace` | 0.2 s a call | 0.09 s for 629 calls |
+| a sort in memory (one step) | the heap's bound, unchanged | 1.7 s for 8 million rows; 1.4 s with `NOCASE` |
+
+  Over HTTP with the product's limits, two runs of three such cards each end at 61.8 and 62.0 s (the red team's took 106 s), and a workspace closed at 10 s stops both by 11.5 s.
+- **Not shortened**: the check before a run (its own 10 s) does not ask whether the workspace closed.
+- **Every other place that turns text into a number** (RT-H1's question): a parameter's text is at most 40 characters and compared before it becomes an `int`; `where`'s arguments become a `Decimal` that is only compared; a REAL has at most 309 digits; a recipe's numbers are bounded by the checker (4,300 digits, finite floats). None is written out.
+- **`check_only` never says `ok`** (agent): the later rows and the memory of the whole run are not judged, so `not_judged` is a fourth status, for `check_only` alone.
+
+## Hand-off, fix round 1
+- Tests first, against b0fb3d6f's code (`app.__file__` in an export of it): in `test_frames.py`, `test_run.py` and `test_run_operation.py` 42 failed, 108 passed; `test_run_bounds.py` fails at import (`RECIPE_LIMITS`), and RT-H2's and RT-H3's failures there are the red team's own repros, run again: 720 MB is now a refusal, 106 s is 62 s. `test_stack.py`'s two tests of the longest `LIKE` and `GLOB` pattern hold what was right; they are for CI's Windows.
+- Mutants on the changed guards: MUTANTS1
+- Contracts: `dashboards.run`'s `status` gains `not_judged`; words of `help`, `issues` and the card.
