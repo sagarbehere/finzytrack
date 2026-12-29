@@ -32,7 +32,7 @@ from typing import Final, LiteralString, TypeGuard
 
 from app.domain import booking
 from app.domain.text import UntrustedText
-from app.mirror import listing
+from app.mirror import listing, past
 from app.mirror.files import (
     OUT_OF_MEMORY,
     MirrorInfo,
@@ -242,6 +242,13 @@ class Reader:
         """The postings the import matcher may match on `account` within `windows` (`listing.match_candidates`;
         A-import I5; S1510)."""
         return self._read(lambda m: listing.match_candidates(m.con, account, currency, windows))
+
+    def past_categories(
+        self,
+    ) -> tuple[tuple[past.TwoSided | past.Unclear, ...], tuple[past.DeclaredAccount, ...]] | MirrorUnavailable:
+        """What the categorizer learns from (`past.past_transactions`; S1514) and every declared account, read on one
+        connection to this one file."""
+        return self._read(lambda m: (past.past_transactions(m.con), past.declared_accounts(m.con)))
 
     def booking_method(self) -> str | MirrorUnavailable:
         """The ledger's `option "booking_method"` as Beancount loaded it (its default, STRICT, when the ledger sets
