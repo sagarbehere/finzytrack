@@ -36,9 +36,10 @@ from app.platform.agent_keys import PER_HOUR_MOST, KeyEntry
 from app.platform.callers import Caller
 from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
+from app.platform.engine_jobs.preview import NotPrepared
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
-from app.platform.engine_jobs.scheduler import Failed, JobTicket, WorkResult
+from app.platform.engine_jobs.scheduler import Done, Failed, JobTicket, WorkResult
 from app.platform.errors import (
     AgentChangeLimitDetails,
     ChangeNotSavedDetails,
@@ -417,6 +418,85 @@ def test_s1060_the_apply_s_record_differs_from_the_propose_s_measure_only_in_the
     assert differ <= {"change_id", "at", "applier", "journal_tag", "seq"}, differ
     assert {"change_id", "journal_tag", "seq"} <= differ  # the stand-ins are never the apply's own values
     assert len(encode_pending(written)) - len(encode_pending(measured)) <= records.APPLY_ROOM
+
+
+def _widest_rig(rig: ApplyRig) -> None:
+    """The rig's own fields of the apply at their widest: the longest session id the app takes."""
+    from app.platform.observability.log import SESSION_ID_MOST
+
+    rig.services = dataclasses.replace(rig.services, session="S" * SESSION_ID_MOST)
+    rig.applies = dataclasses.replace(rig.applies, services=rig.services)
+    rig.clock.at = rig.clock.at.replace(microsecond=0)  # the propose's time with no microseconds: the narrowest
+
+
+def test_s1060_the_real_apply_s_widest_growth_is_the_derived_one_but_its_place(rig: ApplyRig) -> None:
+    """S1060 round 1 (RT1-F1; owner, 2026-12-29: "Measured worst + 4 KiB (Rec.)"): the real apply at its widest (the
+    longest session id, a time with microseconds, the proposing app applying with its key renamed to the widest
+    name, every error acknowledged) grows the propose's record by `APPLY_GROWTH_MOST` less only its place's digits
+    (the stand-in's place is the widest, `MAX_SEQ - 1`); the room is that plus 4 KiB."""
+    from app.platform.agent_keys import NAME_MOST
+    from app.platform.trail import MAX_SEQ
+    from app.workspaces import records
+
+    _widest_rig(rig)
+    proposer = dataclasses.replace(AGENT, client=None)
+    p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)), binding=dataclasses.replace(BINDING, proposer=proposer))
+    plan = rig.plans.find(W1, p.plan_id)
+    assert plan is not None
+    measured = records.stand_in(plan, rig.target.lineage)
+    rig.clock.at = rig.clock.at.replace(microsecond=999999)
+    rig.script_saved()
+    out = rig.apply(p, applier=dataclasses.replace(proposer, client="😀" * NAME_MOST), acks=frozenset({KEY_A}))
+    assert isinstance(out, Applied), out
+    written = rig.trail.pending[out.change_id]
+    grown = len(encode_pending(written)) - len(encode_pending(measured))
+    assert grown == records.APPLY_GROWTH_MOST - (len(str(MAX_SEQ - 1)) - len(str(written.seq)))
+    assert records.APPLY_ROOM - records.APPLY_GROWTH_MOST == 4096
+
+
+def test_s1060_a_change_at_the_budget_is_kept_and_its_widest_apply_fits_the_records_bound(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1060 round 1 (RT1-F1, the red team's band case): with the bound set so a change's record is exactly at the
+    budget, the propose keeps it and its widest apply writes a record within the bound (the trail writer's rule,
+    `write_pending`'s `EFBIG`, applied here); one byte less of bound and the propose refuses it. Must not pass: a room
+    too narrow for the apply (the save refused after review) or one that refuses a change the bound holds."""
+    from app.platform.agent_keys import NAME_MOST
+    from app.platform.trail import TrailUnavailableError
+    from app.workspaces import records
+
+    _widest_rig(rig)
+    proposer = dataclasses.replace(AGENT, client=None)
+    binding = dataclasses.replace(BINDING, proposer=proposer)
+    first = rig.propose(rig.answer_v3(entries=None, new_errors=(KEY_A,)), binding=binding)
+    plan = rig.plans.find(W1, first.plan_id)
+    assert plan is not None
+    bound = records.measured(plan, rig.target.lineage) + records.APPLY_ROOM
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", bound)
+    real = rig.trail.write_pending
+
+    def bounded(workspace: str, record: PendingRecord) -> None:
+        if len(encode_pending(record)) > bound:
+            raise TrailUnavailableError("EFBIG")
+        real(workspace, record)
+
+    monkeypatch.setattr(rig.trail, "write_pending", bounded)
+    p = rig.propose(rig.answer_v3(entries=None, new_errors=(KEY_A,)), binding=binding)  # at the budget: kept
+    rig.clock.at = rig.clock.at.replace(microsecond=999999)
+    rig.script_saved()
+    out = rig.apply(p, applier=dataclasses.replace(proposer, client="😀" * NAME_MOST), acks=frozenset({KEY_A}))
+    assert isinstance(out, Applied), out
+    assert out.status == "applied"
+    assert len(encode_pending(rig.trail.pending[out.change_id])) <= bound
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", bound - 1)
+    rig.clock.at = rig.clock.at.replace(microsecond=0)
+    rig.engine.scripted["preview"].append(rig.answer_v3(entries=None, new_errors=(KEY_A,)))
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, binding)
+    assert isinstance(ticket, JobTicket)
+    done = ticket.wait(DEADLINE)
+    assert isinstance(done, Done), done
+    assert isinstance(done.value, NotPrepared), done.value
+    assert done.value.error.code == ErrorCode.CHANGE_TOO_LARGE
 
 
 # -- the pending record guards the save -------------------------------------------------------------------------------

@@ -267,7 +267,7 @@ PROPOSE_UNDO: Final[Op[Any, Any]] = Op(
         ErrorCode.WRITE_REFUSED_CHECK_FAILED,
         ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
         ErrorCode.LEDGER_FILE_TOO_LARGE,
-        ErrorCode.CHANGE_TOO_LARGE,
+        ErrorCode.UNDO_TOO_LARGE,
         ErrorCode.ENGINE_QUEUE_FULL,
         ErrorCode.ENGINE_STOPPED,
         ErrorCode.ENGINE_UNAVAILABLE,

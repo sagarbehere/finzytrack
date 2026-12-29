@@ -31,6 +31,7 @@ from app.platform.engine_jobs.preview import NotPrepared
 from app.platform.engine_jobs.save import NotDone, Saved
 from app.platform.engine_jobs.scheduler import Done, Failed, JobTicket
 from app.platform.errors import ErrorCode, spec_for
+from app.platform.plans import Binding
 from app.workspaces.access import Unknown
 from app.workspaces.writes import submit_preview
 from tests.api.support import Counted, body, client, make_app
@@ -117,6 +118,15 @@ class Scenarios:
 
     def record_too_large(self) -> object:  # S1060: the test lowers the record's bound first
         return self._preview_error(self.rig.answer())
+
+    def undo_too_large(self) -> object:  # S1060 round 1: the test lowers the record's bound first
+        self.rig.engine.scripted["preview"].append(self.rig.answer())
+        binding = Binding(op="changes.propose_undo@1", summary="Undo 1 change.", undoes=("c-1",))
+        ticket = submit_preview(self.rig.services, self.rig.target, 3, MUTATOR, {"edits": []}, binding)
+        assert isinstance(ticket, JobTicket)
+        out = ticket.wait(DEADLINE)
+        assert isinstance(out, Done)
+        return out.value
 
     def unpromoted(self) -> object:
         real = dataclasses.replace(self.rig.target, copy=None)
@@ -219,9 +229,29 @@ def test_s1060_a_change_too_large_for_one_record_is_refused_at_422_and_says_so(
     assert error["details"] is None
     assert error["data_safe"] is True
     assert error["retryable"] is False
-    assert error["message"] == "Too large to save as one change."
+    assert error["message"] == "Too large to save as one change, so it was not saved."  # round 1, RT1-F2
     assert error["next_step"] == "Save it in parts: make several smaller changes."
     assert error["outcome"] is None
+
+
+@pytest.mark.error_code("UNDO_TOO_LARGE")
+def test_s1060_an_undo_too_large_for_one_record_is_refused_with_a_next_step_an_undo_can_take(
+    scenarios: Scenarios, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1060 round 1 (RT1-F3, V1): an undo's plan (its binding names `undoes`) too large for one record is refused at
+    its preview with its own code, whose words say it was not undone and do not ask for parts an undo cannot have."""
+    from app.workspaces import records
+
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", records.APPLY_ROOM + 10)
+    status, error = answer(scenarios, "undo_too_large")
+    assert status == 422
+    assert (error["code"], error["class"]) == ("UNDO_TOO_LARGE", "contract_refused")
+    assert (error["data_safe"], error["retryable"], error["outcome"]) == (True, False, None)
+    assert error["message"] == "This change is too large to undo in one step, so it was not undone."
+    assert error["next_step"] == (
+        "Finzytrack cannot undo it in parts. Change the transactions back yourself, a few at a time."
+    )
+    assert "smaller changes" not in error["next_step"]
 
 
 @pytest.mark.error_code("PLAN_EXPIRED")
@@ -298,6 +328,7 @@ def test_contract_refused_has_two_statuses_by_code_and_every_other_class_one() -
         "ENCRYPTED_FILE_NOT_EDITABLE": 422,
         "LEDGER_FILE_TOO_LARGE": 422,  # S0120
         "CHANGE_TOO_LARGE": 422,  # S1060 (BL-1137): refused at the preview, no plan kept
+        "UNDO_TOO_LARGE": 422,  # S1060 round 1: an undo's plan, refused at the preview
         "ACCOUNT_UNKNOWN": 422,  # S0236 (INV-15): refused before any plan
         "PAD_NOT_OFFERED": 422,  # S2000 (BL-0645): refused before any plan
         "EARLIER_PAD_FILLS_SECURITY": 422,  # S2000 round 3: refused before any plan is kept

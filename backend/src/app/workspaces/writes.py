@@ -336,8 +336,8 @@ def submit_preview(
     (its operation, proposer, reason and summary, S0238); the engine's net effect and entries join it here, so the
     preview hash binds every one (shared-layer §2.4 item 2); the entries only while the record the apply would write
     with them fits (`app.workspaces.records.keeps_list`; S0268 round 1, F5), else none; a plan whose record passes
-    the bound even without them is refused, `CHANGE_TOO_LARGE`, and not kept (`records.too_large`; S1060, BL-1137).
-    `guard` (S0239): run on the
+    the bound even without them is refused, `CHANGE_TOO_LARGE` (an undo's `UNDO_TOO_LARGE`), and not kept
+    (`records.too_large`; S1060, BL-1137). `guard` (S0239): run on the
     engine's new errors before the plan is kept, its list bound in the plan; its refusal keeps no plan; with none the
     plan's list is None ("not checked", never answered as a `Proposal`). `kinds` (S0256): run after the guard on the
     accounts of the net effect and of the broken balances, its answer kept beside the plan (`WritePlan.account_kinds`)
@@ -397,7 +397,8 @@ def submit_preview(
         if problem is not None:
             return NotPrepared(problem)
         if plan.binding.entries is None and too_large(plan, target.lineage):  # a kept list was measured to fit
-            return NotPrepared(error(ErrorCode.CHANGE_TOO_LARGE))  # S1060 (BL-1137): refused here, not after review
+            too_large_code = ErrorCode.UNDO_TOO_LARGE if plan.binding.undoes else ErrorCode.CHANGE_TOO_LARGE
+            return NotPrepared(error(too_large_code))  # S1060 (BL-1137): refused here, not after review
         services.plans.add(plan)
         large = tuple(f.path for f in prepared.files if is_large(f.pre_size, f.text))
         return Previewed(

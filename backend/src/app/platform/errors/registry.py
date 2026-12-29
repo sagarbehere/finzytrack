@@ -70,6 +70,7 @@ class ErrorCode(StrEnum):
     ENCRYPTED_FILE_NOT_EDITABLE = "ENCRYPTED_FILE_NOT_EDITABLE"
     LEDGER_FILE_TOO_LARGE = "LEDGER_FILE_TOO_LARGE"
     CHANGE_TOO_LARGE = "CHANGE_TOO_LARGE"
+    UNDO_TOO_LARGE = "UNDO_TOO_LARGE"
     PLAN_EXPIRED = "PLAN_EXPIRED"
     PLAN_ALREADY_CONFIRMED = "PLAN_ALREADY_CONFIRMED"
     PLAN_UNKNOWN = "PLAN_UNKNOWN"
@@ -1000,9 +1001,20 @@ def specs() -> tuple[ErrorSpec, ...]:
             # S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6, D1): the change's activity-list record, without its
             # list, would pass the record's bound less the apply's room; refused at the preview, no plan kept. No
             # outcome: only `changes.apply`'s codes carry one (S1052), and the apply's backstop is TRAIL_UNAVAILABLE
-            message="Too large to save as one change.",
+            message="Too large to save as one change, so it was not saved.",  # round 1, RT1-F2
             data_safe=True,  # refused at the preview: nothing was written
             next_step="Save it in parts: make several smaller changes.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.UNDO_TOO_LARGE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same undo is as large the next time
+            # S1060 round 1 (RT1-F3, V1): CHANGE_TOO_LARGE for an undo's plan, whose next step must be true for an undo:
+            # one undo is one change and cannot be made in parts. No outcome, as CHANGE_TOO_LARGE
+            message="This change is too large to undo in one step, so it was not undone.",
+            data_safe=True,  # refused at the preview: nothing was written
+            next_step="Finzytrack cannot undo it in parts. Change the transactions back yourself, a few at a time.",
             details=None,
         ),
         ErrorSpec(

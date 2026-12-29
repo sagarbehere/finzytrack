@@ -228,7 +228,14 @@ def test_s1060_every_propose_plans_through_the_preview_and_declares_its_size_ref
 
     proposes = sorted(o.name for o in REGISTRY.ops if o.kind == "propose")
     assert proposes == sorted(PREVIEWING_PROPOSES)
-    assert [n for n in proposes if ErrorCode.CHANGE_TOO_LARGE not in REGISTRY.get(n).all_errors()] == []
+    # round 1 (RT1-F3, V1): an undo's plan is refused with its own code, whose next step an undo can take
+    code = {
+        n: ErrorCode.UNDO_TOO_LARGE if n == "changes.propose_undo" else ErrorCode.CHANGE_TOO_LARGE for n in proposes
+    }
+    assert [n for n in proposes if code[n] not in REGISTRY.get(n).all_errors()] == []
+    assert [
+        n for n in proposes if n != "changes.propose_undo" and ErrorCode.UNDO_TOO_LARGE in REGISTRY.get(n).all_errors()
+    ] == []
 
 
 def test_a_post_transport_is_for_queries_only() -> None:

@@ -81,6 +81,7 @@ describe('[S0046] the generated API types', () => {
       | 'ENCRYPTED_FILE_NOT_EDITABLE'
       | 'LEDGER_FILE_TOO_LARGE'
       | 'CHANGE_TOO_LARGE' // S1060 (BL-1137): a change too large for one activity-list record, refused at its preview
+      | 'UNDO_TOO_LARGE' // S1060 round 1: an undo too large for one activity-list record, refused at its preview
       | 'TRAIL_UNAVAILABLE' // S0238: the activity trail's record could not be written, nothing saved
       | 'CHANGE_NOT_FOUND' // S0238 round 1: no record of a change this session did not issue here
       | 'TRAIL_UNREADABLE' // S0240: the activity trail's folder could not be opened or listed
