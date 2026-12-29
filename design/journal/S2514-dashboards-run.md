@@ -108,5 +108,5 @@ Part 3 of `S2512-dashboards-run.md`'s Brief. That Brief settles the split, the p
 
 ## Hand-off, fix round 1
 - Tests first, against b0fb3d6f's code (`app.__file__` in an export of it): in `test_frames.py`, `test_run.py` and `test_run_operation.py` 42 failed, 108 passed; `test_run_bounds.py` fails at import (`RECIPE_LIMITS`), and RT-H2's and RT-H3's failures there are the red team's own repros, run again: 720 MB is now a refusal, 106 s is 62 s. `test_stack.py`'s two tests of the longest `LIKE` and `GLOB` pattern hold what was right; they are for CI's Windows.
-- Mutants on the changed guards: MUTANTS1
+- Mutants on the changed guards: 29. 22 killed at first; 6 of the 7 survivors (the text and pattern limits, their place in `confine` and in the run, the clock before a card's parameters, the parameters in the count) got tests and are killed; the seventh was a line that did nothing (a second look right after a stopped query), removed.
 - Contracts: `dashboards.run`'s `status` gains `not_judged`; words of `help`, `issues` and the card.

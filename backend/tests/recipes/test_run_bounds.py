@@ -26,6 +26,7 @@ from app.mirror.schema_only import Passed, Unchecked
 from app.recipes.core import functions
 from app.recipes.core.issues import Code, issue
 from app.recipes.core.limits import MAX_WIDGETS
+from app.recipes.usecases import run as run_module
 from app.recipes.usecases.check import MAX_DEPTH, check_value, issue_size
 from app.recipes.usecases.run import ISSUES_PART, Asked, Ran, RecipeInvalid, RunDeadline, RunLimits, Stopped, run
 from tests.recipes.run_support import GEN1, Rig, board, card, fn, make, sql
@@ -160,18 +161,36 @@ def test_a_workspace_that_closed_stops_the_run_in_a_query_too(path: Path) -> Non
     assert time.monotonic() - started < 15  # never the query's 30 s
 
 
-def test_the_parameters_of_each_card_are_read_within_the_time(path: Path) -> None:
+def test_the_parameters_of_each_card_are_read_within_the_time(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """RT-L1: long lists of accounts, many parameters, many cards."""
     clock = Clock()
+    real = run_module.resolve
+    read: list[int] = []
 
-    def now() -> float:
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        read.append(1)
         clock.at += 1
-        return clock.at
+        return real(*args, **kwargs)
 
+    monkeypatch.setattr(run_module, "resolve", slow)
     doc = board(*(card(f"c{i}", sql("s", "SELECT 1 AS x")) for i in range(9)))
     with pytest.raises(RunDeadline):
-        ran(path, doc, RunLimits(run_s=5), now)
-    assert clock.at < 9
+        ran(path, doc, RunLimits(run_s=5), clock)
+    assert len(read) == 5
+
+
+@pytest.mark.parametrize(
+    ("fits", "too_large"),
+    [
+        ("length(printf('%4096d', 1) || printf('%4096d', 1))", "length(printf('%4096d', 1) || printf('%4097d', 1))"),
+        ("'a' LIKE printf('%100d', 1)", "'a' LIKE printf('%101d', 1)"),
+        ("'a' GLOB printf('%100d', 1)", "'a' GLOB printf('%101d', 1)"),
+    ],
+)
+def test_a_text_and_a_pattern_past_their_limits_are_the_cards_error(path: Path, fits: str, too_large: str) -> None:
+    doc = board(card("a", sql("s", f"SELECT {fits} AS x")), card("b", sql("t", f"SELECT {too_large} AS x")))
+    a, b = ran(path, doc).cards
+    assert (a.status, b.status, b.issues[0].severity) == ("ok", "error", "error")
 
 
 HEAVY = {
@@ -265,7 +284,7 @@ def test_no_answer_is_larger_than_the_limit(tmp_path: Path, monkeypatch: pytest.
         *(card(f"c{i}", sql("s", "SELECT 1 AS x"), helpText="{{params.p}}" * 40) for i in range(50)), params=[long]
     )
     own = {"name": "p", "type": "select", "inherits": True}
-    valued = board(*(card(f"c{i}", sql("s", "SELECT 1 AS x"), params=[own]) for i in range(50)), params=[long])
+    valued = board(*(card(f"c{i}", sql("s", "SELECT 1 AS x"), params=[own]) for i in range(80)), params=[long])
     columns = {f"{chr(1) * 150}{i}": "number" for i in range(30)}
     wrong = ", ".join(f"'x' AS \"{name}\"" for name in columns)
     mistaken = board(

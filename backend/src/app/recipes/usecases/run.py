@@ -368,8 +368,7 @@ class _Steps:
         match got:
             case MirrorUnavailable():
                 raise NoMirror(got)
-            case QueryRefused(reason="timed_out"):
-                self.tick()
+            case QueryRefused(reason="timed_out"):  # or stopped, which the next `tick` says
                 if left < self.limits.query_s:
                     raise RunDeadline
                 issues.append(issue(Code.RUN_TIMEOUT, at, seconds=int(self.limits.query_s)))
