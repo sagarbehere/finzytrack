@@ -32,3 +32,39 @@ Part P3 of `S1515-import-draft-edits.md` ("Parts", E9, E13 and E14, "Shapes deci
 - **Neighbours:** a file added after a decision, with and without a new candidate; the candidates changed and changed back; an edit or a scope over a decided line; a fold between a decision and a file; a repeat of the request; a held, a proposed and a discarded import; an older build; the window's discard while an AI app decides.
 - **Expected doc impact:** A-import B.2 (the two rows, The Draft, As built, the cost table) and B.7; shared-layer §2.8 (format 5); `capabilities.toml`; `mcp/jobs.py`; contracts and the generated client; the backlog.
 - **Open questions:** none.
+
+## Decisions
+- **The decision is an edit of its own (`decide`), and the fold adds the digest** (agent), from the candidates the line lists at that edit. The matcher's `needs` stays as the matcher wrote it; one function, `shown_status`, reads the two together for the list, the answers, the counts and, later, the filter (P4) and the save (I8). So `restatus` needed no change of its rule: it never sees a decision, and cannot keep or clear one.
+- **`reopened` says what was decided** (agent), `keep` or `leave_out`, rather than only that something was. `undecided` clears it.
+- **Candidates that change and change back** (agent): the decision holds again, since the line lists exactly what it was made about. Rejected: dropping the decision at the first change, which every writer of a status would have to remember (S1515, item 2).
+- **Any line may be left out or kept** (agent; D2), flagged or not. Kept while unflagged, it is flagged when a candidate comes, like any line.
+- **`kept` stands beside the counts, not in them** (agent): a kept line is one of those to save, and A-J23 wants each line in one count.
+- **The chips' own counts are not here** (agent): "Needs a category" and the evidence chips overlap, so they are no part of a count that adds up. They come with P4's filter (BL-1503). Also not here: the footer's per-root totals, which S1515's shape does not have.
+- **The opening in the ledger's sign is a new stored fact** (agent; D4), not answered by `parse_file`. An import read by an earlier build has none, and its opening is answered as null; no released build reads imports.
+- **No new error code** (agent): `IMPORT_LINE_UNKNOWN`, `SESSION_STALE`, `SESSION_HELD` and `SESSION_UNKNOWN` say what there is to say.
+- **The session format is raised to 5** (agent; shared-layer §2.8): a decision is a new kind of edit.
+- **The tool's description is held to 600 characters** by the guidance test, so the summary of `import.drafts.update` was shortened to make room for "Ask the user about each flagged line before you decide it, one line per call."
+- **Seen while building, filed:** a line's candidate can itself be left out, and the line does not say so (BL-1556).
+
+## Hand-off
+Built: `import.drafts.update {decide}`, `status.decision` and `status.reopened` on a line, `import.drafts.totals` (`app.importing.totals`), session format 5. Tests: `backend/tests/importing/test_drafts_decide.py` and `test_drafts_totals.py`, unless another file is named.
+
+- **Seen failing on ebcf4cd6** (the base's code; `app.__file__` checked): 41 of 63, with a stand-in for the one new function the tests import. The 22 that pass are the shapes refused already as unknown fields. The discard during a read was seen failing on 18717ca1.
+- **Checks and their must-not-pass tests:**
+
+  | Check | Test |
+  |---|---|
+  | One line per call, in every shape (E9, owner) | `test_no_shape_decides_two_lines_or_any_line_another_way` |
+  | A decision holds for the candidates shown then | `test_another_candidate_flags_the_line_again_and_says_what_was_decided`, `test_any_other_list_of_candidates_opens_the_decision_again`, `test_a_change_that_forgot_the_flag_still_needs_review` |
+  | A file that brings none keeps it | `test_a_file_that_brings_no_candidate_keeps_the_decision` |
+  | Undo is `undecided` (E14) | `test_undecided_takes_the_decision_away_and_never_turns_it_round` |
+  | Who decided | `test_who_decided_is_kept_with_the_decision` |
+  | The caller's own import; unknown line; stale; held; proposed; a repeat | `test_nobody_decides_in_another_callers_import`, `test_a_decision_is_refused_whole`, `test_a_decision_in_a_proposed_import_drops_its_plan`, `test_a_repeat_decides_nothing_again` |
+  | A fold; an older build | `test_a_fold_keeps_each_decision_with_its_candidates`, `test_an_older_build_finds_a_decided_import_not_there_and_changes_no_byte` |
+  | Each line in one count; sums against a list added up apart | `test_each_line_is_in_one_count_and_the_files_net_is_the_statements_sum`, `test_the_totals_are_those_of_the_lines_as_listed` |
+  | Exact; no sum over files or currencies; the ledger's sign | `test_sums_are_exact_past_28_digits`, `test_two_files_and_two_currencies_are_never_added_up`, `test_the_opening_and_closing_are_in_the_ledgers_sign` |
+  | An import discarded while it is read | `test_an_import_discarded_while_it_is_read_is_gone_never_empty` |
+- **The older build itself:** 276ce1e0's source, run on an import decided here, lists no import, refuses a stage and leaves every byte (sums of its 9 files compared).
+- **Mutants:** 31 on the decision, the digest, the input, the totals, the signs, the format and the revision. 29 killed by the two new files and `test_drafts_update.py`. The 2 survivors: `restatus` clearing a flag is killed by `test_parse_match.py` (`test_an_earlier_line_given_any_candidate_needs_review`), which that run did not hold; the store asked with the revision just read instead of the caller's is equivalent, since the call has already refused when the two differ.
+- **Tests changed because the behaviour did:** the two new keys of a line's status in the older equality tests; format 5 for 4, and 6 for the later build's; format 4 added to the earlier formats; the lists and counts of operations and tools.
+- **Population:** none claimed. **New regexes:** none.

@@ -37,7 +37,8 @@ def counted(draft: Mapping[str, Any]) -> Counted:
     status = shown_status(draft)
     decision = status["decision"]
     count = "left_out" if decision == "leave_out" else "to_decide" if "review" in status["needs"] else "to_save"
-    return Counted(draft["source_id"], Decimal(draft["anchor"]["amount"]), count, decision == "keep")
+    amount = Decimal(draft["anchor"]["amount"])  # exact: the draft's amount text (`plain`)
+    return Counted(draft["source_id"], amount, count, decision == "keep")
 
 
 def amounts(lines: Iterable[Counted]) -> dict[str, str]:
