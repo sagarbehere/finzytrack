@@ -16,6 +16,8 @@ Part P3 of `S1515-import-draft-edits.md` ("Parts", E9, E13 and E14, "Shapes deci
   | D5 | Two files of one account can be added up | Never: overlapping files hold the same lines (E13). Each source has its own totals, in its one currency; there is no sum over sources |
 
   No inference is kept.
+
+  **E9 corrected, 2026-12-30** (fix round 1, V1 and V2). Working "decided" out at each read let a later file clear a flag: candidates that changed and changed back made the old decision hold again, against BL-1542 (4), "never silently cleared", and D1 above. Now the file that changes a line's candidates opens the decision again and that is recorded; only a decision takes the flag away. The digest covers every candidate the matcher counted, not only the five listed; where it stops counting, the next file of the account opens the decision again.
 - **Goal:** keep a flagged line, leave it out, or take the decision back, one line per call; and read what each file adds up to and how many lines are still to decide.
 - **Vertical design:** A-import B.2 (`import.drafts.update`, `import.drafts.totals`, "The Draft", "Matching"), Part A item 5 (A-J17, A-J23, A-J29), B.3, B.4; shared-layer §2.8.
 - **Implements:** ADR-0027, ADR-0076; BL-1542 (2), (4) and (6), the operation half; J-D1, J-D4, B-J17, T3.
@@ -36,7 +38,7 @@ Part P3 of `S1515-import-draft-edits.md` ("Parts", E9, E13 and E14, "Shapes deci
 ## Decisions
 - **The decision is an edit of its own (`decide`), and the fold adds the digest** (agent), from the candidates the line lists at that edit. The matcher's `needs` stays as the matcher wrote it; one function, `shown_status`, reads the two together for the list, the answers, the counts and, later, the filter (P4) and the save (I8). So `restatus` needed no change of its rule: it never sees a decision, and cannot keep or clear one.
 - **`reopened` says what was decided** (agent), `keep` or `leave_out`, rather than only that something was. `undecided` clears it.
-- **Candidates that change and change back** (agent): the decision holds again, since the line lists exactly what it was made about. Rejected: dropping the decision at the first change, which every writer of a status would have to remember (S1515, item 2).
+- **Candidates that change and change back** (agent; wrong, corrected in fix round 1): the decision holds again, since the line lists exactly what it was made about. Rejected: dropping the decision at the first change, which every writer of a status would have to remember (S1515, item 2).
 - **Any line may be left out or kept** (agent; D2), flagged or not. Kept while unflagged, it is flagged when a candidate comes, like any line.
 - **`kept` stands beside the counts, not in them** (agent): a kept line is one of those to save, and A-J23 wants each line in one count.
 - **The chips' own counts are not here** (agent): "Needs a category" and the evidence chips overlap, so they are no part of a count that adds up. They come with P4's filter (BL-1503). Also not here: the footer's per-root totals, which S1515's shape does not have.
@@ -68,3 +70,37 @@ Built: `import.drafts.update {decide}`, `status.decision` and `status.reopened` 
 - **Mutants:** 31 on the decision, the digest, the input, the totals, the signs, the format and the revision. 29 killed by the two new files and `test_drafts_update.py`. The 2 survivors: `restatus` clearing a flag is killed by `test_parse_match.py` (`test_an_earlier_line_given_any_candidate_needs_review`), which that run did not hold; the store asked with the revision just read instead of the caller's is equivalent, since the call has already refused when the two differ.
 - **Tests changed because the behaviour did:** the two new keys of a line's status in the older equality tests; format 5 for 4, and 6 for the later build's; format 4 added to the earlier formats; the lists and counts of operations and tools.
 - **Population:** none claimed. **New regexes:** none.
+
+## Verifier
+- Round 1, head bbaea864: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | Candidates that changed and changed back made an opened decision hold again. Fixed: the change is recorded with the file that brought it (`test_a_file_never_brings_an_opened_decision_back`, `test_a_line_opened_again_stays_open_when_the_same_candidates_come_back`). |
+| V2 | Medium | a | F1, below. |
+| V3 | Low | b | A file read by an earlier build answered `opening: null` though its statement has one. Fixed: worked out from the figures kept in both signs, else `opening_known: false` (`test_the_opening_of_a_file_read_by_an_earlier_build`). |
+
+## Data-safety red team
+- Run 1, head bbaea864: PASS WITH FINDINGS (0 High, 1 Medium).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | a | With more than five candidates, one replaced past the five listed left the decision standing. Fixed: the digest covers all of them (`test_a_replaced_candidate_past_the_five_listed_opens_the_decision_again`), and past what the matcher reads the next file opens it again (`test_a_decision_among_more_candidates_than_are_read_is_opened_by_the_next_file`). |
+| Limit | – | d | A candidate's category, flag or tags changed in the ledger open nothing. Stated in A-import B.2. |
+
+## Decisions, fix round 1
+- **The fold records the change** (agent), where a line's new status is folded in: a decision whose candidates are others loses its digest, so nothing can match it again. One place for every writer of a status; `parse_file` needs no new edit for it.
+- **All candidates in one number** (agent): each candidate gets a mark (a SHA-256 of what names it and of its ids), and a line keeps their sum. The matcher counts a crowd by bisection and never reads it; prefix sums give the sum the same way. Rejected: reading every candidate, which is quadratic on a crowd (S1510 V-5).
+- **Past the matcher's count, only a decided line is written again** (agent). An undecided one has nothing to open, and writing each at every file would fill the import.
+- **`opening_known` is a field** (agent): null alone reads as "the statement has none". It is false only when the closing and the lines' sum are both zero.
+- **No format change:** the stored shape changes within format 5, which has not landed (`status.match.mark`; a decision's `match` can be null).
+
+## Hand-off, fix round 1
+- **Seen failing on bbaea864:** the new cases of both files, for the reasons they name; the `mark` part of `test_every_line_lists_its_candidates_by_the_spec` is new with its field.
+- **The reviewers' own runs, on this code:** the red team's two scripts and the verifier's change and change back, replaced candidate and earlier build now answer as fixed. The verifier's race case hangs here, and on bbaea864 too, so it says nothing about this round.
+- **Mutants:** 15 on the changed rules. 14 killed at first; the survivor, an undecided line written again at every file, was a test that read a folded log: corrected, and killed.
+- **Cost:** `test_match_cost.py` passes unchanged.
+- **Tests changed because the behaviour did:** the one that held the old decision when the candidates came back. **New regexes:** none. **Population:** none claimed.
+
+## Retro
+- 1 verifier round, 1 red-team run, 1 fix round, findings 0H/2M/1L (V2 and F1 are one). Cheaper gate: the brief's own D1 ("a flag is never cleared by a file") had a test for one change and none for two in a row; a property test over random orders of files and decisions would have met V1 before the hand-off.

@@ -33,6 +33,7 @@ the rules are `app.domain.match`'s.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -94,10 +95,18 @@ def _payee(payee: str, narration: str) -> str:
     return payee or narration
 
 
-def line_items(lines: Sequence[Line], keys: Sequence[tuple[str, ...]], currency: str) -> list[Item]:
+def _mark(*facts: Any) -> int:
+    """A candidate's `mark`: a digest of what names it and of its ids, so another one, or another id on it, is another
+    (S1517 fix round 1: a line's `status.match` keeps their sum, which covers those past the five listed)."""
+    return int.from_bytes(hashlib.sha256(canonical(facts).encode()).digest())
+
+
+def line_items(
+    lines: Sequence[Line], keys: Sequence[tuple[str, ...]], currency: str, draft_ids: Sequence[str]
+) -> list[Item]:
     return [
-        Item(x.date, x.amount, currency, _payee(_text(x.payee), _text(x.narration)), k)
-        for x, k in zip(lines, keys, strict=True)
+        Item(x.date, x.amount, currency, _payee(_text(x.payee), _text(x.narration)), k, _mark(d, k))
+        for x, k, d in zip(lines, keys, draft_ids, strict=True)
     ]
 
 
@@ -143,6 +152,7 @@ def candidates(rows: Iterable[MatchRow], anchor: str, currency: str) -> list[tup
             own | mine,
             mine - own,
             row.other_leg_keyed or (elsewhere and bool(legacy)),
+            _mark(row.transaction_id, row.content_hash, row.amount, sorted(own), sorted(mine)),
         )
         out.append((row, cand))
     return out
@@ -152,12 +162,13 @@ def candidates(rows: Iterable[MatchRow], anchor: str, currency: str) -> list[tup
 class Earlier:
     """An earlier line of the import (the module's docstring): its draft's id, its anchor amount as written, its
     status as held without its match (canonical JSON text, so a large import keeps no dicts of it), a digest of its
-    match, and the matcher's view of it."""
+    match, whether a decision holds on it, and the matcher's view of it."""
 
     draft_id: str
     amount: str
     status: str
     match: str
+    decided: bool
     item: Item
 
 
@@ -167,29 +178,34 @@ def earlier_line(draft: Mapping[str, Any]) -> Earlier:
     (`as_read`), so an edit never changes a line's evidence (S1516, E15)."""
     anchor = draft["anchor"]
     text: Mapping[str, Any] = draft.get("as_read") or draft
+    keys = tuple(draft.get("keys") or ())
     item = Item(
         date.fromisoformat(draft["date"]),
         Decimal(anchor["amount"]),  # exact: the draft's amount text (`plain`)
         anchor["currency"],
         _payee(text.get("payee") or "", text.get("narration") or ""),
-        tuple(draft.get("keys") or ()),
+        keys,
+        _mark(draft["draft_id"], keys),
     )
     status: Mapping[str, Any] = draft.get("status") or {}
     rest = {k: v for k, v in status.items() if k != "match"}
-    return Earlier(draft["draft_id"], anchor["amount"], canonical(rest), match_digest(status.get("match")), item)
+    match = match_digest(status.get("match"))
+    made: Mapping[str, Any] = draft.get("decision") or {}
+    return Earlier(draft["draft_id"], anchor["amount"], canonical(rest), match, made.get("match") == match, item)
 
 
 def restatus(line: Earlier, match: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """An earlier line's new `status` for its new candidates, or None when it is unchanged: `review` in `needs` when it
-    has a candidate, and kept on a line that was flagged before (RT2-3), its other needs as held. A decision is not
-    touched: it is no part of the stored status, and it holds only while the match is the one it was made about
-    (`core.session.shown_status`; S1517, BL-1542 (4))."""
+    has a candidate, and kept on a line that was flagged before (RT2-3), its other needs as held. Also for a decided
+    line whose candidates were not all read (`total_exact` false): nothing can tell that they are the same. The fold
+    opens the decision again with such an edit (`core.session.fold_draft`; S1517, BL-1542 (4))."""
     status: dict[str, Any] = json.loads(line.status, parse_float=Decimal)
     held: list[str] = [str(n) for n in status.get("needs") or ()]
     needs = [n for n in held if n != "review"]
     if match is not None or "review" in held:  # every candidate is the user's to decide (owner, 2026-12-27: "1. A");
         needs.append("review")  # a flag is never cleared by a later file: a line whose candidates changed is re-opened
-    if match_digest(match) == line.match and needs == held:
+    unread = match is not None and not match["total_exact"]
+    if match_digest(match) == line.match and needs == held and not (line.decided and unread):
         return None
     return {**status, "needs": needs, "match": None if match is None else dict(match)}
 
@@ -250,5 +266,6 @@ def status_fields(
         "strongest": listing.strongest,
         "total": listing.total,
         "total_exact": listing.total_exact,
+        "mark": f"{listing.mark:x}",  # every candidate counted, those not listed too; kept, never answered
         "candidates": entries,
     }

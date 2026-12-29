@@ -13,6 +13,7 @@ together; one line in two counts, or in none; an undecided line counted as one t
 
 from __future__ import annotations
 
+import json
 import random
 from decimal import Decimal
 from pathlib import Path
@@ -61,6 +62,7 @@ def test_each_line_is_in_one_count_and_the_files_net_is_the_statements_sum(rig: 
         "all_lines": whole,
         "to_save": amounts("2400.00", "3.00", "2397.00"),  # the bakery is still to decide
         "opening": None,
+        "opening_known": True,
         "closing": "1234.50",
     }
     assert (second["all_lines"], second["to_save"]) == (amounts("0", "12.50", "-12.50"), amounts("0", "0", "0"))
@@ -135,6 +137,32 @@ def test_the_opening_and_closing_are_in_the_ledgers_sign(
     )
     assert Decimal(opening) + Decimal(net) == Decimal(closing)
     assert Decimal(data["source"]["statement"]["lines_sum"]) == -Decimal(net)  # the check runs in the file's sign
+
+
+@pytest.mark.parametrize(
+    ("rows", "opening", "known"),
+    [
+        (["04/03/2026,SHOES,42.50,142.50"], "-100.00", True),
+        (["04/03/2026,SHOES,42.50,142.50", "05/03/2026,PAID,-142.50,0.00"], "-100.00", True),  # told by the lines
+        (["04/03/2026,PAID,-100.00,0.00", "05/03/2026,SHOES,100.00,"], None, False),  # told by nothing
+        (["04/03/2026,SHOES,42.50,"], None, True),  # the statement has none
+    ],
+)
+def test_the_opening_of_a_file_read_by_an_earlier_build(
+    rig: SessionRig, tmp_path: Path, rows: list[str], opening: str | None, known: bool
+) -> None:
+    """V3: it kept the opening in the file's own sign only. Must not pass: "none" for a statement that has one."""
+    data = read_card(rig, tmp_path, rows)
+    (now,) = totals(rig, data["session_id"])["sources"]
+    path = rig.sessions_dir / data["session_id"] / "session.json"
+    value = json.loads(path.read_bytes())
+    value["format"] = 4
+    del value["sources"][0]["meta"]["facts"]["statement"]["opening_ledger_sign"]
+    path.write_bytes(json.dumps(value).encode())
+    (then,) = totals(rig, data["session_id"])["sources"]
+    assert now["opening_known"] is True
+    assert (then["opening"], then["opening_known"]) == (opening, known)
+    assert then == {**now, "opening": opening, "opening_known": known}
 
 
 def test_sums_are_exact_past_28_digits(rig: SessionRig, tmp_path: Path) -> None:

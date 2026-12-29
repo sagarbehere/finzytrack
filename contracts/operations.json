@@ -7527,12 +7527,12 @@
                 "type": "string"
               },
               "total": {
-                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.",
                 "title": "Total",
                 "type": "integer"
               },
               "total_exact": {
-                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "description": "False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.",
                 "title": "Total Exact",
                 "type": "boolean"
               },
@@ -7590,7 +7590,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "The decision on the line, made about the candidates it lists now; null when there is none.",
+                "description": "The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.",
                 "title": "Decision"
               },
               "reopened": {
@@ -7606,7 +7606,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "What was decided before the line's candidates changed: it needs a decision again. Null otherwise.",
+                "description": "What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.",
                 "title": "Reopened"
               }
             },
@@ -7997,6 +7997,11 @@
                 "description": "The statement's opening balance in the ledger's sign, when it has one.",
                 "title": "Opening"
               },
+              "opening_known": {
+                "description": "False when the statement has an opening balance and its sign is not known (a file read by an earlier version of Finzytrack); `opening` is then null.",
+                "title": "Opening Known",
+                "type": "boolean"
+              },
               "closing": {
                 "anyOf": [
                   {
@@ -8018,6 +8023,7 @@
               "all_lines",
               "to_save",
               "opening",
+              "opening_known",
               "closing"
             ],
             "title": "SourceTotals",
@@ -8910,12 +8916,12 @@
                 "type": "string"
               },
               "total": {
-                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.",
                 "title": "Total",
                 "type": "integer"
               },
               "total_exact": {
-                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "description": "False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.",
                 "title": "Total Exact",
                 "type": "boolean"
               },
@@ -8973,7 +8979,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "The decision on the line, made about the candidates it lists now; null when there is none.",
+                "description": "The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.",
                 "title": "Decision"
               },
               "reopened": {
@@ -8989,7 +8995,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "What was decided before the line's candidates changed: it needs a decision again. Null otherwise.",
+                "description": "What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.",
                 "title": "Reopened"
               }
             },

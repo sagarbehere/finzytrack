@@ -20,7 +20,7 @@ from typing import Any, Literal
 from app.domain.money import exact_sum, negated, plain
 from app.importing.core.session import shown_status
 
-__all__ = ["Counted", "amounts", "counted"]
+__all__ = ["Counted", "amounts", "counted", "opening_of"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,3 +49,20 @@ def amounts(lines: Iterable[Counted]) -> dict[str, str]:
         "money_out": plain(negated(exact_sum(a for a in figures if a < 0))),
         "net": plain(exact_sum(figures)),
     }
+
+
+def opening_of(statement: Mapping[str, Any], net: str) -> str | None:
+    """A source's opening in the ledger's sign, or None. A file read before S1517 kept it in the file's own sign only:
+    its closing, else its lines' sum, kept in both signs, says whether the two differ; when both are zero, nothing does
+    (fix round 1, V3)."""
+    if "opening_ledger_sign" in statement:
+        return statement["opening_ledger_sign"]
+    opening: str | None = statement["opening"]
+    if opening is None:
+        return None
+    for own, ledger in ((statement["closing"], statement["closing_ledger_sign"]), (statement["lines_sum"], net)):
+        value = Decimal(own)  # exact: the statement's amount text (`plain`)
+        if value != 0:
+            same = value == Decimal(ledger)  # exact: as above
+            return opening if same else plain(negated(Decimal(opening)))  # exact: as above
+    return None

@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from app.domain.match import ID_SCAN
 from app.importing.core.session import fold_draft, shown_status
 from app.importing.operations import UPDATE as OP
 from app.platform import sessions
@@ -31,7 +32,7 @@ from tests.importing.test_drafts_update import FOOD, UPDATE, Import
 from tests.importing.test_parse_file import ACCOUNTS, LEDGER, META, ofx, write
 from tests.mcp.support import data_of, error_of
 from tests.platform.steps import Step
-from tests.transactions.support import K
+from tests.transactions.support import GEN1, GEN2, K, P, T
 
 pytestmark = [
     pytest.mark.op("import.drafts.update"),
@@ -258,11 +259,86 @@ def test_any_other_list_of_candidates_opens_the_decision_again(later: Any) -> No
     assert shown_status(_decided(held, "undecided"))["reopened"] is None
 
 
-def test_the_same_candidates_again_are_what_was_decided() -> None:
-    """They changed and changed back: the line lists what the decision was made about."""
-    held = _then(_decided(_line(_match("a")), "keep"), _match("a", "b"))
-    assert shown_status(held)["decision"] is None
-    assert shown_status(_then(held, _match("a")))["decision"] == "keep"
+def test_a_line_opened_again_stays_open_when_the_same_candidates_come_back() -> None:
+    """They changed and changed back (V1): only a decision takes the flag away, never a file."""
+    held = _then(_then(_decided(_line(_match("a")), "keep"), _match("a", "b")), _match("a"))
+    assert (shown_status(held)["decision"], shown_status(held)["reopened"]) == (None, "keep")
+    assert shown_status(held)["needs"] == ["category", "review"]
+    assert shown_status(_decided(held, "leave_out"))["decision"] == "leave_out"
+
+
+def _bank(day: str, payee: str, amount: str = "-12.50", key: str | None = None) -> T:
+    meta = {} if key is None else {"import-key": key}
+    return T(day, payee, "", (P("Assets:Bank:Checking", amount, meta=meta), P("Expenses:Food", amount[1:])))
+
+
+def _on(tmp: Path, before: list[T], after: list[T]) -> tuple[SessionRig, Import]:
+    """An import of the bakery alone, its ledger `before`; `after` is what `swap(GEN2)` publishes."""
+    rig, other = tmp / "rig", tmp / "other"
+    rig.mkdir()
+    other.mkdir()
+    made = SessionRig(rig, [*LEDGER, *before], ACCOUNTS, META)
+    later = SessionRig(other, [*LEDGER, *after], ACCOUNTS, META)
+    (made.folder / GEN2).write_bytes((later.folder / GEN2).read_bytes())
+    return made, Import(made, tmp, BAKERY)
+
+
+SHOES, HAT = (ofx(trn(f"-{n}.00", "SHOES", "20260304", f"Y-{n}")) for n in (98, 99))
+
+
+@pytest.mark.parametrize("decision", ["keep", "leave_out"])
+def test_a_file_never_brings_an_opened_decision_back(tmp_path: Path, decision: str) -> None:
+    """V1: a ledger entry comes, a file is added, the entry goes, another file is added."""
+    one = _bank("2026-03-04", "CORNER BAKERY")
+    rig, imp = _on(tmp_path, [one], [one, _bank("2026-03-05", "BAKERY 2")])
+    decide(imp, 0, decision)
+    rig.swap(GEN2)
+    add(imp, "a.ofx", SHOES)
+    assert said(imp) == (["category", "review"], None, decision)
+    rig.swap(GEN1)
+    add(imp, "b.ofx", HAT)
+    assert status(imp)["match"]["total"] == 1  # as when it was decided
+    assert said(imp) == (["category", "review"], None, decision)
+
+
+def test_a_replaced_candidate_past_the_five_listed_opens_the_decision_again(tmp_path: Path) -> None:
+    """V2, F1: the same five listed and the same total."""
+    near = [_bank("2026-03-04", f"BUS {i}") for i in range(5)]
+    rig, imp = _on(tmp_path, [*near, _bank("2026-03-06", "OLD")], [*near, _bank("2026-03-06", "OTHER")])
+    decide(imp, 0, "leave_out")
+    add(imp, "a.ofx", SHOES)
+    assert said(imp) == ([], "leave_out", None)  # nothing changed yet
+    match = status(imp)["match"]
+    rig.swap(GEN2)
+    add(imp, "b.ofx", HAT)
+    assert status(imp)["match"] == match
+    assert match["total"] == 6
+    assert said(imp) == (["category", "review"], None, "leave_out")
+
+
+def test_a_decision_among_more_candidates_than_are_read_is_opened_by_the_next_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F1: one bank id on more entries than are read, so nothing can tell that they are the same."""
+    monkeypatch.setattr(SessionStore, "_maybe_fold", lambda *_a: None)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    crowd = [_bank("2026-03-04", f"P{i}", "-9.00", "v1:ofx:F-1") for i in range(ID_SCAN + 1)]
+    _rig, imp = _on(tmp_path, crowd, crowd)
+    assert (status(imp)["match"]["total_exact"], said(imp)[0]) == (False, ["category", "review"])
+
+    def written() -> list[str]:
+        out = imp.rig.store.last_edits(WINDOW, imp.id)
+        assert not isinstance(out, Unknown)
+        return [target for target, _ops in out[1]]
+
+    add(imp, "a.ofx", SHOES)
+    assert written() == []  # not decided: nothing to open
+    decide(imp, 0, "keep")
+    add(imp, "card.qfx", v1(cards=card(trn("-12.50", "CORNER BAKERY", "20260304", "C-1"))))
+    assert said(imp) == (["category"], "keep", None)  # another account's lines are never its candidates
+    add(imp, "b.ofx", HAT)
+    assert (said(imp), len(written())) == ((["category", "review"], None, "keep"), 1)
+    add(imp, "c.ofx", ofx(trn("-97.00", "BELT", "20260304", "Y-97")))
+    assert (said(imp), written()) == ((["category", "review"], None, "keep"), [])
 
 
 def test_a_change_that_forgot_the_flag_still_needs_review() -> None:

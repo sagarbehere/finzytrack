@@ -131,7 +131,7 @@ from app.importing.statement_files import (
     head_check,
     outcomes,
 )
-from app.importing.totals import Counted, amounts, counted
+from app.importing.totals import Counted, amounts, counted, opening_of
 from app.mirror import listing
 from app.mirror.files import MirrorUnavailable
 from app.mirror.reader import Reader
@@ -545,8 +545,15 @@ class DraftMatch(BaseModel, frozen=True):
     the line needs review and nothing is decided for the user (owner, 2026-12-27: "1. A")."""
 
     strongest: Literal["identical", "transfer", "same_details", "same_id", "nearby"]
-    total: int = Field(description="How many candidates the line has; `candidates` lists at most 5 of them.")
-    total_exact: bool = Field(description="False when `total` is a lower bound (one id on hundreds of entries).")
+    total: int = Field(
+        description="How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all."
+    )
+    total_exact: bool = Field(
+        description=(
+            "False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked "
+            "again after the next file of its account, since nobody can tell whether its candidates are the same."
+        )
+    )
     candidates: list[MatchEntry]
 
 
@@ -554,10 +561,16 @@ class DraftStatus(BaseModel, frozen=True):
     needs: list[Literal["category", "review"]] = Field(description="What is still open; nothing for a line left out.")
     match: DraftMatch | None
     decision: Literal["keep", "leave_out"] | None = Field(
-        description="The decision on the line, made about the candidates it lists now; null when there is none."
+        description=(
+            "The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; "
+            "null when there is none."
+        )
     )
     reopened: Literal["keep", "leave_out"] | None = Field(
-        description="What was decided before the line's candidates changed: it needs a decision again. Null otherwise."
+        description=(
+            "What was decided before a candidate came, went or changed, listed or not. The line needs a decision "
+            "again, even if the same candidates come back. Null otherwise."
+        )
     )
 
 
@@ -924,7 +937,7 @@ def _matches(
     held = {e for _row, c in ledger for e in c.elements}
     held.update(e for x in earlier for e in x.item.elements)
     keys = line_keys(lines, read.currency, payee_mapped=read.payee_mapped, held=held)
-    items = [*(x.item for x in earlier), *line_items(lines, keys, read.currency)]
+    items = [*(x.item for x in earlier), *line_items(lines, keys, read.currency, ids)]
     added = [*sources, *([max(sources, default=-1) + 1] * len(lines))]  # each file its place in the session
     try:
         found = find(
@@ -1222,6 +1235,12 @@ class SourceTotals(BaseModel, frozen=True):
     )
     to_save: SourceAmounts = Field(description="The lines counted in `to_save` only.")
     opening: Money | None = Field(description="The statement's opening balance in the ledger's sign, when it has one.")
+    opening_known: bool = Field(
+        description=(
+            "False when the statement has an opening balance and its sign is not known (a file read by an earlier "
+            "version of Finzytrack); `opening` is then null."
+        )
+    )
     closing: Money | None = Field(
         description=(
             "The statement's closing balance in the ledger's sign, when it states one. Whether the lines add up to it "
@@ -1261,14 +1280,17 @@ def _totals(ctx: OpContext, inp: SessionRef) -> DraftsTotals:
     sources: list[SourceTotals] = []
     for s in held.sources:
         facts, own = s.meta["facts"], of[s.source_id]
+        money = amounts(own)
+        opening = opening_of(facts["statement"], money["net"])
         sources.append(
             SourceTotals(
                 source_id=s.source_id,
                 account=facts["anchor_account"],
                 currency=facts["currency"],
-                all_lines=SourceAmounts(**amounts(own)),
+                all_lines=SourceAmounts(**money),
                 to_save=SourceAmounts(**amounts(x for x in own if x.count == "to_save")),
-                opening=facts["statement"].get("opening_ledger_sign"),  # not kept before S1517
+                opening=opening,
+                opening_known=opening is not None or facts["statement"]["opening"] is None,
                 closing=facts["statement"]["closing_ledger_sign"],
             )
         )

@@ -4381,12 +4381,12 @@ export interface components {
             strongest: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
             /**
              * Total
-             * @description How many candidates the line has; `candidates` lists at most 5 of them.
+             * @description How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.
              */
             total: number;
             /**
              * Total Exact
-             * @description False when `total` is a lower bound (one id on hundreds of entries).
+             * @description False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.
              */
             total_exact: boolean;
         };
@@ -4571,7 +4571,7 @@ export interface components {
         DraftStatus: {
             /**
              * Decision
-             * @description The decision on the line, made about the candidates it lists now; null when there is none.
+             * @description The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.
              */
             decision: ("keep" | "leave_out") | null;
             match: components["schemas"]["DraftMatch"] | null;
@@ -4582,7 +4582,7 @@ export interface components {
             needs: ("category" | "review")[];
             /**
              * Reopened
-             * @description What was decided before the line's candidates changed: it needs a decision again. Null otherwise.
+             * @description What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.
              */
             reopened: ("keep" | "leave_out") | null;
         };
@@ -9248,6 +9248,11 @@ export interface components {
             opening: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
+            /**
+             * Opening Known
+             * @description False when the statement has an opening balance and its sign is not known (a file read by an earlier version of Finzytrack); `opening` is then null.
+             */
+            opening_known: boolean;
             /** Source Id */
             source_id: string;
             /** @description The lines counted in `to_save` only. */

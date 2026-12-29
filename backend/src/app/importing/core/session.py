@@ -17,9 +17,10 @@ reviewing; BL-1154), the plan's outcome as `changes.get` tells it (`applied`,
 no take-over: owner, 2026-12-12).
 
 **A decision** (S1517, I6 part P3; BL-1542) is a line kept or left out, one line per edit: `decision: {decision, by,
-match}` on the draft, `by` the caller who made it (for the save's record, I8) and `match` a digest of the candidates
-the line listed then. Whether it holds is worked out at every read (`shown_status`), never kept: it holds while the
-line lists those candidates, and any other list, an empty one too, opens it again.
+match}` on the draft, `by` the caller who made it (for the save's record, I8) and `match` a digest of all the
+candidates the line had then. It holds while the line has those candidates. Another status of the line, folded in when a
+file is added, opens it again for good when its candidates are others, none, or not all read: its digest is dropped, so
+only a decision takes the flag away, never a later file (fix round 1, V1; BL-1542 (4)).
 
 **A source's facts** (`Source.meta`) name its file as `SOURCE_NAME` (the file's name, never its path), shown in the
 window's line about an AI's import (I4b writes it).
@@ -84,7 +85,7 @@ def match_digest(match: Any) -> str:
 
 def shown_status(draft: Mapping[str, Any]) -> dict[str, Any]:
     """A draft's status as every answer and count reads it: its stored one, with the `decision` that holds (or null)
-    and, when the line's candidates are no longer those it was made about, `reopened`, what was decided then. A line
+    and, once the line's candidates were others than those it was made about, `reopened`, what was decided then. A line
     kept needs no review, one left out needs nothing, and one opened again needs review."""
     status: Mapping[str, Any] = draft["status"]
     made: Mapping[str, Any] | None = draft.get("decision")
@@ -119,6 +120,11 @@ def fold_draft(draft: dict[str, Any], ops: Any) -> dict[str, Any]:
         if draft.get("source_id") and "as_read" not in draft and ("payee" in named or "narration" in named):
             out["as_read"] = {"payee": draft.get("payee"), "narration": draft.get("narration")}
         out.update({k: v for k, v in named.items() if k != "draft_id"})
+        made: Any = out.get("decision")
+        if made is not None and "status" in named:
+            match = out["status"]["match"]
+            if match_digest(match) != made["match"] or (match is not None and not match["total_exact"]):
+                out["decision"] = {**made, "match": None}
     for key in ("tags", "links"):
         change: Any = given.get(key)
         if isinstance(change, dict):
@@ -131,10 +137,10 @@ def fold_draft(draft: dict[str, Any], ops: Any) -> dict[str, Any]:
         out["status"] = {**status, "needs": needs if given["account"] is not None else ["category", *needs]}
     decide: Any = given.get("decide")
     if isinstance(decide, dict):
-        made = cast("dict[str, Any]", decide)
+        asked = cast("dict[str, Any]", decide)
         out.pop("decision", None)
-        if made["decision"] != "undecided":
-            out["decision"] = {**made, "match": match_digest(out["status"]["match"])}
+        if asked["decision"] != "undecided":
+            out["decision"] = {**asked, "match": match_digest(out["status"]["match"])}
     return out
 
 
