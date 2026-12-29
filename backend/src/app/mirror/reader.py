@@ -32,7 +32,7 @@ from typing import Final, LiteralString, TypeGuard
 
 from app.domain import booking
 from app.domain.text import UntrustedText
-from app.mirror import listing
+from app.mirror import listing, past
 from app.mirror.files import (
     OUT_OF_MEMORY,
     MirrorInfo,
@@ -223,6 +223,13 @@ class Reader:
     def passed_assertions(self, candidates: Sequence[Assertion]) -> frozenset[Assertion] | MirrorUnavailable:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""
         return self._read(lambda m: listing.passed_assertions(m.con, candidates))
+
+    def past_categories(
+        self,
+    ) -> tuple[tuple[past.TwoSided, ...], tuple[past.DeclaredAccount, ...]] | MirrorUnavailable:
+        """What the categorizer learns from (`past.two_sided`; S1514) and every declared account, read on one
+        connection to this one file."""
+        return self._read(lambda m: (past.two_sided(m.con), past.declared_accounts(m.con)))
 
     def booking_method(self) -> str | MirrorUnavailable:
         """The ledger's `option "booking_method"` as Beancount loaded it (its default, STRICT, when the ledger sets

@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 32, deferred 26, partial 40, planned 261; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 13, cut 32, deferred 26, partial 41, planned 260; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -137,7 +137,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-BLANK | Add a blank transaction row for a chosen account and currency | keep | planned | L-A | yes | ledger |
 | CAP-IMP-REVIEW | Review table: drafts from several files and sources accumulate | change | planned | L-A | yes | config |
 | CAP-IMP-SESSION-PERSIST | An import session survives tab switches and an app restart (spilled to a machine-local file… | new | planned | L-A | yes | config |
-| CAP-IMP-AUTOCAT | Autocategorize staged rows with the classifier or the AI engine | change | planned | L-A | yes | config |
+| CAP-IMP-AUTOCAT | Autocategorize staged rows with the classifier or the AI engine | change | partial | L-A | yes | config |
 | CAP-IMP-DEDUPE | Duplicate detection (exact id/hash, then fuzzy) with a comparison dialog: Keep this / Remove as… | change | planned | L-A | yes | ledger |
 | CAP-IMP-TRANSFER-PAIR | Matching outcomes beyond "duplicate": an imported line that is the other side of a transfer already… | new | planned | L-A | yes | ledger |
 | CAP-IMP-BUCKETS | Every row of a file is accounted for: a line, rejected with a reason, or a recognised… | new | partial | L-A | yes | none |

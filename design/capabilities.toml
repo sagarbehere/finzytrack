@@ -1716,18 +1716,18 @@ id = "CAP-IMP-AUTOCAT"
 area = "Import"
 capability = "Autocategorize staged rows with the classifier or the AI engine; confidence marks; warnings panel"
 v04 = "change"
-v04_note = "only open slots are targets (the cash leg of a buy or a CD posting is never overwritten); direction features; transfers proposed as labels; confidence floor; batch prediction with a model cached per ledger version (review:12 §1 L4-01, L4-08, L4-13)"
-status = "planned"
+v04_note = "only open slots are targets (the cash leg of a buy or a CD posting is never overwritten); direction features; transfers proposed as labels; confidence floor; batch prediction with a model cached per ledger version (review:12 §1 L4-01, L4-08, L4-13). **S1514:** the package `app.categorizer` (the posting to fill, the tiers' order, \"last time\"), with no caller yet; the classifier is BL-1560"
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "config"
 doc = "views/import.md#autocategorize; reference/auto-categorization.md"
 legacy_entry = "`ImportView.vue:764-853`; `POST /api/import/categorize`; `services/categorizer.py`, `ai_categorizer.py`, `categorization.py`"
 demo = "no"
-backlog = ["L4-01", "L4-08", "L4-13", "L4-14", "L4.M2", "L8-12"]
-adrs = []
-code = []
-tests = []
+backlog = ["L4-01", "L4-08", "L4-13", "L4-14", "L4.M2", "L8-12", "BL-1560"]
+adrs = ["ADR-0027"]
+code = ["backend/src/app/categorizer/core/suggest.py", "backend/src/app/categorizer/core/history.py", "backend/src/app/categorizer/ledger.py", "backend/src/app/mirror/past.py"]
+tests = ["backend/tests/categorizer/test_suggest.py", "backend/tests/categorizer/test_ledger.py"]
 
 [[capability]]
 id = "CAP-IMP-DEDUPE"

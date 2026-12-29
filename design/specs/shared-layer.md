@@ -168,7 +168,7 @@ backend/src/app/
   main.py          REGISTRY = Registry(changes.OPERATIONS + query.OPERATIONS + …)
 ```
 
-- **Layers:** `main → api → mcp → slices → ops → boot → workspaces → mirror → platform → domain` (`boot` sits under `ops`, as built in S0228). Slices stay independent. `api` and `mcp` read only the registry. Every top-level package is a layer or a named exemption, and the slices' line is exactly what the edge may not import (S0230, `tests/architecture/test_contracts.py`).
+- **Layers:** `main → api → mcp → slices → ops → boot → workspaces → categorizer → mirror → platform → domain` (`boot` sits under `ops`, as built in S0228; `categorizer` since S1514). Slices stay independent. `api` and `mcp` read only the registry. Every top-level package is a layer or a named exemption, and the slices' line is exactly what the edge may not import (S0230, `tests/architecture/test_contracts.py`).
 - **No fastapi below `app.api`**, checked by import-linter. This replaces each slice's planned `http.py` and `capabilities.py` (ARCHITECTURE §2.2) with one file.
 - **As built:** `changes/` holds `operations.py` (`changes.apply`, `get`, `list`, `set_aside_damaged` and, since S0254, `mark_reviewed`) and `activity.py` (the list's and the marks' pure rules); the use cases are `app.workspaces.applies.WorkspaceApplies` (the workspace's container reaches them), not a `usecases.py`. `propose_undo` is S-W2's.
 - **ARCHITECTURE §2.2 and §2.4 are amended in S-O** (done in S0228; the slices `status/` and `query/` hold the first operations, and `guard.py` joins `ops/` with S-W1).

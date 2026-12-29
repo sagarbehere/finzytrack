@@ -12,7 +12,8 @@ root_packages =
 include_external_packages = True
 
 [importlinter:contract:kernel-layers]
-# S0228 (shared-layer §2.2): main → api → mcp → slices → ops → boot → workspaces → mirror → platform → domain; the
+# S0228 (shared-layer §2.2): main → api → mcp → slices → ops → boot → workspaces → categorizer → mirror → platform →
+# domain (`categorizer`: S1514, below the slices that call it and the container that will hold its model); the
 # slices on one line are independent of each other (`|`), and a slice joins that line with its first operation.
 name = Kernel layers (ARCHITECTURE.md §2.4 rule 1)
 type = layers
@@ -24,6 +25,7 @@ layers =
     app.ops
     app.boot
     app.workspaces
+    app.categorizer
     app.mirror
     app.platform
     app.domain
@@ -54,6 +56,7 @@ layers =
 name = Every slice core is pure (ARCHITECTURE.md §2.4 rule 3, EP-01)
 type = forbidden
 source_modules =
+    app.categorizer.core
     app.importing.core
 forbidden_modules =
     fastapi

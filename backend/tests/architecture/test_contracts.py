@@ -112,6 +112,11 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.platform.planted", "import app.api\n", "Kernel layers"),
         ("app.platform.planted", "import app.main\n", "Kernel layers"),  # app.main is a layer since S0030
         ("app.mirror.planted", "import app.workspaces\n", "Kernel layers"),
+        # S1514: the categorizer sits below the slices that call it and above the mirror it reads; its core is pure.
+        ("app.categorizer.planted", "import app.importing\n", "Kernel layers"),
+        ("app.categorizer.planted", "import app.workspaces\n", "Kernel layers"),
+        ("app.mirror.planted", "import app.categorizer\n", "Kernel layers"),
+        ("app.categorizer.core.planted", "import app.mirror.reader\n", "Every slice core is pure"),
         ("app.workspaces.planted", "import app.boot\n", "Kernel layers"),
         # §2.3, ADR-0022, EP-10: content (the demo generator) is pure, with no clock, randomness or file system.
         ("app.content.demo.planted", "import random\n", "content is pure"),
