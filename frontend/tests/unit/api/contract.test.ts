@@ -134,6 +134,9 @@ describe('[S0046] the generated API types', () => {
       | 'COLUMNS_NOT_CONFIRMED'
       | 'SOURCE_UNKNOWN' // S1500 fix round 1 (V-7): import.drafts.list's source id
       | 'DRAFT_UNKNOWN' // S1012: the Transactions drafts (A-transactions B.2.2)
+      | 'SESSION_STALE' // S1516: import.drafts.update (A-import B.2)
+      | 'IMPORT_LINE_UNKNOWN'
+      | 'SEVERAL_CATEGORIES'
       | 'DRAFT_STALE'
       | 'DRAFTS_FULL'
       | 'DRAFT_UNREADABLE'
