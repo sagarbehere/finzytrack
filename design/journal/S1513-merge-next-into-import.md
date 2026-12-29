@@ -61,4 +61,4 @@
 (pending)
 
 ## Retro
-- Build about 85 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: a stage that writes a file but declares no write passes every gate of `next`; S1038's rule met the lane's eight only by reading. Process checks: privacy scan 0 catch / 1 false positive, ruff 4 catch / 0 false positive.
+- Build about 85 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: a stage that writes a file but declares no write passes every gate of `next`; S1038's rule met the lane's eight only by reading. Process checks: pyright 1 catch / 0 false positive, privacy scan 0 catch / 1 false positive, ruff 4 catch / 0 false positive.

@@ -408,6 +408,7 @@ def test_s1513_a_format_1_session_answers_its_repeat_its_count_and_its_drafts(
     for named in (None, session_id):
         found = store.earlier(WINDOW, named, request_id, step.body)
         assert isinstance(found, Answered)
+        assert found.view is not None
         assert (found.view.session_id, found.repeated) == (session_id, True)
     assert store.earlier(AGENT, None, request_id, step.body) is None
     assert isinstance(store.full(WINDOW), Full)  # the window's bound is one
