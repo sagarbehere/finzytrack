@@ -35,6 +35,24 @@ Merge base 4ed688db; the lane 71 commits ahead, `next` 27. `git merge` stopped o
 - `.github/workflows/ci.yml`: the lane did not change it. `next`'s seven backend-windows shards stay; `tests/recipes` runs in `rest` (no `--ignore` names it), as S2510 found; the engine-windows job is untouched (S1061 works on it).
 - S1057's lint: the lane changed no frontend source outside `src/api/generated` (its other frontend file is a unit test), so no `invalidateQueries`, `.refetch()` or write without `afterWrite` came in. The lane's five operations are queries.
 - The shell: the lane did not touch it.
+- `tests/architecture/test_contracts.py`: my first resolution wrote the planted line's `\n` as a real line break (a
+  regex replacement read the escape); pytest's collection refused the file before the commit, and the line was
+  written again.
+
+**Second merge: `next` at 422cce08 (S1061)** (the coordinator's request, after the first merge commit 27aad338):
+no conflict, since the lane did not change `ci.yml`. engine-windows keeps S1061's three shards, backend-windows
+`next`'s seven; the lane's engine tests run in `ledger` (`tests/ledger/test_save.py`) and `rest` (the others), and
+`tests/recipes` in backend-windows `rest`. `scripts/tests/test_ci_workflows.py` (S1061's shard checks over the merged
+tree) passes.
+
+**Reflection (PROCESS.md §9.3):** `design/process/reflections/2026-12-29-S1028-S2515.md`, from `retro_tally.py`; it
+offers nothing to cut.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
+- A first gate run at 27aad338 (doc checks, ruff, import contracts, pyright on both packages, backend suite: 14,808
+  passed, 16 skipped, 11 xfailed) was stopped during the engine suite once S1061 had to come in; every gate is run
+  again at the final head and reported in the hand-off.
 - Checks added: none. Population: `git merge` listed 11 conflicts; `comm` of both sides' changed files since 4ed688db listed 25 files changed on both sides, each read above.
+
+## Retro
+- Build about 60 min, fix 5 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: merge the newest `next` before the first gate run, so one full run serves. Process checks: pytest collection 1 catch / 0 false positive (my own merge edit)
