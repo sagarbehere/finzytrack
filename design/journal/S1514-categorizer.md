@@ -60,7 +60,7 @@
 - Characterised from v0.3 (tag `legacy-final`): the target rule only, from its own test's cases. v0.3 had no rules and no "last time"; its classifier's behaviour goes with BL-1560.
 - Self-mutation: not run (Light; no ledger data, finance result, privacy or security check here).
 - On a real mirror (the 54k demo ledger built by the engine, 54,018 entries, 108,241 postings): the read and the learning took 0.51 s of CPU, 53,759 transactions qualified, and asking for all of them took 0.11 s. The demo repeats a few payees, so this shows cost and that the engine's columns read as expected, not accuracy.
-- New regexes: none (`PLAIN_NOTATION` is `app.domain.money`'s).
+- New regexes: none. Amounts are read by `app.domain.money.exact_sum`.
 
 ## Retro
-- Cheaper gate: none. Process: one base run was started while the load rule said wait (`;` for `&&`); its result was dropped and the run repeated under the rule.
+- Process checks: meta-tests 2 catch / 0 false positive (EP-23, INV-06: a second amount reader in `mirror/past.py`, replaced by `exact_sum`). Cheaper gate: `check_money_dates` before the first commit. Process: one base run was started while the load rule said wait (`;` for `&&`); its result was dropped and the run repeated under the rule.

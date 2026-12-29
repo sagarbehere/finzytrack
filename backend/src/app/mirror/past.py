@@ -10,16 +10,15 @@ postings in the load's order, one row at a time.
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from itertools import groupby
 from typing import Final, LiteralString, cast
 
 from app.domain.accounts import KINDS, AccountKind
-from app.domain.money import PLAIN_NOTATION
+from app.domain.money import exact_sum
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
 
@@ -35,8 +34,6 @@ ACCOUNTS_SQL: Final[LiteralString] = (
     "SELECT name, account_kind, open_date, close_date, currencies_json FROM m_accounts"
     " WHERE account_kind IS NOT NULL ORDER BY name"
 )
-_AMOUNT: Final = re.compile(PLAIN_NOTATION)
-"""An amount as the mirror writes it: plain notation, never `NaN` or an exponent."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,10 +113,10 @@ def _date(value: object) -> date:
 
 
 def _number(value: object) -> Decimal:
-    text = _text(value)
-    if _AMOUNT.fullmatch(text) is None:
-        raise _bad(value)
-    return Decimal(text)
+    try:
+        return exact_sum((_text(value),))
+    except (InvalidOperation, ValueError) as e:  # no number, or NaN or an infinity
+        raise _bad(value) from e
 
 
 def _currencies(value: object) -> frozenset[str] | None:
