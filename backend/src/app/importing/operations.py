@@ -1252,6 +1252,8 @@ def _totals(ctx: OpContext, inp: SessionRef) -> DraftsTotals:
     store = _store(ctx)
     held = _own(store, ctx.caller, inp.session_id)
     lines = _every(ctx, store, held, counted)
+    if len(lines) < sum(s.drafts for s in held.sources):  # discarded since: gone, never an import of no lines
+        raise error(ErrorCode.SESSION_UNKNOWN)
     counts = Counter(x.count for x in lines)
     of: dict[str, list[Counted]] = {s.source_id: [] for s in held.sources}
     for x in lines:

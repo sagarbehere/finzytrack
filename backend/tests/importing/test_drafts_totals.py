@@ -220,3 +220,17 @@ def test_a_read_that_stops_or_meets_damage_gives_no_totals(
 
     monkeypatch.setattr(SessionStore, "drafts", failed)
     assert refusal(rig.request(TOTALS, session_id=imp.id))[1] == code
+
+
+def test_an_import_discarded_while_it_is_read_is_gone_never_empty(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A query waits in no queue. Must not pass: totals of nothing, with no line to decide."""
+    imp, real = Import(rig, tmp_path, *LINES), SessionStore.drafts
+
+    def after_a_discard(*a: Any, **k: Any) -> Any:
+        rig.ok("import.sessions.discard", {"request_id": uid(), "session_id": imp.id})
+        return real(*a, **k)
+
+    monkeypatch.setattr(SessionStore, "drafts", after_a_discard)
+    assert refusal(rig.request(TOTALS, session_id=imp.id))[1] == "SESSION_UNKNOWN"
