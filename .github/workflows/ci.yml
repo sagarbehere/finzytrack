@@ -251,24 +251,34 @@ jobs:
     # (S0131, BL-0290). Each test passes or skips with a reason from `tests/windows_pending.py` (POSIX-only rules, with
     # their Windows tests named, or the open row); the engine's write path runs there since S0150 (BL-0087). Lint and types run in the
     # `backend` job (pyright for all three platforms).
-    # S0293: the suite runs in three shards, each a serial run on a runner of its own. Serial on one runner it took 31
+    # S0293: the suite runs in shards, each a serial run on a runner of its own. Serial on one runner it took 31
     # to 60 minutes, and one run was cut at the backstop; xdist workers on one runner did not help (4 workers: 46 min,
     # the same as serial: the in-process tests that write many small files ran 5 to 7 times slower each, the
     # process-heavy ones 1.5 times, so something the workers share on one runner, such as its disk, was the limit,
-    # not its 4 CPUs). Separate runners share nothing. The shards are balanced by
-    # the serial per-folder times (about 15 minutes each); `rest` runs every folder the others do not name, so a new
+    # not its 4 CPUs). Separate runners share nothing. `rest` runs every folder the others do not name, so a new
     # folder is never left out (`scripts/tests/test_ci_workflows.py` holds the split: each named path runs once).
+    # S1053: six shards, from three. The serial per-folder times of the 2026-12-28 runs (the `-v` log's stamps) on
+    # `next` and on a slower runner (up to 1.7 times): changes+query 20.4 to 20.5 min, accounts 17.3 to 18.9,
+    # transactions+ops 18.6 to 25.4 (`test_transactions_list.py` alone 7.5 to 10.4), api+contract+content 12.3 to
+    # 20.4, mcp+importing+platform 16.8 to 17.6, rest 13.6 to 14.3; each runner adds about a minute of setup (uv
+    # sync, the scratch volumes). Add a shard when a shard nears 25 minutes; the 60-minute backstop stays.
     name: backend-windows (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: changes
-            paths: tests/changes tests/query tests/accounts
-          - shard: transactions-api
-            paths: tests/transactions tests/api tests/ops tests/contract tests/content
+            paths: tests/changes tests/query
+          - shard: accounts
+            paths: tests/accounts
+          - shard: transactions
+            paths: tests/transactions tests/ops
+          - shard: api
+            paths: tests/api tests/contract tests/content
+          - shard: mcp-importing
+            paths: tests/mcp tests/importing tests/platform
           - shard: rest
-            paths: tests --ignore=tests/changes --ignore=tests/query --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/api --ignore=tests/ops --ignore=tests/contract --ignore=tests/content
+            paths: tests --ignore=tests/changes --ignore=tests/query --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/ops --ignore=tests/api --ignore=tests/contract --ignore=tests/content --ignore=tests/mcp --ignore=tests/importing --ignore=tests/platform
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:

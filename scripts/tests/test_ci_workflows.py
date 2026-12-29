@@ -108,7 +108,8 @@ def matrix_shards(block: str) -> dict[str, str]:
 def shard_problems(shards: dict[str, str], exists: Callable[[str], bool]) -> list[str]:
     """Why the shards would not run each test once: every shard but one names its paths; the one catch-all is `tests`
     with an `--ignore=` for exactly the paths the others name (so a folder no shard names runs there, and none twice);
-    each named path exists (`exists`, relative to `backend/`)."""
+    each named path exists (`exists`, relative to `backend/`); no shard name is given twice (`matrix_shards` keys a
+    repeat as `name#n`), since the job's name is how a failing shard is found (S1053)."""
     problems: list[str] = []
     named: list[str] = []
     catch_alls: list[set[str]] = []
@@ -125,6 +126,9 @@ def shard_problems(shards: dict[str, str], exists: Callable[[str], bool]) -> lis
             if w.startswith("-") or not w.startswith("tests/"):
                 problems.append(f"{name}: {w} is not a path under tests/")
             named.append(w.rstrip("/"))
+    repeated = sorted({name.split("#")[0] for name in shards if "#" in name})
+    if repeated:
+        problems.append(f"shard names given twice (each job's name must say which shard failed): {repeated}")
     if len(catch_alls) != 1:
         problems.append(f"{len(catch_alls)} catch-all shards (exactly one runs `tests` with the others ignored)")
     dupes = sorted({p for p in named if named.count(p) > 1})
@@ -174,6 +178,13 @@ class BackendJobsTest(unittest.TestCase):
         for flag in (" -v ", " -rs ", " --durations="):
             self.assertIn(flag, f" {command} ")
 
+    def test_the_windows_shards_say_when_to_add_one(self) -> None:
+        # S1053: the job's comment carries the growth rule, as frontend-e2e's does (S1050), so the next shard is added
+        # long before one nears the backstop, never the backstop raised.
+        comment = " ".join(line.strip().lstrip("#").strip() for line in self.windows.splitlines()
+                           if line.strip().startswith("#"))
+        self.assertIn("Add a shard when a shard nears 25 minutes", comment)
+
     def test_the_parser_sees_a_serial_command(self) -> None:  # @regression-guard
         # Must not pass: a serial command, workers switched off, or a folded command whose flags are on another line.
         self.assertFalse(runs_workers("python -m pytest -v tests"))
@@ -209,6 +220,7 @@ class BackendJobsTest(unittest.TestCase):
             "missing path": {**good, "b": "tests/gone", "rest": good["rest"].replace("tests/z", "tests/gone")},
             "a flag as a path": {**good, "b": "tests/z -n auto"},
             "the catch-all with a path": {**good, "rest": good["rest"] + " tests/x"},
+            "a shard name given twice": {"a": "tests/x", "a#1": "tests/y", "b": "tests/z", "rest": good["rest"]},
         }
         for label, shards in cases.items():
             with self.subTest(case=label):
