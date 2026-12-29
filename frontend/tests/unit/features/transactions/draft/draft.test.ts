@@ -225,9 +225,10 @@ describe('changed elsewhere (Δ11; I2, I3)', () => {
     const d = hand(EMPTY_DRAFT, 's1', [block(1)], PAYEE)
     expect(changedElsewhere(d, block(1))).toBe(false)
     expect(changedElsewhere(d, changed(block(1), 'e1'))).toBe(true)
-    // a row with no hand step, or none now: not marked
+    // a row with no hand step: not marked; one no file holds any more (a plugin's now): marked (V2-4)
     expect(changedElsewhere(d, changed(block(2), 'e2'))).toBe(false)
-    expect(changedElsewhere(d, changed(block(1), 'e1', { key_digest: null }))).toBe(false)
+    expect(changedElsewhere(d, changed(block(2), 'e2', { key_digest: null }))).toBe(false)
+    expect(changedElsewhere(d, changed(block(1), 'e1', { key_digest: null }))).toBe(true)
     expect(basesOn(d, rowKey(block(1)))).toEqual(['d1'])
   })
 

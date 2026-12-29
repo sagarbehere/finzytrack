@@ -34,40 +34,75 @@ export function encodeStep(step: DraftStep): Encoded {
   return { ok: true, input }
 }
 
-/** Each part of a step by its contract schema name: the fields it requires and the parts it holds, by field (a list
- * of parts as `[name]`). A test holds `required` equal to the contract's (`contracts/openapi.json`), so a part the
- * server requires is never read back missing (F5: a required part answered null refuses the step whole). */
+/** Each part of a step by its contract schema name: the fields it requires, the parts it holds, by field (a list of
+ * parts as `[name]`), and the fields that must be a text, a whole number or a list of at least one. Tests hold every
+ * list equal to the contract's (`contracts/openapi.json`), so a step read back malformed is refused whole (F5, V2-6). */
 export const SHAPES: Readonly<
   Record<
     string,
-    { readonly required: readonly string[]; readonly parts?: Readonly<Record<string, string | readonly [string]>> }
+    {
+      readonly required: readonly string[]
+      readonly parts?: Readonly<Record<string, string | readonly [string]>>
+      /** The fields that hold a text, a whole number, a list of at least one, when given (V2-6). */
+      readonly strings: readonly string[]
+      readonly integers?: readonly string[]
+      readonly nonEmpty?: readonly string[]
+    }
   >
 > = {
-  SetField: { required: ['kind', 'field', 'value'] },
-  AppendText: { required: ['kind', 'field', 'text'] },
-  TagsEdit: { required: ['kind'] },
-  LinksEdit: { required: ['kind'] },
-  PostingEdit: { required: ['kind', 'source_index'], parts: { set: 'PostingSet' } },
-  PostingSet: { required: [], parts: { cost: 'CostSpec', price: 'PriceSpec' } },
-  CostSpec: { required: ['form'] },
-  PriceSpec: { required: ['form', 'number', 'currency'] },
-  PostingAdd: { required: ['kind', 'posting'], parts: { posting: 'PostingSpec' } },
-  PostingSpec: { required: ['account'], parts: { cost: 'CostSpec', price: 'PriceSpec', meta: ['MetaValue'] } },
-  MetaValue: { required: ['key', 'type', 'value'] },
-  PostingRemove: { required: ['kind', 'source_index'] },
-  ReplaceAccount: { required: ['kind', 'to_account'] },
-  MetaEdit: { required: ['kind', 'op', 'key'] },
-  DeleteAction: { required: ['kind'] },
-  KeepAction: { required: ['kind'] },
-  AddAction: { required: ['kind', 'transaction'], parts: { transaction: 'NewTransaction' } },
+  SetField: { required: ['kind', 'field', 'value'], strings: ['field', 'kind'] },
+  AppendText: { required: ['kind', 'field', 'text'], strings: ['field', 'kind', 'text'] },
+  TagsEdit: { required: ['kind'], strings: ['kind'] },
+  LinksEdit: { required: ['kind'], strings: ['kind'] },
+  PostingEdit: {
+    required: ['kind', 'source_index'],
+    parts: { set: 'PostingSet' },
+    strings: ['kind'],
+    integers: ['source_index'],
+  },
+  PostingSet: {
+    required: [],
+    parts: { cost: 'CostSpec', price: 'PriceSpec' },
+    strings: ['account', 'commodity', 'units'],
+  },
+  CostSpec: { required: ['form'], strings: ['currency', 'date', 'form', 'label', 'per', 'total'] },
+  PriceSpec: { required: ['form', 'number', 'currency'], strings: ['currency', 'form', 'number'] },
+  PostingAdd: { required: ['kind', 'posting'], parts: { posting: 'PostingSpec' }, strings: ['kind'] },
+  PostingSpec: {
+    required: ['account'],
+    parts: { cost: 'CostSpec', price: 'PriceSpec', meta: ['MetaValue'] },
+    strings: ['account', 'commodity', 'units'],
+  },
+  MetaValue: { required: ['key', 'type', 'value'], strings: ['key', 'type', 'value'] },
+  PostingRemove: { required: ['kind', 'source_index'], strings: ['kind'], integers: ['source_index'] },
+  ReplaceAccount: { required: ['kind', 'to_account'], strings: ['from_account', 'kind', 'to_account'] },
+  MetaEdit: {
+    required: ['kind', 'op', 'key'],
+    strings: ['key', 'kind', 'op', 'to', 'type', 'value'],
+    integers: ['source_index'],
+  },
+  DeleteAction: { required: ['kind'], strings: ['kind'] },
+  KeepAction: { required: ['kind'], strings: ['kind'] },
+  AddAction: { required: ['kind', 'transaction'], parts: { transaction: 'NewTransaction' }, strings: ['kind'] },
   NewTransaction: {
     required: ['date', 'narration', 'postings'],
     parts: { postings: ['PostingSpec'], meta: ['MetaValue'] },
+    strings: ['date', 'flag', 'narration', 'payee'],
+    nonEmpty: ['postings'],
   },
-  TargetsScope: { required: ['kind', 'targets'], parts: { targets: ['HeldTarget'] } },
-  AllScope: { required: ['kind', 'filters', 'at_step'], parts: { at_step: 'AtStep', excluded: ['HeldTarget'] } },
-  HeldTarget: { required: ['id', 'content_hash', 'key_digest'] },
-  AtStep: { required: ['ledger_version', 'count'] },
+  TargetsScope: {
+    required: ['kind', 'targets'],
+    parts: { targets: ['HeldTarget'] },
+    strings: ['kind'],
+    nonEmpty: ['targets'],
+  },
+  AllScope: {
+    required: ['kind', 'filters', 'at_step'],
+    parts: { at_step: 'AtStep', excluded: ['HeldTarget'] },
+    strings: ['kind'],
+  },
+  HeldTarget: { required: ['id', 'content_hash', 'key_digest'], strings: ['content_hash', 'id', 'key_digest'] },
+  AtStep: { required: ['ledger_version', 'count'], strings: ['ledger_version'], integers: ['count'] },
 }
 
 /** The schema of each action kind and scope kind. */
@@ -93,6 +128,9 @@ function whole(value: unknown, shape: string): boolean {
   if (s === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const v = value as Record<string, unknown>
   if (!s.required.every((k) => k in v)) return false
+  if (!s.strings.every((k) => !(k in v) || typeof v[k] === 'string')) return false
+  if (!(s.integers ?? []).every((k) => !(k in v) || Number.isSafeInteger(v[k]))) return false
+  if (!(s.nonEmpty ?? []).every((k) => !(k in v) || (Array.isArray(v[k]) && v[k].length > 0))) return false
   for (const [k, part] of Object.entries(s.parts ?? {})) {
     if (!(k in v)) continue
     const child = v[k]

@@ -257,7 +257,7 @@ describe('postings', () => {
     expect(gone.old.has('posting:0:price')).toBe(false)
   })
 
-  it('a written posting booked as two lines shows as one line once its units change; its account changes on both', () => {
+  it('a written posting booked as two lines shows as one written line once the row has a step', () => {
     const split = block(7, {
       postings: [
         line({ account: 'Assets:Broker', amount: '-3', commodity: 'VTI', source_index: 0 }),
@@ -266,7 +266,11 @@ describe('postings', () => {
       ],
     })
     const acct = viewAfter(split, { kind: 'posting', source_index: 0, set: { account: 'Assets:Broker2' } })
-    expect(acct.item.postings.map((p) => p.account)).toEqual(['Assets:Broker2', 'Assets:Broker2', 'Assets:Cash'])
+    expect(acct.item.postings.map((p) => [p.account, p.amount])).toEqual([
+      ['Assets:Broker2', null],
+      ['Assets:Cash', '500'],
+    ])
+    expect(acct.unstated.has('posting:0:units')).toBe(true)
     const units = viewAfter(split, { kind: 'posting', source_index: 0, set: { units: '-6' } })
     expect(units.item.postings.map((p) => p.amount)).toEqual(['-6', '500'])
     expect(units.old.get('posting:0:lines')).toBe(2)
@@ -315,10 +319,12 @@ describe('postings', () => {
     expect(after.item.postings.map((p) => p.account)).toEqual(['Expenses:Food', 'Expenses:Food'])
   })
 
-  it('a plugin’s line (no place) is drawn unchanged and never addressed', () => {
+  it('a plugin’s line (no place) is never addressed and, on a row with a step, not drawn (worked out at save)', () => {
     const b = block(9, { postings: [...block(9).postings, line({ account: 'Equity:Plugin', source_index: null })] })
     const v = viewAfter(b, { kind: 'replace_account', from_account: 'Equity:Plugin', to_account: 'X' })
-    expect(v.item.postings[2]?.account).toBe('Equity:Plugin')
+    expect(v.item.postings.map((p) => p.account)).toEqual(['Expenses:Uncategorized', 'Assets:Bank'])
+    expect([v.old.size, v.unstated.has('posting:plugin')]).toEqual([0, true])
+    expect(viewOf(b, EMPTY_DRAFT).item.postings).toHaveLength(3)
   })
 
   it('a step the server would refuse on this row is reported, never applied or thrown', () => {

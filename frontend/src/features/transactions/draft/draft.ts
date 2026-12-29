@@ -317,10 +317,10 @@ export function basesOn(draft: Draft, key: RowKey): readonly string[] {
 
 /** Whether the row changed elsewhere since the user's steps read it (Δ11; I2): the list brings it with another key
  * digest than a hand step's base, or than the base of its exclusion from a scope step (the save refuses both,
- * `TARGET_CHANGED`; a rebase settles both). A row with no step, or with no key digest now, is not marked. */
+ * `TARGET_CHANGED`; a rebase settles both). A row with no key digest now (no file holds it any more: a plugin's) is
+ * marked too when the draft has steps on it: the save refuses it (`TARGET_NOT_EDITABLE`). A row with no step is not. */
 export function changedElsewhere(draft: Draft, block: TransactionItem): boolean {
   const now = block.key_digest
-  if (now === null) return false
   return basesOn(draft, blockId(block)).some((d) => d !== now) || staleExclusion(draft, block)
 }
 

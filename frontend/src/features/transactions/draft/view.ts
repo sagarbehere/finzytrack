@@ -15,14 +15,13 @@
 // - **A step that names a line by its place, on a row changed elsewhere whose lines moved** (I5: the version it was
 //   made on and this one differ place by place, or that version is not held) is not drawn at its place: it may name
 //   another line now. It is listed in `problems` until the user settles the row (Apply my edit is refused for it too).
-// - **Nothing booked is shown for a written posting a step touches** (I7): when a step sets or clears its units, cost
-//   or price, the posting shows as one line with its written parts only (a sale booked from two lots shares one
-//   written posting): units as written or set (none for units Beancount fills in, `auto`), the cost and price as
-//   written; the booked figures (the per-unit cost and price Beancount works out, the running balance) are blank. The
-//   units of a posting booked as several lines are not stated by the list (only each lot's are), so they are blank
-//   and listed in `unstated` ("worked out when you save"), and their old value is `UNSTATED`. Once any line's units,
-//   cost or price changes, or a line is added or removed, the units Beancount fills in on another line and every
-//   running balance of the row are blank too. No sign is assumed for any account.
+// - **A row the draft changes is drawn from what is written only** (I7; the owner's rule of fix round 2, "Whole row:
+//   written only"): as soon as the row has a step, every line shows its written parts and nothing Beancount books: one
+//   line per written posting (a sale booked from two lots shares one), the units as written or set, the cost and price
+//   as written; no booked per-unit cost or price, no running balance, no line a plugin adds. Where Beancount fills
+//   something in (units left out, the units of a posting booked as several lines, which the list does not state, a
+//   plugin's lines) the view lists it in `unstated` ("worked out when you save"), and a split's old units are
+//   `UNSTATED`. A row with no step is the block as the list gave it. No sign is assumed for any account.
 // - **A field changed** when its value's text differs from the old text (I6: as written, `1.50` over `1.5` is a
 //   change); tags and links compare as sets, as the fold sends them; a price compares with its currency.
 // - **Scope steps** apply only where the caller says the step selects the row (`inScope`, from TS22's scope marks),
@@ -90,8 +89,6 @@ export interface TxnView {
 interface Place {
   readonly lines: TransactionPosting[]
   removed: boolean
-  /** A step set or cleared its units, cost or price: it is shown as one line, written parts only. */
-  touched: boolean
   /** The units a step set (null: cleared, Beancount fills them in); undefined while no step set them. */
   units: string | null | undefined
   cost: CostWritten | null
@@ -184,12 +181,10 @@ function applyPosting(w: Work, stepId: string, a: Extract<DraftAction, { kind: '
   if (set.units != null || clear.has('units')) {
     remember(w, p('units'), writtenUnits(place), () => writtenUnits(place))
     place.units = set.units ?? null
-    place.touched = true
   }
   if (set.cost != null || clear.has('cost')) {
     remember(w, p('cost'), place.cost, () => place.cost)
     place.cost = set.cost != null ? mergedCost(set.cost, place.cost) : null
-    place.touched = true
   }
   if (set.price != null || clear.has('price')) {
     remember(w, p('price'), priceOf(place), () => priceOf(place))
@@ -198,7 +193,6 @@ function applyPosting(w: Work, stepId: string, a: Extract<DraftAction, { kind: '
         ? { form: set.price.form, amount: set.price.number as NonNullable<TransactionPosting['price_amount']> }
         : null
     place.priceCurrency = set.price?.currency ?? null
-    place.touched = true
   }
 }
 
@@ -309,16 +303,17 @@ function addedLine(p: PostingSpec): TransactionPosting {
   }
 }
 
-/** The one line a touched written posting shows: its written parts, no booked figure (I7). */
+/** The one line a written posting shows on a row the draft changes: its written parts, no booked figure (I7). Its
+ * units are stated when written (or set); units Beancount fills in, or a posting booked as several lines, are not. */
 function writtenLine(place: Place): { readonly line: TransactionPosting; readonly unitsStated: boolean } {
   const first = place.lines[0] as TransactionPosting
   const units = writtenUnits(place)
-  const unitsStated = units !== UNSTATED
+  const unitsStated = units !== UNSTATED && units !== null
   return {
     line: {
       ...first,
       amount: (unitsStated ? units : null) as TransactionPosting['amount'],
-      auto: unitsStated && units === null,
+      auto: units === null,
       cost_written: place.cost,
       cost_amount: null,
       cost_commodity: null,
@@ -382,7 +377,6 @@ export function viewOf(
       places.set(l.source_index, {
         lines: [l],
         removed: false,
-        touched: false,
         units: undefined,
         cost: l.cost_written,
         price: l.price_written,
@@ -414,6 +408,19 @@ export function viewOf(
     applyAction(w, e.step.id, e.step.action)
   }
   const stale = !twin && changedElsewhere(draft, block)
+  if (steps.length === 0)
+    return {
+      item: block,
+      old: new Map(),
+      unstated: new Set(),
+      added: [],
+      meta: [],
+      deleted: false,
+      rebooked: false,
+      stale,
+      steps: [],
+      problems: [],
+    }
   if (w.deleted)
     return {
       item: block,
@@ -432,30 +439,25 @@ export function viewOf(
     const is = now()
     if (is === KEPT || !sameValue(path, was, is)) old.set(path, was)
   }
-  // the row books again only when a line's written parts really changed (a value set to itself changes nothing)
   const rebooked = [...old.keys()].some((k) => k.startsWith('posting'))
+  // The owner's rule (fix round 2): a row the draft changes is drawn from what is written only, on every line: one line
+  // per written posting, no booked lot, cost, price, filled-in units or running balance, and a line a plugin adds is
+  // not drawn (it is worked out at save, as every booked figure is). One predicate, "the row has a step": no list of
+  // fields that "touch" booking.
   const unstated = new Set<string>()
   const postings: TransactionPosting[] = []
   for (const l of lines) {
     const i = l.source_index
-    const place = i === null ? undefined : places.get(i)
-    if (place?.removed === true) continue
-    if (place?.touched === true) {
-      if (place.lines[0] !== l) continue
-      const shown = writtenLine(place)
-      if (place.lines.length > 1) old.set(`posting:${String(i)}:lines`, place.lines.length)
-      if (!shown.unitsStated) unstated.add(`posting:${String(i)}:units`)
-      postings.push(shown.line)
+    if (i === null) {
+      unstated.add('posting:plugin')
       continue
     }
-    if (!rebooked) {
-      postings.push(l)
-      continue
-    }
-    // another line's change: the units Beancount fills in and the running balances are worked out again at save
-    const filled = l.auto === true
-    if (filled && i !== null) unstated.add(`posting:${String(i)}:units`)
-    postings.push({ ...l, amount: filled ? null : l.amount, balance_after: null })
+    const place = places.get(i) as Place
+    if (place.removed || place.lines[0] !== l) continue
+    const shown = writtenLine(place)
+    if (place.lines.length > 1) old.set(`posting:${String(i)}:lines`, place.lines.length)
+    if (!shown.unitsStated) unstated.add(`posting:${String(i)}:units`)
+    postings.push(shown.line)
   }
   postings.push(...w.addedLines)
   return {

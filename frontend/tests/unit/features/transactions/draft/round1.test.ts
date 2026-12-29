@@ -18,7 +18,6 @@ import {
   twinKeys,
   TWINS,
   UNCOMPARED_POSTING_FIELDS,
-  undoable,
   type Draft,
   type HandAction,
   type Made,
@@ -159,7 +158,7 @@ describe('F1: a posting a step touches shows its written parts only (I7)', () =>
     expect(priced.item.postings[0]?.amount).toBe('10')
   })
 
-  it('once a line changes, the units Beancount fills in and every running balance are blank; untouched otherwise', () => {
+  it('a row with any step shows no filled-in units and no running balance; a row with none is as listed', () => {
     const b = block(4, {
       postings: [
         line({ amount: '10.00', balance_after: [{ commodity: 'EUR', units: '50' }] }),
@@ -179,8 +178,12 @@ describe('F1: a posting a step touches shows its written parts only (I7)', () =>
     ])
     expect(v.unstated.has('posting:1:units')).toBe(true)
     const payee = viewAfter(b, { kind: 'set', field: 'payee', value: 'x' })
-    expect(payee.item.postings).toEqual(b.postings)
-    expect(payee.unstated.size).toBe(0)
+    expect(payee.item.postings.map((p) => [p.amount, p.auto, p.balance_after])).toEqual([
+      ['10.00', false, null],
+      [null, true, null],
+    ])
+    expect([...payee.unstated]).toEqual(['posting:1:units'])
+    expect(viewOf(b, EMPTY_DRAFT).item.postings).toEqual(b.postings)
   })
 })
 
@@ -367,27 +370,7 @@ describe('RT-D: two rows with one reference (twins, BL-0059) take no step and no
   })
 })
 
-describe('F4: the stated cost (B.2.3): no scan of whole target lists', () => {
-  const N = 6000
-  const blocks = Array.from({ length: N }, (_, i) => block(i))
-  it('undoable over two 6,000-row steps and the view of 1,000 rows stay fast', () => {
-    let d = hand(EMPTY_DRAFT, 'a', blocks, { kind: 'set', field: 'payee', value: 'x' })
-    d = hand(d, 'b', blocks, { kind: 'set', field: 'narration', value: 'y' })
-    const scope: AllScope = {
-      kind: 'all',
-      filters: {} as AllScope['filters'],
-      excluded: blocks.map((b) => ({ id: b.id, content_hash: b.content_hash, key_digest: b.key_digest as string })),
-      at_step: { ledger_version: 'v', count: 1 },
-    }
-    d = ok(addScopeStep(d, { id: 'c', label: '', scope, action: { kind: 'set', field: 'flag', value: '!' } }))
-    viewOf(blocks[0] as TransactionItem, d, () => true)
-    const t0 = performance.now()
-    expect(undoable(d, 'a').ok).toBe(true)
-    for (let i = N - 1000; i < N; i++) viewOf(blocks[i] as TransactionItem, d, () => true)
-    // a regression guard by size, not a budget: 599 ms at a6f498f3, about 10 ms after the fix (S1059 verifier V5)
-    expect(performance.now() - t0).toBeLessThan(200)
-  })
-})
+// F4's cost is counted in round2.test.ts (V2-3): a wall-clock guard was a fixed time budget (EP-28).
 
 describe('RT-F: an added line with metadata on an existing row is a problem (the fold’s ADD_META)', () => {
   it('listed, not drawn; without metadata it is drawn', () => {
@@ -523,6 +506,6 @@ describe('F6: the verifier’s surviving mutants', () => {
       viewAfter(SPLIT, { kind: 'posting', source_index: 1, set: { units: '601' } }).item.postings.map(
         (p) => p.balance_after,
       ),
-    ).toEqual([null, null, null])
+    ).toEqual([null, null])
   })
 })
