@@ -4,9 +4,10 @@ Spec: for each stage of the product's registry, a second call with the same `req
 and changes nothing, even when a fresh call would now answer otherwise (S0307 fix round 1, F7: each case changes the
 state between the two calls so that a missing repeat lookup fails). A stage added without a case here fails, so each
 new stage op brings its own. Every stage carries a `request_id` (owner, 2026-12-12, F9: "Add request_id
-(Recommended)"); only `secrets.set` and `secrets.clear` are answered outside the answer book (A-email-import B.3
-"Departures" (a), T23; shared-layer §2.8 "Named exemptions"; S1506): a repeat writes the same value again, and keeping
-the answer would keep a digest of a password. `tests/secrets/test_secrets_operations.py` holds their repeat.
+(Recommended)"). No app stage has an answer book, and of the workspace's stages only `secrets.set` and `secrets.clear`
+are answered outside it (A-email-import B.3 "Departures" (a), T23; shared-layer §2.8 "Named exemptions"; S1506): a
+repeat writes the same value again, and keeping the answer would keep a digest of a password.
+`tests/secrets/test_secrets_operations.py` holds their repeat.
 """
 
 from __future__ import annotations
