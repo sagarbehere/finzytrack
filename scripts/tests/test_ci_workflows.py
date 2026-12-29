@@ -110,12 +110,19 @@ def under(path: str, root: str) -> bool:
     return path == root or path.startswith(root + "/")
 
 
+def is_test_module(path: str) -> bool:
+    """pytest's default `python_files` (neither package sets its own): `test_*.py` or `*_test.py`."""
+    name = path.rsplit("/", 1)[-1]
+    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
+
+
 def shard_problems(shards: dict[str, str], files: Collection[str]) -> list[str]:
     """Why the shards would not run each test file once. `files` is every `.py` file under the package's `tests`
     (relative to the package: `backend/` or `engine/`, as the job's working directory). A shard's paths are files or
     folders under tests/, then `--ignore=` paths, each inside one of that shard's own paths (S1053: a folder's
     slowest file may run in another shard, ignored where its folder runs). The one catch-all runs `tests` with
-    `--ignore=` paths only, so a new folder or file no shard names runs there. Every path exists; every file runs in
+    `--ignore=` paths only, so a new folder or file no shard names runs there. Every path exists, and a file path is a
+    test module (S1065: a helper named instead moves no test, as pytest collects nothing from it); every file runs in
     exactly one shard, as pytest picks it (a path given, no `--ignore=` around it); no shard name is given twice
     (`matrix_shards` keys a repeat as `name#n`), since the job's name says which shard failed."""
     problems: list[str] = []
@@ -134,6 +141,8 @@ def shard_problems(shards: dict[str, str], files: Collection[str]) -> list[str]:
                 problems.append(f"{name}: {w} is not a path under tests/")
             elif not any(under(f, w) for f in files):
                 problems.append(f"{name}: {w} does not exist")
+            elif w.endswith(".py") and not is_test_module(w):
+                problems.append(f"{name}: {w} is not a test file (test_*.py or *_test.py)")
         for w in ignored:
             if not any(under(w, g) and w != g for g in given):
                 problems.append(f"{name}: --ignore={w} lies inside none of the shard's own paths")
@@ -245,6 +254,7 @@ class BackendJobsTest(unittest.TestCase):
             "tests/y/test_b.py",
             "tests/z/test_c.py",
             "tests/z/test_d.py",
+            "tests/z/d_support.py",
         ]
 
         def problems(**shards: str) -> list[str]:
@@ -273,6 +283,13 @@ class BackendJobsTest(unittest.TestCase):
             "a flag as a path": {**good, "b": "tests/z -n auto"},
             "the catch-all with a path": {**good, "rest": good["rest"] + " tests/x"},
             "a shard name given twice": {"a": "tests/x", "a#1": "tests/y", "b": "tests/z", "rest": good["rest"]},
+            # S1065: a file path names a test module; a helper named instead moves no test (pytest imports it and
+            # collects nothing), so the slow test file it stands for stays where it was.
+            "a helper named as a moved file": {
+                **good,
+                "b": "tests/z --ignore=tests/z/d_support.py",
+                "c": "tests/z/d_support.py",
+            },
         }
         for label, shards in cases.items():
             with self.subTest(case=label):
