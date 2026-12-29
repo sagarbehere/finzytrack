@@ -112,11 +112,12 @@ def under(path: str, root: str) -> bool:
 
 def shard_problems(shards: dict[str, str], files: Collection[str]) -> list[str]:
     """Why the shards would not run each test file once. `files` is every `.py` file under the package's `tests`
-    (relative to the package: `backend/` or `engine/`, as the job's working directory). A shard's paths are files or folders under tests/, then `--ignore=` paths, each inside one of that
-    shard's own paths (S1053: a folder's slowest file may run in another shard, ignored where its folder runs). The one
-    catch-all runs `tests` with `--ignore=` paths only, so a new folder or file no shard names runs there. Every path
-    exists; every file runs in exactly one shard, as pytest picks it (a path given, no `--ignore=` around it); no shard
-    name is given twice (`matrix_shards` keys a repeat as `name#n`), since the job's name says which shard failed."""
+    (relative to the package: `backend/` or `engine/`, as the job's working directory). A shard's paths are files or
+    folders under tests/, then `--ignore=` paths, each inside one of that shard's own paths (S1053: a folder's
+    slowest file may run in another shard, ignored where its folder runs). The one catch-all runs `tests` with
+    `--ignore=` paths only, so a new folder or file no shard names runs there. Every path exists; every file runs in
+    exactly one shard, as pytest picks it (a path given, no `--ignore=` around it); no shard name is given twice
+    (`matrix_shards` keys a repeat as `name#n`), since the job's name says which shard failed."""
     problems: list[str] = []
     catch_alls = 0
     runs: dict[str, list[str]] = {f: [] for f in files}
@@ -189,6 +190,24 @@ class BackendJobsTest(unittest.TestCase):
         [command] = pytest_commands(self.windows)
         for flag in (" -v ", " -rs ", " --durations="):
             self.assertIn(flag, f" {command} ")
+
+    def test_every_windows_shard_makes_its_volumes_and_runs_its_tests(self) -> None:
+        # S1061 verifier F1: the same gap as engine-windows': a tests or volumes step gated to some shards, or an error
+        # passed over, would leave tests unrun with the job green.
+        self.assertEqual(windows_shard_step_problems(self.windows, None), [])
+        tests_env = "        env:\n          TZ: PST8PDT\n"
+        vols = "        run: |\n          $vols"
+        cases = {
+            "the tests in one shard only": (tests_env, "        if: matrix.shard == 'rest'\n" + tests_env),
+            "the tests never run": (tests_env, "        if: false\n" + tests_env),
+            "the tests go on past an error": (tests_env, "        continue-on-error: true\n" + tests_env),
+            "the volumes in one shard only": (vols, "        if: matrix.shard == 'rest'\n" + vols),
+            "TZ dropped": ("          TZ: PST8PDT\n", "          TZX: PST8PDT\n"),
+        }
+        for label, (old, new) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self.windows.count(old), 1, f"the plant does not apply: {old!r}")
+                self.assertNotEqual(windows_shard_step_problems(self.windows.replace(old, new), None), [])
 
     def test_the_windows_shards_say_when_to_add_one(self) -> None:
         # S1053: the job's comment carries the growth rule, as frontend-e2e's does (S1050), so the next shard is added
@@ -276,15 +295,15 @@ class BackendJobsTest(unittest.TestCase):
         self.assertEqual(shard_problems(matrix_shards(unique), files), [])
 
 
-
 def job_steps(block: str) -> list[str]:
     """A job block's steps, each the text from its `      - ` line to the next."""
     return [s for s in re.split(r"(?m)^(?=      - )", block) if s.startswith("      - ")]
 
 
 def step_condition(step: str) -> str | None:
-    found = re.findall(r"(?m)^        if: (.+)$", step)
-    return found[0].strip() if len(found) == 1 else None if not found else "several"
+    """A step's `if:`, its trailing comment left out; None without one."""
+    found = [re.sub(r"\s+#.*$", "", c).strip() for c in re.findall(r"(?m)^        if: (.+)$", step)]
+    return found[0] if len(found) == 1 else None if not found else "several"
 
 
 VOLUMES = ('letter="R"', 'letter="S"', 'letter="T"')  # FAT32, exFAT, ReFS: the letters the tests are given
@@ -292,6 +311,37 @@ SHARE = 'net use Z: "\\\\localhost\\ftshare"'
 ENGINE_ENV = ("FT_TEST_VOLUMES", "FT_TEST_SHARE", "FT_TEST_SHARE_LOCAL")
 FS_PROBE = "probe_windows_fs.py"
 CLOUD_PROBE = "probe_windows_cloud.py serve"
+# The engine's tests also run after a failed Cloud Files probe (a bug of the probe fails the job, the tests still run)
+ENGINE_TESTS_IF = "success() || steps.cloud_probe.outcome == 'failure'"
+
+
+def windows_shard_step_problems(block: str, tests_if: str | None) -> list[str]:
+    """Why a Windows shard job would not run its tests with their volumes in every shard (S1061 verifier F1, for
+    `engine-windows` and `backend-windows`): no step or the job may go on past an error (`continue-on-error`); one
+    tests step, whose only `if:` is `tests_if` (none for `None`), with INV-07's `TZ: PST8PDT`; exactly one step makes
+    the volumes R:, S:, T:, with no `if:`, before the tests."""
+    problems: list[str] = []
+    if re.search(r"(?m)^\s*continue-on-error:", block):
+        problems.append("a step or the job goes on past an error (continue-on-error)")
+    steps = job_steps(block)
+    tests = [i for i, s in enumerate(steps) if "pytest" in s]
+    if len(tests) != 1:
+        problems.append(f"{len(tests)} tests steps (one)")
+    tests_at = tests[0] if tests else len(steps)
+    for i in tests:
+        if step_condition(steps[i]) != tests_if:
+            problems.append(f"the tests run only when {step_condition(steps[i])} (allowed: {tests_if})")
+        if not re.search(r"(?m)^          TZ: PST8PDT$", steps[i]):
+            problems.append("the tests step does not set TZ: PST8PDT (INV-07)")
+    makers = [i for i, s in enumerate(steps) if all(v in s for v in VOLUMES)]
+    if len(makers) != 1:
+        problems.append(f"{len(makers)} steps make the volumes R:, S:, T: (one, in every shard)")
+    for i in makers:
+        if step_condition(steps[i]) is not None:
+            problems.append(f"the volumes are made only when {step_condition(steps[i])}")
+        if i > tests_at:
+            problems.append("the volumes are made after the tests")
+    return problems
 
 
 def engine_windows_problems(block: str, files: Collection[str]) -> list[str]:
@@ -319,6 +369,7 @@ def engine_windows_problems(block: str, files: Collection[str]) -> list[str]:
         for flag in (" -v ", " -rs ", " --durations="):
             if flag not in f" {command} ":
                 problems.append(f"the slow-test trail lacks {flag.strip()}: {command}")
+    problems += windows_shard_step_problems(block, ENGINE_TESTS_IF)
     steps = job_steps(block)
     tests_at = next((i for i, s in enumerate(steps) if "pytest" in s), len(steps))
     makers = [i for i, s in enumerate(steps) if all(v in s for v in VOLUMES) and SHARE in s]
@@ -326,21 +377,21 @@ def engine_windows_problems(block: str, files: Collection[str]) -> list[str]:
         problems.append(f"{len(makers)} steps make the volumes R:, S:, T: and the share Z: (one, in every shard)")
     for i in makers:
         step = steps[i]
-        if step_condition(step) is not None:
-            problems.append("the volumes and the share are made only in some shards")
-        if i > tests_at:
-            problems.append("the volumes and the share are made after the tests")
         if FS_PROBE in step:
             problems.append("the file-system probe runs in the step every shard needs")
         for var in ENGINE_ENV:
             if f'"{var}=' not in step:
                 problems.append(f"the step does not pass {var} to the tests")
-    clouds = [s for s in steps if CLOUD_PROBE in s]
-    if len(clouds) != 1 or step_condition(clouds[0]) is not None:
+    clouds = [i for i, s in enumerate(steps) if CLOUD_PROBE in s]
+    if len(clouds) != 1 or step_condition(steps[clouds[0]]) is not None:
         problems.append("the Cloud Files probe does not run once in every shard")
+    if any(i > tests_at for i in clouds):  # S1061 verifier F2: it loads the cloud filter the cloud tests use
+        problems.append("the Cloud Files probe runs after the tests")
     probes = [s for s in steps if FS_PROBE in s]
     if len(probes) != 1:
         problems.append(f"the file-system probe runs in {len(probes)} steps (one)")
+    if any(i < m for i, s in enumerate(steps) if FS_PROBE in s for m in makers):  # F2: it probes the volumes, share
+        problems.append("the file-system probe runs before the volumes and the share are made")
     for step in probes:
         m = re.fullmatch(r"matrix\.shard == '([\w-]+)'", step_condition(step) or "")
         if not m or m.group(1) not in names:
@@ -391,6 +442,16 @@ class EngineWindowsJobTest(unittest.TestCase):
             "the trail dropped": (" --durations=25", ""),
             "fail-fast": ("      fail-fast: false\n", ""),
             "not named by shard": ("    name: engine-windows (${{ matrix.shard }})\n", ""),
+            # S1061 verifier F1: the tests gated to some shards or never run, an error passed over, INV-07's TZ
+            "the tests in one shard only": (f"if: {ENGINE_TESTS_IF}", "if: matrix.shard == 'rest'"),
+            "the tests never run": (f"if: {ENGINE_TESTS_IF}", "if: false"),
+            "the tests go on past an error": (
+                f"if: {ENGINE_TESTS_IF}", f"if: {ENGINE_TESTS_IF}\n        continue-on-error: true"
+            ),
+            "the job goes on past an error": (
+                "    runs-on: windows-2022\n", "    runs-on: windows-2022\n    continue-on-error: true\n"
+            ),
+            "TZ dropped": ("          TZ: PST8PDT\n", "          TZX: PST8PDT\n"),
         }
         for label, (old, new) in cases.items():
             with self.subTest(case=label):
@@ -402,6 +463,20 @@ class EngineWindowsJobTest(unittest.TestCase):
         with self.subTest(case="the probe back in the volumes' step"):
             self.assertNotEqual(merged, self.block)
             self.assertNotEqual(engine_windows_problems(merged, self.files), [])
+        # S1061 verifier F2: the steps' order. The file-system probe before the volumes and the share exist; the Cloud
+        # Files probe (it loads the cloud filter) after the tests.
+        probe = re.search(r"(?ms)^      - name: The file-system probe.*?(?=^      - )", self.block)
+        maker = re.search(r"(?ms)^      - name: Scratch volumes and the network share.*?(?=^      - )", self.block)
+        cloud = re.search(r"(?ms)^      - name: The Cloud Files probe.*?(?=^      - )", self.block)
+        assert probe is not None and maker is not None and cloud is not None
+        reordered = {
+            "the probe before the volumes": self.block.replace(probe[0], "").replace(maker[0], probe[0] + maker[0]),
+            "the Cloud Files probe after the tests": self.block.replace(cloud[0], "") + cloud[0],
+        }
+        for label, moved in reordered.items():
+            with self.subTest(case=label):
+                self.assertNotEqual(moved, self.block)
+                self.assertNotEqual(engine_windows_problems(moved, self.files), [])
 
 
 E2E_COMMAND = re.compile(r"(?m)^        run: pnpm -s e2e(.*)$")

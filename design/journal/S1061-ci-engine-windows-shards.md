@@ -35,3 +35,24 @@
 - Population: the engine suite collected on macOS (this tree; `ledger_engine` from `finzytrack-s1061/engine/src`), `pytest --collect-only` of each shard's `paths` exactly as `ci.yml` writes them against the whole `tests`: ledger 11 320 + ledger-large-files 1 121 + rest 1 754 = 14 195, the whole suite's 14 195, the same IDs, none in two shards. On macOS `tests/fs/test_windows.py` and `test_windows_cloud.py` collect nothing (skipped at module level), so they are covered per file by `shard_problems` over every `.py` file under `engine/tests` (both in `rest`).
 - New regexes: `matrix\.shard == '([\w-]+)'` (a `fullmatch` over one `if:` line) and `^        if: (.+)$` (per step): linear, over workflow text of a few kilobytes; not timed (no untrusted input).
 - Stated limits: the per-file times are spread evenly within each 72-result line, so a file's time is exact to about a line (seconds; a slow test's line is charged to its neighbours in that line too); the folder and shard sums are not affected beyond the boundaries. The runs measured are 56 over five days; runners differ up to about 1.9 times. The first `ci.yml` run after the landing measures the shards with `-v` (the orchestrator starts it, PROCESS.md §6.5).
+
+## Verifier
+- Round 1, head 28faffa5: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low), 10 wall minutes.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | The checker accepted a tests step gated to some shards or `if: false`, `continue-on-error` on a step or the job, and a dropped `TZ`; the same gap in `backend-windows`. Fixed: `windows_shard_step_problems`, used by both jobs: no `continue-on-error`; one tests step whose only `if:` is the allowed one (engine: the Cloud Files probe's failure clause; backend: none) with `TZ: PST8PDT`; exactly one volume step, no `if:`, before the tests. Planted cases from the verifier's plants added to both jobs' tests. |
+| F2 | Low | c | Step order was not checked. Fixed: the file-system probe must come after the step that makes the volumes and the share, the Cloud Files probe before the tests; both reorderings planted. |
+| F3 | Low | c | No code change: the first `ci.yml` run after the landing confirms the layout on Windows: three `engine-windows` jobs, about 14 184 passed + skipped across the shards (the one job's last green run on `next`, at 03aaa33b: 14 133 passed, 50 skipped; the lanes 14 184), each under 25 minutes. The orchestrator checks that run. |
+| F4 | Low | e | `shard_problems`' docstring line of 186 characters re-wrapped; the third blank line before `job_steps` dropped. |
+
+## Decisions, fix round 1
+- **The tests step's one allowed `if:`** (agent; F1): the brief said "refuse any `if:` on the tests step", but `engine-windows`' tests step has carried `if: success() || steps.cloud_probe.outcome == 'failure'` since S0144 (a bug of the Cloud Files probe fails the job, the tests still run). Refusing it would remove that behaviour; the check allows exactly that condition (its trailing comment left out) and refuses every other one. `backend-windows`' tests step allows none.
+- **A probe in another named shard is still accepted** (agent): the verifier's control plant (the probe in `ledger`) passes by design: the probe runs in exactly one named shard, which shard is a sizing choice the comment records.
+
+## Hand-off, fix round 1
+- Checks, each with its must-not-pass test: `windows_shard_step_problems` → `EngineWindowsJobTest.test_engine_shards_that_lose_a_test_or_what_it_needs_are_refused` (5 new plants: the tests in one shard only, never run, going on past an error, the job going on past an error, TZ dropped) and `BackendJobsTest.test_every_windows_shard_makes_its_volumes_and_runs_its_tests` (5 plants: the tests in one shard only, never run, going on past an error, the volumes in one shard only, TZ dropped); the step order in `engine_windows_problems` → the same engine test's two reorderings. Each of the verifier's plants (`plants.py`, `plants2.py`) passed the checker at 28faffa5 and is refused now (run over the fixed checker, all but the control plant refused).
+- Population: unchanged (`ci.yml` not changed in this round).
+
+## Retro
+- Build 150 min (of which about 60 waiting on the load rule), fix 35 min, 1 verifier round, findings 0H/0M/4L. Cheaper gate: a checker of a CI job's layout checks each step's `if:`, order and `continue-on-error` from the start, not only the matrix's paths. Process checks: shard_problems 0 catch / 0 false positive; meta-test plants 1 catch / 0 false positive (the first "folder run twice" plant was harmless, as pytest drops a repeated path, so it was re-planted); privacy scan 0 catch / 0 false positive. Owner touches: 0.
