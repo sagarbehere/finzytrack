@@ -3,10 +3,10 @@ S2504 fix round 1: verifier F1, security red team RT-M1 and RT-M2).
 
 Spec: the brief's "a statement this check cannot judge is left to the run and says so (a note), never passed as
 checked", and fix round 1's "both a single statement's prepare time and its memory are bounded, and other SQLite users
-in the process are never starved; a killed or over-budget statement becomes `SQL_UNCHECKED`, never a pass". SQLite
-calls no progress handler while it prepares, and its heap limit is process-wide (the journal's measurements), so a
-statement's own cost is bounded only in a process of its own. Each bound sits beside what must still be judged
-(EP-29): a cheap statement after a costly one is checked as before.
+in the process are never starved; a killed or over-budget statement becomes `SQL_UNCHECKED`, never a pass". The check
+sets no progress handler on this prepare (S2512: one could stop a statement half prepared), and its heap limit is
+process-wide (the journal's measurements), so a statement's own cost is bounded only in a process of its own. Each
+bound sits beside what must still be judged (EP-29): a cheap statement after a costly one is checked as before.
 """
 
 from __future__ import annotations

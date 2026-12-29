@@ -174,5 +174,19 @@
 - Self-mutation: `scripts/mutants.py`, plan in the session scratchpad: 18 loosening mutants, 18 killed. On `schema_only.py`: the statement run instead of explained, the planner's stop back and read as a pass, a statement that is no SELECT passed, the user's own `EXPLAIN` or comments alone not refused first, a numbered name passed, the names lost (2), a refusal or a second statement called a mistake, half a word read as a word, a lack of memory passed. On `prepare_apart.py`: the names lost on each side (2), another statement's text kept, an unknown answer or a timeout passed. On `selfcheck.py`: a blind self-check.
 
 ## Verifier
+- Part 1, round 1, head ba38e632: PASS WITH FINDINGS (0 High, 0 Medium, 3 Low); 16 min. Attacks: 7 (12,000 generated statements against the real QueryRunner both ways, parameters bound and left out, our `EXPLAIN` undone, denied reads in each clause, cost, protocol, 14 mutants: 13 killed, 1 hung and counted as killed).
+- Security red team, run 1, head ba38e632: PASS WITH FINDINGS (0 High, 0 Medium, 3 Low); 14 min. Attacks: 7 (837 forbidden reads, about 125 texts, a token fuzz, execution during the check, the child's limits, stack depth, parameters).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | A leading `;` is refused as SQLite's syntax error, not as "not a SELECT". It fails safe; B.3 states it, and S2514 says one text for both when it applies the gate (BL-2510). |
+| F2 | Low | d | B.3's list of refusals the runner does not make lacked `;` and the vertical tab. Added. |
+| F3 | Low | d | `test_prepare_apart.py`'s docstring still held the belief BL-2519 disproved. Corrected. |
+| RT-L1 | Low | e | `SELECT :a, ?1` passes: `?1` is `a` itself, so nothing is hidden. Stated in B.3. |
+| RT-L2 | Low | d | `rtreecheck` prepares its own SQL only when it runs; the run's confinement stops it. The words "every action" corrected. |
+| RT-L3 | Low | d | "Every name resolved" is not so for a part SQLite drops. Corrected. |
+
+- **For S2514 (the run)**, from the red team: a passed statement may take about 2 s to prepare again in the main process, out of the progress handler's reach; four slow checks fill every place for 10 s, and others are then `not_checked`; the run's thread needs at least the child's stack (3.1 MB was the deepest found; a 2 MB stack crashes the process): check the packaged Windows stack first; `dsum` and `price_asof` pass and the runner lacks them until BC7.
 
 ## Retro
+- Part 1: build about 45 min, fix about 10 min, 1 verifier round and 1 red team run, findings 0H/0M/6L. Cheaper gate: a check that copies a runner is tested against that runner on generated input in its first slice.

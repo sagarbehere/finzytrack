@@ -15,12 +15,12 @@ authorizer allowlist over the database's own objects, `SQLITE_LIMIT_ATTACHED` = 
 `temp_store = MEMORY` under SQLite's hard heap limit).
 
 **A statement is prepared whole and never run** (S2512, BL-2519): what SQLite is given is `EXPLAIN <the statement>`,
-with no progress handler. SQLite then parses it all, resolves every name, shows every action to the authorizer and
-makes its whole program, and answers with that program's listing instead of running it: a function it calls is never
-called, an endless recursive CTE ends at once. Until S2512 a progress handler stopped the statement itself; SQLite also
-calls that handler inside its planner, so a statement with a `WHERE` could be stopped before the rest of it was
-prepared, and read as passed. SQLite takes one `EXPLAIN`, only at a statement's start, so the statement's text cannot
-undo it.
+with no progress handler. SQLite then parses it all, resolves every name and shows every action to the authorizer in
+what it keeps (a part it drops, the run drops too: B.3), makes its whole program, and answers with that program's
+listing instead of running it: a function it calls is never called, an endless recursive CTE ends at once. Until S2512
+a progress handler stopped the statement itself; SQLite also calls that handler inside its planner, so a statement
+with a `WHERE` could be stopped before the rest of it was prepared, and read as passed. SQLite takes one `EXPLAIN`,
+only at a statement's start, so the statement's text cannot undo it.
 
 **A statement's outcome** (`prepare`): `Passed` when all of it prepares as one SELECT, with the names of the parameters
 SQLite asks for; `Refused` when the confinement refuses it (the guard's first refusal, a second statement, a text past
