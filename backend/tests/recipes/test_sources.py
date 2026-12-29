@@ -92,6 +92,13 @@ def test_only_the_main_currency_is_offered_with_nothing_posted_in_it(path: Path)
     assert offered(got, "currencies") == ["INR", "AED"]
 
 
+def test_an_empty_operating_currency_states_none(path: Path) -> None:
+    """S2515 V1: `option "operating_currency" ""` loads. Must not pass: a blank currency offered, or the main one."""
+    got = mirror(path, [food(2026, "INR")], operating='["", "INR"]')
+    assert got.operating == ("INR",)
+    assert offered(mirror(path.with_name("b.db"), [food(2026, "INR")], operating='[""]'), "currencies") == ["INR"]
+
+
 def test_accounts_by_kind_never_by_name(path: Path) -> None:
     names = [("Expenses:Food", "Income"), ("Ausgaben:Miete", "Expenses"), ("Assets:Bank", "Assets")]
     got = mirror(path, accounts=names)

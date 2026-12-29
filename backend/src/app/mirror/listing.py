@@ -1055,7 +1055,7 @@ class Choices:
     """What the ledger offers a dashboard's parameters and links (S2513, BC6a; B-boards B.8 items 15 and 19 (a)), all
     of one generation:
 
-    - `operating`: the ledger's `option "operating_currency"`, in its order;
+    - `operating`: the ledger's `option "operating_currency"`, in its order, an empty one left out;
     - `posted`: every commodity posted to an Income or Expenses account (by kind), by code, declared a currency or not;
     - `years`: the years of the first and the last transaction that has postings (an `open` or a price is none), None
       without one;
@@ -1088,7 +1088,7 @@ def choices(con: sqlite3.Connection) -> Choices:
     names = {_text(n): _opt_text(k) for n, k in _run(con, f"SELECT name, account_kind FROM {_NAMES}", ())}  # noqa: S608 (fixed fragments)
     tops = sorted(name for name, up in _parents(con, list(names)).items() if up is None)
     return Choices(
-        operating=_operating_currencies(con),
+        operating=tuple(c for c in _operating_currencies(con) if c),  # `option "operating_currency" ""` states none
         posted=tuple(_text(c) for (c,) in _run(con, _POSTED, ())),
         years=None if first is None else (_int(first), _int(last)),
         accounts=tuple((_text(n), _opt_text(k)) for n, k in _run(con, _KINDS, ())),

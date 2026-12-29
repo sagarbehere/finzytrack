@@ -26,3 +26,14 @@
 - Self-mutation: not run (Light; no ledger data, privacy or security).
 - Population: none claimed. New regexes: none.
 - Contracts: `dashboard-catalog.json` (the words of `currencies` and the catalog's version). No operation, error or schema changed.
+
+## Verifier
+- Round 1, head bb20e618 (and 0db71a89): PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). Attacks: 5 (12 ledgers through the engine's mirror; fixed options; an unlisted currency in the address; 7 mutants, all killed; the new tests on the base).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | e | `option "operating_currency" ""` gave a blank default and a blank option. An empty one is left out: `test_an_empty_operating_currency_states_none`. |
+| V2 | Low | d | B-core B.1 cited BL-2513 for the override that nothing reads. The row is BL-2520, filed now. |
+
+## Retro
+- Build about 15 min, fix 5 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: an owner's answer is applied to the question it answered; S2513 stretched "ask me for currency" to ledgers that state a main one.
