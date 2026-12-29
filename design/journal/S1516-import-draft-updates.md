@@ -37,7 +37,7 @@ Part P2 of `S1515-import-draft-edits.md` ("Parts", "Shapes decided here", "Caps"
 - **`as_read` is stored and not answered** (agent). It is what matching reads; no screen or tool needs it yet. A line's evidence can then say "same payee" beside a payee the user changed. I10 answers it if its comparison shows that.
 - **The import is read once per call** (agent): the store finds a line by place, not by id, and the store was not to change. Measured: a one-line edit takes about 0.3 s on 100 lines (the test client included) and 0.4 to 0.5 s on 20,000. BL-1553.
 - **Two older messages changed** (agent): `IMPORT_TOO_LARGE` said "this file was not added" and `SESSION_HELD` "cannot be discarded"; both would be false for an edit.
-- **No session format change** (agent): a build before this one reads an edit's new operations as nothing, so it would show the import without its new categories, and drop them if it folds. The format number is in `sessions.py`, which was not to change, and no released build reads imports. Stated in A-import B.2.
+- **No session format change** (agent; wrong, corrected in fix round 1): a build before this one reads an edit's new operations as nothing, so it would show the import without its new categories, and drop them if it folds. The format number is in `sessions.py`, which was not to change, and no released build reads imports. Stated in A-import B.2.
 - **Weight, checked at the diff:** Light for the operation, its input and the error codes. **One part is on a Full row by its letter:** A-import B.3's "Session store" row asks Full with mutants "on the fold and the revision check", and P2 adds operations to Import's fold (`core.session.fold_draft`), which decides how stored review work reads. The store itself is unchanged. Mutants were run on both; whether the data-safety red team looks at the fold too is the orchestrator's call.
 
 ## Hand-off
@@ -60,3 +60,39 @@ Built: `import.drafts.update` (`edits`, `scope`), its input `app.importing.edits
 - **Mutants:** 25 on the operation, its input and the fold. 22 killed at first; the 3 survivors (a revision later than the import's, the owner check behind the store's, the fold on a split line) each got a test and are killed.
 - **An AI app's refusal** gives the line ids plain (`TRUSTED_DETAILS`): they are the store's, or the caller's own held to the id pattern.
 - **Population:** none claimed. **New regexes:** none. **Tests changed because the behaviour did:** the lists and counts of operations, tools and codes.
+
+## Verifier
+- Round 1, head 48225fa9: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Medium | a | A build before this one read an edited import as if the edits were not there, and its next fold deleted them. Fixed: session format 4, which that build finds not there (`test_an_older_build_finds_an_edited_import_not_there_and_changes_no_byte`). |
+| V-2 | Low | b | A line took its own statement account as its category. Refused, by line and by scope, naming the lines (`test_a_lines_own_statement_account_is_no_category`). |
+| V-3 | Low | e | At the size limit, emptying a long text is refused too. A stated limit (A-import B.2; BL-1553). |
+| Question | – | a | A scope whose `excluded` leaves no line answered "changed 0", raised the revision and dropped a held plan. Refused (`test_a_scope_that_reaches_no_line_is_refused`). |
+
+## Data-safety red team
+- Run 1, head 48225fa9: PASS WITH FINDINGS (0 High, 1 Medium, 1 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 | Medium | a | V-1. |
+| RT-2 | Low | d | A-import B.2 said the older build "does not show" the edits, not that it deletes them. Corrected with V-1. |
+
+Beside them, older than this slice: `parse_file` on a held import answers `INTERNAL` (BL-1554); `drafts.list` does for an import made before the matcher (BL-1555).
+
+## Fix round 1
+- **The format is raised for every session, not only one that holds a new edit** (agent). Raising it only then needs the store to know which operations are new and to keep that per session; always is one number. Cost: an import only parsed by this build is not there for an older one either. No released build reads imports or drafts.
+- **For the Transactions drafts:** the same number. A draft made or changed here is not there for an older build, and is whole again here. Their line format is unchanged, and their tests passed unchanged.
+- **A format 3 session is read as any earlier one** until its next call here: its lines one by one, so a log that lost some is still damage (S1515 RT-2). Reading it by its count was tried and removed: a mutant showed it changes no answer, only the cost of a read.
+- **The own account is `VALIDATION_FAILED`** (agent): `ANCHOR_WRONG_KIND` and `ACCOUNT_UNKNOWN` would both say something untrue. Each line is an issue, at most 100.
+
+## Hand-off, fix round 1
+- **Seen failing on 48225fa9's source:** the older build's test, the own account (two tests), the empty scope, and the format tests that expect 4. The new "format 3" cases of `test_a_log_that_lost_lines_is_damage_to_every_read_and_call` guard what holds already.
+- **The older build itself:** eccb2e7c's source, run by the verifier's `old.py` on an import edited here, lists no import and leaves every byte (sums compared).
+- **Checks and their must-not-pass tests:** the tables above; an earlier snapshot replaced before anything is written, now from formats 2 and 3 (`test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything`).
+- **Mutants:** 9 on the changed lines. 8 killed; the survivor was code that changed no answer, now removed.
+- **Tests changed because the behaviour did:** format 4 for 3, and 5 for the later build's. **New regexes:** none.
+
+## Retro
+- 1 verifier round, 1 red-team run, 1 fix round, findings 0H/1M/3L. Cheaper gate: the hand-off named the format gap as a stated limit without saying that edits are deleted; running the base's code on the new build's files would have shown it.

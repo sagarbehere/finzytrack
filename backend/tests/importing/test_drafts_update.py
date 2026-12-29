@@ -22,10 +22,10 @@ from typing import Any
 import pytest
 
 from app.importing.core.session import fold_draft
-from app.platform import staged
-from app.platform.sessions import Answered, SessionStore, View, draft_target
+from app.platform import sessions, staged
+from app.platform.sessions import Answered, SessionStore, Unknown, View, draft_target
 from tests.api.support import body, client, create_app
-from tests.importing.ofx_files import trn
+from tests.importing.ofx_files import card, trn, v1
 from tests.importing.session_support import WINDOW, SessionRig, echo, uid
 from tests.importing.test_parse_file import ACCOUNTS, LEDGER, LINES, META, ofx, write
 from tests.mcp.support import data_of, error_of
@@ -305,6 +305,65 @@ def test_a_text_no_answer_could_be_written_with_is_refused(imp: Import, change: 
 def test_the_revision_is_required(imp: Import) -> None:
     payload = {"request_id": uid(), "session_id": imp.id, "scope": {"all": True, "set": ONE}}
     assert body(imp.rig.post(UPDATE, payload))["error"]["code"] == "VALIDATION_FAILED"
+
+
+def issues(r: Any) -> list[tuple[str, str]]:
+    assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED"), r.text
+    return [(i["path"], i["message"]) for i in body(r)["error"]["issues"]]
+
+
+OWN = "Assets:Bank:Checking"
+
+
+def test_a_lines_own_statement_account_is_no_category(imp: Import, tmp_path: Path) -> None:
+    """V-2: both sides on one account. Must not pass: the line changed, or the call's other lines."""
+    path = write(tmp_path, v1(cards=card(trn("42.50", "BOOKSHOP", "20260310", "C-1"))), "card.qfx")
+    imp.rig.ok("import.parse_file", {"request_id": uid(), "session_id": imp.id, "file": {"path": path}})
+    imp.revision += 1
+    held, (a, b, c, on_card) = imp.rig.files(), [x["draft_id"] for x in imp.lines()]
+    why = "this is the statement account of line {}, so it cannot be the line's category"
+    edits = [{"draft_id": on_card, "set": {"account": OWN}}, {"draft_id": b, "set": {"account": OWN}}]
+    assert issues(imp.send(edits=edits)) == [("/edits/1/set/account", why.format(b))]
+    scope = {"all": True, "excluded": [b], "set": {"account": OWN}}
+    assert issues(imp.send(scope=scope)) == [("/scope/set/account", why.format(x)) for x in (a, c)]
+    assert imp.rig.files() == held
+    imp.ok(edits=edits[:1])  # the card's line on the bank account: a transfer
+
+
+def test_the_lines_named_for_their_own_account_are_at_most_100(rig: SessionRig, tmp_path: Path) -> None:
+    imp = Import(rig, tmp_path, *(trn("-1.00", "SHOP", "20260304", f"N-{i}") for i in range(101)))
+    assert len(issues(imp.send(scope={"all": True, "set": {"account": OWN}}))) == 100
+
+
+def test_a_scope_that_reaches_no_line_is_refused(imp: Import) -> None:
+    """It would change nothing, yet raise the revision and drop a held plan."""
+    assert isinstance(imp.rig.store.stage(WINDOW, imp.id, uid(), Step("proposed", echo, plan_id="p1")), Answered)
+    imp.revision += 1
+    held = imp.rig.files()
+    for reach in ({"all": True}, {"draft_ids": imp.ids}):
+        r = imp.send(scope={**reach, "excluded": imp.ids, "set": ONE})
+        assert issues(r) == [("/scope", "this reaches no line of the import")]
+    assert imp.rig.files() == held
+
+
+# --- an older build ---------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.inv("INV-17")
+def test_an_older_build_finds_an_edited_import_not_there_and_changes_no_byte(
+    imp: Import, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V-1, RT-1: a build that writes format 3 (S1515's) knows none of these edits; it read past them and its next fold
+    dropped them. Must not pass: the import shown without them, or any byte changed."""
+    imp.ok(scope={"all": True, "set": {"account": FOOD}})
+    held, store = imp.rig.files(), imp.rig.store
+    monkeypatch.setattr(sessions, "FORMAT", 3)
+    assert store.views(WINDOW) == []
+    assert store.view(WINDOW, imp.id) == Unknown()
+    assert store.stage(WINDOW, imp.id, uid(), Step("edited", echo)) == Unknown()
+    assert store.discard(WINDOW, imp.id, uid(), Step("discarded", echo)) == Unknown()
+    assert store.remove_damaged(WINDOW, imp.id) is False
+    assert imp.rig.files() == held
 
 
 # --- whose import, and its state --------------------------------------------------------------------------------------

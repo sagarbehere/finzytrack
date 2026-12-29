@@ -43,6 +43,7 @@ from tests.platform.test_session_segments import (
     _append_only,  # pyright: ignore[reportPrivateUsage]
     _append_then_fold,  # pyright: ignore[reportPrivateUsage]
     _as_format_2,  # pyright: ignore[reportPrivateUsage]
+    _as_format_3,  # pyright: ignore[reportPrivateUsage]
     _counted,  # pyright: ignore[reportPrivateUsage]
     batch,
     begun,
@@ -468,7 +469,7 @@ LOST: dict[str, Callable[[list[bytes]], list[bytes]]] = {
 
 
 @pytest.mark.parametrize("lost", [*LOST, "missing"])
-@pytest.mark.parametrize("fold", ["never folded", "folded before", "an earlier format"])
+@pytest.mark.parametrize("fold", ["never folded", "folded before", "an earlier format", "format 3"])
 def test_a_log_that_lost_lines_is_damage_to_every_read_and_call(
     store: SessionStore,
     tmp_path: Path,
@@ -491,6 +492,8 @@ def test_a_log_that_lost_lines_is_damage_to_every_read_and_call(
         ok(store.stage(owner, session_id, uid(), setting(f"d{k}", payee=f"E{k}")))
     if fold == "an earlier format":
         _as_format_2(folder)
+    if fold == "format 3":
+        _as_format_3(folder)
     assert state(store, session_id)[1][0][1][3]["payee"] == "E3"
     if lost == "missing":
         (folder / EDITS).unlink()

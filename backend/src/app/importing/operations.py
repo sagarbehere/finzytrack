@@ -48,7 +48,8 @@ session store (`app.platform.sessions`) with Import's family (`app.importing.cor
   the lines of the caller's own import, by line (`edits`) or as one change for many (`scope`; `app.importing.edits`).
   All or nothing, one revision: at another `expected_revision` `SESSION_STALE {revision}`, a category the ledger does
   not declare `ACCOUNT_UNKNOWN` (whether it is open on the date is Beancount's to say, at the save), a line the import
-  does not hold `IMPORT_LINE_UNKNOWN`, a category for a line with several `SEVERAL_CATEGORIES`. A `proposed` import goes
+  does not hold `IMPORT_LINE_UNKNOWN`, a category for a line with several `SEVERAL_CATEGORIES`, a line's own statement
+  account as its category and a scope that reaches no line `VALIDATION_FAILED`. A `proposed` import goes
   back to reviewing and its plan is dropped (T3). It decides nothing about a flagged line, and matches nothing anew.
 - **`import.sessions.list`** and **`import.sessions.get`** (queries): the caller's own sessions, oldest first, each
   with its state, revision, when it was made, the time of its last stage call (its age, D9), its source and draft
@@ -87,6 +88,7 @@ from typing import Any, BinaryIO, Final, Literal, cast
 from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
+from app.domain.errors import Issue
 from app.domain.match import WIDE_WINDOW_DAYS, WINDOW_DAYS, Listing, Thresholds, find
 from app.domain.match import Stopped as MatchStopped
 from app.domain.money import plain
@@ -1113,7 +1115,7 @@ def _update(ctx: OpContext, inp: UpdateDrafts) -> DraftsUpdated:
     undeclared = tuple(a for a in change.accounts() if _mirror(reader.anchor_facts(a)) is None)
     if undeclared:
         raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails(undeclared))
-    needs = _judged(ctx, store, held, change)
+    needs = _judged(ctx, store, held, inp, change)
     if inp.scope is not None:
         _fits(inp.scope.ops(), len(needs))
     edits = tuple((draft_target(d), change.of(d)) for d in needs)
@@ -1130,12 +1132,14 @@ def _update(ctx: OpContext, inp: UpdateDrafts) -> DraftsUpdated:
     return DraftsUpdated.model_validate(_answered(out))
 
 
-def _judged(ctx: OpContext, store: SessionStore, held: View, change: Change) -> dict[str, list[str]]:
+def _judged(ctx: OpContext, store: SessionStore, held: View, inp: UpdateDrafts, change: Change) -> dict[str, list[str]]:
     """The lines the change reaches, in the import's order, each with what it needs after it. The whole import is read
     once (BL-1553): every line named must be there (`IMPORT_LINE_UNKNOWN`), and a category goes to a line with exactly
-    one posting besides the statement's own (`SEVERAL_CATEGORIES`)."""
+    one posting besides the statement's own (`SEVERAL_CATEGORIES`), and is never the statement's own account, which
+    would put both sides on it; a scope reaches a line at least (`VALIDATION_FAILED`, both)."""
     named = set(change.named())
     several: list[str] = []
+    own: list[str] = []
     needs: dict[str, list[str]] = {}
 
     def judge(draft: dict[str, Any]) -> str:
@@ -1144,6 +1148,8 @@ def _judged(ctx: OpContext, store: SessionStore, held: View, change: Change) -> 
         if ops is not None:
             if "account" in ops and len(draft["other"]) != 1:
                 several.append(draft_id)
+            if ops.get("account") == draft["anchor"]["account"]:
+                own.append(draft_id)
             needs[draft_id] = fold_draft(draft, ops)["status"]["needs"]
         return draft_id
 
@@ -1159,6 +1165,13 @@ def _judged(ctx: OpContext, store: SessionStore, held: View, change: Change) -> 
         raise error(ErrorCode.IMPORT_LINE_UNKNOWN, ImportLinesDetails(ids[:LISTED_LINES], len(ids)))
     if several:
         raise error(ErrorCode.SEVERAL_CATEGORIES, ImportLinesDetails(tuple(several[:LISTED_LINES]), len(several)))
+    if own:  # V-2: both sides on one account
+        at = {d: f"/edits/{i}" for i, d in enumerate(change.by_line)} if inp.scope is None else {}
+        why = "this is the statement account of line {}, so it cannot be the line's category"
+        issues = tuple(Issue(f"{at.get(d, '/scope')}/set/account", why.format(d)) for d in own[:LISTED_LINES])
+        raise error(ErrorCode.VALIDATION_FAILED, issues=issues)
+    if not needs:  # it would change nothing, yet raise the revision and drop a held plan
+        raise error(ErrorCode.VALIDATION_FAILED, issues=(Issue("/scope", "this reaches no line of the import"),))
     return needs
 
 

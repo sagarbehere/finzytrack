@@ -754,6 +754,13 @@ def test_a_reader_racing_batches_and_folds_sees_whole_batches_only(
 # -- formats (shared-layer §2.8) -------------------------------------------------------------------------------------
 
 
+def _as_format_3(folder: Path) -> None:
+    """The session's files as S1515's build wrote them: as this build's, under the number before (S1516 fix round 1)."""
+    value = json.loads((folder / SESSION).read_bytes())
+    value["format"] = 3
+    (folder / SESSION).write_bytes(json.dumps(value).encode())
+
+
 def _as_format_2(folder: Path, *, line_only: bool = False) -> None:
     """The session's files as S1035's build wrote them: one drafts file a source, named by `gen`, with its counts beside
     it, and `u` (the edits' bytes) in a line. `line_only`: a crash left the snapshot behind its last line."""
@@ -794,7 +801,7 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
     assert state(store, session_id) == held
     ok(store.stage(WINDOW, session_id, uid(), batch(source_id, rows(30, 2))))
     value = json.loads((folder / SESSION).read_bytes())
-    assert value["format"] == 3
+    assert value["format"] == 4
     assert [len(s["segments"]) for s in value["sources"]] == [2, 1]
     ids = [[d["draft_id"] for d in s[1]] for s in state(store, session_id)[1]]
     assert ids == [[f"d{i}" for i in range(32)], ["d100", "d101"]]
@@ -802,17 +809,22 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
 
 @pytest.mark.inv("INV-17")
 @pytest.mark.usefixtures("keep_segments")
+@pytest.mark.parametrize(("written", "as_written"), [(2, _as_format_2), (3, _as_format_3)])
 def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
-    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    store: SessionStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    written: int,
+    as_written: Callable[[Path], None],
 ) -> None:
     """An older build that opens the folder after a crash finds either its own format as it left it or a later one (not
-    there), never its own format with a line it would call damage. Must not pass: a batch's files or line beside a
-    format 2 snapshot; the call applied though the snapshot could not be replaced."""
+    there), never its own format with a line it would call damage. Must not pass: a batch's files or line beside an
+    earlier snapshot; the call applied though the snapshot could not be replaced."""
     base = tmp_path / "live"
     store = open_store(base)
     session_id, source_id = begun(store, rows(0, 30, pad=100))
     folder = root(base) / session_id
-    _as_format_2(folder)
+    as_written(folder)
     old = files_of(folder)
     real = session_files.replace
 
@@ -831,10 +843,10 @@ def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
     for i in range(crashes.copies):
         found = files_of(root(tmp_path / "copies" / f"{i:04}") / session_id)
         formats.append(json.loads(found[SESSION])["format"])
-        if formats[-1] == 2:
+        if formats[-1] == written:
             assert {k: v for k, v in found.items() if k != SESSION + ".part"} == old
     assert formats == sorted(formats)
-    assert set(formats) == {2, 3}
+    assert set(formats) == {written, 4}
 
 
 # -- cost ----------------------------------------------------------------------------------------------------------
