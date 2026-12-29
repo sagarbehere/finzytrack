@@ -65,8 +65,10 @@ class Line:
     it cannot be read (a break for the statement check, never a reason to reject the line; A-import B.2).
     `reference` is the bank's own id for the line when the file states one (OFX's FITID, S0304), for exact matching
     later (A-import "Already in your ledger"); None from the tabular reader. The matcher keys it as an OFX id
-    (`v1:ofx:`), so a rule's `reference` column, when built, must key its value by its own kind (S1510 DR-9), added to
-    `app.domain.match.BANK_KINDS` (fix round 6: only a bank kind makes a line identical)."""
+    (`v1:ofx:`), but never for a row an AI app sent, whose word for an id is not the bank's
+    (`app.importing.matching.stated_keys`; S1518). So a rule's `reference` column, when built, must key its value by its
+    own kind (S1510 DR-9), added to `app.domain.match.BANK_KINDS` (fix round 6: only a bank kind makes a line
+    identical)."""
 
     row: int
     date: date
@@ -97,11 +99,12 @@ class NotTransaction:
 
 @dataclass(frozen=True, slots=True)
 class Rejected:
-    """A row that could not be read: `column` is the 1-based column of the cell at fault, `why` and `message` say
-    what is wrong (`app.domain.parse`'s reasons, and `app.importing.core.tabular`'s own)."""
+    """A row that could not be read: `column` is the 1-based column of the cell at fault (None for a row an AI app sent,
+    which has named fields and no columns: `app.importing.staging`, S1518), `why` and `message` say what is wrong
+    (`app.domain.parse`'s reasons, and `app.importing.core.tabular`'s own)."""
 
     row: int
-    column: int
+    column: int | None
     why: str
     message: str
     raw_line: UntrustedText

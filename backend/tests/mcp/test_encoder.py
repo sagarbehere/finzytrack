@@ -39,7 +39,15 @@ from app.changes.operations import (
     answer_of,
 )
 from app.changes.undone import Undone
-from app.importing.operations import Discarded, DraftsPage, DraftsTotals, Parsed, SessionInfo, SessionList
+from app.importing.operations import (
+    Discarded,
+    DraftsPage,
+    DraftsTotals,
+    Parsed,
+    RowsStaged,
+    SessionInfo,
+    SessionList,
+)
 from app.main import REGISTRY
 from app.mcp.encoding import CELLS_MARK, TEXT_PIECE, TRUSTED_DETAILS, Wrapping, error_fields, tool_error, tool_result
 from app.ops.encoding import CHUNK, PIECE_BYTES, chunked_json, plain
@@ -151,6 +159,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "import_sessions_discard",
         "reconcile_propose_check",  # S2000: a Proposal, the schema checked with transactions_add's below
         "import_parse_file",  # S1500
+        "import_stage_rows",  # S1518
         "import_drafts_list",
         "import_drafts_update",  # S1516
         "import_drafts_totals",  # S1517
@@ -161,7 +170,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 34 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 35 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -346,6 +355,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "source_id": "s1",
         "name": hostile + ".ofx",
         "kind": "ofx",
+        "read_by": None,
         "rule": None,
         "anchor_account": "Assets:Bank",
         "anchor_from": "detected",
@@ -393,6 +403,22 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
     assert parsed["drafts_page"]["items"][0]["payee"] == {"untrusted": hostile}
     assert parsed["drafts_page"]["items"][0]["status"]["match"]["candidates"][0]["payee"] == {"untrusted": hostile}
     assert parsed["drafts_page"]["items"][0]["keys"] == [{"untrusted": "v1:ofx:F-1"}]
+    # S1518: rows an AI app read: no file, no columns, and the app's own name wrapped as any client's
+    row_facts: dict[str, Any] = {
+        **facts,
+        "name": None,
+        "kind": "rows",
+        "read_by": {"kind": "ai_app", "name": hostile},
+        "buckets": {
+            **facts["buckets"],
+            "rejected": [{"row": 2, "through": None, "column": None, "why": "date_empty", "message": "None."}],
+        },
+        "statement": {**facts["statement"], "kind": "agent"},
+    }
+    answer = {"session_id": "x", "session_revision": 1, "source": row_facts, "drafts_page": drafts_raw}
+    rows = Wrapping.of(RowsStaged).wrap(plain(RowsStaged.model_validate({**answer, "sign_checked": False})))
+    jsonschema.validate(rows, listed["import_stage_rows"]["outputSchema"])
+    assert rows["source"]["read_by"]["name"] == {"untrusted": hostile}
     listed_drafts = DraftsPage.model_validate({**drafts_raw, "session_revision": 1})
     drafts_page = Wrapping.of(DraftsPage).wrap(plain(listed_drafts))
     jsonschema.validate(drafts_page, listed["import_drafts_list"]["outputSchema"])
@@ -824,8 +850,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S0324: accounts_balances; S0325: accounts_get; S0327: metadata_vocabulary; S0328: reconcile_status;
     # S0333: guide_get; S2000: reconcile_propose_check
     # S1012: transactions_drafts_stage, _get, _discard; S1013: four transactions tools; S1516: import_drafts_update;
-    # S1517: import_drafts_totals
-    assert len(listed.tools) == 34  # S0307: import_sessions_list, _get, _discard; S1500: parse_file, drafts_list
+    # S1517: import_drafts_totals; S1518: import_stage_rows
+    assert len(listed.tools) == 35  # S0307: import_sessions_list, _get, _discard; S1500: parse_file, drafts_list
 
 
 def test_tool_results_are_mcp_models() -> None:

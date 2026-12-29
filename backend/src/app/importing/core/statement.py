@@ -73,6 +73,15 @@ given: 09:12)" (the answer's case 1, option 2; V-12). One flip turns the lines a
 case 2, option 1: stated). An unreadable LEDGERBAL is a break with its reason; no LEDGERBAL is "no balance"
 (`no_balance`).
 
+**The balances an AI app states** (`check_stated`; `import.stage_rows`, S1518, JA-9): an opening and a closing, each in
+the rows' own sign and each with what the statement calls it, money owed or money held (owner, 2026-12-29: "Ask what the
+statement says (recommended)"). Three things contradict the declared sign, and then nothing is staged (`Contradiction`):
+an opening or a closing that is owed but not negative in the ledger's sign, or held but not positive; and rows that lead
+from the opening to the closing only when turned round (S1515, E3). A balance of zero has no side. The account's type is
+never read. A sum that holds neither way is a break with its difference, a warning (D1). `proves_sign`: the sign is
+shown to be right only when both balances are there, they agree, and the rows do not add up to zero, which reads the
+same both ways round.
+
 **`day_groups` and `day_end` are exported** (A-accounts JA-18): Reconcile's closing and its day-ends use the same
 functions, owned here; `day_end(before, rows)` is the one home of D5's rule (each row its amount and its stated
 balance, or None for an empty cell).
@@ -104,16 +113,22 @@ __all__ = [
     "AFTER_LAST_BALANCE",
     "OPENING",
     "Break",
+    "Contradiction",
     "NotChecked",
+    "StatedBalance",
     "Statement",
     "check_balance_column",
     "check_ofx",
+    "check_stated",
     "day_end",
     "day_groups",
     "no_balance",
+    "proves_sign",
 ]
 
-type Source = Literal["balance_column", "ofx", "none"]
+type Source = Literal["balance_column", "ofx", "agent", "none"]
+type Contradiction = Literal["opening", "closing", "rows"]
+"""What contradicts the declared sign (`check_stated`)."""
 type NotCheckedWhy = Literal["opening", "after_last_balance"]
 
 OPENING: Final[NotCheckedWhy] = "opening"
@@ -274,9 +289,72 @@ def _lines(outcomes: Iterable[RowOutcome]) -> list[Line]:
     return [o for o in outcomes if isinstance(o, Line)]
 
 
-def no_balance(outcomes: Sequence[RowOutcome]) -> Statement:
-    """A source with nothing to check against: the lines' sum only."""
-    return Statement("none", None, None, None, None, exact_sum(x.statement_amount for x in _lines(outcomes)), 0, ())
+def no_balance(outcomes: Sequence[RowOutcome], before: Decimal = Decimal(0)) -> Statement:
+    """A source with nothing to check against: the lines' sum only, with that of the batches `before`."""
+    total = exact_sum([before, *(x.statement_amount for x in _lines(outcomes))])
+    return Statement("none", None, None, None, None, total, 0, ())
+
+
+# --- the balances an AI app states ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class StatedBalance:
+    """A balance as the caller states it: its amount in the rows' own sign and whether the statement calls it money
+    owed; `owed` is None for a balance of zero only."""
+
+    amount: Decimal
+    owed: bool | None
+
+
+@_exact
+def check_stated(
+    lines_sum: Decimal,
+    lines: int,
+    *,
+    opening: StatedBalance | None,
+    closing: StatedBalance | None,
+    as_of: date | None,
+    flip: bool,
+) -> Statement | Contradiction:
+    """A source whose balances the caller states (the module's docstring), its `lines` lines adding up to `lines_sum`
+    in the rows' own sign; `flip`: the declared sign flips amounts."""
+    ledger: dict[str, Decimal | None] = {"opening": None, "closing": None}
+    sides: tuple[tuple[Literal["opening", "closing"], StatedBalance | None], ...] = (
+        ("opening", opening),
+        ("closing", closing),
+    )
+    for name, stated in sides:
+        if stated is None:
+            continue
+        amount = negated(stated.amount) if flip else stated.amount
+        if amount != 0 and stated.owed is not (amount < 0):
+            return name
+        ledger[name] = amount
+    breaks: tuple[Break, ...] = ()
+    both = opening is not None and closing is not None
+    if opening is not None and closing is not None and opening.amount + lines_sum != closing.amount:
+        if opening.amount - lines_sum == closing.amount:
+            return "rows"
+        expected = opening.amount + lines_sum
+        breaks = (Break(None, as_of, closing.amount, expected, closing.amount - expected),)
+    return Statement(
+        source="agent",
+        opening=None if opening is None else opening.amount,
+        closing=None if closing is None else closing.amount,
+        as_of=as_of,
+        closing_ledger_sign=ledger["closing"],
+        lines_sum=lines_sum,
+        checked_rows=lines if both else 0,
+        breaks=breaks,
+        opening_ledger_sign=ledger["opening"],
+    )
+
+
+def proves_sign(s: Statement) -> bool:
+    """Whether the balances of `check_stated`'s verdict, or `no_balance`'s, show that the declared sign is right (the
+    module's docstring)."""
+    return s.opening is not None and s.closing is not None and not s.breaks and s.lines_sum != 0
 
 
 # --- the Balance column -----------------------------------------------------------------------------------------------

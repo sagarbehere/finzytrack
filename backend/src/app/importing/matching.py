@@ -8,6 +8,9 @@ the rules are `app.domain.match`'s.
   narration when the reader maps no payee (a rule without a `payee` column; an OFX file always maps `NAME`). A FITID
   the file repeats is `~dup<n>` on its later lines, n the lowest that the ledger's postings read for the call and the
   import's lines of the account do not hold (`held`; ADR-0026 amendment of 2026-12-17, item 2).
+  **Rows an AI app sent** (`stated_keys`; S1518, E8) have the `h:` element only: the app's word for a line's id is not
+  the bank's, so a row's `reference` is shown and never keyed. The description is the row's payee, or its narration when
+  it has none, and the ordinal goes on over the batches of one source, from the texts as they were sent.
 - **A ledger candidate** (`candidates`): a posting of `listing.match_candidates`, its elements its own `import-key`'s.
   The transaction's legacy exact keys (`ofx_id`, `external_id` with its type; INV-21) are this posting's unless the
   transaction's `source_account` names another account that one of its legs is on: then they are that leg's, and the
@@ -63,6 +66,7 @@ __all__ = [
     "line_items",
     "line_keys",
     "restatus",
+    "stated_keys",
     "status_fields",
     "windows",
 ]
@@ -93,6 +97,15 @@ def line_keys(
 
 def _payee(payee: str, narration: str) -> str:
     return payee or narration
+
+
+def stated_keys(lines: Sequence[Line], currency: str, before: Sequence[Item]) -> list[tuple[str, ...]]:
+    """The elements of the rows an AI app sent (the module's docstring), after the source's earlier lines `before`."""
+    rows = [
+        *(KeyRow(x.day, x.amount, currency, x.payee) for x in before),
+        *(KeyRow(x.date, x.amount, currency, _payee(_text(x.payee), _text(x.narration))) for x in lines),
+    ]
+    return domain_line_keys(rows)[len(before) :]
 
 
 def _mark(*facts: Any) -> int:

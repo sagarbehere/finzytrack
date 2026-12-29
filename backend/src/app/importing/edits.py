@@ -33,6 +33,7 @@ __all__ = [
     "DraftScope",
     "DraftSet",
     "NameEdit",
+    "Text",
     "UpdateDrafts",
     "change_of",
 ]

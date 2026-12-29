@@ -137,6 +137,8 @@ describe('[S0046] the generated API types', () => {
       | 'SESSION_STALE' // S1516: import.drafts.update (A-import B.2)
       | 'IMPORT_LINE_UNKNOWN'
       | 'SEVERAL_CATEGORIES'
+      | 'SIGN_CONTRADICTS_BALANCE' // S1518: import.stage_rows (A-import B.2)
+      | 'SOURCE_COMPLETE'
       | 'DRAFT_STALE'
       | 'DRAFTS_FULL'
       | 'DRAFT_UNREADABLE'

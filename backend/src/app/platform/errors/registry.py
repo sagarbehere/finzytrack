@@ -142,6 +142,8 @@ class ErrorCode(StrEnum):
     SESSION_STALE = "SESSION_STALE"
     IMPORT_LINE_UNKNOWN = "IMPORT_LINE_UNKNOWN"
     SEVERAL_CATEGORIES = "SEVERAL_CATEGORIES"
+    SIGN_CONTRADICTS_BALANCE = "SIGN_CONTRADICTS_BALANCE"
+    SOURCE_COMPLETE = "SOURCE_COMPLETE"
     DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
     DRAFT_STALE = "DRAFT_STALE"
     DRAFTS_FULL = "DRAFTS_FULL"
@@ -368,6 +370,14 @@ class ImportLinesDetails:
 
     draft_ids: tuple[str, ...]
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class SignContradictsBalanceDetails:
+    """What contradicts the sign an AI app declared (S1518, A-import B.2 `import.stage_rows`): the opening or the
+    closing balance, by what the statement calls it, or the rows, which lead from one to the other only turned round."""
+
+    contradicted_by: Literal["opening", "closing", "rows"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1760,7 +1770,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="This import holds no file with that source id.",
             data_safe=True,  # a read
-            next_step="Use a source_id from this import's files, or leave it out to list every line.",
+            next_step="Use a source_id from this import's files, or leave it out.",
             details=None,
         ),
         # S1516 (A-import B.2, T3): the import's owner changed it since this caller read it (a second tab, a lost
@@ -1795,6 +1805,31 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was changed
             next_step="Send the change again without these lines.",
             details=ImportLinesDetails,
+        ),
+        # S1518 (T13, JA-9; owner, 2026-12-29: "Ask what the statement says (recommended)"): judged by what is stated,
+        # never by the account's type. No save answers these two, so neither states an outcome (S1052)
+        ErrorSpec(
+            ErrorCode.SIGN_CONTRADICTS_BALANCE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="The plus and minus of these rows do not fit the statement's balances, so nothing was added.",
+            data_safe=True,  # nothing was staged
+            next_step=(
+                "Compare them with the statement. With sign as_ledger a balance you owe is negative, with flip it is "
+                "positive, and the rows follow the same convention. If earlier batches had the wrong sign, discard "
+                "the import and send the statement again."
+            ),
+            details=SignContradictsBalanceDetails,
+        ),
+        # S1518 (E4): a statement whose balances were checked over all its rows, or a file Finzytrack read
+        ErrorSpec(
+            ErrorCode.SOURCE_COMPLETE,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="This statement is complete, so it takes no more rows and nothing was added.",
+            data_safe=True,  # nothing was staged
+            next_step="Leave out source_id to add the rows as a statement of their own.",
+            details=None,
         ),
         # S1012 (A-transactions B.2.2, shared-layer §2.8): no draft of this caller has that id (never there, discarded,
         # released, or another caller's: its existence is not told)

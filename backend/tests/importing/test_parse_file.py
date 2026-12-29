@@ -379,7 +379,7 @@ def test_a_stop_while_the_drafts_are_written_applies_nothing(
 
     real = operations.NewSource
 
-    def stopping(source_id: str, meta: Any, drafts: Any) -> NewSource:
+    def stopping(source_id: str, meta: Any, drafts: Any, append: bool) -> NewSource:
         def later() -> Iterator[Any]:
             first = True
             for d in drafts:
@@ -388,7 +388,7 @@ def test_a_stop_while_the_drafts_are_written_applies_nothing(
                 first = False
                 yield d
 
-        return real(source_id, meta, later())
+        return real(source_id, meta, later(), append)
 
     monkeypatch.setattr(operations, "NewSource", stopping)
     out = parse(rig, write(tmp_path, ofx(*LINES)))

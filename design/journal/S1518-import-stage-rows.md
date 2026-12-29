@@ -37,3 +37,20 @@ Part P5 of `S1515-import-draft-edits.md` ("Parts", E1 to E8, E10 and E17, "Shape
 - **Neighbours:** a file added beside the rows, before and after; a decision on an earlier batch's line; a proposed, a held and a discarded import; a repeat after a lost answer; a fold between two batches.
 - **Expected doc impact:** A-import B.2 (the row, The statement check, As built) and B.7; shared-layer §2.8 (only if the format changes); `capabilities.toml`; `mcp/jobs.py`; contracts and the generated client; the backlog.
 - **Open questions:** none.
+
+## Decisions
+- **Not split** (agent): one part, the shared step included.
+- **The word is `statement_says: you_owe | you_have`** (agent), the owner's own words. Beside a balance of zero it may be left out; given, it is not compared, since a card prints "amount due 0.00".
+- **An opening needs the word too** (the dispatch): without a closing it is the only fact that can contradict the sign.
+- **What is told as checked** (agent; S2): `sign_checked`, one field of this operation's answer. A closing alone whose word fits is not "checked": the rows may still be the other way round.
+- **A contradiction found by the sum refuses even when a row was rejected** (agent; E3 as stated). The refusal stages nothing, so the caller reads its rows again; a warning would keep rows that fit only turned round.
+- **`expected_revision` and `session_id` come together** (agent): without an import there is no revision to name.
+- **Later batches state the same four facts** (agent; S3), and the first batch's are kept beside the source, not answered.
+- **A file read by Finzytrack is `SOURCE_COMPLETE` too** (agent): the same fact, it takes no more rows, so no third code.
+- **`column` of a rejected row is null** for staged rows (agent). Rejected: numbering the fields, a column nobody sent.
+- **`read_by` stands on the source, not on each line** (agent): every line of a source has one reader. P6 needs it on a hand line, which has no source.
+- **The window may call the operation**, into its own import, with `read_by: null` (agent). Nothing in the window does; refusing it needs an "AI apps only" rule the kernel does not have.
+- **The session format stays 5** (agent; shared-layer §2.8's rule asked): the rule is for a new kind of edit, which an older build would drop. A batch is a segment (format 3) with facts of its own, and no edit is new. Run: dbea25fa's code listed an import staged here, edited it until it folded, added a file, and this build then added the last batch with its balances right.
+- **`parse_file` and `stage_rows` share one step** (agent), which drops a held plan and tells a held import as such: BL-1554 closed with it.
+- **A currency has the form Beancount writes** (agent; capitals): a lower-case `eur` on an account that lists no currency would have skipped the check of its decimals.
+- **`SOURCE_UNKNOWN`'s next step** no longer speaks of listing lines: two operations answer it.

@@ -215,6 +215,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "SESSION_STALE": ErrorClass.CONFLICT,  # S1516: the import changed since it was read
         "IMPORT_LINE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1516: a line id the import does not hold
         "SEVERAL_CATEGORIES": ErrorClass.INVALID,  # S1516: which posting is meant is not guessed
+        "SIGN_CONTRADICTS_BALANCE": ErrorClass.INVALID,  # S1518: the sign an AI app gave against its statement's words
+        "SOURCE_COMPLETE": ErrorClass.CONFLICT,  # S1518: a statement whose last batch came takes no more rows
         "DRAFT_UNKNOWN": ErrorClass.NOT_FOUND,  # S1012: another caller's draft is not told
         "DRAFT_STALE": ErrorClass.CONFLICT,  # S1012: another call changed the draft since it was read
         "DRAFTS_FULL": ErrorClass.CONFLICT,  # S1012: one draft per caller, none evicted
