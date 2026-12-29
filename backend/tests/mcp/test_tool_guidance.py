@@ -923,6 +923,8 @@ def test_the_registrys_sees_are_set_only_where_one_tool_is_the_plain_remedy() ->
     assert seen == {
         "WORKSPACE_NOT_OPEN": "workspaces_current",
         "WORKSPACE_UNKNOWN": "workspaces_current",
+        "SESSION_STALE": "import_drafts_list",  # S1516: read the import again
+        "IMPORT_LINE_UNKNOWN": "import_drafts_list",
         "ACCOUNT_UNKNOWN": "accounts_list",
         "ANCHOR_NEEDED": "accounts_list",  # S1500: the statement's account is the remedy
         "ANCHOR_WRONG_KIND": "accounts_list",

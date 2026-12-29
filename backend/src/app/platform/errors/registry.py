@@ -1773,6 +1773,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was changed
             next_step="Read the import again, then send your change with its new revision.",
             details=SessionStaleDetails,
+            see="import_drafts_list",
         ),
         # S1516: a line named in a change is not in the import (`DRAFT_UNKNOWN` speaks of a draft of changes)
         ErrorSpec(
@@ -1783,6 +1784,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was changed
             next_step="List the import's lines and use their ids.",
             details=ImportLinesDetails,
+            see="import_drafts_list",
         ),
         # S1516 (E11): which posting is the category is not guessed
         ErrorSpec(

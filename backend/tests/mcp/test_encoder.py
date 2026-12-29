@@ -728,8 +728,9 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # and AI_KEY_NOT_MOVED (ours and the user's; these codes reach the window only); S1509: CURRENCY_NEEDED's account,
     # RULE_NONE_FITS's first_line, RULE_SEVERAL_FIT's rules, RULE_UNKNOWN's rule, RULE_INVALID's rule, key and why,
     # COLUMNS_NOT_CONFIRMED's rule and titles (rule names and file text, wrapped); S2000: EARLIER_PAD_FILLS_SECURITY's
-    # pad date, account, source and commodity, all wrapped
-    assert seen == 68  # S1513: lane/import's 64 and next's 44 over a base of 40
+    # pad date, account, source and commodity, all wrapped; S1516: the line ids of IMPORT_LINE_UNKNOWN and
+    # SEVERAL_CATEGORIES (ours)
+    assert seen == 70  # S1513: lane/import's 64 and next's 44 over a base of 40
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:
@@ -796,8 +797,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S0238: changes_apply, changes_get; S0240: changes_list, changes_set_aside_damaged; S0267: changes_propose_undo;
     # S0324: accounts_balances; S0325: accounts_get; S0327: metadata_vocabulary; S0328: reconcile_status;
     # S0333: guide_get; S2000: reconcile_propose_check
-    # S1012: transactions_drafts_stage, _get, _discard; S1013: four transactions tools
-    assert len(listed.tools) == 32  # S0307: import_sessions_list, _get, _discard; S1500: parse_file, drafts_list
+    # S1012: transactions_drafts_stage, _get, _discard; S1013: four transactions tools; S1516: import_drafts_update
+    assert len(listed.tools) == 33  # S0307: import_sessions_list, _get, _discard; S1500: parse_file, drafts_list
 
 
 def test_tool_results_are_mcp_models() -> None:
@@ -849,6 +850,8 @@ def test_the_trusted_details_are_exactly_ids_and_digests_of_ours() -> None:
                 ("DRAFT_SAVED", "draft_id"),  # S1013 round 1
                 ("DRAFT_UNSETTLED", "draft_id"),  # S1013 round 2
                 ("DRAFT_PROPOSED", "draft_id"),
+                ("IMPORT_LINE_UNKNOWN", "draft_ids"),  # S1516: line ids, of the same form
+                ("SEVERAL_CATEGORIES", "draft_ids"),
             }
         )
         == TRUSTED_DETAILS

@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from app.importing.core.session import fold_draft
 from app.platform import staged
 from app.platform.sessions import Answered, SessionStore, View, draft_target
 from tests.api.support import body, client, create_app
@@ -245,6 +246,7 @@ def test_a_stale_revision_is_refused_before_anything_else_is_judged(imp: Import)
     assert imp.refused(edits=[{"draft_id": uid(), "set": {"payee": "B"}}]) == told
     imp.revision = 3
     assert imp.refused(scope={"all": True, "set": {"payee": "B"}}) == told
+    assert imp.refused(edits=[{"draft_id": uid(), "set": {"payee": "B"}}]) == told  # a later one than it has, too
 
 
 ONE = {"flag": "!"}
@@ -320,6 +322,7 @@ def test_only_the_owner_edits_an_import(imp: Import, tmp_path: Path) -> None:
     mine = {k: v for k, v in args.items() if k != "workspace"} | {"session_id": theirs["session_id"]}
     before = rig.files()
     assert body(rig.post(UPDATE, mine))["error"]["code"] == "SESSION_UNKNOWN"  # the window, on an AI app's
+    assert body(rig.post(UPDATE, {**mine, "expected_revision": 9}))["error"]["code"] == "SESSION_UNKNOWN"  # never stale
     assert rig.files() == before
     done = data_of(agent.call("import_drafts_update", {**args, "session_id": theirs["session_id"]}))
     assert (done["changed"], done["session_revision"]) == (3, 2)
@@ -426,6 +429,11 @@ def test_a_fold_after_the_edits_changes_nothing_that_is_read(imp: Import, monkey
     imp.ok(edits=[{"draft_id": first, "set": {"payee": "C"}}])
     line = drafts()[0]
     assert (line["payee"], line["narration"], line["tags"], line["as_read"]) == ("C", "n", ["u"], as_read)
+
+
+def test_the_fold_leaves_a_line_with_several_categories_as_it_is() -> None:
+    draft = {"other": [{"account": None}, {"account": FOOD}], "status": {"needs": ["category"], "match": None}}
+    assert fold_draft(draft, {"account": CARD}) == draft
 
 
 def _bounded(monkeypatch: pytest.MonkeyPatch, bound: int) -> None:

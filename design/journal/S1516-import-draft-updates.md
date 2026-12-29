@@ -28,3 +28,35 @@ Part P2 of `S1515-import-draft-edits.md` ("Parts", "Shapes decided here", "Caps"
 - **Neighbours:** a file added after the edits (its matches read the text as read, and the edits stay); a repeat of the request; the window's discard of an AI app's import; a held import; a fold between two edits.
 - **Expected doc impact:** A-import B.2 (the row, As built, the cost table) and B.7; `capabilities.toml`; `mcp/jobs.py`; contracts and the generated client; the backlog.
 - **Open questions:** none.
+
+## Decisions
+- **`DRAFT_FIELD_READ_ONLY` moves to P6** (agent). S1515 lists it under P2. A statement line's date, amount, currency and account have no field in P2's input, so they are refused as unknown fields (`VALIDATION_FAILED`). The code would need fields every line refuses. P6 brings the first field some lines take and others refuse.
+- **`except` is named `excluded`** (agent), as Transactions' scope already names it. A-transactions' step table still says `except`; its lines are changed on `next` (S1515, Expected doc impact).
+- **`clear: ["account"]`** (agent; U1), as a Transactions posting edit clears a part. ⌘Z of a first category needs it. Rejected: `account: null`, which an app that fills unused fields with null would send by accident, and which the request digest cannot tell from a field left out.
+- **The edit is stored as its own small operation** (agent; S1515, "`fold_draft` knows only `set`"). Rejected: the resolved fields as a plain `set`. It copies each line's candidates (about 2 KB) into every category edit, so "all" on a large flagged import could pass the 64 MiB.
+- **`as_read` is stored and not answered** (agent). It is what matching reads; no screen or tool needs it yet. A line's evidence can then say "same payee" beside a payee the user changed. I10 answers it if its comparison shows that.
+- **The import is read once per call** (agent): the store finds a line by place, not by id, and the store was not to change. Measured: a one-line edit takes about 0.3 s on 100 lines (the test client included) and 0.4 to 0.5 s on 20,000. BL-1553.
+- **Two older messages changed** (agent): `IMPORT_TOO_LARGE` said "this file was not added" and `SESSION_HELD` "cannot be discarded"; both would be false for an edit.
+- **No session format change** (agent): a build before this one reads an edit's new operations as nothing, so it would show the import without its new categories, and drop them if it folds. The format number is in `sessions.py`, which was not to change, and no released build reads imports. Stated in A-import B.2.
+- **Weight, checked at the diff:** Light for the operation, its input and the error codes. **One part is on a Full row by its letter:** A-import B.3's "Session store" row asks Full with mutants "on the fold and the revision check", and P2 adds operations to Import's fold (`core.session.fold_draft`), which decides how stored review work reads. The store itself is unchanged. Mutants were run on both; whether the data-safety red team looks at the fold too is the orchestrator's call.
+
+## Hand-off
+Built: `import.drafts.update` (`edits`, `scope`), its input `app.importing.edits`, the fold's `account`, `tags`, `links` and `as_read`, three error codes. Tests: `backend/tests/importing/test_drafts_update.py`, unless another file is named.
+
+- **Seen failing on eccb2e7c** (its own source, `app.__file__` checked there): every test, since the operation is missing (`ROUTE_NOT_FOUND`), but the unit test of the fold, added later for a mutant.
+- **Checks and their must-not-pass tests:**
+
+  | Check | Test |
+  |---|---|
+  | The revision, before the lines are judged | `test_a_stale_revision_is_refused_before_anything_else_is_judged` |
+  | A declared account | `test_an_account_the_ledger_does_not_declare_is_refused` |
+  | Every named and excluded line is there; all or nothing | `test_one_line_the_import_does_not_hold_refuses_the_whole_call` |
+  | One category (E11) | `test_a_line_with_several_categories_is_never_guessed`, `test_the_fold_leaves_a_line_with_several_categories_as_it_is` |
+  | An excluded line is not reached | `test_a_scope_over_all_reaches_every_line_but_the_excluded` |
+  | The text as read (E15) | `test_a_payee_edit_never_changes_a_lines_evidence`, `test_a_fold_after_the_edits_changes_nothing_that_is_read` |
+  | Null, date, amount, a decision, two edits of a line, a lone surrogate | `test_a_category_is_taken_away_by_name_only`, `test_a_change_of_another_shape_is_refused`, `test_a_text_no_answer_could_be_written_with_is_refused` |
+  | The caller's own import; held; proposed; a repeat | `test_only_the_owner_edits_an_import`, `test_a_held_import_is_not_edited`, `test_an_edit_of_a_proposed_import_drops_its_plan`, `test_a_repeat_answers_the_first_answer_after_later_edits`, `tests/architecture/test_stage_request_id.py` |
+  | The size, before a scope's edits are made and in the store | `test_a_scope_larger_than_the_limit_is_refused_before_its_edits_are_written_out`, `test_an_edit_past_the_size_limit_changes_nothing_and_speaks_of_no_file` |
+- **Mutants:** 25 on the operation, its input and the fold. 22 killed at first; the 3 survivors (a revision later than the import's, the owner check behind the store's, the fold on a split line) each got a test and are killed.
+- **An AI app's refusal** gives the line ids plain (`TRUSTED_DETAILS`): they are the store's, or the caller's own held to the id pattern.
+- **Population:** none claimed. **New regexes:** none. **Tests changed because the behaviour did:** the lists and counts of operations, tools and codes.
