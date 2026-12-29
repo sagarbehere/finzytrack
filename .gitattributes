@@ -10,3 +10,5 @@ corpora/workspaces/legacy/** -text
 corpora/trail/** -text
 # The 0.2/0.3 releases' seed files are hashed byte for byte into the shipped manifest (S2507, B-core B.10).
 backend/content/releases/** -text
+# The files Finzytrack ships now are copied byte for byte into the generated pack (S2513, B-core B.10).
+backend/content/shipped/** -text
