@@ -98,7 +98,7 @@ def render() -> str:
         [str(RUFF), "format", "--config", str(ROOT / "backend/ruff.toml"), "--stdin-filename", str(TARGET), "-"],
         input=body,
         capture_output=True,
-        text=True,
+        encoding="utf-8",  # ruff reads UTF-8; Windows would send its own code page
         check=True,
     )
     return out.stdout
