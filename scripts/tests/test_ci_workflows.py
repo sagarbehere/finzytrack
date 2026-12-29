@@ -181,8 +181,9 @@ class BackendJobsTest(unittest.TestCase):
     def test_the_windows_shards_say_when_to_add_one(self) -> None:
         # S1053: the job's comment carries the growth rule, as frontend-e2e's does (S1050), so the next shard is added
         # long before one nears the backstop, never the backstop raised.
-        comment = " ".join(line.strip().lstrip("#").strip() for line in self.windows.splitlines()
-                           if line.strip().startswith("#"))
+        comment = " ".join(
+            line.strip().lstrip("#").strip() for line in self.windows.splitlines() if line.strip().startswith("#")
+        )
         self.assertIn("Add a shard when a shard nears 25 minutes", comment)
 
     def test_the_parser_sees_a_serial_command(self) -> None:  # @regression-guard
