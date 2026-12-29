@@ -146,6 +146,10 @@
   Not the owner's, and settled here: the weights (raising one is an agent's, §3.5), the split, the caps, one step at a time. For the orchestrator to confirm, since they change B.15's rows: `lines_negated` to BC12a, the run's deadline from BC6c to part 3, BL-2511's step-reading half to BC16.
 
 ## Decisions
+- **A ledger with several currencies and no main one** (owner, 2026-12-29). Asked: which currency a one-currency card shows first, "A. Ask you (recommended). If there's only one currency, use it. Otherwise the card asks you to choose. It's one extra click, but nothing is guessed." / "B. The one you use most, labelled "Most used (USD)"" / "C. The first in list order". Answer (verbatim): "ask me for currency". So `defaultCurrency` has no value there; `B-dashboards-boards.md:84` ("Most used") and `B-dashboards-part2.md:36`, `:41` (the first in order) are corrected by part 2.
+- **The SQL gate stays and its gap is fixed first** (owner, 2026-12-29, verbatim): "keep the query check and fix the gap" (BL-2519; part 1).
+- The brief's three moves of B.15 are confirmed (orchestrator): `help.lines_negated` to BC12a, the 60 s run deadline to part 3, the step-reading half of BL-2511 to BC16 with such SQL refused until then. Parts 2 and 4 are S2513, part 3 is S2514.
+
 - The brief's facts were checked by running the base's code at 48500157 (`app.__file__` in this checkout, CPython 3.13.16, SQLite 3.53.1): the false pass through `check_value` and the refusal through `QueryRunner` on a file made from the build's DDL; the `EXPLAIN` prepare; the binding of `1.5` and `"2026"`; the 13 chart settings; the release dashboards' query counts. The probes are in the session scratchpad (`s2512/`). No suite was run (agent).
 - `EXPLAIN` before the statement rather than a second, unstopped prepare (agent): Python's `sqlite3` cannot prepare without stepping, and the progress handler cannot tell the planner from the first instruction.
 
