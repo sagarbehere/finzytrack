@@ -27,7 +27,7 @@ import {
   RENAME,
   viewOf,
 } from '../../../../../src/features/transactions/draft/view'
-import { block, changed, everywhere, held, line, nowhere } from './blocks'
+import { block, bookedOn, changed, edited, everywhere, held, line, nowhere, shown } from './blocks'
 
 function ok(made: Made): Draft {
   if (!made.ok) throw new Error(made.why)
@@ -52,7 +52,7 @@ function steps(b: TransactionItem, ...actions: HandAction[]): Draft {
 }
 
 function viewAfter(b: TransactionItem, ...actions: HandAction[]) {
-  return viewOf(b, steps(b, ...actions))
+  return edited(viewOf(b, steps(b, ...actions)))
 }
 
 const COSTED = block(5, {
@@ -73,9 +73,8 @@ const COSTED = block(5, {
 describe('transaction fields', () => {
   it('a row with no steps is shown as it is, nothing changed', () => {
     const v = viewOf(block(1), EMPTY_DRAFT)
-    expect(v.item).toEqual(block(1))
-    expect(v.old.size).toBe(0)
-    expect([v.deleted, v.stale, v.rebooked, v.steps, v.problems]).toEqual([false, false, false, [], []])
+    expect(shown(v)).toEqual(block(1))
+    expect([v.kind, v.stale, v.steps, v.problems]).toEqual(['listed', false, [], []])
   })
 
   it('set changes the field and keeps its first old value', () => {
@@ -86,19 +85,19 @@ describe('transaction fields', () => {
       { kind: 'set', field: 'date', value: '2026-11-30' },
       { kind: 'set', field: 'flag', value: '!' },
     )
-    expect([v.item.payee, v.item.date, v.item.flag]).toEqual(['Rome', '2026-11-30', '!'])
+    expect([v.row.payee, v.row.date, v.row.flag]).toEqual(['Rome', '2026-11-30', '!'])
     expect(Object.fromEntries(v.old)).toEqual({ payee: 'Café Roma', date: '2026-11-29', flag: '*' })
     expect(v.steps).toEqual(['s0', 's1', 's2', 's3'])
   })
 
   it('set payee to null is no payee; an empty text is an empty payee, kept apart', () => {
-    expect(viewAfter(block(1), { kind: 'set', field: 'payee', value: null }).item.payee).toBeNull()
-    expect(viewAfter(block(1), { kind: 'set', field: 'payee', value: '' }).item.payee).toBe('')
+    expect(viewAfter(block(1), { kind: 'set', field: 'payee', value: null }).row.payee).toBeNull()
+    expect(viewAfter(block(1), { kind: 'set', field: 'payee', value: '' }).row.payee).toBe('')
   })
 
   it('append adds to the value as it is then; a payee that is none takes the text alone', () => {
     expect(
-      viewAfter(block(1, { narration: 'Lunch' }), { kind: 'append', field: 'narration', text: ' (work)' }).item
+      viewAfter(block(1, { narration: 'Lunch' }), { kind: 'append', field: 'narration', text: ' (work)' }).row
         .narration,
     ).toBe('Lunch (work)')
     const after = viewAfter(
@@ -106,23 +105,23 @@ describe('transaction fields', () => {
       { kind: 'set', field: 'payee', value: 'Roma' },
       { kind: 'append', field: 'payee', text: ' bar' },
     )
-    expect(after.item.payee).toBe('Roma bar')
+    expect(after.row.payee).toBe('Roma bar')
     expect(after.old.get('payee')).toBe('Café Roma')
-    expect(viewAfter(block(1, { payee: null }), { kind: 'append', field: 'payee', text: 'Roma' }).item.payee).toBe(
+    expect(viewAfter(block(1, { payee: null }), { kind: 'append', field: 'payee', text: 'Roma' }).row.payee).toBe(
       'Roma',
     )
     // the text alone, as typed (a leading space kept), and never an empty payee before it
     const alone = viewAfter(block(1, { payee: null }), { kind: 'append', field: 'payee', text: ' bar ' })
-    expect(alone.item.payee).toBe(' bar ')
+    expect(alone.row.payee).toBe(' bar ')
   })
 
   it('tags and links: added and removed as sets; set gives the whole set', () => {
     const v = viewAfter(block(1, { tags: ['food', 'work'] }), { kind: 'tags', add: ['trip', 'food'], remove: ['work'] })
-    expect(new Set(v.item.tags)).toEqual(new Set(['food', 'trip']))
+    expect(new Set(v.row.tags)).toEqual(new Set(['food', 'trip']))
     expect(v.old.get('tags')).toEqual(['food', 'work'])
     const l = viewAfter(block(1, { links: ['a'] }), { kind: 'links', remove: ['a'] }, { kind: 'links', add: ['b'] })
-    expect(l.item.links).toEqual(['b'])
-    expect(viewAfter(block(1), { kind: 'set', field: 'tags', value: ['x', 'x'] }).item.tags).toEqual(['x'])
+    expect(l.row.links).toEqual(['b'])
+    expect(viewAfter(block(1), { kind: 'set', field: 'tags', value: ['x', 'x'] }).row.tags).toEqual(['x'])
   })
 
   it('a field set back to the same text is no change (I6); the same number written otherwise is a change', () => {
@@ -152,25 +151,36 @@ describe('postings', () => {
       source_index: 0,
       set: { account: 'Expenses:Food', units: '12.00' },
     })
-    expect(v.item.postings[0]).toMatchObject({
+    expect(v.row.lines[0]).toMatchObject({
       account: 'Expenses:Food',
-      amount: '12.00',
+      units: '12.00',
       auto: false,
       source_index: 0,
     })
-    expect(v.item.postings[1]).toEqual(block(1).postings[1])
+    // the other line as written: its account, units and commodity, nothing booked
+    expect(v.row.lines[1]).toEqual({
+      source_index: 1,
+      account: 'Assets:Bank',
+      units: '-10.00',
+      auto: false,
+      commodity: 'EUR',
+      cost_written: null,
+      price_written: null,
+      price_commodity: null,
+      memo: null,
+    })
     expect(Object.fromEntries(v.old)).toEqual({
       'posting:0:account': 'Expenses:Uncategorized',
       'posting:0:units': '10.00',
     })
     expect(v.rebooked).toBe(true)
     const auto = viewAfter(block(1), { kind: 'posting', source_index: 1, clear: ['units'] })
-    expect(auto.item.postings[1]).toMatchObject({ amount: null, auto: true })
+    expect(auto.row.lines[1]).toMatchObject({ units: null, auto: true })
   })
 
   it('a cost keeps the date, label and currency it does not give (the cost correction keeps the lot’s date)', () => {
     const v = viewAfter(COSTED, { kind: 'posting', source_index: 0, set: { cost: { form: '{}', per: '12.00' } } })
-    expect(v.item.postings[0]?.cost_written).toEqual({
+    expect(v.row.lines[0]?.cost_written).toEqual({
       form: '{}',
       per: '12.00',
       total: null,
@@ -179,7 +189,7 @@ describe('postings', () => {
       label: 'lot1',
     })
     // the booked figures are blank: Beancount books it at save (I7)
-    expect(v.item.postings[0]).toMatchObject({ cost_amount: null, cost_commodity: null, cost_date: null })
+    expect(bookedOn(v.row.lines[0])).toEqual([])
     expect(v.old.get('posting:0:cost')).toEqual(COSTED.postings[0]?.cost_written)
   })
 
@@ -189,9 +199,9 @@ describe('postings', () => {
       source_index: 0,
       set: { cost: { form: '{}', date: '2024-02-01' } },
     })
-    expect(date.item.postings[0]?.cost_written).toMatchObject({ per: '10.00', date: '2024-02-01', label: 'lot1' })
+    expect(date.row.lines[0]?.cost_written).toMatchObject({ per: '10.00', date: '2024-02-01', label: 'lot1' })
     const total = viewAfter(COSTED, { kind: 'posting', source_index: 0, set: { cost: { form: '{{}}' } } })
-    expect(total.item.postings[0]?.cost_written).toMatchObject({
+    expect(total.row.lines[0]?.cost_written).toMatchObject({
       form: '{{}}',
       per: null,
       total: null,
@@ -213,7 +223,7 @@ describe('postings', () => {
       { kind: 'posting', source_index: 0, clear: ['cost'] },
       { kind: 'posting', source_index: 0, set: { cost: { form: '{}', per: '12.00' } } },
     )
-    expect(cleared.item.postings[0]?.cost_written).toEqual({
+    expect(cleared.row.lines[0]?.cost_written).toEqual({
       form: '{}',
       per: '12.00',
       total: null,
@@ -228,7 +238,7 @@ describe('postings', () => {
     })
     const half = viewAfter(compound, { kind: 'posting', source_index: 0, set: { cost: { form: '{}', per: '1.10' } } })
     expect(half.problems).toEqual([{ stepId: 's0', why: COMPOUND }])
-    expect(half.item.postings[0]?.cost_written?.per).toBe('1.00')
+    expect(half.row.lines[0]?.cost_written?.per).toBe('1.00')
     const both = viewAfter(compound, {
       kind: 'posting',
       source_index: 0,
@@ -243,17 +253,17 @@ describe('postings', () => {
       source_index: 0,
       set: { price: { form: '@@', number: '2300.00', currency: 'USD' } },
     })
-    expect(v.item.postings[0]).toMatchObject({
+    expect(v.row.lines[0]).toMatchObject({
       price_written: { form: '@@', amount: '2300.00' },
       price_commodity: 'USD',
-      price_amount: null,
     })
+    expect(bookedOn(v.row.lines[0])).toEqual([])
     const gone = viewAfter(
       block(1),
       { kind: 'posting', source_index: 0, set: { price: { form: '@', number: '1', currency: 'USD' } } },
       { kind: 'posting', source_index: 0, clear: ['price'] },
     )
-    expect(gone.item.postings[0]?.price_written).toBeNull()
+    expect(gone.row.lines[0]?.price_written).toBeNull()
     expect(gone.old.has('posting:0:price')).toBe(false)
   })
 
@@ -266,14 +276,15 @@ describe('postings', () => {
       ],
     })
     const acct = viewAfter(split, { kind: 'posting', source_index: 0, set: { account: 'Assets:Broker2' } })
-    expect(acct.item.postings.map((p) => [p.account, p.amount])).toEqual([
+    expect(acct.row.lines.map((p) => [p.account, p.units])).toEqual([
       ['Assets:Broker2', null],
       ['Assets:Cash', '500'],
     ])
     expect(acct.unstated.has('posting:0:units')).toBe(true)
     const units = viewAfter(split, { kind: 'posting', source_index: 0, set: { units: '-6' } })
-    expect(units.item.postings.map((p) => p.amount)).toEqual(['-6', '500'])
-    expect(units.old.get('posting:0:lines')).toBe(2)
+    expect(units.row.lines.map((p) => p.units)).toEqual(['-6', '500'])
+    // only what a step changed is old: the units (not stated as written for two lots), not the lines
+    expect([...units.old.keys()]).toEqual(['posting:0:units'])
   })
 
   it('posting_add adds a line after the others; posting_remove takes the place out', () => {
@@ -282,12 +293,12 @@ describe('postings', () => {
       { kind: 'posting_remove', source_index: 1 },
       { kind: 'posting_add', posting: { account: 'Assets:Card', units: '-10.00', commodity: 'EUR' } },
     )
-    expect(v.item.postings.map((p) => [p.account, p.amount, p.source_index])).toEqual([
+    expect(v.row.lines.map((p) => [p.account, p.units, p.source_index])).toEqual([
       ['Expenses:Uncategorized', '10.00', 0],
       ['Assets:Card', '-10.00', null],
     ])
     expect(v.added).toEqual([{ account: 'Assets:Card', units: '-10.00', commodity: 'EUR' }])
-    expect(v.old.get('posting:1')).toEqual([block(1).postings[1]])
+    expect(v.old.get('posting:1')).toMatchObject({ source_index: 1, account: 'Assets:Bank', units: '-10.00' })
     expect(v.rebooked).toBe(true)
   })
 
@@ -300,7 +311,7 @@ describe('postings', () => {
       from_account: 'Expenses:Uncategorized',
       to_account: 'Expenses:Food',
     })
-    expect(v.item.postings.map((p) => p.account)).toEqual(['Expenses:Food', 'Expenses:Food', 'Assets:Bank'])
+    expect(v.row.lines.map((p) => p.account)).toEqual(['Expenses:Food', 'Expenses:Food', 'Assets:Bank'])
     // a place an earlier step removed is not moved
     const removed = viewAfter(
       block(1),
@@ -316,15 +327,15 @@ describe('postings', () => {
       { kind: 'posting', source_index: 1, set: { account: 'Expenses:Uncategorized' } },
       { kind: 'replace_account', from_account: 'Expenses:Uncategorized', to_account: 'Expenses:Food' },
     )
-    expect(after.item.postings.map((p) => p.account)).toEqual(['Expenses:Food', 'Expenses:Food'])
+    expect(after.row.lines.map((p) => p.account)).toEqual(['Expenses:Food', 'Expenses:Food'])
   })
 
   it('a plugin’s line (no place) is never addressed and, on a row with a step, not drawn (worked out at save)', () => {
     const b = block(9, { postings: [...block(9).postings, line({ account: 'Equity:Plugin', source_index: null })] })
     const v = viewAfter(b, { kind: 'replace_account', from_account: 'Equity:Plugin', to_account: 'X' })
-    expect(v.item.postings.map((p) => p.account)).toEqual(['Expenses:Uncategorized', 'Assets:Bank'])
+    expect(v.row.lines.map((p) => p.account)).toEqual(['Expenses:Uncategorized', 'Assets:Bank'])
     expect([v.old.size, v.unstated.has('posting:plugin')]).toEqual([0, true])
-    expect(viewOf(b, EMPTY_DRAFT).item.postings).toHaveLength(3)
+    expect(shown(viewOf(b, EMPTY_DRAFT)).postings).toHaveLength(3)
   })
 
   it('a step the server would refuse on this row is reported, never applied or thrown', () => {
@@ -358,10 +369,10 @@ describe('postings', () => {
 
 describe('delete, metadata, marks', () => {
   it('a deleted row shows only the delete; Keep brings its edits back', () => {
-    const del = viewAfter(block(1), { kind: 'set', field: 'payee', value: 'x' }, { kind: 'delete' })
-    expect([del.deleted, del.item, del.old.size]).toEqual([true, block(1), 0])
+    const del = viewOf(block(1), steps(block(1), { kind: 'set', field: 'payee', value: 'x' }, { kind: 'delete' }))
+    expect([del.kind, shown(del)]).toEqual(['deleted', block(1)])
     const kept = viewAfter(block(1), { kind: 'set', field: 'payee', value: 'x' }, { kind: 'delete' }, { kind: 'keep' })
-    expect([kept.deleted, kept.item.payee]).toEqual([false, 'x'])
+    expect([kept.kind, kept.row.payee]).toEqual(['edited', 'x'])
   })
 
   it('the transaction’s metadata changes are listed in order', () => {
@@ -389,18 +400,18 @@ describe('delete, metadata, marks', () => {
     )
     expect(viewOf(block(3), d).steps).toEqual([])
     d = ok(dropMine(d, { id: 'x', label: '', rows: [held(1)] }))
-    expect(viewOf(block(1), d).item.payee).toBe('Café Roma')
-    expect(viewOf(block(2), d).item.payee).toBe('x')
+    expect(shown(viewOf(block(1), d)).payee).toBe('Café Roma')
+    expect(edited(viewOf(block(2), d)).row.payee).toBe('x')
   })
 
   it('a row changed elsewhere is marked stale and shows the steps on the version given', () => {
     const d = steps(block(1), { kind: 'append', field: 'narration', text: ' (work)' })
     const now = changed(block(1), 'e1', { narration: 'Dinner' })
-    const v = viewOf(now, d)
-    expect([v.stale, v.item.narration]).toEqual([true, 'Dinner (work)'])
+    const v = edited(viewOf(now, d))
+    expect([v.stale, v.row.narration]).toEqual([true, 'Dinner (work)'])
     // the base block the step was made on gives the value the user started from (TS20's three values)
     const base = d.bases.get('t1\u0000h1\u0000d1') as TransactionItem
-    expect(viewOf(base, d).item.narration).toBe('Lunch (work)')
+    expect(edited(viewOf(base, d)).row.narration).toBe('Lunch (work)')
     const settled = ok(rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [now] }).made)
     expect(viewOf(now, settled).stale).toBe(false)
   })
@@ -433,10 +444,10 @@ describe('delete, metadata, marks', () => {
         ambiguous: nowhere,
       }),
     )
-    expect(viewOf(block(1), d).item.narration).toBe('A!')
-    expect(viewOf(block(1), d, (id) => id === 'all').item.narration).toBe('A+!')
+    expect(edited(viewOf(block(1), d)).row.narration).toBe('A!')
+    expect(edited(viewOf(block(1), d, (id) => id === 'all')).row.narration).toBe('A+!')
     expect(viewOf(block(1), d, (id) => id === 'all').steps).toEqual(['h', 'all', 'h2'])
-    expect(viewOf(block(2), d, () => true).item.narration).toBe('Lunch')
+    expect(shown(viewOf(block(2), d, () => true)).narration).toBe('Lunch')
   })
 
   it('the view never changes the block it is given', () => {

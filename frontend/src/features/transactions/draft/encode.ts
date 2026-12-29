@@ -37,72 +37,169 @@ export function encodeStep(step: DraftStep): Encoded {
 /** Each part of a step by its contract schema name: the fields it requires, the parts it holds, by field (a list of
  * parts as `[name]`), and the fields that must be a text, a whole number or a list of at least one. Tests hold every
  * list equal to the contract's (`contracts/openapi.json`), so a step read back malformed is refused whole (F5, V2-6). */
+/** A field's kinds of value: a text, a whole number, a yes or no, null, a list of texts, a part of the step (checked by
+ * its own shape), or another object (the filters). */
+export type FieldKind = 'string' | 'integer' | 'boolean' | 'null' | 'strings' | 'part' | 'object'
+
 export const SHAPES: Readonly<
   Record<
     string,
     {
       readonly required: readonly string[]
       readonly parts?: Readonly<Record<string, string | readonly [string]>>
-      /** The fields that hold a text, a whole number, a list of at least one, when given (V2-6). */
-      readonly strings: readonly string[]
-      readonly integers?: readonly string[]
+      /** Every field the shape has, with the kinds of value it may hold (F5, V2-6, V3-6). */
+      readonly fields: Readonly<Record<string, readonly FieldKind[]>>
+      /** The values a text field may take (the contract's `enum` or `const`; a list's items for a list of texts). */
+      readonly enums?: Readonly<Record<string, readonly string[]>>
       readonly nonEmpty?: readonly string[]
     }
   >
 > = {
-  SetField: { required: ['kind', 'field', 'value'], strings: ['field', 'kind'] },
-  AppendText: { required: ['kind', 'field', 'text'], strings: ['field', 'kind', 'text'] },
-  TagsEdit: { required: ['kind'], strings: ['kind'] },
-  LinksEdit: { required: ['kind'], strings: ['kind'] },
+  SetField: {
+    required: ['kind', 'field', 'value'],
+    fields: { field: ['string'], kind: ['string'], value: ['null', 'string', 'strings'] },
+    enums: { field: ['date', 'flag', 'payee', 'narration', 'tags', 'links'], kind: ['set'] },
+  },
+  AppendText: {
+    required: ['kind', 'field', 'text'],
+    fields: { field: ['string'], kind: ['string'], text: ['string'] },
+    enums: { field: ['payee', 'narration'], kind: ['append'] },
+  },
+  TagsEdit: {
+    required: ['kind'],
+    fields: { add: ['strings'], kind: ['string'], remove: ['strings'] },
+    enums: { kind: ['tags'] },
+  },
+  LinksEdit: {
+    required: ['kind'],
+    fields: { add: ['strings'], kind: ['string'], remove: ['strings'] },
+    enums: { kind: ['links'] },
+  },
   PostingEdit: {
     required: ['kind', 'source_index'],
     parts: { set: 'PostingSet' },
-    strings: ['kind'],
-    integers: ['source_index'],
+    fields: { clear: ['strings'], kind: ['string'], set: ['part'], source_index: ['integer'] },
+    enums: { clear: ['units', 'commodity', 'cost', 'price'], kind: ['posting'] },
   },
   PostingSet: {
     required: [],
     parts: { cost: 'CostSpec', price: 'PriceSpec' },
-    strings: ['account', 'commodity', 'units'],
+    fields: {
+      account: ['null', 'string'],
+      commodity: ['null', 'string'],
+      cost: ['null', 'part'],
+      price: ['null', 'part'],
+      units: ['null', 'string'],
+    },
   },
-  CostSpec: { required: ['form'], strings: ['currency', 'date', 'form', 'label', 'per', 'total'] },
-  PriceSpec: { required: ['form', 'number', 'currency'], strings: ['currency', 'form', 'number'] },
-  PostingAdd: { required: ['kind', 'posting'], parts: { posting: 'PostingSpec' }, strings: ['kind'] },
+  CostSpec: {
+    required: ['form'],
+    fields: {
+      currency: ['null', 'string'],
+      date: ['null', 'string'],
+      form: ['string'],
+      label: ['null', 'string'],
+      per: ['null', 'string'],
+      total: ['null', 'string'],
+    },
+    enums: { form: ['{}', '{{}}'] },
+  },
+  PriceSpec: {
+    required: ['form', 'number', 'currency'],
+    fields: { currency: ['string'], form: ['string'], number: ['string'] },
+    enums: { form: ['@', '@@'] },
+  },
+  PostingAdd: {
+    required: ['kind', 'posting'],
+    parts: { posting: 'PostingSpec' },
+    fields: { kind: ['string'], posting: ['part'] },
+    enums: { kind: ['posting_add'] },
+  },
   PostingSpec: {
     required: ['account'],
     parts: { cost: 'CostSpec', price: 'PriceSpec', meta: ['MetaValue'] },
-    strings: ['account', 'commodity', 'units'],
+    fields: {
+      account: ['string'],
+      commodity: ['null', 'string'],
+      cost: ['null', 'part'],
+      meta: ['part'],
+      price: ['null', 'part'],
+      units: ['null', 'string'],
+    },
   },
-  MetaValue: { required: ['key', 'type', 'value'], strings: ['key', 'type', 'value'] },
-  PostingRemove: { required: ['kind', 'source_index'], strings: ['kind'], integers: ['source_index'] },
-  ReplaceAccount: { required: ['kind', 'to_account'], strings: ['from_account', 'kind', 'to_account'] },
+  MetaValue: {
+    required: ['key', 'type', 'value'],
+    fields: { key: ['string'], type: ['string'], value: ['string'] },
+    enums: { type: ['text', 'date', 'number', 'bool', 'account', 'commodity', 'amount'] },
+  },
+  PostingRemove: {
+    required: ['kind', 'source_index'],
+    fields: { kind: ['string'], source_index: ['integer'] },
+    enums: { kind: ['posting_remove'] },
+  },
+  ReplaceAccount: {
+    required: ['kind', 'to_account'],
+    fields: { from_account: ['null', 'string'], kind: ['string'], to_account: ['string'] },
+    enums: { kind: ['replace_account'] },
+  },
   MetaEdit: {
     required: ['kind', 'op', 'key'],
-    strings: ['key', 'kind', 'op', 'to', 'type', 'value'],
-    integers: ['source_index'],
+    fields: {
+      key: ['string'],
+      kind: ['string'],
+      op: ['string'],
+      source_index: ['integer', 'null'],
+      to: ['null', 'string'],
+      type: ['null', 'string'],
+      value: ['null', 'string'],
+    },
+    enums: {
+      kind: ['meta'],
+      op: ['set', 'remove', 'rename'],
+      type: ['text', 'date', 'number', 'bool', 'account', 'commodity', 'amount'],
+    },
   },
-  DeleteAction: { required: ['kind'], strings: ['kind'] },
-  KeepAction: { required: ['kind'], strings: ['kind'] },
-  AddAction: { required: ['kind', 'transaction'], parts: { transaction: 'NewTransaction' }, strings: ['kind'] },
+  DeleteAction: { required: ['kind'], fields: { kind: ['string'] }, enums: { kind: ['delete'] } },
+  KeepAction: { required: ['kind'], fields: { kind: ['string'] }, enums: { kind: ['keep'] } },
+  AddAction: {
+    required: ['kind', 'transaction'],
+    parts: { transaction: 'NewTransaction' },
+    fields: { kind: ['string'], transaction: ['part'] },
+    enums: { kind: ['add'] },
+  },
   NewTransaction: {
     required: ['date', 'narration', 'postings'],
     parts: { postings: ['PostingSpec'], meta: ['MetaValue'] },
-    strings: ['date', 'flag', 'narration', 'payee'],
+    fields: {
+      date: ['string'],
+      flag: ['string'],
+      links: ['strings'],
+      meta: ['part'],
+      narration: ['string'],
+      payee: ['null', 'string'],
+      postings: ['part'],
+      tags: ['strings'],
+    },
     nonEmpty: ['postings'],
   },
   TargetsScope: {
     required: ['kind', 'targets'],
     parts: { targets: ['HeldTarget'] },
-    strings: ['kind'],
+    fields: { kind: ['string'], targets: ['part'] },
+    enums: { kind: ['targets'] },
     nonEmpty: ['targets'],
   },
   AllScope: {
     required: ['kind', 'filters', 'at_step'],
     parts: { at_step: 'AtStep', excluded: ['HeldTarget'] },
-    strings: ['kind'],
+    fields: { at_step: ['part'], excluded: ['part'], filters: ['object'], kind: ['string'] },
+    enums: { kind: ['all'] },
   },
-  HeldTarget: { required: ['id', 'content_hash', 'key_digest'], strings: ['content_hash', 'id', 'key_digest'] },
-  AtStep: { required: ['ledger_version', 'count'], strings: ['ledger_version'], integers: ['count'] },
+  HeldTarget: {
+    required: ['id', 'content_hash', 'key_digest'],
+    fields: { content_hash: ['string'], id: ['string'], key_digest: ['string'] },
+  },
+  AtStep: { required: ['ledger_version', 'count'], fields: { count: ['integer'], ledger_version: ['string'] } },
 }
 
 /** The schema of each action kind and scope kind. */
@@ -122,14 +219,31 @@ export const ACTION_SHAPES: Readonly<Record<string, string>> = {
 }
 const SCOPE_SHAPES: Readonly<Record<string, string>> = { targets: 'TargetsScope', all: 'AllScope' }
 
+/** Whether a value read back is of one of the kinds `allowed` (a part is checked by its own shape afterwards). */
+function fits(value: unknown, allowed: readonly FieldKind[]): boolean {
+  if (value === null) return allowed.includes('null')
+  if (typeof value === 'string') return allowed.includes('string')
+  if (typeof value === 'boolean') return allowed.includes('boolean')
+  if (typeof value === 'number') return allowed.includes('integer') && Number.isSafeInteger(value)
+  if (Array.isArray(value))
+    return (allowed.includes('strings') && value.every((x) => typeof x === 'string')) || allowed.includes('part')
+  if (typeof value === 'object') return allowed.includes('part') || allowed.includes('object')
+  return false
+}
+
 /** Whether `value` (nulls already taken out) holds every part its schema requires, all the way down. */
 function whole(value: unknown, shape: string): boolean {
   const s = SHAPES[shape]
   if (s === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const v = value as Record<string, unknown>
   if (!s.required.every((k) => k in v)) return false
-  if (!s.strings.every((k) => !(k in v) || typeof v[k] === 'string')) return false
-  if (!(s.integers ?? []).every((k) => !(k in v) || Number.isSafeInteger(v[k]))) return false
+  for (const [k, value] of Object.entries(v)) {
+    const allowed = s.fields[k]
+    if (allowed === undefined || !fits(value, allowed)) return false
+    const values = s.enums?.[k]
+    if (values !== undefined && !(Array.isArray(value) ? value : [value]).every((x) => values.includes(x as string)))
+      return false
+  }
   if (!(s.nonEmpty ?? []).every((k) => !(k in v) || (Array.isArray(v[k]) && v[k].length > 0))) return false
   for (const [k, part] of Object.entries(s.parts ?? {})) {
     if (!(k in v)) continue

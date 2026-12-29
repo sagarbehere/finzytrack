@@ -23,7 +23,19 @@ import {
 } from '../../../../../src/features/transactions/draft/draft'
 import { decodeStep, SHAPES, UNKNOWN_STEP } from '../../../../../src/features/transactions/draft/encode'
 import { UNSTATED, viewOf } from '../../../../../src/features/transactions/draft/view'
-import { block, changed, everywhere, held, line, nowhere } from './blocks'
+import {
+  block,
+  bookedOn,
+  changed,
+  countReads,
+  edited,
+  everywhere,
+  held,
+  line,
+  nowhere,
+  shown,
+  withCountedTargets,
+} from './blocks'
 
 function ok(made: Made): Draft {
   if (!made.ok) throw new Error(made.why)
@@ -33,9 +45,11 @@ function hand(d: Draft, id: string, blocks: readonly TransactionItem[], action: 
   return ok(addHandStep(d, { id, label: '', blocks, action, onScreen: everywhere, ambiguous: nowhere }))
 }
 function viewAfter(b: TransactionItem, ...actions: HandAction[]) {
-  return viewOf(
-    b,
-    actions.reduce((d, a, i) => hand(d, `s${String(i)}`, [b], a), EMPTY_DRAFT),
+  return edited(
+    viewOf(
+      b,
+      actions.reduce((d, a, i) => hand(d, `s${String(i)}`, [b], a), EMPTY_DRAFT),
+    ),
   )
 }
 
@@ -83,20 +97,6 @@ const SPLIT = block(7, {
   ],
 })
 
-/** No booked figure on any line: the owner's rule. */
-function writtenOnly(item: TransactionItem): boolean {
-  return item.postings.every(
-    (p) =>
-      p.cost_amount === null &&
-      p.cost_commodity === null &&
-      p.cost_date === null &&
-      p.cost_label === null &&
-      p.price_amount === null &&
-      p.balance_after === null &&
-      p.source_index !== null,
-  )
-}
-
 describe('V2-1: a row with any step is drawn from what is written only, on every line (owner, 2026-12-29)', () => {
   const cases: readonly [string, HandAction][] = [
     ['an account change on a two-lot sale', { kind: 'posting', source_index: 0, set: { account: 'Assets:BrokerB' } }],
@@ -108,19 +108,19 @@ describe('V2-1: a row with any step is drawn from what is written only, on every
   for (const [name, action] of cases)
     it(`${name}: one written line per posting, no lot, cost or balance shown`, () => {
       const v = viewAfter(SPLIT, action)
-      expect(v.item.postings).toHaveLength(2)
-      expect(writtenOnly(v.item)).toBe(true)
+      expect(v.row.lines).toHaveLength(2)
+      expect(v.row.lines.map(bookedOn)).toEqual([[], []])
       // the sale's units are the written posting's, which the list does not state: worked out when you save
-      expect([v.item.postings[0]?.amount, v.unstated.has('posting:0:units')]).toEqual([null, true])
+      expect([v.row.lines[0]?.units, v.unstated.has('posting:0:units')]).toEqual([null, true])
       // the written cost spec stays as written
-      expect(v.item.postings[0]?.cost_written).toEqual(NO_COST)
+      expect(v.row.lines[0]?.cost_written).toEqual(NO_COST)
     })
 
   it('the moved sale shows BrokerB with none of BrokerA’s lot figures', () => {
     const v = viewAfter(SPLIT, { kind: 'posting', source_index: 0, set: { account: 'Assets:BrokerB' } })
-    expect(v.item.postings.map((p) => [p.account, p.amount, p.cost_amount])).toEqual([
-      ['Assets:BrokerB', null, null],
-      ['Assets:Cash', '600', null],
+    expect(v.row.lines.map((p) => [p.account, p.units, bookedOn(p)])).toEqual([
+      ['Assets:BrokerB', null, []],
+      ['Assets:Cash', '600', []],
     ])
     expect(v.old.get('posting:0:account')).toBe('Assets:BrokerA')
   })
@@ -135,9 +135,9 @@ describe('V2-1: a row with any step is drawn from what is written only, on every
   })
 
   it('near miss: a row with no step is the block as the list gave it, lots and all', () => {
-    expect(viewOf(SPLIT, EMPTY_DRAFT).item).toEqual(SPLIT)
+    expect(shown(viewOf(SPLIT, EMPTY_DRAFT))).toEqual(SPLIT)
     const other = hand(EMPTY_DRAFT, 's1', [block(1)], { kind: 'delete' })
-    expect(viewOf(SPLIT, other).item).toEqual(SPLIT)
+    expect(shown(viewOf(SPLIT, other))).toEqual(SPLIT)
   })
 })
 
@@ -147,65 +147,6 @@ describe('V2-2: twins with one key digest are a stated limit', () => {
     expect(twinKeys([block(1), block(1, { key_digest: 'other' })]).size).toBe(1)
   })
 })
-
-/** Element reads while `run` runs: every element an array, set or map yields to an iterator or a callback (V2-3: the
- * cost is counted, never timed; EP-28). */
-function countReads(run: () => void): number {
-  let n = 0
-  const saved: [object, PropertyKey, unknown][] = []
-  const iter = (proto: object, key: PropertyKey): void => {
-    const orig = (proto as Record<PropertyKey, (...a: unknown[]) => Iterator<unknown>>)[key] as (
-      ...a: unknown[]
-    ) => Iterator<unknown>
-    saved.push([proto, key, orig])
-    ;(proto as Record<PropertyKey, unknown>)[key] = function (this: unknown, ...a: unknown[]) {
-      const it = orig.apply(this, a)
-      return {
-        next() {
-          const r = it.next()
-          if (r.done !== true) n++
-          return r
-        },
-        [Symbol.iterator]() {
-          return this
-        },
-      }
-    }
-  }
-  const each = (proto: object, key: string): void => {
-    const orig = (proto as Record<string, (...a: unknown[]) => unknown>)[key] as (...a: unknown[]) => unknown
-    saved.push([proto, key, orig])
-    ;(proto as Record<string, unknown>)[key] = function (
-      this: unknown,
-      cb: (...a: unknown[]) => unknown,
-      ...rest: unknown[]
-    ) {
-      return orig.call(
-        this,
-        function (this: unknown, ...a: unknown[]) {
-          n++
-          return cb.apply(this, a)
-        },
-        ...rest,
-      )
-    }
-  }
-  for (const k of ['find', 'findIndex', 'some', 'every', 'filter', 'map', 'forEach', 'flatMap'])
-    each(Array.prototype, k)
-  for (const k of [Symbol.iterator, 'values', 'keys', 'entries']) {
-    iter(Array.prototype, k)
-    iter(Set.prototype, k)
-    iter(Map.prototype, k)
-  }
-  each(Set.prototype, 'forEach')
-  each(Map.prototype, 'forEach')
-  try {
-    run()
-  } finally {
-    for (const [proto, key, orig] of saved.reverse()) (proto as Record<PropertyKey, unknown>)[key] = orig
-  }
-  return n
-}
 
 describe('V2-3: the stated cost (B.2.3), counted', () => {
   function draftOf(n: number): { d: Draft; rows: TransactionItem[] } {
@@ -224,7 +165,8 @@ describe('V2-3: the stated cost (B.2.3), counted', () => {
 
   it('a row’s view and an undo across other fields read the same number of elements at any draft size', () => {
     const reads = (n: number) => {
-      const { d, rows } = draftOf(n)
+      const { d: made, rows } = draftOf(n)
+      const d = withCountedTargets(made)
       const last = rows[n - 1] as TransactionItem
       viewOf(last, d, () => true)
       undoable(d, 'a') // warm the per-draft index and the steps' footprints (built once, O(n))
@@ -239,7 +181,7 @@ describe('V2-3: the stated cost (B.2.3), counted', () => {
       const a = Array.from({ length: n }, (_, i) => block(i))
       const b = Array.from({ length: n }, (_, i) => block(i + n))
       let d = hand(EMPTY_DRAFT, 'a', a, { kind: 'set', field: 'payee', value: 'x' })
-      d = hand(d, 'b', b, { kind: 'set', field: 'payee', value: 'y' })
+      d = withCountedTargets(hand(d, 'b', b, { kind: 'set', field: 'payee', value: 'y' }))
       expect(undoable(d, 'a').ok).toBe(true)
       return countReads(() => undoable(d, 'a'))
     }
@@ -312,35 +254,48 @@ describe('V2-5, V2-6: the decoder’s shapes are the contract’s', () => {
     expect(decodeStep(good as unknown as StepAnswer).ok).toBe(true)
   })
 
-  it('[inventory] every part, text, whole number and non-empty list of each shape is the contract’s', () => {
+  it('[inventory] every part, field kind, allowed value and non-empty list of each shape is the contract’s', () => {
+    type Json = Record<string, unknown>
+    const ref = (v: Json): string => String(v['$ref']).split('/').at(-1) as string
     const refs = (x: unknown): string[] =>
       x !== null && typeof x === 'object'
         ? Object.entries(x).flatMap(([k, v]) => (k === '$ref' ? [String(v).split('/').at(-1) as string] : refs(v)))
         : []
-    const kinds = (v: Record<string, unknown>): string[] =>
-      Array.isArray(v['anyOf'])
-        ? (v['anyOf'] as Record<string, unknown>[]).flatMap(kinds)
-        : [typeof v['type'] === 'string' ? v['type'] : '$ref' in v ? 'ref' : '?']
+    const kinds = (v: Json): string[] => {
+      if (Array.isArray(v['anyOf'])) return (v['anyOf'] as Json[]).flatMap(kinds)
+      if ('$ref' in v) return [ref(v) in SHAPES ? 'part' : 'object']
+      if (v['type'] === 'array') {
+        const items = v['items'] as Json
+        return ['$ref' in items ? 'part' : items['type'] === 'string' ? 'strings' : '?']
+      }
+      return [String(v['type'])]
+    }
+    const values = (v: Json): unknown[] => {
+      if (Array.isArray(v['anyOf'])) return (v['anyOf'] as Json[]).flatMap(values)
+      if (Array.isArray(v['enum'])) return v['enum'] as unknown[]
+      if ('const' in v) return [v['const']]
+      if (v['type'] === 'array') return values(v['items'] as Json)
+      return []
+    }
     for (const [name, shape] of Object.entries(SHAPES)) {
       const props = SCHEMAS[name]?.properties ?? {}
       const parts = Object.entries(props)
         .filter(([, v]) => refs(v).some((r) => r in SHAPES))
         .map(([k]) => k)
-      const only = (t: string) =>
+      const fields = Object.fromEntries(Object.entries(props).map(([k, v]) => [k, [...new Set(kinds(v))].sort()]))
+      const enums = Object.fromEntries(
         Object.entries(props)
-          .filter(([, v]) => {
-            const ks = kinds(v).filter((k) => k !== 'null')
-            return ks.length === 1 && ks[0] === t
-          })
-          .map(([k]) => k)
-          .sort()
+          .map(([k, v]) => [k, values(v)] as const)
+          .filter(([, e]) => e.length > 0),
+      )
       const nonEmpty = Object.entries(props)
         .filter(([, v]) => typeof v['minItems'] === 'number' && v['minItems'] >= 1)
         .map(([k]) => k)
         .sort()
       expect([name, Object.keys(shape.parts ?? {}).sort()]).toEqual([name, parts.sort()])
-      expect([name, [...shape.strings].sort()]).toEqual([name, only('string')])
-      expect([name, [...(shape.integers ?? [])].sort()]).toEqual([name, only('integer')])
+      const shapeFields = Object.fromEntries(Object.entries(shape.fields).map(([k, ks]) => [k, [...ks].sort()]))
+      expect([name, shapeFields]).toEqual([name, fields])
+      expect([name, shape.enums ?? {}]).toEqual([name, enums])
       expect([name, [...(shape.nonEmpty ?? [])].sort()]).toEqual([name, nonEmpty])
     }
   })

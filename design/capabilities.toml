@@ -1169,7 +1169,7 @@ demo = "no"
 backlog = ["L3-05"]
 adrs = []
 code = ["frontend/src/features/transactions/draft/view.ts"]
-tests = ["frontend/tests/unit/features/transactions/draft/view.test.ts", "frontend/tests/unit/features/transactions/draft/round1.test.ts", "frontend/tests/unit/features/transactions/draft/round2.test.ts"]
+tests = ["frontend/tests/unit/features/transactions/draft/view.test.ts", "frontend/tests/unit/features/transactions/draft/round1.test.ts", "frontend/tests/unit/features/transactions/draft/round2.test.ts", "frontend/tests/unit/features/transactions/draft/round3.test.ts"]
 
 [[capability]]
 id = "CAP-TXN-QUICKFIND"
@@ -1241,7 +1241,7 @@ demo = "no"
 backlog = ["L8.M-1"]
 adrs = []
 code = ["frontend/src/features/transactions/draft/draft.ts", "frontend/src/features/transactions/draft/encode.ts"]
-tests = ["frontend/tests/unit/features/transactions/draft/draft.test.ts", "frontend/tests/unit/features/transactions/draft/encode.test.ts", "frontend/tests/unit/features/transactions/draft/round1.test.ts", "frontend/tests/unit/features/transactions/draft/round2.test.ts"]
+tests = ["frontend/tests/unit/features/transactions/draft/draft.test.ts", "frontend/tests/unit/features/transactions/draft/encode.test.ts", "frontend/tests/unit/features/transactions/draft/round1.test.ts", "frontend/tests/unit/features/transactions/draft/round2.test.ts", "frontend/tests/unit/features/transactions/draft/round3.test.ts"]
 
 [[capability]]
 id = "CAP-TXN-BULK-CATEGORIZE"

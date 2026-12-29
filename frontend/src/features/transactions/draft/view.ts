@@ -1,29 +1,32 @@
 // A row as the draft leaves it (S1059, A-transactions TS17; B.2.3 "The view"; CAP-TXN-MODIFIED): `viewOf(block, draft)`
-// gives the block with the steps on it applied, each changed field's old value (Show changes: the old struck through
+// gives the row with the steps on it applied, each changed field's old value (Show changes: the old struck through
 // over the new), and what the screen marks. Pure (INV-12).
+// - **Three kinds of view.** A row with no step is `listed`: the block as the list gave it. A deleted row is `deleted`:
+//   the block as the list gave it (only the delete is sent; its other steps stay for a Keep). A row with any other step
+//   is `edited`, and **an edited row is built up from what is written only** (the owner's rule of 2026-12-29, "Build
+//   from written", after "Whole row: written only"): it has a type of its own, `EditedRow`, whose fields are the
+//   written ones (`WRITTEN_BLOCK_FIELDS`, `WRITTEN_POSTING_FIELDS`) and nothing Beancount works out, so no booked field
+//   (`unbalanced`, booked units, lots, booked costs and prices, running balances, a plugin's lines) can be shown on it:
+//   the compiler refuses one, and an inventory test refuses a field the contract gains until it is classified. Each
+//   field is copied in by name, never spread from the booked block. Where Beancount fills something in (units left
+//   out, the units of a posting booked as several lines, the commodity of a line whose units are left out, the
+//   transaction's balance, a plugin's lines) the view lists it in `unstated`: "worked out when you save".
 // - **The steps do what `app.transactions.fold` (TS6) does** with them on the server (I7), in the draft's order:
 //   `set` a field; `append` to the payee or narration as it is then (a payee that is none takes the text alone); `tags`
 //   and `links` added and removed as sets; `posting` sets and clears the parts of the written posting at its place
 //   (`source_index`), a cost keeping the date, label and currency it does not give, and its numbers when it gives
 //   neither and keeps the form; `posting_add` adds a line after the others; `posting_remove` takes the place out;
 //   `replace_account` moves every written posting then on `from` to `to`; `meta` changes are listed (the list's
-//   blocks carry no metadata); `delete` and `keep` mark and unmark the row, and a deleted row shows only the delete
-//   (its other steps are kept for a Keep). A step the server would refuse on this row (a place the row has no written
-//   posting at, or one an earlier step removed; a posting's metadata; a rename; `replace_account` without `from`; one
-//   number of a `{per # total}` cost; an added line with metadata) is not applied and is listed in `problems`, never
-//   thrown.
+//   blocks carry no metadata); `delete` and `keep` mark and unmark the row. A step the server would refuse on this row
+//   (a place the row has no written posting at, or one an earlier step removed; a posting's metadata; a rename;
+//   `replace_account` without `from`; one number of a `{per # total}` cost; an added line with metadata) is not applied
+//   and is listed in `problems`, never thrown.
 // - **A step that names a line by its place, on a row changed elsewhere whose lines moved** (I5: the version it was
 //   made on and this one differ place by place, or that version is not held) is not drawn at its place: it may name
 //   another line now. It is listed in `problems` until the user settles the row (Apply my edit is refused for it too).
-// - **A row the draft changes is drawn from what is written only** (I7; the owner's rule of fix round 2, "Whole row:
-//   written only"): as soon as the row has a step, every line shows its written parts and nothing Beancount books: one
-//   line per written posting (a sale booked from two lots shares one), the units as written or set, the cost and price
-//   as written; no booked per-unit cost or price, no running balance, no line a plugin adds. Where Beancount fills
-//   something in (units left out, the units of a posting booked as several lines, which the list does not state, a
-//   plugin's lines) the view lists it in `unstated` ("worked out when you save"), and a split's old units are
-//   `UNSTATED`. A row with no step is the block as the list gave it. No sign is assumed for any account.
-// - **A field changed** when its value's text differs from the old text (I6: as written, `1.50` over `1.5` is a
-//   change); tags and links compare as sets, as the fold sends them; a price compares with its currency.
+// - **A field changed** (`old`) only when a step changed it and its value's text differs from the old text (I6: as
+//   written, `1.50` over `1.5` is a change); tags and links compare as sets, as the fold sends them; a price compares
+//   with its currency. Old values are the written ones. No sign is assumed for any account.
 // - **Scope steps** apply only where the caller says the step selects the row (`inScope`, from TS22's scope marks),
 //   and never on a row the step excludes.
 import type { CostSpec, PostingSpec, TransactionItem, TransactionPosting } from '../../../api/schemas'
@@ -53,31 +56,89 @@ export const ADD_META = 'A line added to a transaction cannot carry metadata yet
 export const PLACE_MOVED =
   'This line edit cannot be placed on the changed transaction: its lines changed elsewhere. Drop your edit and make it again.'
 
-/** The old value of a field the list does not state (the units of a posting booked as several lines). */
+/** The old value of a field the list does not state as written (the units of a posting booked as several lines, the
+ * commodity of a line whose units are left out). */
 export const UNSTATED = Symbol('unstated')
+
+/** The list's transaction fields, each classified (the inventory test holds this to the contract's `TransactionBlock`):
+ * written ones are copied into an edited row by name; `postings` becomes its `lines`; booked ones never reach it. */
+export const WRITTEN_BLOCK_FIELDS = [
+  'id',
+  'content_hash',
+  'key_digest',
+  'date',
+  'flag',
+  'payee',
+  'narration',
+  'tags',
+  'links',
+  'memo',
+  'document_count',
+] as const
+export const BOOKED_BLOCK_FIELDS = ['unbalanced'] as const
+
+/** The list's posting fields, each classified (held to the contract's `PostingItem`): an edited line has the written
+ * ones plus `units` (the units as written, which the list states only for a line booked once with units given);
+ * `commodity` and `price_commodity` are the written currencies (null or `unstated` where Beancount fills them in). */
+export const WRITTEN_POSTING_FIELDS = [
+  'source_index',
+  'account',
+  'auto',
+  'commodity',
+  'cost_written',
+  'price_written',
+  'price_commodity',
+  'memo',
+] as const
+export const BOOKED_POSTING_FIELDS = [
+  'amount',
+  'account_kind',
+  'balance_after',
+  'cost_amount',
+  'cost_commodity',
+  'cost_date',
+  'cost_label',
+  'price_amount',
+] as const
+
+/** A written posting of an edited row: its written parts only. `source_index` is null for a line a step added. */
+export interface EditedLine {
+  readonly source_index: number | null
+  readonly account: string
+  /** The units as written or set; null when not stated (`auto`, or a posting booked as several lines). */
+  readonly units: string | null
+  /** The units are left out for Beancount to fill in. */
+  readonly auto: boolean
+  /** The commodity as written or set; null when not stated (a line whose units are left out). */
+  readonly commodity: string | null
+  readonly cost_written: CostWritten | null
+  readonly price_written: PriceWritten
+  readonly price_commodity: string | null
+  readonly memo: string | null
+}
+
+/** A transaction with an unsaved edit, as written: no field Beancount works out (the owner's "Build from written"). */
+export interface EditedRow {
+  readonly id: TransactionItem['id']
+  readonly content_hash: string
+  readonly key_digest: string | null
+  readonly date: string
+  readonly flag: string | null
+  readonly payee: string | null
+  readonly narration: string
+  readonly tags: readonly string[]
+  readonly links: readonly string[]
+  readonly memo: string | null
+  readonly document_count: number
+  readonly lines: readonly EditedLine[]
+}
 
 interface ViewProblem {
   readonly stepId: string
   readonly why: string
 }
 
-export interface TxnView {
-  /** The block as the steps leave it (the original when it is deleted). */
-  readonly item: TransactionItem
-  /** Each changed field's old value, by path: `date`, `flag`, `payee`, `narration`, `tags`, `links`,
-   * `posting:<i>:account|units|commodity|cost|price` (a price as `{written, currency}`), `posting:<i>` (a removed
-   * place), `posting:<i>:lines` (a place booked as that many lines, shown as one) and `posting:+<n>` (an added line). */
-  readonly old: ReadonlyMap<string, unknown>
-  /** The paths whose value now the list does not state: blank, "worked out when you save". */
-  readonly unstated: ReadonlySet<string>
-  /** The lines `posting_add` added, in order (also at the end of `item.postings`). */
-  readonly added: readonly PostingSpec[]
-  /** The transaction's metadata changes, in order (drawn by the details, TS24). */
-  readonly meta: readonly MetaEditAction[]
-  readonly deleted: boolean
-  /** A posting's units, cost, price, account or commodity changed, or a line was added or removed: Beancount books and
-   * checks the transaction again at save. */
-  readonly rebooked: boolean
+interface ViewCommon {
   /** Changed elsewhere since a step on it was made (Δ11). */
   readonly stale: boolean
   /** The ids of the steps applied to the row, in order. */
@@ -85,22 +146,58 @@ export interface TxnView {
   readonly problems: readonly ViewProblem[]
 }
 
-/** A written posting at its place: its booked lines, and its written parts as the steps leave them. */
+export type TxnView =
+  | (ViewCommon & {
+      /** `listed`: no step on the row; `deleted`: the row is deleted (its other steps kept for a Keep). */
+      readonly kind: 'listed' | 'deleted'
+      readonly item: TransactionItem
+    })
+  | (ViewCommon & {
+      readonly kind: 'edited'
+      readonly row: EditedRow
+      /** Each field a step changed, with its old written value, by path: `date`, `flag`, `payee`, `narration`, `tags`,
+       * `links`, `posting:<i>:account|units|commodity|cost|price` (a price as `{written, currency}`), `posting:<i>` (a
+       * removed place) and `posting:+<n>` (an added line). */
+      readonly old: ReadonlyMap<string, unknown>
+      /** What Beancount works out at save, not stated here: `unbalanced`, `posting:<i>:units`,
+       * `posting:<i>:commodity`, `posting:plugin`. */
+      readonly unstated: ReadonlySet<string>
+      /** The lines `posting_add` added, in order (also at the end of `row.lines`). */
+      readonly added: readonly PostingSpec[]
+      /** The transaction's metadata changes, in order (drawn by the details, TS24). */
+      readonly meta: readonly MetaEditAction[]
+      /** A posting's written parts changed, or a line was added or removed: Beancount books and checks it again at save. */
+      readonly rebooked: boolean
+    })
+
+/** A written posting at its place, as the steps leave it. */
 interface Place {
-  readonly lines: TransactionPosting[]
+  readonly index: number
   removed: boolean
-  /** The units a step set (null: cleared, Beancount fills them in); undefined while no step set them. */
-  units: string | null | undefined
+  account: string
+  units: string | null | typeof UNSTATED
+  auto: boolean
+  commodity: string | null | typeof UNSTATED
   cost: CostWritten | null
   price: PriceWritten
   priceCurrency: string | null
+  readonly memo: string | null
+}
+
+/** The transaction's written fields, as the steps leave them. */
+interface Fields {
+  date: string
+  flag: string | null
+  payee: string | null
+  narration: string
+  tags: string[]
+  links: string[]
 }
 
 interface Work {
-  item: TransactionItem
+  fields: Fields
   places: Map<number, Place>
   added: PostingSpec[]
-  addedLines: TransactionPosting[]
   meta: MetaEditAction[]
   deleted: boolean
   firstOld: Map<string, { readonly was: unknown; readonly now: () => unknown }>
@@ -149,13 +246,23 @@ function halfOfCompound(asked: CostSpec, base: CostWritten | null): boolean {
   return (asked.per == null) !== (asked.total == null)
 }
 
-/** A place's units as written, as the list states them: one line's (null when Beancount fills them in), or
- * `UNSTATED` for a posting booked as several lines. */
-function writtenUnits(place: Place): unknown {
-  if (place.units !== undefined) return place.units
-  if (place.lines.length !== 1) return UNSTATED
-  const line = place.lines[0] as TransactionPosting
-  return line.auto === true ? null : line.amount
+/** A written posting from the lines the list booked at its place: only what is written. The units are stated for a
+ * line booked once with its units given; left out (`auto`) they and their commodity are Beancount's. */
+function placeOf(index: number, lines: readonly TransactionPosting[]): Place {
+  const first = lines[0] as TransactionPosting
+  const auto = first.auto === true
+  return {
+    index,
+    removed: false,
+    account: first.account,
+    units: auto ? null : lines.length === 1 ? first.amount : UNSTATED,
+    auto,
+    commodity: auto ? UNSTATED : first.commodity,
+    cost: first.cost_written,
+    price: first.price_written,
+    priceCurrency: first.price_written === null ? null : first.price_commodity,
+    memo: first.memo,
+  }
 }
 
 function priceOf(place: Place): unknown {
@@ -170,17 +277,18 @@ function applyPosting(w: Work, stepId: string, a: Extract<DraftAction, { kind: '
   const p = (part: string): string => `posting:${String(a.source_index)}:${part}`
   if (set.cost != null && halfOfCompound(set.cost, place.cost)) return void w.problems.push({ stepId, why: COMPOUND })
   if (set.account != null) {
-    remember(w, p('account'), place.lines[0]?.account, () => place.lines[0]?.account)
-    for (const l of place.lines) l.account = set.account as TransactionPosting['account']
+    remember(w, p('account'), place.account, () => place.account)
+    place.account = set.account
   }
   const clear = new Set(a.clear ?? [])
   if (set.commodity != null || clear.has('commodity')) {
-    remember(w, p('commodity'), place.lines[0]?.commodity, () => place.lines[0]?.commodity)
-    for (const l of place.lines) l.commodity = set.commodity ?? null
+    remember(w, p('commodity'), place.commodity, () => place.commodity)
+    place.commodity = set.commodity ?? null
   }
   if (set.units != null || clear.has('units')) {
-    remember(w, p('units'), writtenUnits(place), () => writtenUnits(place))
+    remember(w, p('units'), place.units, () => place.units)
     place.units = set.units ?? null
+    place.auto = set.units == null
   }
   if (set.cost != null || clear.has('cost')) {
     remember(w, p('cost'), place.cost, () => place.cost)
@@ -197,36 +305,29 @@ function applyPosting(w: Work, stepId: string, a: Extract<DraftAction, { kind: '
 }
 
 function applyAction(w: Work, stepId: string, a: DraftAction): void {
-  const item = w.item
+  const f = w.fields
   switch (a.kind) {
     case 'set': {
-      remember(w, a.field, item[a.field], () => item[a.field])
-      if (a.field === 'tags' || a.field === 'links') {
-        const names = Array.isArray(a.value) ? a.value : []
-        item[a.field] = nameSet(names, [], []) as TransactionItem['tags']
-      } else if (a.field === 'payee') {
-        item.payee = (typeof a.value === 'string' ? a.value : null) as TransactionItem['payee']
-      } else if (a.field === 'narration') {
-        item.narration = (typeof a.value === 'string' ? a.value : '') as TransactionItem['narration']
-      } else if (a.field === 'date') {
-        item.date = a.value as TransactionItem['date']
-      } else {
-        item.flag = typeof a.value === 'string' ? a.value : null
-      }
+      remember(w, a.field, f[a.field], () => f[a.field])
+      if (a.field === 'tags' || a.field === 'links') f[a.field] = nameSet(Array.isArray(a.value) ? a.value : [], [], [])
+      else if (a.field === 'payee') f.payee = typeof a.value === 'string' ? a.value : null
+      else if (a.field === 'narration') f.narration = typeof a.value === 'string' ? a.value : ''
+      else if (a.field === 'date') f.date = typeof a.value === 'string' ? a.value : f.date
+      else f.flag = typeof a.value === 'string' ? a.value : null
       return
     }
     case 'append': {
-      remember(w, a.field, item[a.field], () => item[a.field])
-      const now = item[a.field]
+      remember(w, a.field, f[a.field], () => f[a.field])
+      const now = f[a.field]
       const next = now === null ? a.text : `${now}${a.text}`
-      if (a.field === 'payee') item.payee = next as TransactionItem['payee']
-      else item.narration = next as TransactionItem['narration']
+      if (a.field === 'payee') f.payee = next
+      else f.narration = next
       return
     }
     case 'tags':
     case 'links': {
-      remember(w, a.kind, item[a.kind], () => item[a.kind])
-      item[a.kind] = nameSet(a.add ?? [], item[a.kind], a.remove ?? []) as TransactionItem['tags']
+      remember(w, a.kind, f[a.kind], () => f[a.kind])
+      f[a.kind] = nameSet(a.add ?? [], f[a.kind], a.remove ?? [])
       return
     }
     case 'posting':
@@ -236,27 +337,22 @@ function applyAction(w: Work, stepId: string, a: DraftAction): void {
       if ((a.posting.meta ?? []).length > 0) return void w.problems.push({ stepId, why: ADD_META })
       remember(w, `posting:+${String(w.added.length)}`, null)
       w.added.push(a.posting)
-      w.addedLines.push(addedLine(a.posting))
       return
     }
     case 'posting_remove': {
       const place = w.places.get(a.source_index)
       if (place === undefined) return void w.problems.push({ stepId, why: NO_PLACE })
       if (place.removed) return void w.problems.push({ stepId, why: REMOVED })
-      remember(
-        w,
-        `posting:${String(a.source_index)}`,
-        place.lines.map((l) => ({ ...l })),
-      )
+      remember(w, `posting:${String(a.source_index)}`, lineOf(place))
       place.removed = true
       return
     }
     case 'replace_account': {
       if (a.from_account == null) return void w.problems.push({ stepId, why: NO_FROM })
       for (const [i, place] of [...w.places].sort(([x], [y]) => x - y)) {
-        if (place.removed || place.lines[0]?.account !== a.from_account) continue
-        remember(w, `posting:${String(i)}:account`, place.lines[0].account, () => place.lines[0]?.account)
-        for (const l of place.lines) l.account = a.to_account as TransactionPosting['account']
+        if (place.removed || place.account !== a.from_account) continue
+        remember(w, `posting:${String(i)}:account`, place.account, () => place.account)
+        place.account = a.to_account
       }
       return
     }
@@ -279,52 +375,36 @@ function applyAction(w: Work, stepId: string, a: DraftAction): void {
   }
 }
 
-function addedLine(p: PostingSpec): TransactionPosting {
+/** A place as an edited line: its written parts copied by name. */
+function lineOf(place: Place): EditedLine {
   return {
-    account: p.account as TransactionPosting['account'],
-    account_kind: null,
-    amount: (p.units ?? null) as TransactionPosting['amount'],
+    source_index: place.index,
+    account: place.account,
+    units: place.units === UNSTATED ? null : place.units,
+    auto: place.auto,
+    commodity: place.commodity === UNSTATED ? null : place.commodity,
+    cost_written: place.cost,
+    price_written: place.price,
+    price_commodity: place.priceCurrency,
+    memo: place.memo,
+  }
+}
+
+/** An added posting as an edited line. */
+function addedLine(p: PostingSpec): EditedLine {
+  return {
+    source_index: null,
+    account: p.account,
+    units: p.units ?? null,
     auto: p.units == null,
-    balance_after: null,
     commodity: p.commodity ?? null,
-    cost_amount: null,
-    cost_commodity: null,
-    cost_date: null,
-    cost_label: null,
     cost_written: p.cost == null ? null : mergedCost(p.cost, null),
-    memo: null,
-    price_amount: null,
-    price_commodity: p.price?.currency ?? null,
     price_written:
       p.price == null
         ? null
         : { form: p.price.form, amount: p.price.number as NonNullable<TransactionPosting['price_amount']> },
-    source_index: null,
-  }
-}
-
-/** The one line a written posting shows on a row the draft changes: its written parts, no booked figure (I7). Its
- * units are stated when written (or set); units Beancount fills in, or a posting booked as several lines, are not. */
-function writtenLine(place: Place): { readonly line: TransactionPosting; readonly unitsStated: boolean } {
-  const first = place.lines[0] as TransactionPosting
-  const units = writtenUnits(place)
-  const unitsStated = units !== UNSTATED && units !== null
-  return {
-    line: {
-      ...first,
-      amount: (unitsStated ? units : null) as TransactionPosting['amount'],
-      auto: units === null,
-      cost_written: place.cost,
-      cost_amount: null,
-      cost_commodity: null,
-      cost_date: null,
-      cost_label: null,
-      price_written: place.price,
-      price_commodity: place.priceCurrency,
-      price_amount: null,
-      balance_after: null,
-    },
-    unitsStated,
+    price_commodity: p.price?.currency ?? null,
+    memo: null,
   }
 }
 
@@ -355,7 +435,7 @@ function inOrder(hand: readonly Effective[], scoped: readonly Effective[]): read
   return out
 }
 
-/** The block as the draft's steps leave it. `inScope(stepId)` says whether a scope step selects this row (TS22's
+/** The row as the draft's steps leave it. `inScope(stepId)` says whether a scope step selects this row (TS22's
  * marks); without it no scope step applies. `ambiguous(key)` says whether the row's reference names two rows
  * (`twinKeys` over the rows the page holds, BL-0059): then no step is drawn on it, since none can tell which it is. */
 export function viewOf(
@@ -368,27 +448,32 @@ export function viewOf(
   const scoped = scopeSteps(draft).filter((e) => inScope(e.step.id) && !e.excludedOf.has(key))
   const steps = inOrder(handStepsOn(draft, key), scoped)
   const twin = ambiguous(key)
-  const lines = block.postings.map((l) => ({ ...l }))
-  const places = new Map<number, Place>()
-  for (const l of lines) {
-    if (l.source_index === null) continue
-    const place = places.get(l.source_index)
-    if (place === undefined)
-      places.set(l.source_index, {
-        lines: [l],
-        removed: false,
-        units: undefined,
-        cost: l.cost_written,
-        price: l.price_written,
-        priceCurrency: l.price_commodity,
-      })
-    else place.lines.push(l)
+  const stale = !twin && changedElsewhere(draft, block)
+  if (steps.length === 0) return { kind: 'listed', item: block, stale, steps: [], problems: [] }
+  const byPlace = new Map<number, TransactionPosting[]>()
+  let plugin = false
+  for (const l of block.postings) {
+    if (l.source_index === null) {
+      plugin = true
+      continue
+    }
+    const at = byPlace.get(l.source_index)
+    if (at === undefined) byPlace.set(l.source_index, [l])
+    else at.push(l)
   }
+  const places = new Map<number, Place>()
+  for (const [i, lines] of byPlace) places.set(i, placeOf(i, lines))
   const w: Work = {
-    item: { ...block, tags: [...block.tags], links: [...block.links] },
+    fields: {
+      date: block.date,
+      flag: block.flag,
+      payee: block.payee,
+      narration: block.narration,
+      tags: [...block.tags],
+      links: [...block.links],
+    },
     places,
     added: [],
-    addedLines: [],
     meta: [],
     deleted: false,
     firstOld: new Map(),
@@ -407,67 +492,48 @@ export function viewOf(
     applied.push(e.step.id)
     applyAction(w, e.step.id, e.step.action)
   }
-  const stale = !twin && changedElsewhere(draft, block)
-  if (steps.length === 0)
-    return {
-      item: block,
-      old: new Map(),
-      unstated: new Set(),
-      added: [],
-      meta: [],
-      deleted: false,
-      rebooked: false,
-      stale,
-      steps: [],
-      problems: [],
-    }
-  if (w.deleted)
-    return {
-      item: block,
-      old: new Map(),
-      unstated: new Set(),
-      added: [],
-      meta: [],
-      deleted: true,
-      rebooked: false,
-      stale,
-      steps: applied,
-      problems: w.problems,
-    }
+  if (w.deleted) return { kind: 'deleted', item: block, stale, steps: applied, problems: w.problems }
   const old = new Map<string, unknown>()
   for (const [path, { was, now }] of w.firstOld) {
     const is = now()
     if (is === KEPT || !sameValue(path, was, is)) old.set(path, was)
   }
-  const rebooked = [...old.keys()].some((k) => k.startsWith('posting'))
-  // The owner's rule (fix round 2): a row the draft changes is drawn from what is written only, on every line: one line
-  // per written posting, no booked lot, cost, price, filled-in units or running balance, and a line a plugin adds is
-  // not drawn (it is worked out at save, as every booked figure is). One predicate, "the row has a step": no list of
-  // fields that "touch" booking.
-  const unstated = new Set<string>()
-  const postings: TransactionPosting[] = []
-  for (const l of lines) {
-    const i = l.source_index
-    if (i === null) {
-      unstated.add('posting:plugin')
-      continue
-    }
-    const place = places.get(i) as Place
-    if (place.removed || place.lines[0] !== l) continue
-    const shown = writtenLine(place)
-    if (place.lines.length > 1) old.set(`posting:${String(i)}:lines`, place.lines.length)
-    if (!shown.unitsStated) unstated.add(`posting:${String(i)}:units`)
-    postings.push(shown.line)
+  const unstated = new Set<string>(['unbalanced'])
+  if (plugin) unstated.add('posting:plugin')
+  const lines: EditedLine[] = []
+  for (const place of [...places.values()].sort((x, y) => x.index - y.index)) {
+    if (place.removed) continue
+    if (place.auto || place.units === UNSTATED) unstated.add(`posting:${String(place.index)}:units`)
+    if (place.commodity === UNSTATED) unstated.add(`posting:${String(place.index)}:commodity`)
+    lines.push(lineOf(place))
   }
-  postings.push(...w.addedLines)
+  for (const [n, p] of w.added.entries()) {
+    if (p.units == null) unstated.add(`posting:+${String(n)}:units`)
+    lines.push(addedLine(p))
+  }
+  const f = w.fields
+  const row: EditedRow = {
+    id: block.id,
+    content_hash: block.content_hash,
+    key_digest: block.key_digest,
+    date: f.date,
+    flag: f.flag,
+    payee: f.payee,
+    narration: f.narration,
+    tags: f.tags,
+    links: f.links,
+    memo: block.memo,
+    document_count: block.document_count,
+    lines,
+  }
   return {
-    item: { ...w.item, postings },
+    kind: 'edited',
+    row,
     old,
     unstated,
     added: w.added,
     meta: w.meta,
-    deleted: false,
-    rebooked,
+    rebooked: [...old.keys()].some((k) => k.startsWith('posting')),
     stale,
     steps: applied,
     problems: w.problems,

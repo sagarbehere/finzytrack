@@ -30,7 +30,7 @@ import {
   UNKNOWN_STEP,
 } from '../../../../../src/features/transactions/draft/encode'
 import { ADD_META, PLACE_MOVED, UNSTATED, viewOf } from '../../../../../src/features/transactions/draft/view'
-import { block, changed, everywhere, held, line, nowhere } from './blocks'
+import { block, bookedOn, changed, edited, everywhere, held, line, nowhere, shown } from './blocks'
 
 function ok(made: Made): Draft {
   if (!made.ok) throw new Error(made.why)
@@ -40,9 +40,11 @@ function hand(d: Draft, id: string, blocks: readonly TransactionItem[], action: 
   return ok(addHandStep(d, { id, label: '', blocks, action, onScreen: everywhere, ambiguous: nowhere }))
 }
 function viewAfter(b: TransactionItem, ...actions: HandAction[]) {
-  return viewOf(
-    b,
-    actions.reduce((d, a, i) => hand(d, `s${String(i)}`, [b], a), EMPTY_DRAFT),
+  return edited(
+    viewOf(
+      b,
+      actions.reduce((d, a, i) => hand(d, `s${String(i)}`, [b], a), EMPTY_DRAFT),
+    ),
   )
 }
 
@@ -90,24 +92,18 @@ describe('F1: a posting a step touches shows its written parts only (I7)', () =>
       source_index: 0,
       set: { price: { form: '@', number: '120.00', currency: 'USD' } },
     })
-    const p0 = v.item.postings[0]
-    expect(v.item.postings).toHaveLength(2)
-    expect(p0).toMatchObject({
-      amount: null,
-      auto: false,
-      cost_amount: null,
-      cost_commodity: null,
-      price_amount: null,
-      balance_after: null,
-    })
+    const p0 = v.row.lines[0]
+    expect(v.row.lines).toHaveLength(2)
+    expect(p0).toMatchObject({ units: null, auto: false })
+    expect(bookedOn(p0)).toEqual([])
     expect(v.unstated.has('posting:0:units')).toBe(true)
-    expect(v.old.get('posting:0:lines')).toBe(2)
+    expect(v.old.has('posting:0:lines')).toBe(false)
   })
 
   it('the old units of a written posting booked as two lots are not stated (never the first lot’s -3)', () => {
     const v = viewAfter(SPLIT, { kind: 'posting', source_index: 0, set: { units: '-6' } })
     expect(v.old.get('posting:0:units')).toBe(UNSTATED)
-    expect(v.item.postings[0]?.amount).toBe('-6')
+    expect(v.row.lines[0]?.units).toBe('-6')
     expect(v.unstated.has('posting:0:units')).toBe(false)
   })
 
@@ -125,12 +121,13 @@ describe('F1: a posting a step touches shows its written parts only (I7)', () =>
         line({ account: 'Assets:Cash', amount: '-100.50', commodity: 'USD', source_index: 1 }),
       ],
     })
-    expect(viewAfter(atat, { kind: 'posting', source_index: 0, set: { units: '20' } }).item.postings[0]).toMatchObject({
-      amount: '20',
-      price_amount: null,
+    const units = viewAfter(atat, { kind: 'posting', source_index: 0, set: { units: '20' } }).row.lines[0]
+    expect(units).toMatchObject({
+      units: '20',
       price_written: { form: '@@', amount: '100.50' },
       price_commodity: 'USD',
     })
+    expect(bookedOn(units)).toEqual([])
     const total = block(3, {
       postings: [
         line({
@@ -145,17 +142,14 @@ describe('F1: a posting a step touches shows its written parts only (I7)', () =>
       ],
     })
     const v = viewAfter(total, { kind: 'posting', source_index: 0, set: { units: '20' } })
-    expect(v.item.postings[0]).toMatchObject({
-      amount: '20',
-      cost_amount: null,
-      cost_written: { form: '{{}}', total: '1000' },
-    })
+    expect(v.row.lines[0]).toMatchObject({ units: '20', cost_written: { form: '{{}}', total: '1000' } })
+    expect(bookedOn(v.row.lines[0])).toEqual([])
     const priced = viewAfter(atat, {
       kind: 'posting',
       source_index: 0,
       set: { price: { form: '@', number: '10', currency: 'USD' } },
     })
-    expect(priced.item.postings[0]?.amount).toBe('10')
+    expect(priced.row.lines[0]?.units).toBe('10')
   })
 
   it('a row with any step shows no filled-in units and no running balance; a row with none is as listed', () => {
@@ -172,18 +166,18 @@ describe('F1: a posting a step touches shows its written parts only (I7)', () =>
       ],
     })
     const v = viewAfter(b, { kind: 'posting', source_index: 0, set: { units: '12.00' } })
-    expect(v.item.postings.map((p) => [p.amount, p.balance_after])).toEqual([
-      ['12.00', null],
-      [null, null],
+    expect(v.row.lines.map((p) => [p.units, p.auto, bookedOn(p)])).toEqual([
+      ['12.00', false, []],
+      [null, true, []],
     ])
     expect(v.unstated.has('posting:1:units')).toBe(true)
     const payee = viewAfter(b, { kind: 'set', field: 'payee', value: 'x' })
-    expect(payee.item.postings.map((p) => [p.amount, p.auto, p.balance_after])).toEqual([
-      ['10.00', false, null],
-      [null, true, null],
+    expect(payee.row.lines.map((p) => [p.units, p.auto, bookedOn(p)])).toEqual([
+      ['10.00', false, []],
+      [null, true, []],
     ])
-    expect([...payee.unstated]).toEqual(['posting:1:units'])
-    expect(viewOf(b, EMPTY_DRAFT).item.postings).toEqual(b.postings)
+    expect([...payee.unstated]).toEqual(['unbalanced', 'posting:1:units', 'posting:1:commodity'])
+    expect(shown(viewOf(b, EMPTY_DRAFT)).postings).toEqual(b.postings)
   })
 })
 
@@ -207,7 +201,7 @@ describe('F2, RT-E: a price’s currency is part of the price', () => {
       source_index: 0,
       set: { price: { form: '@', number: '1.10', currency: 'EUR' } },
     })
-    expect(v.item.postings[0]?.price_commodity).toBe('EUR')
+    expect(v.row.lines[0]?.price_commodity).toBe('EUR')
     expect(v.old.get('posting:0:price')).toEqual({ written: { form: '@', amount: '1.10' }, currency: 'USD' })
     expect(v.rebooked).toBe(true)
     const same = viewAfter(b, {
@@ -230,21 +224,21 @@ describe('RT-A: a line edit on a row whose lines moved elsewhere is not drawn at
 
   it('the user’s 12.00 is not drawn on the bank line; the step is listed until the row is settled', () => {
     const d = hand(EMPTY_DRAFT, 's1', [b1], { kind: 'posting', source_index: 0, set: { units: '12.00' } })
-    const v = viewOf(moved, d)
+    const v = edited(viewOf(moved, d))
     expect(v.stale).toBe(true)
-    expect(v.item.postings.map((p) => p.amount)).toEqual(['-10.00', '10.00'])
+    expect(v.row.lines.map((p) => p.units)).toEqual(['-10.00', '10.00'])
     expect(v.problems).toEqual([{ stepId: 's1', why: PLACE_MOVED }])
     expect(v.steps).toEqual([])
     // the version it was made on still shows it (TS20's "you started from")
-    expect(viewOf(b1, d).item.postings[0]?.amount).toBe('12.00')
+    expect(edited(viewOf(b1, d)).row.lines[0]?.units).toBe('12.00')
   })
 
   it('on a row changed elsewhere with its lines equal, the line edit is drawn; a transaction-level step always is', () => {
     let d = hand(EMPTY_DRAFT, 's1', [b1], { kind: 'posting', source_index: 0, set: { units: '12.00' } })
     d = hand(d, 's2', [b1], { kind: 'set', field: 'payee', value: 'x' })
-    const same = viewOf(changed(b1, 'e1', { narration: 'Other' }), d)
-    expect([same.item.postings[0]?.amount, same.item.payee, same.problems]).toEqual(['12.00', 'x', []])
-    expect(viewOf(moved, d).item.payee).toBe('x')
+    const same = edited(viewOf(changed(b1, 'e1', { narration: 'Other' }), d))
+    expect([same.row.lines[0]?.units, same.row.payee, same.problems]).toEqual(['12.00', 'x', []])
+    expect(edited(viewOf(moved, d)).row.payee).toBe('x')
   })
 
   it('a version no longer held (read back after a restart) does not draw a line edit on a changed row', () => {
@@ -346,8 +340,8 @@ describe('RT-D: two rows with one reference (twins, BL-0059) take no step and no
 
   it('a row whose reference names two rows shows no step of the draft and is not marked', () => {
     const d = hand(EMPTY_DRAFT, 's1', [a], { kind: 'set', field: 'payee', value: 'Mine' })
-    const v = viewOf(twin, d, undefined, (k) => k === rowKey(a))
-    expect([v.item.payee, v.stale, v.problems]).toEqual(['Café Roma', false, [{ stepId: 's1', why: TWINS }]])
+    const v = edited(viewOf(twin, d, undefined, (k) => k === rowKey(a)))
+    expect([v.row.payee, v.stale, v.problems]).toEqual(['Café Roma', false, [{ stepId: 's1', why: TWINS }]])
     // stated limit: without the page's fact a twin reads as the row changed elsewhere (marked, never silently edited)
     expect(viewOf(twin, d).stale).toBe(true)
   })
@@ -383,7 +377,7 @@ describe('RT-F: an added line with metadata on an existing row is a problem (the
         meta: [{ key: 'note', type: 'text', value: 'x' }],
       },
     })
-    expect([v.problems, v.added, v.item.postings.length]).toEqual([[{ stepId: 's0', why: ADD_META }], [], 2])
+    expect([v.problems, v.added, v.row.lines.length]).toEqual([[{ stepId: 's0', why: ADD_META }], [], 2])
     expect(
       viewAfter(block(1), { kind: 'posting_add', posting: { account: 'Expenses:Fees', meta: [] } }).added,
     ).toHaveLength(1)
@@ -501,11 +495,9 @@ describe('F6: the verifier’s surviving mutants', () => {
     expect(rebase(lost, { id: 'r', label: '', blocks: [now], ambiguous: nowhere }).made.ok).toBe(true)
   })
 
-  it('view-no-unbook: a touched line’s running balance is blank', () => {
+  it('view-no-unbook: a touched line carries no running balance', () => {
     expect(
-      viewAfter(SPLIT, { kind: 'posting', source_index: 1, set: { units: '601' } }).item.postings.map(
-        (p) => p.balance_after,
-      ),
-    ).toEqual([null, null])
+      viewAfter(SPLIT, { kind: 'posting', source_index: 1, set: { units: '601' } }).row.lines.map(bookedOn),
+    ).toEqual([[], []])
   })
 })
