@@ -5,12 +5,12 @@
 // and moves down, Tab and Shift+Tab keep it and move right or left, Esc cancels; every other key stays in the field
 // (the table and the shell skip a key from a typing target). A press elsewhere keeps the text; a switch to another
 // window does not end the edit (the field has focus again on return). The text is handed back as typed: never parsed.
-// What was typed lives in the field only, so typing redraws no block (P3).
+// What was typed lives in the field only, so typing redraws no block (P3). S1055: ⌘F keeps the text and goes to the
+// filter bar (R2-D1, `editorKeys.ts`).
 import { onMounted, useTemplateRef } from 'vue'
 
-import { pressFacts } from '../keyGroups'
-import { imeKey } from '../typing'
-import { editorKey, type EditorExit } from './gridKeys'
+import { useEditorExit } from './editorKeys'
+import type { EditorExit } from './gridKeys'
 
 const props = defineProps<{
   /** The text to start with: the cell's own text, or the character that started the edit. */
@@ -24,6 +24,7 @@ const props = defineProps<{
 }>()
 
 const input = useTemplateRef<HTMLInputElement>('input')
+const exitOf = useEditorExit()
 let ended = false
 function end(how: EditorExit | 'blur'): void {
   if (ended || input.value === null) return
@@ -39,11 +40,7 @@ onMounted(() => {
   else el.setSelectionRange(el.value.length, el.value.length)
 })
 function onKeydown(e: KeyboardEvent): void {
-  const how = editorKey({
-    ...pressFacts(e),
-    isComposing: e.isComposing || imeKey(e),
-    inField: true,
-  })
+  const how = exitOf(e)
   if (how === null) return
   e.preventDefault()
   end(how)

@@ -106,6 +106,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "backend/scripts/gen_engine_job_texts.py",
         ],
     ),
+    # The transaction flags Beancount reads, for the window's flag editor (S1055; A-transactions B.2.3, S.9): the
+    # engine's one set, so the window and Beancount agree.
+    "frontend/src/domain/generated/flags.gen.ts": (
+        [str(ENGINE_PYTHON), "-I", "engine/scripts/gen_txn_flags.py", "--stdout"],
+        ["engine/src/ledger_engine/ledger/core/text_rules.py", "engine/scripts/gen_txn_flags.py"],
+    ),
     # The API contract, exported offline from the app (ADR-0038, S0046): any module of the app can change a schema,
     # a route or an error code, so the whole package is its source.
     "contracts/openapi.json": (

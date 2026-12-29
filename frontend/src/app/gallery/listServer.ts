@@ -13,13 +13,15 @@
 // `deleteTransaction(i)` takes one out of the ledger (a new generation), as a save elsewhere would.
 // S0245: each account carries `declared`, and the parents the mirror would answer (`INVENTED_PARENTS`, `declared:
 // false`, no dates, among them `Expenses`, `Expenses:Food` and one with a very long name) are listed among them.
+// S1055: `commodities.list` answers the invented codes (`INVENTED_COMMODITIES`) by code, one page, forward only;
+// `failCommodities(n)` fails the next n reads.
 import type { InjectionKey } from 'vue'
 
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 import { outcomeOf } from './errorOutcome'
 
 export interface ListRead {
-  readonly path: 'transactions.list' | 'transactions.totals' | 'accounts.list'
+  readonly path: 'transactions.list' | 'transactions.totals' | 'accounts.list' | 'commodities.list'
   readonly cursor: string | null
   readonly query: Readonly<Record<string, string>>
   /** Set when the read's signal aborted it before it answered. */
@@ -86,6 +88,8 @@ const ACCOUNTS = [
 ]
 const CHECKING = { name: 'Assets:Bank:Checking', kind: 'Assets' }
 const RECEIVABLE = { name: 'Assets:Receivable', kind: 'Assets' }
+/** The invented commodities (`commodities.list`, S1055), by code as the mirror orders them (byte order). */
+const INVENTED_COMMODITIES: readonly string[] = ['EUR', 'GBP', 'INR', 'JPY', 'USD', 'VTI', 'ZEN-MULTIASSET-G']
 /** The invented declared accounts (`accounts.list`, S0241), as the mirror would give them: `kind` null for a root it
  * could not map; `close` set for a closed one. Sorted by name when answered. */
 const INVENTED_ACCOUNTS: readonly {
@@ -239,6 +243,7 @@ export function createListServer(options: ListServerOptions) {
   let staleEveryRead = false
   let totalsDelay: number | null = null
   let failAccounts = 0
+  let failCommodities = 0
   let staleAccounts = 0
   let accountsDelay: number | null = null
   const reads: ListRead[] = []
@@ -378,6 +383,19 @@ export function createListServer(options: ListServerOptions) {
     })
   }
 
+  /** `commodities.list` (S1055): every invented code on one page. */
+  function commoditiesAnswer(): Response {
+    return json(200, {
+      data: {
+        items: INVENTED_COMMODITIES.map((code) => ({ code })),
+        next_cursor: null,
+        prev_cursor: null,
+        total: null,
+      },
+      meta: meta(),
+    })
+  }
+
   function totalsAnswer(query: Readonly<Record<string, string>>): Response {
     const account = query['account'] === undefined ? null : INVENTED_TOTALS.account
     return json(200, {
@@ -417,7 +435,9 @@ export function createListServer(options: ListServerOptions) {
       ? 'transactions.totals'
       : url.pathname.endsWith('/accounts.list')
         ? 'accounts.list'
-        : 'transactions.list'
+        : url.pathname.endsWith('/commodities.list')
+          ? 'commodities.list'
+          : 'transactions.list'
     const read: ListRead = { path: op, cursor: query['cursor'] ?? null, query, aborted: false }
     reads.push(read)
     const ms =
@@ -433,6 +453,13 @@ export function createListServer(options: ListServerOptions) {
         return failure('ENGINE_STOPPED', null)
       }
       return accountsAnswer(query)
+    }
+    if (op === 'commodities.list') {
+      if (failCommodities > 0) {
+        failCommodities -= 1
+        return failure('ENGINE_STOPPED', null)
+      }
+      return commoditiesAnswer()
     }
     if (op === 'transactions.totals') {
       if (failTotals > 0) {
@@ -476,6 +503,10 @@ export function createListServer(options: ListServerOptions) {
     /** The totals take `ms` (null: the same as every read). */
     totalsTake(ms: number | null): void {
       totalsDelay = ms
+    },
+    /** The next `n` reads of `commodities.list` fail (`ENGINE_STOPPED`; S1055). */
+    failCommodities(n = 1): void {
+      failCommodities = n
     },
     /** The next `n` reads of `accounts.list` fail (`ENGINE_STOPPED`). */
     failAccounts(n = 1): void {

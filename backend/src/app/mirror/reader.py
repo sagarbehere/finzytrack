@@ -196,6 +196,13 @@ class Reader:
         S2000), read on one connection to this one file."""
         return self._read(lambda m: listing.check_facts(m.con, account, codes, date))
 
+    def commodities_page(
+        self, after: tuple[str, int] | None, limit: int
+    ) -> tuple[tuple[tuple[str, int], ...], bool] | MirrorUnavailable:
+        """A page of the ledger's commodities by code (`listing.commodities_page`; S1055), read on one connection to
+        this one file."""
+        return self._read(lambda m: listing.commodities_page(m.con, after, limit))
+
     def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
         """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
         return self._read(lambda m: listing.currency_marks(m.con, codes))

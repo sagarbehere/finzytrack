@@ -1,4 +1,7 @@
-// The edit (cell mode, S0237; B.1.5 "In an editor"), split from `DataTable.vue` by S1049 (BL-1046), unchanged. Enter,
+// The edit (cell mode, S0237; B.1.5 "In an editor"), split from `DataTable.vue` by S1049 (BL-1046). S1055 (TS15):
+// the column's editor may be typed (`CellEditorHost`: text, flag, chips, account, commodity), each giving back text;
+// Tab from the last column moves by `editorMove` (R2-D39); ⌘F keeps the edit and goes to the filter bar (R2-D1); a
+// picker's pick by pointer keeps the edit with focus back on the cell. Enter,
 // F2, any typed character (the page's letter shortcuts are ⌥+letter, owner 2026-12-04) or a double click edits an
 // editable cell with the plain text editor (`CellEditor`): a typed character replaces the text, else the text is
 // selected. Enter keeps and moves down, Tab and Shift+Tab keep and move, Esc cancels with focus back on the cell, a
@@ -8,9 +11,7 @@
 // always drawn (`useTableVirtual`), and an edit redraws only its block (P3).
 import { watch } from 'vue'
 
-import { KEYS } from '../keyActions'
-import type { KeyAction } from '../keyGroups'
-import { gridEffect, type EditorExit, type RowState } from './gridKeys'
+import { editorMove, type EditorExit, type RowState } from './gridKeys'
 import type { TableProps } from './props'
 import type { TableBlock, TableColumn } from './types'
 import type { ColumnModel } from './useColumnModel'
@@ -30,13 +31,6 @@ export function editStale<B, L>(
   const column = columns.find((c) => c.id === e.columnId)
   if (column?.editor === undefined) return true
   return column.editor.value(entry.block, e.scope === 'line' ? entry.lines[e.line] : undefined) !== e.original
-}
-
-/** The table action an editor's exit moves by (Enter down, Tab right, Shift+Tab left). */
-const EXIT_MOVE: Record<'down' | 'right' | 'left', KeyAction> = {
-  down: KEYS.table.down,
-  right: KEYS.table.right,
-  left: KEYS.table.left,
 }
 
 export interface CellEditing {
@@ -87,9 +81,13 @@ export function useCellEdit<B, L>(
     const e = editing.value
     if (e === null) return
     editing.value = null
-    if (how === 'cancel') void focus.focusSoon(e.blockId)
-    else if (how !== 'blur') {
-      const effect = gridEffect(EXIT_MOVE[how], null, keyState())
+    if (how === 'cancel' || how === 'keep') void focus.focusSoon(e.blockId)
+    else if (how === 'filter') {
+      // R2-D1 (S1055): ⌘F keeps the edit, then goes to the filter bar; a table with none keeps focus on the cell
+      if (props.focusFilter === null) void focus.focusSoon(e.blockId)
+      else props.focusFilter()
+    } else if (how !== 'blur') {
+      const effect = editorMove(how, keyState())
       if (effect?.kind === 'cell') void focus.activateCell(effect.to, effect.line, effect.col)
       else void focus.focusSoon(e.blockId)
     }

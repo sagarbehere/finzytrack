@@ -5390,6 +5390,20 @@
         "title": "CommodityBalance",
         "type": "object"
       },
+      "CommodityItem": {
+        "description": "One commodity: its code as the ledger writes it (`EUR`, `VTI`).",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CommodityItem",
+        "type": "object"
+      },
       "CommodityMark": {
         "description": "One commodity of an account: its state and what the marker's detail says.",
         "properties": {
@@ -8353,6 +8367,22 @@
           "meta"
         ],
         "title": "Envelope[Page[AccountMark]]",
+        "type": "object"
+      },
+      "Envelope_Page_CommodityItem__": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Page_CommodityItem_"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Page[CommodityItem]]",
         "type": "object"
       },
       "Envelope_Page_TransactionBlock__": {
@@ -13015,6 +13045,58 @@
           "total"
         ],
         "title": "Page[BalanceCheck]",
+        "type": "object"
+      },
+      "Page_CommodityItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommodityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[CommodityItem]",
         "type": "object"
       },
       "Page_StepAnswer_": {
@@ -21864,6 +21946,76 @@
           }
         },
         "summary": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/commodities.list": {
+      "get": {
+        "operationId": "commodities_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_CommodityItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "List the ledger's commodities (currencies and holdings such as EUR or VTI) by code, a page at a time: every code a commodity directive declares or the ledger uses in a posting, a price or a balance check, exactly as written. Use these codes for a posting's currency; never invent one.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

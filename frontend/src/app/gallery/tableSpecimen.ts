@@ -4,10 +4,12 @@
 // (v0.3's 2.4, 2.6); Date, Account and Amount always shown (board 2's "always"); # pinned with no grip. S0237: Date,
 // Payee and Amount sort (the server's keys, shared-layer §5 SQ5); Date, Payee, Narration, Account and Amount are
 // edited with the plain text editor in cell mode.
+// S1055 (A-transactions TS15): `CELL_COLUMNS`, the same columns with the typed cell editors, for the cell mode.
 import { h, type FunctionalComponent } from 'vue'
 
 import MoneyText from '../../components/app/MoneyText.vue'
-import type { CellProps, TableBlock, TableColumn } from '../../components/app/table/types'
+import type { CellEdit, CellProps, TableBlock, TableColumn } from '../../components/app/table/types'
+import { parseCivilDate } from '../../domain/brands'
 import { parseMoney, type Money } from '../../domain/money'
 
 /** The shell harness's workspace key (S0233), invented. */
@@ -20,6 +22,8 @@ export interface Txn {
   payee: string
   narration: string
   memo: string
+  /** Tags and links as the ledger writes them (`#trip ^inv-12`; S1055). */
+  tags: string
 }
 export interface Posting {
   account: string
@@ -64,6 +68,7 @@ export function makeBlocks(count: number): TableBlock<Txn, Posting>[] {
         payee: PAYEES[i % PAYEES.length] ?? '',
         narration,
         memo: i % 5 === 2 ? 'Paid by card' : '',
+        tags: i % 4 === 1 ? '#work ^exp-118' : '',
       },
       lines,
     })
@@ -183,3 +188,52 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
     copyText: (_b, l) => l?.currency ?? '',
   },
 ]
+
+/** S1055 (A-transactions TS15): the same columns with the typed cell editors, for the gallery's cell mode: Flag (one
+ * of Beancount's flags), "Tags and links" after Memo (hidden until shown, as on the Transactions page; chips), Account
+ * (the account picker over the invented server's accounts open on the row's date) and Currency (the commodity picker
+ * over its commodities). Date, Payee, Narration and Amount keep the plain text editor. */
+const TYPED: Partial<Record<string, TableColumn<Txn, Posting>['editor']>> = {
+  flag: { kind: 'flag', value: (b) => b.flag },
+  account: {
+    kind: 'account',
+    ws: HARNESS_WORKSPACE,
+    value: (_b, l) => l?.account ?? '',
+    openOn: (b) => parseCivilDate(b.date) ?? undefined,
+  },
+  currency: { kind: 'commodity', ws: HARNESS_WORKSPACE, value: (_b, l) => l?.currency ?? '' },
+}
+const TAGS: TableColumn<Txn, Posting> = {
+  id: 'tags',
+  editor: { kind: 'chips', value: (b) => b.tags },
+  header: 'Tags and links',
+  kind: 'text',
+  scope: 'block',
+  hidden: true,
+  width: { initial: 150, min: 80 },
+  cell: text((p) => p.block.tags),
+  copyText: (b) => b.tags,
+}
+export const CELL_COLUMNS: TableColumn<Txn, Posting>[] = COLUMNS.flatMap((c) => {
+  const editor = TYPED[c.id]
+  const typed = editor === undefined ? c : { ...c, editor }
+  return c.id === 'memo' ? [typed, TAGS] : [typed]
+})
+
+/** A kept edit's new block (S0237; S1055 adds the flag, the tags and links and the currency): a new object, as the
+ * page's draft would give (O3). */
+export function editedBlock(b: TableBlock<Txn, Posting>, edit: CellEdit): TableBlock<Txn, Posting> {
+  if (edit.line === null) {
+    // S1055: the flag and the tags and links too
+    const field = edit.columnId as 'date' | 'flag' | 'payee' | 'narration' | 'tags'
+    return { ...b, block: { ...b.block, [field]: edit.value } }
+  }
+  const amount: Money | null = edit.columnId === 'amount' ? parseMoney(edit.value) : null
+  const lines = b.lines.map((l, i) => {
+    if (i !== edit.line) return l
+    if (edit.columnId === 'account') return { ...l, account: edit.value }
+    if (edit.columnId === 'currency') return { ...l, currency: edit.value }
+    return amount === null ? l : { ...l, amount }
+  })
+  return { ...b, lines }
+}

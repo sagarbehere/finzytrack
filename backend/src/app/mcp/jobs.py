@@ -50,6 +50,7 @@ JOBS: Final = (
     ),
     GuideJob("query.custom", "answer a question no other tool answers, with one read-only SQL query"),
     GuideJob("accounts.names", "find an account's exact name, its type, and when it was opened or closed"),
+    GuideJob("commodities.codes", "find the exact code of a currency or holding the ledger already uses"),
     GuideJob(
         "accounts.balance", "see what an account holds or owes on a date, or what it earned or spent over a period"
     ),

@@ -426,6 +426,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/commodities.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the ledger's commodities (currencies and holdings such as EUR or VTI) by code, a page at a time: every code a commodity directive declares or the ledger uses in a posting, a price or a balance check, exactly as written. Use these codes for a posting's currency; never invent one. */
+        get: operations["commodities_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/import.sessions.discard": {
         parameters: {
             query?: never;
@@ -2960,6 +2977,14 @@ export interface components {
             };
         };
         /**
+         * CommodityItem
+         * @description One commodity: its code as the ledger writes it (`EUR`, `VTI`).
+         */
+        CommodityItem: {
+            /** Code */
+            code: string;
+        };
+        /**
          * CommodityMark
          * @description One commodity of an account: its state and what the marker's detail says.
          */
@@ -4129,6 +4154,11 @@ export interface components {
         /** Envelope[Page[AccountMark]] */
         Envelope_Page_AccountMark__: {
             data: components["schemas"]["Page_AccountMark_"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[Page[CommodityItem]] */
+        Envelope_Page_CommodityItem__: {
+            data: components["schemas"]["Page_CommodityItem_"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[Page[TransactionBlock]] */
@@ -5684,6 +5714,17 @@ export interface components {
         Page_BalanceCheck_: {
             /** Items */
             items: components["schemas"]["BalanceCheck"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
+        /** Page[CommodityItem] */
+        Page_CommodityItem_: {
+            /** Items */
+            items: components["schemas"]["CommodityItem"][];
             /** Next Cursor */
             next_cursor: string | null;
             /** Prev Cursor */
@@ -9227,6 +9268,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SetAside_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    commodities_list: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Page_CommodityItem__"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

@@ -95,6 +95,8 @@ export const KEYS = {
     page_down: act('table.page_down', 'One screen down', 'table', 'table', [plain('PageDown')]),
     enter: act('table.enter', 'Open the row, sort by the column, or edit the cell', 'table', 'table', [plain('Enter')]),
     edit: act('table.edit', 'Edit the cell', 'table', 'table', [plain('F2')]),
+    /** S1055 (A-transactions R2-D27; owner: "⌫ clears, ⌘⌫ removes (Recommended)"): cell mode, an editable cell. */
+    clear_cell: act('table.clear_cell', 'Clear the cell and edit it', 'table', 'table', [plain('Backspace')]),
     select: act('table.select', 'Select or clear the row', 'table', 'table', [plain(' ')]),
     extend_up: act('table.extend_up', 'Extend the selection up', 'table', 'table', [shift('ArrowUp')]),
     extend_down: act('table.extend_down', 'Extend the selection down', 'table', 'table', [shift('ArrowDown')]),

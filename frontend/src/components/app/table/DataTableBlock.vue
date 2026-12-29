@@ -7,7 +7,8 @@
 // stop, the column layout). The cells' geometry goes through the CSSOM (`:style`), which the CSP allows.
 // S0237, cell mode: every cell is focusable by script (`tabindex="-1"`) and the active cell holds the Tab stop; the
 // focused cell carries the ring (board 1's `.foc`), not the whole-row mark, which is row mode's; the cell being edited
-// draws the plain text editor (`CellEditor`) in place of its content. Only the active block gets the active cell and
+// draws its column's editor (`CellEditorHost`: the plain text editor, S0237, or S1055's typed ones) in place of its
+// content. Only the active block gets the active cell and
 // the edit (the others get the same `-1`, null and null), so a move within a block or an edit redraws only that block.
 // S0249: a block that starts a run of its group draws the group's header as its rowgroup's first row (`tr.ft-group`, a
 // `rowheader` spanning the columns, its label sticky at the region's left edge): measured with the block, never a stop,
@@ -22,7 +23,7 @@ import { ChevronRight, Ellipsis } from '@lucide/vue'
 import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPublicInstance } from 'vue'
 
 import IconButton from '../IconButton.vue'
-import CellEditor from './CellEditor.vue'
+import CellEditorHost from './CellEditorHost.vue'
 import type { EditorExit } from './gridKeys'
 import { RENDER_PROBE, SELECT_COLUMN } from './probe'
 import type { TableBlock } from './types'
@@ -299,8 +300,11 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
             :class="props.selected ? 'bg-primary border-primary' : ''"
             >{{ props.selected ? '✓' : '' }}</span
           >
-          <CellEditor
-            v-else-if="props.editing !== null && editsHere(li, layout)"
+          <CellEditorHost
+            v-else-if="props.editing !== null && layout.column.editor !== undefined && editsHere(li, layout)"
+            :editor="layout.column.editor"
+            :block="props.entry.block"
+            :line="layout.column.scope === 'line' ? props.entry.lines[li] : undefined"
             :start="props.editing.start"
             :select-all="props.editing.selectAll"
             :label="layout.column.header"

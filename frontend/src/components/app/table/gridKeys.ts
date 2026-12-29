@@ -20,6 +20,13 @@
 // replaces S0237 verifier V1's rule; ⌘/ lists the keys from anywhere). A key that belongs to an IME composition
 // (`isComposing`, or WebKit's keyCode 229) is never the table's.
 // In an editor, `editorKey`: Enter keeps and moves down, Tab right, Shift+Tab left, Esc cancels.
+// S1055 (A-transactions TS15): ⌫ on an editable cell clears it and starts editing it, empty (R2-D27; ⌘⌫ is Delete,
+// TS19). In an editor, ⌘F (Ctrl+F elsewhere) keeps the edit and goes to the filter bar (R2-D1: ⌘K, ⌘R and ⌘/ are the
+// shell's from a field already; every other ⌘-key stays in the field, on its text). `editorMove`: where an exit moves;
+// Tab in the last column goes to the next row's first editable cell (R2-D39): the grid draws a transaction's own
+// cells across its postings, so the next row is the next posting line (its first editable posting cell) and, after the
+// last line, the next transaction (its first editable cell), as v0.3's browser order went (8.11); on the last loaded
+// row the edit is kept and the cell stays.
 // S0295 (ADR-0075): the keys are the key registry's table and editor actions (`KEYS.table`, `KEYS.editor`): `gridKey`
 // asks the registry which action a press is (or which character it types) and `gridEffect` says what that action does
 // at the table's position; no key is compared here.
@@ -130,8 +137,9 @@ export function nextSort(current: SortState | null, key: string, first: 'asc' | 
 }
 
 /** The editor's own keys (S0237; B.1.5 "In an editor"): null for every other key, which stays in the editor. The
- * editor's keys take no ⌘ or Ctrl, so the platform does not change them. */
-export type EditorExit = 'down' | 'right' | 'left' | 'cancel'
+ * moving keys take no ⌘ or Ctrl; ⌘F (S1055) is the table's filter chord on the platform. `keep` is no key: a picker's
+ * pick by pointer keeps the edit where it is (S1055). */
+export type EditorExit = 'down' | 'right' | 'left' | 'cancel' | 'filter' | 'keep'
 const E = KEYS.editor
 const EXITS: readonly (readonly [KeyAction, EditorExit])[] = [
   [E.down, 'down'],
@@ -139,14 +147,34 @@ const EXITS: readonly (readonly [KeyAction, EditorExit])[] = [
   [E.left, 'left'],
   [E.cancel, 'cancel'],
 ]
-export function editorKey(e: GridKeyFacts): EditorExit | null {
+export function editorKey(e: GridKeyFacts, apple = true): EditorExit | null {
   if (e.isComposing) return null
+  if (actionFor(e, [KEYS.table.filter], apple) !== null) return 'filter'
   const found = actionFor(
     e,
     EXITS.map(([a]) => a),
     true,
   )
   return EXITS.find(([a]) => a === found)?.[1] ?? null
+}
+
+/** Where an editor's exit moves the active cell (S0237; S1055, R2-D39): Enter down, Shift+Tab left, Tab right, and
+ * Tab in the last column to the next row's first editable cell (the module's comment); null when no block is active. */
+export function editorMove(exit: 'down' | 'right' | 'left', s: RowState): RowEffect | null {
+  const cell = s.cell ?? null
+  const from = s.active
+  const last = cell === null ? -1 : cell.columns.length - 1
+  if (exit !== 'right' || cell === null || from === null || cell.col < last)
+    return gridEffect(exit === 'down' ? T.down : exit === 'right' ? T.right : T.left, null, s)
+  const firstEditable = (scope?: 'line') =>
+    cell.columns.findIndex((c) => c.editable && (scope === undefined || c.scope === scope))
+  const stay: RowEffect = { kind: 'cell', to: from, line: cell.line, col: cell.col }
+  const lineCol = firstEditable('line')
+  if (scopeOf(cell, cell.col) === 'line' && cell.line < cell.lines(from) - 1 && lineCol >= 0)
+    return { kind: 'cell', to: from, line: cell.line + 1, col: lineCol }
+  const first = firstEditable()
+  if (from + 1 >= s.count || first < 0) return stay
+  return { kind: 'cell', to: from + 1, line: 0, col: first }
 }
 
 const clamp = (n: number, count: number) => Math.min(count - 1, Math.max(0, n))
@@ -167,7 +195,7 @@ export function gridKey(e: GridKeyFacts, s: RowState, apple: boolean): RowEffect
 
 /** What table action `a` (or the typed character `typed`) does at the table's position `s`; null: nothing, and the key
  * passes on. The editor's exits run it with the move they ask for (Enter down, Tab right, Shift+Tab left). */
-export function gridEffect(a: KeyAction | null, typed: string | null, s: RowState): RowEffect | null {
+function gridEffect(a: KeyAction | null, typed: string | null, s: RowState): RowEffect | null {
   const sortable = s.sortable ?? []
   const header = s.header ?? null
   if (header !== null && sortable.length > 0) return headerEffect(a, s, header, sortable.length - 1)
@@ -304,6 +332,8 @@ function cellEffect(
     case T.enter:
     case T.edit:
       return editable(cell) ? { kind: 'edit', text: null } : null
+    case T.clear_cell:
+      return editable(cell) ? { kind: 'edit', text: '' } : null
     default:
       return undefined
   }

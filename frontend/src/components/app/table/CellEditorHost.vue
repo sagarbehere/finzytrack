@@ -1,0 +1,65 @@
+<script setup lang="ts" generic="B, L">
+// The editor of the cell being edited (S1055, A-transactions TS15; B.2.3 "Editors in cells"), chosen by its column's
+// `editor.kind`: the plain text editor (`CellEditor`, S0237), the flag, the tags and links as chips, and the account
+// and commodity pickers (`../editors/`). Each starts from the same facts (the start text, whether it is selected, the
+// column's header as its name) and ends through the table's one `done`, giving back text.
+import AccountCellEditor from '../editors/AccountCellEditor.vue'
+import ChipsCellEditor from '../editors/ChipsCellEditor.vue'
+import CommodityCellEditor from '../editors/CommodityCellEditor.vue'
+import FlagCellEditor from '../editors/FlagCellEditor.vue'
+import CellEditor from './CellEditor.vue'
+import type { EditorExit } from './gridKeys'
+import type { CellEditor as CellEditorOf } from './types'
+
+const props = defineProps<{
+  editor: CellEditorOf<B, L>
+  block: B
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- L is the table's generic line type; a block column passes none
+  line: L | undefined
+  start: string
+  selectAll: boolean
+  label: string
+  done: (how: EditorExit | 'blur', value: string) => void
+}>()
+
+const original = props.editor.value(props.block, props.line)
+</script>
+
+<template>
+  <FlagCellEditor
+    v-if="props.editor.kind === 'flag'"
+    :start="props.start"
+    :select-all="props.selectAll"
+    :label="props.label"
+    :original="original"
+    :done="props.done"
+  />
+  <ChipsCellEditor
+    v-else-if="props.editor.kind === 'chips'"
+    :start="props.start"
+    :select-all="props.selectAll"
+    :label="props.label"
+    :original="original"
+    :done="props.done"
+  />
+  <AccountCellEditor
+    v-else-if="props.editor.kind === 'account'"
+    :ws="props.editor.ws"
+    :open-on="props.editor.openOn(props.block, props.line)"
+    :start="props.start"
+    :select-all="props.selectAll"
+    :label="props.label"
+    :held="original"
+    :done="props.done"
+  />
+  <CommodityCellEditor
+    v-else-if="props.editor.kind === 'commodity'"
+    :ws="props.editor.ws"
+    :start="props.start"
+    :select-all="props.selectAll"
+    :label="props.label"
+    :held="original"
+    :done="props.done"
+  />
+  <CellEditor v-else :start="props.start" :select-all="props.selectAll" :label="props.label" :done="props.done" />
+</template>

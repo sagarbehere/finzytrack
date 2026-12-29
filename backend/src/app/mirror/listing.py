@@ -110,6 +110,7 @@ __all__ = [
     "accounts_page",
     "balance_page",
     "balances_after",
+    "commodities_page",
     "in_subtree",
     "listed",
     "mark_page",
@@ -2199,6 +2200,24 @@ def _pad_reaches_a_sub_account(con: sqlite3.Connection, account: str, date: str)
         " AND c.account NOT IN (SELECT name FROM m_accounts) LIMIT 1"
     )
     return bool(_run(con, sql, (*(account,) * 4, date, date, *(account,) * 4, *(account,) * 4)))
+
+
+def commodities_page(
+    con: sqlite3.Connection, after: tuple[str, int] | None, limit: int
+) -> tuple[tuple[tuple[str, int], ...], bool]:
+    """Up to `limit` commodities of the mirror's `commodities` table (one row per code: declared, or used as a
+    posting's units, cost or price currency, in a `price` directive or a `balance` check; `surface.toml`) by code, as
+    SQLite's BINARY collation orders text (byte for byte: no case folding), then the row, after `after` (a code and
+    its row); each `(code, row)`, and whether more follow (S1055, `commodities.list`). A code is Beancount's currency
+    grammar's, at most 24 characters, so a cursor that carries it stays bounded."""
+    require_table(con, "m_commodities")
+    sql = "SELECT code, rowid FROM m_commodities"
+    params: list[object] = []
+    if after is not None:
+        sql += " WHERE (code, rowid) > (?, ?)"
+        params.extend(after)
+    rows = _run(con, f"{sql} ORDER BY code, rowid LIMIT ?", [*params, limit + 1])
+    return tuple((_text(c), _int(r)) for c, r in rows[:limit]), len(rows) > limit
 
 
 def currency_marks(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, bool]:

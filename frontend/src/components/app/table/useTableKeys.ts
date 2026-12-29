@@ -110,7 +110,11 @@ export function useTableKeys<B, L>(k: KeyInputs<B, L>): TableKeys {
           { what: 'First or last row', keys: kt(T.first_row, T.last_row) },
           { what: 'One screen up or down', keys: kt(T.page_up, T.page_down) },
           { what: 'Edit the cell', keys: `${kt(T.enter, T.edit)}, or type` },
+          // S1055 (R2-D27)
+          { what: T.clear_cell.words, keys: kt(T.clear_cell) },
           { what: 'In a cell: keep and move down, right or left; cancel', keys: kt(E.down, E.right, E.left, E.cancel) },
+          // S1055 (R2-D39, R2-D1)
+          { what: 'In the last column: keep and go to the next row', keys: kt(E.right) },
         ]
       : [
           { what: 'Previous or next row', keys: kt(T.up, T.down) },

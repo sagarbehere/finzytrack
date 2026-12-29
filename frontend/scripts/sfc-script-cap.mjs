@@ -20,7 +20,6 @@ export const SCRIPT_EXEMPT = {
   'src/app/shell/AppShell.vue': 479,
   'src/features/activity/ChangeDetailPage.vue': 254,
   'src/features/accounts/AccountsPage.vue': 312,
-  'src/app/gallery/TablePage.vue': 260,
 }
 
 /** The length of each top-level `<script>` block of an SFC's text, as the lint counts it. */

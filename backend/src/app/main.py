@@ -116,6 +116,7 @@ from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot, current_workspace
 from app.boot.switching import Switcher
 from app.changes import operations as changes
+from app.commodities import operations as commodities
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
 from app.mcp import guide
@@ -250,6 +251,7 @@ REGISTRY = Registry(
     status.OPERATIONS
     + query.OPERATIONS
     + accounts.OPERATIONS
+    + commodities.OPERATIONS
     + transactions.OPERATIONS
     + drafts.OPERATIONS
     + propose.OPERATIONS

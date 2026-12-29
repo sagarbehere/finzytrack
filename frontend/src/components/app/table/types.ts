@@ -7,6 +7,7 @@
 // every block given to the table, so a mutation throws instead of leaving a stale row on screen.
 import type { Component, Ref } from 'vue'
 
+import type { CivilDate } from '../../../domain/brands'
 import type { KeyChord } from '../keyGroups'
 import type { QueryKind } from '../useQueryState'
 import type { Selection } from './selection'
@@ -77,9 +78,9 @@ export interface TableColumn<B, L> {
   /** The id of the page's line that says how this column sorts (S1045, R2-D20): while the table is sorted by it, the
    * header is described by that line (`aria-describedby`), so the words are on screen, never hover-only (R2-D26). */
   readonly sortHelpId?: string
-  /** Cell mode only (S0237): the cell can be edited. `text` is the plain text editor over the value it gives; lane A
-   * adds its own editors (DateField, MoneyInput, the posting editor) to this union. */
-  readonly editor?: TextEditor<B, L>
+  /** Cell mode only (S0237): the cell can be edited. `text` is the plain text editor over the value it gives; S1055
+   * (TS15) adds the flag, the tags and links as chips, and the account and commodity pickers (`CellEditor`). */
+  readonly editor?: CellEditor<B, L>
   /** Draws the cell: gets `CellProps`. */
   readonly cell: Component
   /** S1046 (R2-D26): the cell also gets `focused: boolean`, whether its row has focus, so it can show on
@@ -89,9 +90,25 @@ export interface TableColumn<B, L> {
   copyText(block: B, line: L | undefined): string
 }
 
-/** The plain text editor (S0237): the cell's text to edit, given back as text through `onCommit` (never parsed here). */
-interface TextEditor<B, L> {
-  readonly kind: 'text'
+/** A cell's editor (S0237; S1055, A-transactions B.2.3 "Editors in cells"): each edits the text `value` gives and gives
+ * text back through `onCommit`, never parsed here. `text`: the plain text editor; `flag`: one character of Beancount's
+ * flags; `chips`: tags and links as the ledger writes them (`#trip ^inv-12`); `account`: a declared account open on
+ * `openOn` (INV-15); `commodity`: a commodity the ledger has (`commodities.list`). */
+export type CellEditor<B, L> =
+  | EditorOf<'text' | 'flag' | 'chips', B, L>
+  | (EditorOf<'account', B, L> & {
+      /** The workspace whose accounts are offered. */
+      readonly ws: string
+      /** The posting's date: only the accounts open then (Beancount's rule, `choices.ts`). */
+      openOn(block: B, line: L | undefined): CivilDate | undefined
+    })
+  | (EditorOf<'commodity', B, L> & {
+      /** The workspace whose commodities are offered. */
+      readonly ws: string
+    })
+
+interface EditorOf<K extends string, B, L> {
+  readonly kind: K
   value(block: B, line: L | undefined): string
 }
 
