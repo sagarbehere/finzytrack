@@ -8,18 +8,24 @@ each text place (each string value, each object key) gets each payload in turn. 
 payload's issue at that place. The code left out is named by the spec, not by the scan's own test: B.6's "SQL and BQL
 take `:name`", the text of a step whose `kind` is `sql` or `bql`, under that kind's own key, read from the fixture's
 step lists (`code_places`); counted. The counts are asserted, so a place the walk stops finding fails the test.
+
+The three walks check each place through the whole checker but for one part: stage 6 prepares a recipe's SQL in a child
+process it starts per check (`prepare_apart`), which was most of each check's time and says nothing about markup, so
+`no_sql_child` answers for it (S2509). `test_every_markup_payload_is_refused_in_a_title_and_an_option` keeps the child.
 """
 
 from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from app.mirror.prepare_apart import SqlChildren, Statement
+from app.mirror.schema_only import Prepared
 from app.recipes.core.walk import texts
 from app.recipes.usecases.check import check_value
 from tests.recipes.support import month
@@ -144,6 +150,17 @@ def has(doc: dict[str, Any], code: str, at: tuple[str | int, ...]) -> bool:
     return any(one.code.value == code and one.at == at for one in check_value(doc).issues)
 
 
+@pytest.fixture
+def no_sql_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every SQL statement answered as one that prepares, with no child process started (the module's docstring)."""
+
+    def answers(statements: Sequence[Statement], children: SqlChildren | None = None) -> list[Prepared]:
+        del children
+        return [None] * len(statements)
+
+    monkeypatch.setattr("app.recipes.usecases.stage6.prepare_apart", answers)
+
+
 def test_the_population() -> None:
     """The counts of what the walk finds (a change of the fixtures changes them, on purpose)."""
     values = [p for p, is_key in places() if not is_key]
@@ -156,6 +173,7 @@ def test_the_population() -> None:
     assert len(keys) == 1516  # every key but the document's `schemaVersion`
 
 
+@pytest.mark.usefixtures("no_sql_child")
 def test_every_text_value_with_markup_is_refused_at_its_place() -> None:
     base = every_place()
     missed: list[tuple[tuple[str | int, ...], str]] = []
@@ -189,6 +207,7 @@ def test_every_markup_payload_is_refused_in_a_title_and_an_option() -> None:
         assert has(doc, "URL_IN_OPTION", at)
 
 
+@pytest.mark.usefixtures("no_sql_child")
 def test_url_is_refused_at_every_option_place_and_passes_outside() -> None:
     base = every_place()
     missed: list[tuple[str | int, ...]] = []
@@ -202,6 +221,7 @@ def test_url_is_refused_at_every_option_place_and_passes_outside() -> None:
     assert missed == []
 
 
+@pytest.mark.usefixtures("no_sql_child")
 def test_every_key_with_markup_is_refused_at_its_place() -> None:
     base = every_place()
     missed: list[tuple[str | int, ...]] = []
