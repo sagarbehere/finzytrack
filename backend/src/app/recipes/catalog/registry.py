@@ -466,7 +466,11 @@ def _generators() -> tuple[Entry, ...]:
 def _sources() -> tuple[Entry, ...]:
     return _named(
         (
-            ("currencies", "Every commodity posted to income or expense accounts, operating currencies first."),
+            (
+                "currencies",
+                "The ledger's default currency and every commodity posted to income or expense accounts, operating"
+                " currencies first.",
+            ),
             ("holdings", "Commodities that are not currencies (what you hold)."),
             ("commodities", "Every commodity."),
             ("years", "The years from the first transaction to this year or the last one, newest first."),

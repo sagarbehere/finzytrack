@@ -60,8 +60,21 @@ def test_the_default_currency_is_the_ledgers_first_operating_currency() -> None:
     assert one(CURRENCY, facts=replace(USD_EUR, operating=("USD",))).value == "USD"
     got = one(CURRENCY, facts=replace(USD_EUR, operating=("USD", "EUR")))
     assert (got.value, got.generated) == ("USD", "defaultCurrency")
-    # it stands when it has no income or expenses (B-boards A1): the cards then say they are empty
-    assert one(CURRENCY, facts=replace(USD_EUR, operating=("INR",))).value == "INR"
+
+
+def test_a_main_currency_with_nothing_posted_is_the_default_and_can_be_chosen() -> None:
+    """S2515 (the owner, 2026-12-29: "A": empty, in INR; B-boards A1). Must not pass: `PARAM_UNSET`; USD or EUR by
+    itself; a list that offers no way back to INR."""
+    facts = replace(USD_EUR, operating=("INR",))
+    got = one(CURRENCY, facts=facts)
+    assert (got.value, got.generated, got.problem) == ("INR", "defaultCurrency", None)
+    assert [o.value for o in got.options or ()] == ["INR", "EUR", "USD"]
+    away, back = one(CURRENCY, "USD", facts), one(CURRENCY, "INR", facts)
+    assert (away.value, away.rejected, back.value, back.rejected) == ("USD", False, "INR", False)
+    alone = one(CURRENCY, facts=Facts(operating=("INR",)))
+    assert (alone.value, [o.value for o in alone.options or ()]) == ("INR", ["INR"])
+    # one other currency in use does not take its place
+    assert one(CURRENCY, facts=Facts(operating=("INR",), posted=("USD",))).value == "INR"
 
 
 def test_with_none_stated_one_currency_is_used_and_several_are_asked_for() -> None:
@@ -251,8 +264,7 @@ def under(above: dict[str, Any], own: dict[str, Any], given: object = None, card
 @pytest.mark.parametrize(
     ("above", "own", "given"),
     [
-        (CURRENCY, {**CURRENCY, "default": "USD"}, None),  # the dashboard's INR is no option of the card
-        (CURRENCY, CURRENCY, None),
+        (CURRENCY, select("USD", "EUR", default="USD"), None),  # the card's own options leave out the dashboard's INR
         ({"type": "select"}, select("a", default="a"), "b"),
         ({"type": "select"}, {"type": "date", "default": "2026-01-01"}, "soon"),
         ({"type": "select"}, {"type": "number", "default": 1}, "many"),
@@ -273,6 +285,15 @@ def test_a_card_that_cannot_take_the_dashboards_value_asks_and_never_uses_its_ow
     if got.options:
         first = got.options[0].value
         assert under(above, own, given, first).value == first  # once chosen on the card
+
+
+@pytest.mark.parametrize("own", [CURRENCY, {**CURRENCY, "default": "USD"}])
+def test_a_card_that_inherits_a_main_currency_with_nothing_posted_shows_it(own: dict[str, Any]) -> None:
+    """S2515 (the owner, 2026-12-29: "A"). Must not pass: the card asks, or shows its own USD."""
+    got = under(CURRENCY, own)
+    assert (got.value, got.generated, got.rejected, got.problem) == ("INR", "defaultCurrency", False, None)
+    assert under(CURRENCY, own, None, "EUR").value == "EUR"
+    assert under(CURRENCY, own, "USD", "INR").value == "INR"
 
 
 def test_an_inherited_value_says_where_it_came_from_and_that_the_cards_own_was_refused() -> None:

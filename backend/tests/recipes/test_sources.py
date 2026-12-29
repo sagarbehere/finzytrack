@@ -81,8 +81,15 @@ def test_the_currencies_of_income_and_expenses_the_operating_ones_first(path: Pa
         food(2026, "MILES"),  # not declared a currency: still offered (W7)
     ]
     got = mirror(path, rows, operating='["USD", "INR"]', commodities=[("MILES", 0)])
-    assert offered(got, "currencies") == ["INR", "AED", "EUR", "MILES"]
+    # USD, the main currency, is offered with nothing posted in it (S2515)
+    assert offered(got, "currencies") == ["USD", "INR", "AED", "EUR", "MILES"]
     assert got.operating == ("USD", "INR")
+
+
+def test_only_the_main_currency_is_offered_with_nothing_posted_in_it(path: Path) -> None:
+    """S2515. Must not pass: a second operating currency with no income or expenses; the main one twice."""
+    got = mirror(path, [food(2026, "INR"), food(2026, "AED")], operating='["INR", "USD", "INR"]')
+    assert offered(got, "currencies") == ["INR", "AED"]
 
 
 def test_accounts_by_kind_never_by_name(path: Path) -> None:

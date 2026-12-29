@@ -14,12 +14,13 @@ is guessed:
   differs from the dashboard by itself: when the dashboard has no value, or one this parameter cannot take (its options
   lack it, or its type does), it has no value either and the card asks (S2513 F1). Only the dashboard's `*` leaves it
   at its own default (joint read L11).
-- **A default** is read the same way, but one that is no option is kept (B-boards A1: the default currency stands when
-  nothing was earned or spent in it). One of the wrong type is a located mistake.
+- **A default** is read the same way, but one that is no option is kept. One of the wrong type is a located mistake.
 - **No value** is no value: `problem` says why (`PARAM_UNSET`: "Choose a value for …"), for the cards that read the
   parameter. The first option is never taken.
-- **`defaultCurrency`** is the ledger's first `operating_currency` (ADR-0052); with none stated, the one currency its
-  income and expenses are in; with several, no value, so the card asks (the owner, 2026-12-29: "ask me for currency").
+- **`defaultCurrency`** is the ledger's first `operating_currency` (ADR-0052), also when nothing was earned or spent in
+  it: the `currencies` source lists it all the same, so a card shows it, empty, and the user can switch away and back
+  (the owner, 2026-12-29: "A"; S2515). With none stated, the one currency its income and expenses are in; with several,
+  no value, so the card asks (the owner, 2026-12-29: "ask me for currency").
 - `min`, `max`, `minParam` and `maxParam` bound the control and change no value.
 
 `bind` and `period_of` give SQL and the arguments their form of the values. Pure.
@@ -338,9 +339,9 @@ def option_list(source: str, ledger: Ledger, today: date) -> tuple[Option, ...]:
             first, last = ledger.years or (today.year, today.year)
             return tuple(Option(y, str(y)) for y in range(max(last, today.year), first - 1, -1))
         case "currencies":
-            posted = set(ledger.posted)
-            first_ones = [c for c in dict.fromkeys(ledger.operating) if c in posted]
-            names = [*first_ones, *sorted(posted.difference(first_ones))]
+            offered = {*ledger.posted, *ledger.operating[:1]}  # the main currency also with nothing posted in it
+            first_ones = [c for c in dict.fromkeys(ledger.operating) if c in offered]
+            names = [*first_ones, *sorted(offered.difference(first_ones))]
         case "commodities":
             names = sorted(code for code, _ in ledger.commodities)
         case "holdings":
