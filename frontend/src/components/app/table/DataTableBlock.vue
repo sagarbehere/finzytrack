@@ -10,6 +10,8 @@
 // draws its column's editor (`CellEditorHost`: the plain text editor, S0237, or S1055's typed ones) in place of its
 // content. Only the active block gets the active cell and
 // the edit (the others get the same `-1`, null and null), so a move within a block or an edit redraws only that block.
+// S1055 round 1 (V4): while a cell of the block is being edited its ⋯ is hidden, so it never covers the editor (the
+// last column's picker and its ▾); it returns when the edit ends.
 // S0249: a block that starts a run of its group draws the group's header as its rowgroup's first row (`tr.ft-group`, a
 // `rowheader` spanning the columns, its label sticky at the region's left edge): measured with the block, never a stop,
 // never selected (S-U2 B.4). The line rows carry `ft-line`, so a cell is found among the lines, never counting the header row. In card
@@ -339,7 +341,13 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
       >
         <div
           class="absolute top-1.5 right-1.5"
-          :class="props.actionsShown ? 'visible' : 'invisible group-has-[tr.ft-line:hover]:visible'"
+          :class="
+            props.editing !== null
+              ? 'invisible'
+              : props.actionsShown
+                ? 'visible'
+                : 'invisible group-has-[tr.ft-line:hover]:visible'
+          "
         >
           <IconButton
             size="icon-sm"

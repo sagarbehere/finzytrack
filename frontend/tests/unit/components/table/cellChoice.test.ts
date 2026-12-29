@@ -9,6 +9,7 @@ import {
   exitValue,
   filterOf,
   highlightAfterTyping,
+  highlightIndex,
   matches,
   matchParts,
   moveHighlight,
@@ -18,8 +19,17 @@ const SHOWN = ['EUR', 'INR', 'USD', 'VTI'] as const
 
 describe('the highlight', () => {
   it('typing highlights the first match, and none when nothing matches', () => {
-    expect(highlightAfterTyping(3)).toBe(0)
-    expect(highlightAfterTyping(0)).toBeNull()
+    expect(highlightAfterTyping(3, 'u')).toBe(0)
+    expect(highlightAfterTyping(0, 'zzz')).toBeNull()
+  })
+  it('must not pass: text erased back to empty highlights nothing (round 1, V1), however many options show', () => {
+    expect(highlightAfterTyping(7, '')).toBeNull()
+  })
+  it('the highlight is held by name: a list read again keeps it on the same name, or clears it when it is gone', () => {
+    expect(highlightIndex(['EUR', 'USD'], 'USD')).toBe(1)
+    expect(highlightIndex(['AUD', 'EUR', 'USD'], 'USD')).toBe(2)
+    expect(highlightIndex(['EUR'], 'USD')).toBeNull()
+    expect(highlightIndex(['EUR'], null)).toBeNull()
   })
   it('↓ and ↑ move one option and stop at the ends; from none, ↓ is the first and ↑ the last', () => {
     expect(moveHighlight(null, 'down', 4)).toBe(0)

@@ -136,6 +136,86 @@ test.describe('[INV-33] S1055: the typed cell editors, keyboard only', () => {
     await expect(page.getByRole('searchbox', { name: 'Filter' })).toBeFocused()
   })
 
+  // S1055 fix round 1 (V2, V3): ⌘K and ⌘/ over an open cell; the text keys stay in a picker's box; the silent keys
+  test('⌘K and ⌘/ act over an open cell; a picker left without a pick keeps the held value', async ({ page }) => {
+    await openCells(page)
+    const mod = (await shortcutKeys(page)).mod
+    // a text cell (Payee of #1): ⌘K opens the page search with the typed edit kept
+    await right(page, 5 - 1)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.type(' West')
+    await page.keyboard.press(`${mod}+k`)
+    // the harness records the shell's action; the open cell keeps its text, and Enter keeps it
+    await expect(page.locator('#shell')).toHaveText(/search/)
+    await expect.poll(() => focusAt(page)).toMatchObject({ n: '1', line: 0, col: 5 })
+    expect(((await focusAt(page)) as { editor?: string }).editor).toMatch(/ West$/)
+    await page.keyboard.press('Enter')
+    await expect(change(page)).toHaveText(/^payee of t0: .+ West$/)
+    // the account picker of #1: `bak` highlights Bakery; ⌘/ lists the keys, and nothing is picked
+    await page
+      .locator('table[role="grid"] tbody:not([aria-hidden])')
+      .first()
+      .locator(`td[aria-colindex="${String(ACCOUNT)}"]`)
+      .first()
+      .focus()
+    await page.keyboard.type('bak')
+    await expect(highlighted(page)).toContainText('Expenses:Food:Bakery')
+    await page.keyboard.press(`${mod}+/`)
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(change(page)).toHaveText(/^payee of t0: .+ West$/)
+    // a press elsewhere with a highlight: nothing picked (a highlight is not a choice)
+    await page
+      .locator(`td[aria-colindex="${String(ACCOUNT)}"]`)
+      .first()
+      .focus()
+    await page.keyboard.type('bak')
+    await expect(highlighted(page)).toContainText('Expenses:Food:Bakery')
+    await page.getByRole('button', { name: 'Columns', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(change(page)).toHaveText(/^payee of t0: .+ West$/)
+    await expect(page.locator('table[role="grid"] input')).toHaveCount(0)
+  })
+
+  test('@regression-guard in a picker’s box the text keys are the box’s; ⌘D ⌘E ⌘[ do nothing', async ({ page }) => {
+    await openCells(page)
+    const mod = (await shortcutKeys(page)).mod
+    // a listener after every one of the page's: it sees whether the page took the press
+    await page.evaluate(() => {
+      const w = window as unknown as { __ftLast?: { key: string; taken: boolean } }
+      window.addEventListener('keydown', (e) => {
+        w.__ftLast = { key: e.key, taken: e.defaultPrevented }
+      })
+    })
+    const last = () => page.evaluate(() => (window as unknown as { __ftLast?: unknown }).__ftLast ?? null)
+    await right(page, ACCOUNT - 1)
+    await page.keyboard.type('bak')
+    const shell = await page.locator('#shell').textContent()
+    for (const chord of ['a', 'c', 'x', 'v', 'z', 'd', 'e', '[']) {
+      await page.keyboard.press(`${mod}+${chord}`)
+      expect(await last(), chord).toEqual({ key: chord, taken: false })
+      await expect.poll(() => focusAt(page), chord).toMatchObject({ n: '1', line: 0, col: ACCOUNT })
+      await expect(page.locator('#shell')).toHaveText(shell ?? '')
+    }
+    await expect(change(page)).toHaveText('none')
+    await page.keyboard.press('Escape')
+    await expect(change(page)).toHaveText('none')
+  })
+
+  test('V4: the row’s ⋯ never covers the open Currency picker (1440 px)', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openCells(page)
+    await right(page, CURRENCY - 1)
+    await page.keyboard.press('Enter')
+    await expect(listbox(page)).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Actions for / })).toHaveCount(0)
+    const box = await page.locator('table[role="grid"] input[role="combobox"]').boundingBox()
+    expect(box).not.toBeNull()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: /^Actions for / }).first()).toBeVisible()
+  })
+
   for (const theme of ['light', 'dark'] as const)
     test(`axe passes with the account picker open and with a refused word (${theme}; INV-18)`, async ({ page }) => {
       await openCells(page, theme)

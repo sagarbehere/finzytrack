@@ -6,7 +6,7 @@
 // Must not pass: a refused flag or word kept; typed text kept as an account or commodity; a pick that is not shown;
 // an edit with typed text matching nothing ending; Esc keeping anything.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 
 import { createApi, installApi } from '../../../../src/api/client'
@@ -112,7 +112,7 @@ function setup(server: ListServer = createListServer({ count: 0, delay: 0, accou
     },
   })
   mounted.push(w)
-  return { w, commits, filtered, server }
+  return { w, commits, filtered, server, client }
 }
 
 const settle = async () => {
@@ -141,6 +141,8 @@ function type(text: string): void {
 }
 const alertText = () => document.querySelector('[role="alert"]')?.textContent.trim() ?? null
 const statusTexts = () => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent.trim())
+/** The options' names (each option's name span carries the whole name as its title; marks and badges aside). */
+const optionNames = () => [...document.querySelectorAll<HTMLElement>('[role="option"] span[title]')].map((o) => o.title)
 const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.textContent)
 const where = () => {
   const el = document.activeElement
@@ -257,11 +259,10 @@ describe('Account: the accounts open on the row’s date, existing ones only (IN
     const second = document.querySelector('[role="option"][aria-selected="true"]')
     expect(second?.textContent).toBe(shown[1])
     expect(box()?.getAttribute('aria-activedescendant')).toBe(second?.id)
+    const picked = optionNames()[1]
     key(box(), 'Enter')
     await settle()
-    expect(commits).toHaveLength(1)
-    expect(commits[0]?.columnId).toBe('account')
-    expect(shown[1]).toContain(commits[0]?.value ?? '\u0000')
+    expect(commits).toEqual([{ blockId: 't0', line: 1, columnId: 'account', value: picked }])
   })
   it('the footer names the date and the counts; each option carries its kind', async () => {
     setup()
@@ -394,5 +395,152 @@ describe('the one cap on a typed editor’s text (IMP-0146)', () => {
     key(box(), 'Enter')
     await settle()
     expect(commits).toEqual([])
+  })
+})
+
+// --- S1055 fix round 1 (verifier V1-V3 and the refetch question) -------------------------------------------------------
+
+/** A press elsewhere: focus moves to another cell of the table. */
+async function pressElsewhere(): Promise<void> {
+  cellOf('t3', 0, 2).focus()
+  await settle()
+}
+/** Another window takes focus: the box loses it while the document has none (the edit goes on). */
+async function otherWindow(): Promise<void> {
+  const spy = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  box()?.blur()
+  await settle()
+  spy.mockRestore()
+}
+
+describe('round 1, V1: text erased back to empty highlights nothing; Enter keeps the held value', () => {
+  it('account: Enter, `b`, erased, Enter: nothing highlighted, nothing sent', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t0', 0, ACCOUNT)
+    type('b')
+    await settle()
+    type('')
+    await settle()
+    expect(document.querySelector('[role="option"][aria-selected="true"]')).toBeNull()
+    key(box(), 'Enter')
+    await settle()
+    expect(commits).toEqual([])
+  })
+})
+
+describe('round 1, V2: leaving a picker without a pick keeps the held value (a highlight is not a choice)', () => {
+  it('must not pass: account, `b` typed (the first match highlighted), then a press elsewhere: nothing sent', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t0', 0, ACCOUNT, { key: 'b' })
+    expect(document.querySelector('[role="option"][aria-selected="true"]')).not.toBeNull()
+    await pressElsewhere()
+    expect(box()).toBeNull()
+    expect(commits).toEqual([])
+  })
+  it('must not pass: currency, ↓ moved to an option, then a press elsewhere: nothing sent', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t0', 0, CURRENCY, { key: 'Backspace' })
+    key(box(), 'ArrowDown')
+    key(box(), 'ArrowDown')
+    await settle()
+    await pressElsewhere()
+    expect(commits).toEqual([])
+  })
+  it('must not pass: ↓ moved to an option, then Esc: nothing sent', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t0', 0, ACCOUNT)
+    key(box(), 'ArrowDown')
+    key(box(), 'Escape')
+    await settle()
+    expect(commits).toEqual([])
+  })
+  it('another window taking focus does not end a picker’s edit (account and currency)', async () => {
+    const { commits } = setup()
+    await settle()
+    for (const col of [ACCOUNT, CURRENCY]) {
+      await open('t0', 0, col, { key: 'u' })
+      await otherWindow()
+      expect(box(), String(col)).not.toBeNull()
+      key(box(), 'Escape')
+      await settle()
+    }
+    expect(commits).toEqual([])
+  })
+})
+
+describe('round 1, V3: a press elsewhere and another window, for the flag and the chips', () => {
+  it('flag: a press elsewhere keeps a flag Beancount reads', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t0', 0, FLAG, { key: '!' })
+    await pressElsewhere()
+    expect(commits).toEqual([{ blockId: 't0', line: null, columnId: 'flag', value: '!' }])
+  })
+  it('must not pass: flag: a press elsewhere with a refused flag keeps nothing', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t0', 0, FLAG, { key: 'a' })
+    await pressElsewhere()
+    expect(box()).toBeNull()
+    expect(commits).toEqual([])
+  })
+  it('chips: a press elsewhere keeps the chips made', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t1', 0, TAGS)
+    type('#trip ')
+    await settle()
+    await pressElsewhere()
+    expect(commits).toEqual([{ blockId: 't1', line: null, columnId: 'tags', value: '#work ^exp-118 #trip' }])
+  })
+  it('must not pass: chips: a press elsewhere with a refused word in the box keeps nothing', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t1', 0, TAGS)
+    type('#trip ')
+    await settle()
+    type('lunch')
+    await settle()
+    await pressElsewhere()
+    expect(box()).toBeNull()
+    expect(commits).toEqual([])
+  })
+  it('another window taking focus does not end the flag’s or the chips’ edit', async () => {
+    const { commits } = setup()
+    await settle()
+    await open('t0', 0, FLAG, { key: '!' })
+    await otherWindow()
+    expect(box()?.value).toBe('!')
+    key(box(), 'Escape')
+    await settle()
+    await open('t1', 0, TAGS)
+    await otherWindow()
+    expect(box()).not.toBeNull()
+    key(box(), 'Escape')
+    await settle()
+    expect(commits).toEqual([])
+  })
+})
+
+describe('round 1: the list read again while the picker is open keeps the highlight on its name', () => {
+  it('a code added before the highlighted one does not move the highlight; Enter keeps the same code', async () => {
+    const { commits, server, client } = setup()
+    await settle()
+    await open('t0', 0, CURRENCY, { key: 'u' })
+    type('us')
+    await settle()
+    expect(document.querySelector('[role="option"][aria-selected="true"]')?.textContent).toBe('USD')
+    server.addCommodity('AUSD')
+    await client.invalidateQueries()
+    await settle()
+    expect(options()).toEqual(['AUSD', 'USD'])
+    expect(document.querySelector('[role="option"][aria-selected="true"]')?.textContent).toBe('USD')
+    key(box(), 'Enter')
+    await settle()
+    expect(commits).toEqual([{ blockId: 't0', line: 0, columnId: 'currency', value: 'USD' }])
   })
 })

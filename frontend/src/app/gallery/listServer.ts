@@ -244,6 +244,7 @@ export function createListServer(options: ListServerOptions) {
   let totalsDelay: number | null = null
   let failAccounts = 0
   let failCommodities = 0
+  let commodities = [...INVENTED_COMMODITIES]
   let staleAccounts = 0
   let accountsDelay: number | null = null
   const reads: ListRead[] = []
@@ -387,7 +388,7 @@ export function createListServer(options: ListServerOptions) {
   function commoditiesAnswer(): Response {
     return json(200, {
       data: {
-        items: INVENTED_COMMODITIES.map((code) => ({ code })),
+        items: commodities.map((code) => ({ code })),
         next_cursor: null,
         prev_cursor: null,
         total: null,
@@ -503,6 +504,10 @@ export function createListServer(options: ListServerOptions) {
     /** The totals take `ms` (null: the same as every read). */
     totalsTake(ms: number | null): void {
       totalsDelay = ms
+    },
+    /** The ledger gains commodity `code` (by code; S1055 round 1: a list read again while a picker is open). */
+    addCommodity(code: string): void {
+      commodities = [...commodities, code].sort()
     },
     /** The next `n` reads of `commodities.list` fail (`ENGINE_STOPPED`; S1055). */
     failCommodities(n = 1): void {

@@ -8,6 +8,8 @@
 //   ↑ ↓ move one option and stop at the ends (from none, ↓ the first, ↑ the last); Home and End the ends.
 // - An exit (Enter, Tab) keeps the highlighted option; with none, the value the cell held, unless the user typed text:
 //   typed text is never the value (INV-15), so text with no highlight keeps the editor open (the list says why).
+// - A pick is only Enter, Tab, Shift+Tab, ⌘F or a press on an option (S1055 round 1, V2): a highlight is not a choice,
+//   so leaving the editor any other way (a press elsewhere, ⌘K, ⌘/, Esc) keeps the held value.
 
 export type HighlightMove = 'up' | 'down' | 'home' | 'end'
 
@@ -24,9 +26,18 @@ export interface PickOption {
   readonly badge?: string | null
 }
 
-/** The highlight after the user typed, over `count` options now shown. */
-export function highlightAfterTyping(count: number): number | null {
-  return count > 0 ? 0 : null
+/** The highlight after the user typed `text`, over `count` options now shown: the first match, none when nothing
+ * matches or the text is empty (S1055 round 1, V1: an emptied box holds no highlight, so an exit keeps the held value). */
+export function highlightAfterTyping(count: number, text: string): number | null {
+  return count > 0 && text !== '' ? 0 : null
+}
+
+/** The highlighted option's place in `names` now, for the name highlighted (S1055 round 1: the highlight is held by
+ * name, so a list read again while the picker is open never moves it onto another name); null when it is gone. */
+export function highlightIndex(names: readonly string[], name: string | null): number | null {
+  if (name === null) return null
+  const at = names.indexOf(name)
+  return at < 0 ? null : at
 }
 
 /** The highlight after a move, over `count` options. */

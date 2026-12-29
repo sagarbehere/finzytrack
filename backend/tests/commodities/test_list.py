@@ -116,6 +116,7 @@ LEDGER = """option "operating_currency" "EUR"
 2020-01-01 open Assets:Broker
 2020-01-01 open Assets:Cash CHF
 2020-01-01 open Equity:Opening
+2020-01-01 open Assets:Vault
 
 2020-02-01 * "Opening"
   Assets:Bank  100.00 EUR
@@ -127,6 +128,7 @@ LEDGER = """option "operating_currency" "EUR"
 
 2020-04-01 price JPY 0.0061 NZD
 2020-05-01 balance Assets:Bank 10.00 EUR
+2020-05-02 balance Assets:Vault 0 XAU
 """
 
 
@@ -148,5 +150,6 @@ def user(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContaine
 def test_the_built_mirror_lists_declared_and_used_codes_only(user: main.UserContainer) -> None:
     data = call(user, "commodities.list", {}).data
     # declared (GBP), posting units (EUR, VTI), cost and price currency (USD), both sides of a price (JPY, NZD);
-    # CHF is named only in an `open`'s currency list: not a commodity the ledger uses (the mirror's rule, stated limit)
-    assert [c.code for c in data.items] == ["EUR", "GBP", "JPY", "NZD", "USD", "VTI"]
+    # XAU only in a balance check (S1055 round 1); CHF is named only in an `open`'s currency list: not a commodity
+    # the ledger uses (the mirror's rule, stated limit)
+    assert [c.code for c in data.items] == ["EUR", "GBP", "JPY", "NZD", "USD", "VTI", "XAU"]
