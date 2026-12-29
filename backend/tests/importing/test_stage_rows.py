@@ -242,6 +242,9 @@ def test_an_amount_is_kept_exactly_as_written(rig: SessionRig) -> None:
     data = Rows(rig).ok([row("2026-03-04", big), row("2026-03-04", "0.01"), row("2026-03-04", "-0.00")])
     assert [x["anchor"]["amount"] for x in data["drafts_page"]["items"]] == [f"-{big}", "-0.01", "0.00"]
     assert data["source"]["statement"]["lines_sum"] == "12345678901234567890123456789012.35"
+    zero = Rows(rig, sign="as_ledger")
+    zero.at = {"session_id": data["session_id"], "expected_revision": 1}
+    assert zero.ok([row("2026-03-04", "-0.00")])["drafts_page"]["items"][0]["anchor"]["amount"] == "0.00"  # no sign
 
 
 @pytest.mark.parametrize(
@@ -392,8 +395,10 @@ def test_what_nothing_proves_is_never_told_as_checked(
 ) -> None:
     data = Rows(rig).ok(rows, statement=statement)
     assert data["sign_checked"] is False
-    assert data["source"]["statement"]["breaks"] == []
-    assert data["source"]["statement"]["kind"] == ("none" if statement is None else "agent")
+    checked = data["source"]["statement"]
+    both = statement is not None and len(statement) == 2
+    assert (checked["breaks"], checked["checked_rows"]) == ([], data["source"]["buckets"]["lines"] if both else 0)
+    assert checked["kind"] == ("none" if statement is None else "agent")
 
 
 def test_a_check_past_28_digits_is_exact(rig: SessionRig) -> None:
@@ -482,11 +487,13 @@ def test_a_source_takes_no_row_after_its_statement(rig: SessionRig, tmp_path: Pa
     sent.ok(PURCHASES, statement={"closing": owe("142.50")})
     assert sent.refused([row("2026-03-06", "1.00")]) == ("SOURCE_COMPLETE", None)
     assert sent.refused([row("2026-03-06", "1.00")], statement={"closing": owe("142.50")}) == ("SOURCE_COMPLETE", None)
-    path = write(tmp_path, ofx(*LINES))
-    more = {"session_id": sent.at["session_id"], "file": {"path": path}}
-    read = rig.ok("import.parse_file", {"request_id": uid(), **more})
-    sent.at.update(source_id=read["source"]["source_id"], expected_revision=read["session_revision"])
-    assert sent.refused([row("2026-03-06", "1.00")]) == ("SOURCE_COMPLETE", None)  # a file Finzytrack read is whole
+    for balance_of in (None, ""):  # a file Finzytrack read is whole, with a balance and without
+        path = write(tmp_path, ofx(*LINES, balance=balance_of))
+        more = {"session_id": sent.at["session_id"], "file": {"path": path}}
+        read = rig.ok("import.parse_file", {"request_id": uid(), **more})
+        assert read["source"]["statement"]["kind"] == ("ofx" if balance_of is None else "none")
+        sent.at.update(source_id=read["source"]["source_id"], expected_revision=read["session_revision"])
+        assert sent.refused([row("2026-03-06", "1.00")]) == ("SOURCE_COMPLETE", None)
 
 
 def test_a_batch_sent_again_under_a_new_id_is_refused(rig: SessionRig) -> None:
@@ -497,6 +504,8 @@ def test_a_batch_sent_again_under_a_new_id_is_refused(rig: SessionRig) -> None:
     before = rig.files()
     again = body(rig.post(STAGE, {**batch, "request_id": uid()}))["error"]
     assert (again["code"], again["details"]) == ("SESSION_STALE", {"revision": 2})
+    lost = {**batch, "request_id": uid(), "source_id": uid()}  # told as stale before its source is looked for
+    assert body(rig.post(STAGE, lost))["error"]["code"] == "SESSION_STALE"
     assert rig.ok(STAGE, batch) == first  # the same id: its first answer
     assert body(rig.post(STAGE, {**batch, "rows": PURCHASES}))["error"]["code"] == "REQUEST_ID_REUSED"
     assert rig.files() == before

@@ -54,3 +54,31 @@ Part P5 of `S1515-import-draft-edits.md` ("Parts", E1 to E8, E10 and E17, "Shape
 - **`parse_file` and `stage_rows` share one step** (agent), which drops a held plan and tells a held import as such: BL-1554 closed with it.
 - **A currency has the form Beancount writes** (agent; capitals): a lower-case `eur` on an account that lists no currency would have skipped the check of its decimals.
 - **`SOURCE_UNKNOWN`'s next step** no longer speaks of listing lines: two operations answer it.
+
+## Hand-off
+Built: `import.stage_rows` (`app.importing.staging`, `operations._stage_rows`), `core.statement.check_stated` and `proves_sign`, `matching.stated_keys`, the source kind `rows` with `read_by`, two error codes. Tests: `backend/tests/importing/test_stage_rows.py`, unless another file is named.
+
+- **Seen failing on dbea25fa** (its own source, `app.__file__` checked there): all 117 cases, since the operation is missing. That says little, so the mutants below stand for each rule.
+- **Checks and their must-not-pass tests:**
+
+  | Check | Test |
+  |---|---|
+  | A balance against its word, and the rows against both balances (owner; E1, E3) | `test_a_sign_the_statement_contradicts_stages_nothing`, `test_an_ai_app_is_told_why_its_sign_is_refused` |
+  | The word is required; zero has no side | `test_a_balance_without_what_the_statement_calls_it_is_refused`, `test_the_accounts_type_decides_no_side` |
+  | The account's type decides nothing (E2) | `test_the_accounts_type_decides_no_side`, `test_the_sign_is_the_one_stated_whatever_the_account` |
+  | Nothing told as checked that is not (S2) | `test_what_nothing_proves_is_never_told_as_checked`, `test_balances_that_do_not_add_up_are_a_warning_with_the_difference` |
+  | Judged over every batch, never the first alone (E4) | `test_the_first_batch_alone_never_refuses_the_statement`, `test_the_statement_is_judged_over_every_batch`, `test_batches_give_what_one_call_gives` |
+  | No row after the balances, nor for a file | `test_a_source_takes_no_row_after_its_statement` |
+  | A row is read or listed (E5, E6) | `test_a_row_that_cannot_be_read_is_listed_with_its_reason_and_never_repaired`, `test_a_row_of_another_shape_refuses_the_whole_call`, `test_a_date_is_read_in_the_order_stated` |
+  | Exact | `test_an_amount_is_kept_exactly_as_written`, `test_a_check_past_28_digits_is_exact` |
+  | What is not stated is asked; the currency (E7, S3) | `test_what_is_not_stated_is_asked_never_worked_out`, `test_a_currency_the_account_does_not_take_is_refused`, `test_a_later_batch_states_what_the_first_did` |
+  | A reference is no bank id (E8) | `test_a_reference_is_shown_and_never_the_banks_id`, `test_two_staged_rows_of_one_reference_are_not_the_same_bank_id` |
+  | A batch sent again (E10) | `test_a_batch_sent_again_under_a_new_id_is_refused`, `tests/architecture/test_stage_request_id.py` |
+  | Whose import, and who read it (E17) | `test_an_ai_apps_rows_go_into_its_own_import_and_say_who_read_them`, `test_a_file_and_the_window_have_no_ai_reader` |
+  | A proposed and a held import, for rows and files (BL-1554) | `test_a_batch_in_a_proposed_import_drops_its_plan_and_a_held_one_takes_none`, `test_a_file_in_a_proposed_import_drops_its_plan_and_a_held_one_takes_none` |
+- **Mutants:** 48 on the sign, the balances, the amounts, the sums over batches, the keys and the refusals. 44 killed at first; the 4 survivors (the rows counted as checked beside one balance, a negative zero under `as_ledger`, a stale batch judged after its source, rows for a file without a balance) each got a test and are killed.
+- **Cost:** one request at the 1 MiB guard: 26,000 lines 1.6 s, 300,000 empty rows 1.8 s. A batch matches its account's lines again: 50 rows took 0.25 s as the first batch and 0.63 s as the 60th.
+- **New regexes:** the plain amount, 21 ms on 1 MiB of digits; the currency, at most 24 characters.
+- **Tests changed because the behaviour did:** the lists and counts of operations, tools and codes; a stand-in for `NewSource` in `test_parse_file.py` takes `append`; `test_caller_identity.py`'s list of places that show a caller's name has `_read_by`.
+- **Contracts:** the new operation and its two codes; a source's `name` can be null, its `kind` can be `rows`, and it has `read_by`; a statement's `kind` can be `agent`; a rejected row's `column` can be null; `import.parse_file` may answer `SESSION_HELD`.
+- **Population:** none claimed.
