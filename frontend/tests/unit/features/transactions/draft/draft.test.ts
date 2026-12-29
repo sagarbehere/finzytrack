@@ -37,7 +37,7 @@ import {
   type Made,
 } from '../../../../../src/features/transactions/draft/draft'
 import { blockId } from '../../../../../src/features/transactions/view'
-import { block, changed, everywhere, held, line } from './blocks'
+import { block, changed, everywhere, held, line, nowhere } from './blocks'
 
 function ok(made: Made): Draft {
   if (!made.ok) throw new Error(made.why)
@@ -45,7 +45,7 @@ function ok(made: Made): Draft {
 }
 
 function hand(d: Draft, id: string, blocks: readonly TransactionItem[], action: HandAction): Draft {
-  return ok(addHandStep(d, { id, label: id, blocks, action, onScreen: everywhere }))
+  return ok(addHandStep(d, { id, label: id, blocks, action, onScreen: everywhere, ambiguous: nowhere }))
 }
 
 const PAYEE = { kind: 'set', field: 'payee', value: 'Roma' } as const
@@ -85,6 +85,7 @@ describe('making a step', () => {
       blocks: [block(1), block(2)],
       action: PAYEE,
       onScreen: (k) => k === rowKey(block(1)),
+      ambiguous: nowhere,
     })
     expect(made.ok && made.draft.steps[0]?.reachedOffScreen).toBe(true)
   })
@@ -108,7 +109,7 @@ describe('making a step', () => {
     expect(heldTarget(block(1, { key_digest: null }))).toBeNull()
     expect(heldTarget(block(1, { key_digest: '' }))).toBeNull()
     const run = (blocks: readonly TransactionItem[], d: Draft = EMPTY_DRAFT, id = 's1') =>
-      addHandStep(d, { id, label: '', blocks, action: PAYEE, onScreen: everywhere })
+      addHandStep(d, { id, label: '', blocks, action: PAYEE, onScreen: everywhere, ambiguous: nowhere })
     expect(run([block(1), block(2, { key_digest: null })])).toEqual({ ok: false, why: NOT_EDITABLE })
     expect(run([])).toEqual({ ok: false, why: NO_ROWS })
     expect(run([block(1), block(1)])).toEqual({ ok: false, why: ROW_TWICE })
@@ -174,7 +175,7 @@ describe('the effective steps after drop_mine and rebase', () => {
     d = hand(d, 's1', [block(1), block(2)], PAYEE)
     const new1 = changed(block(1), 'e1')
     const new3 = changed(block(3), 'e3')
-    const r = rebase(d, { id: 'r', label: '', blocks: [new1, new3] })
+    const r = rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [new1, new3] })
     d = ok(r.made)
     expect(r.refused).toEqual([])
     expect(d.steps.at(-1)?.action).toEqual({
@@ -203,18 +204,18 @@ describe('the effective steps after drop_mine and rebase', () => {
 
   it('two rebases of a row: the later version wins', () => {
     let d = hand(EMPTY_DRAFT, 's1', [block(1)], PAYEE)
-    d = ok(rebase(d, { id: 'r1', label: '', blocks: [changed(block(1), 'e1')] }).made)
-    d = ok(rebase(d, { id: 'r2', label: '', blocks: [changed(block(1), 'e2')] }).made)
+    d = ok(rebase(d, { id: 'r1', label: '', ambiguous: nowhere, blocks: [changed(block(1), 'e1')] }).made)
+    d = ok(rebase(d, { id: 'r2', label: '', ambiguous: nowhere, blocks: [changed(block(1), 'e2')] }).made)
     expect(basesOn(d, rowKey(block(1)))).toEqual(['e2'])
   })
 
   it('a drop after a rebase drops the rebased steps; a rebase after a drop moves only the steps between', () => {
     let d = hand(EMPTY_DRAFT, 's1', [block(1)], PAYEE)
-    d = ok(rebase(d, { id: 'r1', label: '', blocks: [changed(block(1), 'e1')] }).made)
+    d = ok(rebase(d, { id: 'r1', label: '', ambiguous: nowhere, blocks: [changed(block(1), 'e1')] }).made)
     d = ok(dropMine(d, { id: 'x', label: '', rows: [held(1)] }))
     expect(handStepsOn(d, rowKey(block(1)))).toEqual([])
     d = hand(d, 's2', [changed(block(1), 'e1')], NARRATION)
-    d = ok(rebase(d, { id: 'r2', label: '', blocks: [changed(block(1), 'e2')] }).made)
+    d = ok(rebase(d, { id: 'r2', label: '', ambiguous: nowhere, blocks: [changed(block(1), 'e2')] }).made)
     expect(handStepsOn(d, rowKey(block(1))).map((e) => [e.step.id, e.targets?.[0]?.key_digest])).toEqual([['s2', 'e2']])
   })
 })
@@ -236,7 +237,7 @@ describe('changed elsewhere (Δ11; I2, I3)', () => {
     d = hand(d, 's2', [now], NARRATION)
     expect(changedElsewhere(d, now)).toBe(true)
     expect(basesOn(d, rowKey(block(1)))).toEqual(['d1', 'e1'])
-    const settled = ok(rebase(d, { id: 'r', label: '', blocks: [now] }).made)
+    const settled = ok(rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [now] }).made)
     expect(changedElsewhere(settled, now)).toBe(false)
   })
 
@@ -245,7 +246,10 @@ describe('changed elsewhere (Δ11; I2, I3)', () => {
     // the same id with another content hash is another reference, never this row
     const other = block(1, { content_hash: 'h9', key_digest: 'e9' })
     expect(changedElsewhere(d, other)).toBe(false)
-    expect(rebase(d, { id: 'r', label: '', blocks: [other] }).made).toEqual({ ok: false, why: NOTHING_TO_APPLY })
+    expect(rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [other] }).made).toEqual({
+      ok: false,
+      why: NOTHING_TO_APPLY,
+    })
     expect(handStepsOn(d, rowKey(block(1))).map((e) => e.targets)).toEqual([
       [{ id: 't1', content_hash: 'h1', key_digest: 'd1' }],
     ])
@@ -263,7 +267,7 @@ describe('Apply my edit: what moves (I5)', () => {
 
   it('a posting step moves when the written postings are equal place by place', () => {
     const d = hand(EMPTY_DRAFT, 's1', [block(1)], ACCOUNT)
-    const r = rebase(d, { id: 'r', label: '', blocks: [nowSame] })
+    const r = rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [nowSame] })
     expect(r.made.ok).toBe(true)
     expect(r.refused).toEqual([])
   })
@@ -271,7 +275,7 @@ describe('Apply my edit: what moves (I5)', () => {
   it('a posting step is refused, the row whole, when a line was added, removed or changed elsewhere', () => {
     let d = hand(EMPTY_DRAFT, 's1', [block(1)], PAYEE)
     d = hand(d, 's2', [block(1)], ACCOUNT)
-    const r = rebase(d, { id: 'r', label: '', blocks: [nowLineAdded] })
+    const r = rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [nowLineAdded] })
     expect(r.made).toEqual({ ok: false, why: LINE_CHANGED })
     expect(r.refused).toEqual([{ key: rowKey(block(1)), why: LINE_CHANGED }])
     for (const over of [
@@ -283,14 +287,17 @@ describe('Apply my edit: what moves (I5)', () => {
       { price_written: { form: '@', amount: '1' } },
     ]) {
       const moved = changed(block(1), 'e1', { postings: [line(over), block(1).postings[1]] })
-      expect(rebase(d, { id: 'r', label: '', blocks: [moved] }).made).toEqual({ ok: false, why: LINE_CHANGED })
+      expect(rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [moved] }).made).toEqual({
+        ok: false,
+        why: LINE_CHANGED,
+      })
     }
     for (const action of [
       { kind: 'posting_remove', source_index: 1 },
       { kind: 'meta', op: 'remove', key: 'k', source_index: 0 },
     ] as const) {
       const p = hand(EMPTY_DRAFT, 's1', [block(1)], action)
-      expect(rebase(p, { id: 'r', label: '', blocks: [nowLineAdded] }).made.ok).toBe(false)
+      expect(rebase(p, { id: 'r', label: '', ambiguous: nowhere, blocks: [nowLineAdded] }).made.ok).toBe(false)
     }
   })
 
@@ -306,33 +313,42 @@ describe('Apply my edit: what moves (I5)', () => {
       { kind: 'replace_account', from_account: 'Expenses:Uncategorized', to_account: 'Expenses:Food' },
     ] satisfies HandAction[]) {
       const d = hand(EMPTY_DRAFT, 's1', [block(1)], action)
-      expect(rebase(d, { id: 'r', label: '', blocks: [nowLineAdded] }).made.ok).toBe(true)
+      expect(rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [nowLineAdded] }).made.ok).toBe(true)
     }
   })
 
   it('refuses a posting step whose base block is not held (read back after a restart)', () => {
     const d = hand(EMPTY_DRAFT, 's1', [block(1)], ACCOUNT)
     const lost: Draft = { steps: d.steps, bases: new Map() }
-    expect(rebase(lost, { id: 'r', label: '', blocks: [nowSame] }).made).toEqual({ ok: false, why: NO_BASE })
+    expect(rebase(lost, { id: 'r', label: '', ambiguous: nowhere, blocks: [nowSame] }).made).toEqual({
+      ok: false,
+      why: NO_BASE,
+    })
   })
 
   it('moves the rows it can and names the others; a row already on its version is left out', () => {
     let d = hand(EMPTY_DRAFT, 's1', [block(1)], ACCOUNT)
     d = hand(d, 's2', [block(2)], PAYEE)
-    const r = rebase(d, { id: 'r', label: '', blocks: [nowLineAdded, changed(block(2), 'e2'), block(4)] })
+    const r = rebase(d, {
+      id: 'r',
+      label: '',
+      ambiguous: nowhere,
+      blocks: [nowLineAdded, changed(block(2), 'e2'), block(4)],
+    })
     expect(r.refused).toEqual([{ key: rowKey(block(1)), why: LINE_CHANGED }])
     const moved = ok(r.made)
     expect(moved.steps.at(-1)?.action).toEqual({
       kind: 'rebase',
       targets: [{ id: 't2', content_hash: 'h2', key_digest: 'e2' }],
     })
-    expect(rebase(d, { id: 'r', label: '', blocks: [block(1), block(2)] }).made).toEqual({
+    expect(rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [block(1), block(2)] }).made).toEqual({
       ok: false,
       why: NOTHING_TO_APPLY,
     })
-    expect(rebase(d, { id: 'r', label: '', blocks: [changed(block(2), 'e2', { key_digest: null })] }).made.ok).toBe(
-      false,
-    )
+    expect(
+      rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [changed(block(2), 'e2', { key_digest: null })] })
+        .made.ok,
+    ).toBe(false)
   })
 })
 
@@ -424,7 +440,7 @@ describe('undo of a step (Δ4)', () => {
     expect(handStepsOn(d, rowKey(block(1)))).toEqual([])
     const back = undoLast(d)?.draft as Draft
     expect(handStepsOn(back, rowKey(block(1))).map((e) => e.step.id)).toEqual(['s1'])
-    d = ok(rebase(back, { id: 'r', label: '', blocks: [changed(block(1), 'e1')] }).made)
+    d = ok(rebase(back, { id: 'r', label: '', ambiguous: nowhere, blocks: [changed(block(1), 'e1')] }).made)
     expect(basesOn(d, rowKey(block(1)))).toEqual(['e1'])
     expect(basesOn(undoLast(d)?.draft as Draft, rowKey(block(1)))).toEqual(['d1'])
     // an earlier step on a dropped or rebased row waits for the drop or rebase to be undone first

@@ -74,6 +74,8 @@ export const NO_STEP = 'This step is not in the draft.'
 export const NOTHING_TO_DROP = 'You have no edits on these transactions.'
 export const NOTHING_TO_APPLY = 'Your edits on these transactions are already on their current version.'
 export const LINE_CHANGED = 'A line of this transaction changed elsewhere. Drop your edit and make it again.'
+export const TWINS =
+  'Two transactions in the ledger have the same reference, so an edit cannot tell them apart. Edit the file to make them differ.'
 export const NO_BASE = 'The version you edited is no longer known here. Drop your edit and make it again.'
 
 export function rowKey(t: { readonly id: string; readonly content_hash: string }): RowKey {
@@ -104,7 +106,23 @@ function withStep(draft: Draft, step: DraftStep, bases: readonly TransactionItem
   return { ok: true, draft: { steps: [...draft.steps, step], bases: held } }
 }
 
-function targetsOf(blocks: readonly TransactionItem[]): readonly HeldTarget[] | string {
+/** The references that name two or more rows among `blocks` (two entries with the same `(id, content_hash)`, BL-0059;
+ * the server's `TARGET_AMBIGUOUS`). The page builds it from the rows it holds and passes it as `ambiguous`. */
+export function twinKeys(blocks: readonly TransactionItem[]): ReadonlySet<RowKey> {
+  const digests = new Map<RowKey, string | null>()
+  const twins = new Set<RowKey>()
+  for (const b of blocks) {
+    const k = blockId(b)
+    if (!digests.has(k)) digests.set(k, b.key_digest)
+    else if (digests.get(k) !== b.key_digest || b.key_digest === null) twins.add(k)
+  }
+  return twins
+}
+
+function targetsOf(
+  blocks: readonly TransactionItem[],
+  ambiguous: (key: RowKey) => boolean,
+): readonly HeldTarget[] | string {
   if (blocks.length === 0) return NO_ROWS
   const seen = new Set<RowKey>()
   const out: HeldTarget[] = []
@@ -112,6 +130,7 @@ function targetsOf(blocks: readonly TransactionItem[]): readonly HeldTarget[] | 
     const t = heldTarget(b)
     if (t === null) return NOT_EDITABLE
     const k = rowKey(t)
+    if (ambiguous(k)) return TWINS
     if (seen.has(k)) return ROW_TWICE
     seen.add(k)
     out.push(t)
@@ -129,9 +148,11 @@ export function addHandStep(
     readonly blocks: readonly TransactionItem[]
     readonly action: HandAction
     readonly onScreen: (key: RowKey) => boolean
+    /** Whether the reference names two rows (`twinKeys` over the rows the page holds): such a row takes no step. */
+    readonly ambiguous: (key: RowKey) => boolean
   },
 ): Made {
-  const targets = targetsOf(made.blocks)
+  const targets = targetsOf(made.blocks, made.ambiguous)
   if (typeof targets === 'string') return { ok: false, why: targets }
   const step: DraftStep = {
     id: made.id,
@@ -178,6 +199,24 @@ export interface Effective {
   readonly targets: readonly HeldTarget[] | null
   /** A scope step's exclusions with their rebased key digests; null otherwise. */
   readonly excluded: readonly HeldTarget[] | null
+  /** The same targets and exclusions by row, so a row's lookups never scan a step's whole list (B.2.3's cost). */
+  readonly targetOf: ReadonlyMap<RowKey, HeldTarget>
+  readonly excludedOf: ReadonlyMap<RowKey, HeldTarget>
+}
+
+function byKey(ts: readonly HeldTarget[] | null): ReadonlyMap<RowKey, HeldTarget> {
+  const m = new Map<RowKey, HeldTarget>()
+  for (const t of ts ?? []) m.set(rowKey(t), t)
+  return m
+}
+
+function effective(
+  step: DraftStep,
+  i: number,
+  targets: readonly HeldTarget[] | null,
+  excluded: readonly HeldTarget[] | null,
+): Effective {
+  return { step, index: i, targets, excluded, targetOf: byKey(targets), excludedOf: byKey(excluded) }
 }
 
 interface Index {
@@ -218,11 +257,11 @@ function index(draft: Draft): Index {
     const scope = step.scope
     if (scope?.kind === 'targets') {
       const targets = scope.targets.filter((t) => !dropped.has(rowKey(t))).map(moved)
-      out.push({ step, index: i, targets, excluded: null })
+      out.push(effective(step, i, targets, null))
     } else if (scope?.kind === 'all') {
-      out.push({ step, index: i, targets: null, excluded: (scope.excluded ?? []).map(moved) })
+      out.push(effective(step, i, null, (scope.excluded ?? []).map(moved)))
     } else {
-      out.push({ step, index: i, targets: null, excluded: null })
+      out.push(effective(step, i, null, null))
     }
   }
   out.reverse()
@@ -263,7 +302,7 @@ export function handRows(draft: Draft): readonly RowKey[] {
 }
 
 function targetOn(e: Effective, key: RowKey): HeldTarget | undefined {
-  return e.targets?.find((t) => rowKey(t) === key)
+  return e.targetOf.get(key)
 }
 
 /** The key digests the row's hand steps were made on (after rebases), each once. */
@@ -276,27 +315,33 @@ export function basesOn(draft: Draft, key: RowKey): readonly string[] {
   return [...out]
 }
 
-/** Whether the row changed elsewhere since a hand step on it was made (Δ11; I2): the list brings it with another key
- * digest than one of its steps' bases. A row with no hand step, or with no key digest now, is not marked. */
+/** Whether the row changed elsewhere since the user's steps read it (Δ11; I2): the list brings it with another key
+ * digest than a hand step's base, or than the base of its exclusion from a scope step (the save refuses both,
+ * `TARGET_CHANGED`; a rebase settles both). A row with no step, or with no key digest now, is not marked. */
 export function changedElsewhere(draft: Draft, block: TransactionItem): boolean {
   const now = block.key_digest
   if (now === null) return false
-  return basesOn(draft, blockId(block)).some((d) => d !== now)
+  return basesOn(draft, blockId(block)).some((d) => d !== now) || staleExclusion(draft, block)
 }
 
-/** The scope steps' exclusions of the row whose base is not the row's key digest now (a rebase moves them). */
-function staleExclusions(draft: Draft, block: TransactionItem): boolean {
+/** Whether a scope step excludes the row at another key digest than the row's now (a rebase moves it). */
+function staleExclusion(draft: Draft, block: TransactionItem): boolean {
   const key = blockId(block)
-  return scopeSteps(draft).some((e) =>
-    (e.excluded ?? []).some((t) => rowKey(t) === key && t.key_digest !== block.key_digest),
-  )
+  return scopeSteps(draft).some((e) => {
+    const t = e.excludedOf.get(key)
+    return t !== undefined && t.key_digest !== block.key_digest
+  })
 }
 
 // -- undo -----------------------------------------------------------------------------------------------------------------
 
-/** The cells a step changes, as (row or '*', field path) pairs. A path is a list of parts; '*' as a part matches any one
- * part, and as the last part any rest. */
-type Footprint = readonly (readonly [string, readonly string[]])[]
+/** The cells a step changes: its rows ('*': every row, a scope step's) and its field paths. A path is a list of parts;
+ * '*' as a part matches any one part, and as the last part any rest. Rows are a set, so two steps meet in O(the
+ * smaller one's rows), never by comparing every pair (B.2.3's cost). */
+interface Footprint {
+  readonly rows: ReadonlySet<RowKey> | '*'
+  readonly fields: readonly (readonly string[])[]
+}
 
 const ANY: readonly string[] = ['*']
 
@@ -338,15 +383,29 @@ function fieldsOf(a: DraftAction): readonly (readonly string[])[] {
   }
 }
 
+const footprints = new WeakMap<DraftStep, Footprint>()
+
 function footprint(step: DraftStep): Footprint {
+  const kept = footprints.get(step)
+  if (kept !== undefined) return kept
   const fields = fieldsOf(step.action)
   const a = step.action
-  let rows: readonly string[]
-  if (a.kind === 'drop_mine' || a.kind === 'rebase') rows = a.targets.map(rowKey)
-  else if (step.scope?.kind === 'targets') rows = step.scope.targets.map(rowKey)
-  else if (step.scope?.kind === 'all') rows = ['*']
-  else rows = []
-  return rows.flatMap((r) => fields.map((f) => [r, f] as const))
+  let rows: ReadonlySet<RowKey> | '*'
+  if (a.kind === 'drop_mine' || a.kind === 'rebase') rows = new Set(a.targets.map(rowKey))
+  else if (step.scope?.kind === 'targets') rows = new Set(step.scope.targets.map(rowKey))
+  else if (step.scope?.kind === 'all') rows = '*'
+  else rows = new Set()
+  const made: Footprint = { rows, fields }
+  footprints.set(step, made)
+  return made
+}
+
+function rowsMeet(a: ReadonlySet<RowKey> | '*', b: ReadonlySet<RowKey> | '*'): boolean {
+  if (a === '*') return b === '*' || b.size > 0
+  if (b === '*') return a.size > 0
+  const [small, big] = a.size <= b.size ? [a, b] : [b, a]
+  for (const r of small) if (big.has(r)) return true
+  return false
 }
 
 function pathsMeet(a: readonly string[], b: readonly string[]): boolean {
@@ -362,7 +421,7 @@ function pathsMeet(a: readonly string[], b: readonly string[]): boolean {
 }
 
 function meet(a: Footprint, b: Footprint): boolean {
-  return a.some(([ra, fa]) => b.some(([rb, fb]) => (ra === '*' || rb === '*' || ra === rb) && pathsMeet(fa, fb)))
+  return a.fields.some((fa) => b.fields.some((fb) => pathsMeet(fa, fb))) && rowsMeet(a.rows, b.rows)
 }
 
 /** Whether the step may be undone now (Δ4), or why not. */
@@ -417,20 +476,38 @@ export function dropMine(
   })
 }
 
-/** The written postings of a block as the list gives them, place by place, for I5's check. */
+/** The posting fields I5's check does not compare, each with why: every other field the list gives is compared, so a
+ * field the contract gains is compared from the start (a test holds this list to the contract's `PostingItem`). */
+export const UNCOMPARED_POSTING_FIELDS: Readonly<Record<string, string>> = {
+  balance_after: 'the running balance moves with every other transaction of the account',
+}
+
+/** The postings of a block as the list gives them, place by place, every field but `UNCOMPARED_POSTING_FIELDS`, for
+ * I5's check (keys in order, so two equal postings give the same text). */
 function writtenPostings(block: TransactionItem): string {
   const lines = block.postings
     .filter((p) => p.source_index !== null)
-    .map((p: TransactionPosting) => [
-      p.source_index,
-      p.account,
-      p.amount,
-      p.commodity,
-      p.auto,
-      p.cost_written,
-      p.price_written,
-    ])
+    .map((p: TransactionPosting) =>
+      Object.entries(p)
+        .filter(([k]) => !(k in UNCOMPARED_POSTING_FIELDS))
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    )
   return JSON.stringify(lines)
+}
+
+/** Whether the step's places still name the postings it was made on, on `block` (I5): a step that names no place
+ * always does; one that does only when its target is on `block`'s key digest, or the version it was made on is held
+ * and its postings equal `block`'s place by place. */
+export function placesHold(draft: Draft, e: Effective, block: TransactionItem): boolean {
+  return placeRefusal(draft, e, block) === null
+}
+
+function placeRefusal(draft: Draft, e: Effective, block: TransactionItem): string | null {
+  const t = targetOn(e, blockId(block))
+  if (t === undefined || t.key_digest === block.key_digest || !namesPlace(e.step.action)) return null
+  const base = draft.bases.get(baseKey(t))
+  if (base === undefined) return NO_BASE
+  return writtenPostings(base) === writtenPostings(block) ? null : LINE_CHANGED
 }
 
 function namesPlace(a: DraftAction): boolean {
@@ -448,17 +525,28 @@ export interface Rebased {
  * version is left out; a row with no key digest, or a posting step that cannot be moved (I5), refuses that row whole. */
 export function rebase(
   draft: Draft,
-  made: { readonly id: string; readonly label: string; readonly blocks: readonly TransactionItem[] },
+  made: {
+    readonly id: string
+    readonly label: string
+    readonly blocks: readonly TransactionItem[]
+    /** Whether the reference names two rows (`twinKeys`); a twin given twice in `blocks` is one too. */
+    readonly ambiguous: (key: RowKey) => boolean
+  },
 ): Rebased {
   const targets: HeldTarget[] = []
   const news: TransactionItem[] = []
   const refused: { key: RowKey; why: string }[] = []
+  const twins = twinKeys(made.blocks)
   const seen = new Set<RowKey>()
   for (const block of made.blocks) {
     const key = blockId(block)
     if (seen.has(key)) continue
     seen.add(key)
-    if (!changedElsewhere(draft, block) && !staleExclusions(draft, block)) continue
+    if (!changedElsewhere(draft, block)) continue
+    if (twins.has(key) || made.ambiguous(key)) {
+      refused.push({ key, why: TWINS })
+      continue
+    }
     const now = heldTarget(block)
     if (now === null) {
       refused.push({ key, why: NOT_EDITABLE })
@@ -488,13 +576,9 @@ export function rebase(
 
 /** Why the row's stale posting steps cannot move onto `block` (I5), or null when every one can. */
 function moveRefusal(draft: Draft, key: RowKey, block: TransactionItem): string | null {
-  const now = writtenPostings(block)
   for (const e of handStepsOn(draft, key)) {
-    const t = targetOn(e, key)
-    if (t === undefined || t.key_digest === block.key_digest || !namesPlace(e.step.action)) continue
-    const base = draft.bases.get(baseKey(t))
-    if (base === undefined) return NO_BASE
-    if (writtenPostings(base) !== now) return LINE_CHANGED
+    const why = placeRefusal(draft, e, block)
+    if (why !== null) return why
   }
   return null
 }

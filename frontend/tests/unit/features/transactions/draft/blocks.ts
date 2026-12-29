@@ -59,3 +59,5 @@ export const everywhere = (): boolean => true
 export function held(n: number): HeldTarget {
   return { id: `t${String(n)}`, content_hash: `h${String(n)}`, key_digest: `d${String(n)}` }
 }
+
+export const nowhere = (): boolean => false

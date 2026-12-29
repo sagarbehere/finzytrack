@@ -27,7 +27,7 @@ import {
   RENAME,
   viewOf,
 } from '../../../../../src/features/transactions/draft/view'
-import { block, changed, everywhere, held, line } from './blocks'
+import { block, changed, everywhere, held, line, nowhere } from './blocks'
 
 function ok(made: Made): Draft {
   if (!made.ok) throw new Error(made.why)
@@ -36,7 +36,17 @@ function ok(made: Made): Draft {
 
 function steps(b: TransactionItem, ...actions: HandAction[]): Draft {
   return actions.reduce(
-    (d, action, i) => ok(addHandStep(d, { id: `s${String(i)}`, label: '', blocks: [b], action, onScreen: everywhere })),
+    (d, action, i) =>
+      ok(
+        addHandStep(d, {
+          id: `s${String(i)}`,
+          label: '',
+          blocks: [b],
+          action,
+          onScreen: everywhere,
+          ambiguous: nowhere,
+        }),
+      ),
     EMPTY_DRAFT,
   )
 }
@@ -368,6 +378,7 @@ describe('delete, metadata, marks', () => {
         blocks: [block(1), block(2)],
         action: { kind: 'set', field: 'payee', value: 'x' },
         onScreen: everywhere,
+        ambiguous: nowhere,
       }),
     )
     expect(viewOf(block(3), d).steps).toEqual([])
@@ -384,7 +395,7 @@ describe('delete, metadata, marks', () => {
     // the base block the step was made on gives the value the user started from (TS20's three values)
     const base = d.bases.get('t1\u0000h1\u0000d1') as TransactionItem
     expect(viewOf(base, d).item.narration).toBe('Lunch (work)')
-    const settled = ok(rebase(d, { id: 'r', label: '', blocks: [now] }).made)
+    const settled = ok(rebase(d, { id: 'r', label: '', ambiguous: nowhere, blocks: [now] }).made)
     expect(viewOf(now, settled).stale).toBe(false)
   })
 
@@ -402,6 +413,7 @@ describe('delete, metadata, marks', () => {
         blocks: [block(1)],
         action: { kind: 'set', field: 'narration', value: 'A' },
         onScreen: everywhere,
+        ambiguous: nowhere,
       }),
     )
     d = ok(addScopeStep(d, { id: 'all', label: '', scope, action: { kind: 'append', field: 'narration', text: '+' } }))
@@ -412,6 +424,7 @@ describe('delete, metadata, marks', () => {
         blocks: [block(1)],
         action: { kind: 'append', field: 'narration', text: '!' },
         onScreen: everywhere,
+        ambiguous: nowhere,
       }),
     )
     expect(viewOf(block(1), d).item.narration).toBe('A!')
