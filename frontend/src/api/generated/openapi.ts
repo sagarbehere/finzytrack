@@ -171,6 +171,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ops/dashboards.catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a dashboard recipe can use: step kinds, functions, visualizations and their keys, chart types, formats, generators, option sources, link pages and theme colours. No input: the index; a section: its entries; a section and a name: one entry with its schema and an example. */
+        get: operations["dashboards_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ops/guide.get": {
         parameters: {
             query?: never;
@@ -437,6 +454,74 @@ export interface paths {
         get: operations["commodities_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/dashboard_themes.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every colour theme the dashboards can use: the shipped ones, edited copies of them and the workspace's own, each with its colours or its mistakes. Reads no ledger. */
+        get: operations["dashboard_themes_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/dashboards.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One dashboard's recipe as Finzytrack serves it, with its mistakes and the parameters each card reads; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger. */
+        get: operations["dashboards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/dashboards.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every dashboard of the workspace: the shipped ones, edited copies of them and the workspace's own, each with its title, where it comes from, whether it has mistakes, and a newer shipped version when there is one. Reads no ledger. */
+        get: operations["dashboards_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/dashboards.validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a dashboard recipe (format 3) for mistakes before it is saved: each issue with its code, its words as a template with values, and its place (a JSON Pointer). Reads no ledger. */
+        post: operations["dashboards_validate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2326,6 +2411,133 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * CardParams
+         * @description The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose
+         *     SQL did not pass the check): run that card again on every change.
+         */
+        CardParams: {
+            /** Params */
+            params: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[] | null;
+            /** Widget */
+            widget: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
+         * CatalogEntry
+         * @description One entry whole (B-core B.8's fields): `args` is the JSON Schema of its arguments (of a visualization: its keys;
+         *     of a page: its query keys); `replaced_by` says what to use instead of a dropped or deprecated one.
+         */
+        CatalogEntry: {
+            /** Args */
+            args: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Description */
+            description: string;
+            /** Docs */
+            docs: string;
+            example: components["schemas"]["JsonValue"];
+            /** Inputs */
+            inputs: components["schemas"]["InputSpec"][];
+            /** Name */
+            name: string;
+            /** Output */
+            output: string | null;
+            /** Reads Ledger */
+            reads_ledger: boolean;
+            /** Removed After */
+            removed_after: string | null;
+            /** Replaced By */
+            replaced_by: string | null;
+            /** Section */
+            section: string;
+            /** Since */
+            since: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "current" | "deprecated" | "dropped";
+            /** Summary */
+            summary: string;
+        };
+        /** CatalogEntryUnknownError */
+        CatalogEntryUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CATALOG_ENTRY_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * CatalogOutput
+         * @description The catalog's `version` (it changes whenever an entry does), and either `sections` (the index) or `entry`.
+         */
+        CatalogOutput: {
+            entry: components["schemas"]["CatalogEntry"] | null;
+            /** Sections */
+            sections: components["schemas"]["SectionIndex"][] | null;
+            /** Version */
+            version: string;
+        };
+        /** CatalogSectionUnknownError */
+        CatalogSectionUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CATALOG_SECTION_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * ChangeAlreadyUndoneDetails
          * @description The applied undo that undid the change asked for (S0267, `changes.propose_undo`).
          */
@@ -2982,6 +3194,12 @@ export interface components {
             };
         };
         /**
+         * Code
+         * @description The issue codes this slice gives (B.3's list; later stages add theirs).
+         * @enum {string}
+         */
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST";
+        /**
          * CommodityBalance
          * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,
          *     `cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds
@@ -3279,6 +3497,37 @@ export interface components {
             /** Data Safe */
             data_safe: boolean;
             details: components["schemas"]["CursorStaleDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DashboardUnknownError */
+        DashboardUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DASHBOARD_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
             /** Issues */
             issues: components["schemas"]["Issue"][];
             /** Message */
@@ -4030,6 +4279,18 @@ export interface components {
         };
         /** @enum {string} */
         EngineUnavailableReason: "stopped_often" | "incompatible" | "cannot_start" | "closing" | "app_folder_missing";
+        /** EntryIndex */
+        EntryIndex: {
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "current" | "deprecated" | "dropped";
+            /** Summary */
+            summary: string;
+        };
         /**
          * EntryOld
          * @description A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`
@@ -4122,6 +4383,11 @@ export interface components {
             data: components["schemas"]["BootData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[CatalogOutput] */
+        Envelope_CatalogOutput_: {
+            data: components["schemas"]["CatalogOutput"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[ChangeAnswer] */
         Envelope_ChangeAnswer_: {
             data: components["schemas"]["ChangeAnswer"];
@@ -4157,6 +4423,11 @@ export interface components {
             data: components["schemas"]["DraftDiscarded"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[GetOutput] */
+        Envelope_GetOutput_: {
+            data: components["schemas"]["GetOutput"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Guide] */
         Envelope_Guide_: {
             data: components["schemas"]["Guide"];
@@ -4170,6 +4441,11 @@ export interface components {
         /** Envelope[LedgerErrorsData] */
         Envelope_LedgerErrorsData_: {
             data: components["schemas"]["LedgerErrorsData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[ListOutput] */
+        Envelope_ListOutput_: {
+            data: components["schemas"]["ListOutput"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[MarkedReviewed] */
@@ -4242,6 +4518,11 @@ export interface components {
             data: components["schemas"]["SwitchData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[ThemesOutput] */
+        Envelope_ThemesOutput_: {
+            data: components["schemas"]["ThemesOutput"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[TransactionDetail] */
         Envelope_TransactionDetail_: {
             data: components["schemas"]["TransactionDetail"];
@@ -4255,6 +4536,11 @@ export interface components {
         /** Envelope[UndoProposal] */
         Envelope_UndoProposal_: {
             data: components["schemas"]["UndoProposal"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[ValidateOutput] */
+        Envelope_ValidateOutput_: {
+            data: components["schemas"]["ValidateOutput"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[VersionData] */
@@ -4275,7 +4561,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -4414,6 +4700,59 @@ export interface components {
             /** Unbalanced */
             unbalanced: boolean | null;
         };
+        /** FormatNewerError */
+        FormatNewerError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "FORMAT_NEWER";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * GetOutput
+         * @description The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the
+         *     right shape).
+         */
+        GetOutput: {
+            dashboard: components["schemas"]["ListItem"];
+            /** Document */
+            document: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Issues */
+            issues: components["schemas"]["RecipeIssue"][];
+            /** Issues Total */
+            issues_total: number;
+            /** Param Deps */
+            param_deps: components["schemas"]["CardParams"][] | null;
+            /** Text */
+            text: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
         /**
          * Guide
          * @description Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).
@@ -4520,6 +4859,18 @@ export interface components {
             /** Units */
             units: components["schemas"]["ClosedUnits"][];
         };
+        /**
+         * InputSpec
+         * @description A frame an entry reads: its shape and the columns it needs with their types.
+         */
+        InputSpec: {
+            /** Needs */
+            needs: {
+                [key: string]: string;
+            };
+            /** Shape */
+            shape: string;
+        };
         /** InternalError */
         InternalError: {
             /**
@@ -4581,6 +4932,15 @@ export interface components {
             /** Path */
             path: string;
         };
+        /** IssueCounts */
+        IssueCounts: {
+            /** Errors */
+            errors: number;
+            /** Notes */
+            notes: number;
+            /** Warnings */
+            warnings: number;
+        };
         /**
          * JobCancelledDetails
          * @description The job ended by a Cancel (engine-jobs §4, §11). `cannot_stop_ahead`: the user's own waiting request was
@@ -4640,6 +5000,7 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        JsonValue: unknown;
         /**
          * KeepAction
          * @description Reverses a delete of the same rows (Keep, R2-D15).
@@ -4912,6 +5273,58 @@ export interface components {
             kind: "links";
             /** Remove */
             remove: string[];
+        };
+        /**
+         * ListItem
+         * @description One dashboard, or one file of the folder that is not shown (`source` null: `duplicate_of` or `unreadable` says
+         *     why, or its `id` could not be read).
+         */
+        ListItem: {
+            /** Description */
+            description: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Duplicate Of */
+            duplicate_of: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Format */
+            format: number | null;
+            /** Id */
+            id: string | null;
+            issue_counts: components["schemas"]["IssueCounts"];
+            /** Newer Shipped */
+            newer_shipped: number | null;
+            not_shown: components["schemas"]["NotShownOut"] | null;
+            origin: components["schemas"]["OriginOut"] | null;
+            /** Path */
+            path: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Sha256 */
+            sha256: string | null;
+            /** Shipped Sha256 */
+            shipped_sha256: string | null;
+            /** Source */
+            source: ("shipped" | "edited" | "yours") | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warnings" | "errors" | "newer";
+            /** Title */
+            title: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Unreadable */
+            unreadable: ("too_large" | "not_a_file" | "unreadable" | "not_utf8" | "bad_name" | "changed") | null;
+            /** Version */
+            version: number | null;
+        };
+        /** ListOutput */
+        ListOutput: {
+            /** Dashboards */
+            dashboards: components["schemas"]["ListItem"][];
         };
         /** @enum {string} */
         ListState: "ok" | "damaged" | "newer" | "unreadable" | "shared";
@@ -5483,6 +5896,56 @@ export interface components {
         NotReadyPhase: "WARMING";
         /** @enum {string} */
         NotSavedReason: "hard_linked" | "locked" | "not_a_file" | "permission" | "io_error" | "in_use" | "cloud_unavailable" | "read_back" | "name_not_utf8" | "linked_folder" | "no_drive_id" | "no_folder_id" | "engine_stopped" | "case_twins" | "folder_appeared" | "app_folder_missing" | "outside_folder" | "link_in_copy" | "copy_folder_moved" | "copy_folder_missing" | "unsafe_app_folder";
+        /** NotShippedError */
+        NotShippedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "NOT_SHIPPED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * NotShownOut
+         * @description Why a file is not shown: its code, and its words as a template with values (as an issue's).
+         */
+        NotShownOut: {
+            /** Args */
+            args: {
+                [key: string]: string;
+            };
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "DUPLICATE_ID" | "ID_TOO_LONG" | "NO_ID" | "FILE_UNREADABLE";
+            /** Next Step */
+            next_step: string;
+            /** Template */
+            template: string;
+        };
         /** NothingToChangeError */
         NothingToChangeError: {
             /**
@@ -5608,6 +6071,16 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * OriginOut
+         * @description The shipped dashboard a file was made from (B.1 `origin`).
+         */
+        OriginOut: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: number;
         };
         /**
          * OutsideChange
@@ -6452,12 +6925,81 @@ export interface components {
             /** Waiting */
             waiting: number;
         };
+        /**
+         * RecipeIssue
+         * @description One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and
+         *     puts the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never
+         *     shown); `line` and `column` are in the text sent, when text was sent.
+         */
+        RecipeIssue: {
+            /** Args */
+            args: {
+                [key: string]: string | number;
+            };
+            code: components["schemas"]["Code"];
+            /** Column */
+            column: number | null;
+            /** Line */
+            line: number | null;
+            /** Path */
+            path: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "error" | "warning" | "note";
+            /** Step */
+            step: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Suggestion */
+            suggestion: string | null;
+            /** Template */
+            template: string;
+            /** Widget */
+            widget: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
         /** RecipeLine */
         RecipeLine: {
             /** Job */
             job: string;
             /** Topic */
             topic: string;
+        };
+        /** RecipeTooLargeError */
+        RecipeTooLargeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RECIPE_TOO_LARGE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * RecognisedKey
@@ -6913,6 +7455,13 @@ export interface components {
         };
         /** @enum {string} */
         ScreenAction: "retry" | "stay_or_back" | "keep" | "show_both" | "delete_kept" | "show_it" | "delete_created";
+        /** SectionIndex */
+        SectionIndex: {
+            /** Entries */
+            entries: components["schemas"]["EntryIndex"][];
+            /** Name */
+            name: string;
+        };
         /**
          * SeenEntry
          * @description What stands at a path now: its kind (`file`, `dir`, `link`, `other`) and size; null when nothing does.
@@ -7480,6 +8029,58 @@ export interface components {
             targets: components["schemas"]["HeldTargetAnswer"][];
         };
         /**
+         * ThemeItem
+         * @description One colour theme, or one file of the themes folder that is not shown (`source` null: `not_shown` says why).
+         */
+        ThemeItem: {
+            /** Description */
+            description: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Document */
+            document: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Duplicate Of */
+            duplicate_of: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Id */
+            id: string | null;
+            /** Issues */
+            issues: components["schemas"]["RecipeIssue"][];
+            /** Issues Total */
+            issues_total: number;
+            /** Name */
+            name: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            not_shown: components["schemas"]["NotShownOut"] | null;
+            /** Path */
+            path: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Sha256 */
+            sha256: string | null;
+            /** Source */
+            source: ("shipped" | "edited" | "yours") | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "errors";
+            /** Unreadable */
+            unreadable: ("too_large" | "not_a_file" | "unreadable" | "not_utf8" | "bad_name" | "changed") | null;
+            /** Version */
+            version: number | null;
+        };
+        /** ThemesOutput */
+        ThemesOutput: {
+            fallback: components["schemas"]["ThemeItem"];
+            /** Themes */
+            themes: components["schemas"]["ThemeItem"][];
+        };
+        /**
          * ThroughCheck
          * @description The newest passing check: its reference (null: no file holds it), its amount as written and the padding that
          *     fed it (a padded check counts as reconciled; the amount padded is shown).
@@ -7491,6 +8092,68 @@ export interface components {
             };
             pad: components["schemas"]["PadFill"] | null;
             target: components["schemas"]["DirectiveRef"] | null;
+        };
+        /** TooManyDashboardsError */
+        TooManyDashboardsError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TOO_MANY_DASHBOARDS";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** TooManyThemesError */
+        TooManyThemesError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TOO_MANY_THEMES";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /** TrailRecordUnreadableError */
         TrailRecordUnreadableError: {
@@ -8002,6 +8665,36 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * ValidateInput
+         * @description The recipe to check: its `text` (JSON, as written in the editor), its `document` (a JSON object) or the `id` of a
+         *     dashboard of the workspace; exactly one.
+         */
+        ValidateInput: {
+            /** Document */
+            document?: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id?: string | null;
+            /** Text */
+            text?: string | null;
+        };
+        /**
+         * ValidateOutput
+         * @description The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,
+         *     as JSON text, when its shape is right (`null` when it is not, or did not parse).
+         */
+        ValidateOutput: {
+            /** Document */
+            document: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Issues */
+            issues: components["schemas"]["RecipeIssue"][];
+            /** Issues Total */
+            issues_total: number;
         };
         /** ValidationFailedError */
         ValidationFailedError: {
@@ -8831,6 +9524,38 @@ export interface operations {
             };
         };
     };
+    dashboards_catalog: {
+        parameters: {
+            query?: {
+                section?: string | null;
+                name?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_CatalogOutput_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     guide_get: {
         parameters: {
             query?: {
@@ -9364,6 +10089,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Page_CommodityItem__"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    dashboard_themes_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ThemesOutput_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    dashboards_get: {
+        parameters: {
+            query: {
+                id: string;
+                source?: "shipped" | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_GetOutput_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    dashboards_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListOutput_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    dashboards_validate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ValidateOutput_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

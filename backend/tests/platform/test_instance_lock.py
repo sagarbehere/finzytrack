@@ -29,6 +29,7 @@ from app.platform.adapters.instance_lock import (
     instance_lock_path,
     take_instance_lock,
 )
+from tests.clock_tick import wait_past_a_tick
 from tests.tree_state import tree_state
 from tests.windows_pending import POSIX_SUPERVISION
 
@@ -185,6 +186,7 @@ def test_an_app_folder_replaced_since_the_start_is_refused_and_nothing_is_made_i
     app: AppFolder,
 ) -> None:
     shutil.rmtree(app.path)
+    wait_past_a_tick()
     app.path.mkdir(mode=0o700)
     outcome = take_instance_lock(app)
     assert isinstance(outcome, InstanceLockRefusal), outcome

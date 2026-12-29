@@ -32,6 +32,9 @@ export const operations = {
   '/api/ops/agents.keys.revoke': {
     post: { scope: 'app', writes: 'config' },
   },
+  '/api/ops/dashboards.catalog': {
+    get: { scope: 'app', writes: 'none' },
+  },
   '/api/ops/guide.get': {
     get: { scope: 'app', writes: 'none' },
   },
@@ -79,6 +82,18 @@ export const operations = {
   },
   '/api/w/{ws}/ops/commodities.list': {
     get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboard_themes.list': {
+    get: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboards.get': {
+    get: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboards.list': {
+    get: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboards.validate': {
+    post: { scope: 'config', writes: 'none' },
   },
   '/api/w/{ws}/ops/import.sessions.discard': {
     post: { scope: 'ledger', writes: 'none' },

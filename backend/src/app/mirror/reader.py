@@ -231,6 +231,11 @@ class Reader:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""
         return self._read(lambda m: listing.passed_assertions(m.con, candidates))
 
+    def choices(self) -> listing.Choices | MirrorUnavailable:
+        """What the ledger offers a dashboard's parameters and links (`listing.choices`; S2513), read on one connection
+        to this one file."""
+        return self._read(lambda m: listing.choices(m.con))
+
     def booking_method(self) -> str | MirrorUnavailable:
         """The ledger's `option "booking_method"` as Beancount loaded it (its default, STRICT, when the ledger sets
         none): the name of one of `app.domain.booking.METHODS` (S0327). A row missing, repeated or of another form is

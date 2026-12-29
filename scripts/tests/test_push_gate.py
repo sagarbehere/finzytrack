@@ -1323,6 +1323,10 @@ class DocsSelectionInventory(unittest.TestCase):
         # S0333: a planned job's backlog row must exist (`app.mcp.jobs.PLANNED`)
         "backend/tests/mcp/test_tool_guidance.py": ("design/backlog.md",),
         "backend/tests/content/test_gen_demo_script.py": ("design/demo", "design/s0027-case-probe"),
+        # S2500 fix round 2: the issue codes are B-core B.3's list, read from the spec
+        "backend/tests/recipes/test_codes.py": ("design/specs/verticals/b-dashboards-core.md",),
+        # S2500 fix round 3: the count limits are B-core B.1's table, read from the spec
+        "backend/tests/recipes/test_limits.py": ("design/specs/verticals/b-dashboards-core.md",),
         "backend/tests/platform/test_engine_job_texts_spec.py": ("design/specs/engine-jobs.md",
                                                                  "design/generated/engine-job-texts.md"),
         "backend/tests/platform/test_save_job.py": ("design/specs/engine-jobs.md",

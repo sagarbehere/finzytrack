@@ -23,6 +23,7 @@ import pytest
 from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.agent_access import AGENTS_FILE, MAX_BYTES, AgentSwitch, agents_allowed
+from tests.clock_tick import wait_past_a_tick
 
 
 @pytest.fixture
@@ -116,6 +117,7 @@ def test_an_app_folder_removed_since_the_start_is_off(folder: Path) -> None:
     app = AppFolder.of(folder)
     (folder / AGENTS_FILE).unlink()
     folder.rmdir()
+    wait_past_a_tick()
     folder.mkdir()
     (folder / AGENTS_FILE).write_text('{"format": 1, "allowed": true}')  # another folder at the same path
     assert agents_allowed(app) is False

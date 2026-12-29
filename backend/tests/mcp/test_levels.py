@@ -38,6 +38,11 @@ QUERIES: frozenset[str] = frozenset(
         "changes.get",
         "changes.list",
         "commodities.list",  # S1055
+        "dashboard_themes.list",  # S2513
+        "dashboards.catalog",  # S2502
+        "dashboards.get",  # S2505
+        "dashboards.list",  # S2505
+        "dashboards.validate",  # S2500
         "guide.get",
         "import.sessions.get",
         "import.sessions.list",

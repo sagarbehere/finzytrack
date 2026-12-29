@@ -121,6 +121,11 @@ OPERATIONS = [
     "changes.propose_undo",
     "changes.set_aside_damaged",
     "commodities.list",  # S1055
+    "dashboard_themes.list",  # S2513
+    "dashboards.catalog",  # S2502
+    "dashboards.get",  # S2505
+    "dashboards.list",  # S2505
+    "dashboards.validate",  # S2500
     "guide.get",
     "import.sessions.discard",
     "import.sessions.get",
@@ -179,6 +184,11 @@ def test_the_lists_are_the_registrys() -> None:
         "changes.propose_undo",
         "changes.set_aside_damaged",
         "commodities.list",  # S1055
+        "dashboard_themes.list",  # S2513
+        "dashboards.catalog",  # S2502
+        "dashboards.get",  # S2505
+        "dashboards.list",  # S2505
+        "dashboards.validate",  # S2500
         "guide.get",
         "import.sessions.discard",
         "import.sessions.get",
@@ -243,6 +253,11 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "changes.propose_undo",
         "changes.set_aside_damaged",
         "commodities.list",  # S1055
+        "dashboard_themes.list",  # S2513
+        "dashboards.catalog",  # S2502
+        "dashboards.get",  # S2505
+        "dashboards.list",  # S2505
+        "dashboards.validate",  # S2500
         "guide.get",
         "import.sessions.discard",
         "import.sessions.get",

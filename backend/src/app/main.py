@@ -123,6 +123,7 @@ from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.metadata import operations as metadata
+from app.mirror.prepare_apart import SqlChildren
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -164,6 +165,7 @@ from app.platform.observability import (
 from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_REMOVED, MCP_RUN_FILE_NOT_WRITTEN
 from app.platform.plans import PlanStore
 from app.query import operations as query
+from app.recipes import operations as dashboards
 from app.status import operations as status
 from app.transactions import draft_operations as drafts
 from app.transactions import operations as transactions
@@ -228,6 +230,7 @@ class UserContainer:
     agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
     change_limit: ChangesPerHour  # S1008 (K2): each AI app's changes in the last hour, held by every open's apply too
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
+    sql_children: SqlChildren  # a recipe check's SQL children: at most DEFAULT_CHILDREN at once (S2504 round 2)
 
     def agents_allowed(self) -> bool:
         """Whether the user allows outside agents now (S0232; the dispatcher's caller policy): in memory, no wait."""
@@ -262,6 +265,7 @@ REGISTRY = Registry(
     + checks.OPERATIONS
     + guide.OPERATIONS
     + agents.OPERATIONS
+    + dashboards.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
@@ -548,6 +552,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         agent_keys=agent_keys,
         change_limit=change_limit,
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
+        sql_children=SqlChildren(log=log),
     )
 
 

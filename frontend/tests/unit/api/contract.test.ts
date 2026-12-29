@@ -155,6 +155,14 @@ describe('[S0046] the generated API types', () => {
       | 'AGENT_KEY_REVOKE_NOT_SAVED' // S0323 round 1: the same for a revoke, in a revoke's words
       | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
+      | 'RECIPE_TOO_LARGE' // S2500: dashboards.validate's refusals of a recipe as a whole
+      | 'FORMAT_NEWER'
+      | 'CATALOG_SECTION_UNKNOWN' // S2502: dashboards.catalog's unknown section or entry
+      | 'CATALOG_ENTRY_UNKNOWN'
+      | 'DASHBOARD_UNKNOWN' // S2505: the dashboards store's reads
+      | 'NOT_SHIPPED'
+      | 'TOO_MANY_DASHBOARDS'
+      | 'TOO_MANY_THEMES' // S2513: dashboard_themes.list
       | 'INTERNAL'
     >()
   })

@@ -136,10 +136,41 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_query_surface.py", "--stdout"],
         ["design/specs/mirror/surface.toml", "backend/scripts/gen_query_surface.py", "backend/ruff.toml"],
     ),
+    # The mirror's DDL as the main sidecar's schema-only database reads it (S2504, B-core B.2, [RR-F1]): the contract
+    # above, carried as a Python string (the sidecar never imports the engine, ADR-0054).
+    "backend/src/app/mirror/ddl_gen.py": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_mirror_ddl_module.py", "--stdout"],
+        ["contracts/mirror-ddl.sql", "backend/scripts/gen_mirror_ddl_module.py"],
+    ),
+    # The shipped dashboards and themes and their manifest (S2505, B-core B.10, [TR-T20]): the 0.2/0.3 releases' seed
+    # files (committed, frozen from the release tags, S2507) and the pack's files, carried as Python literals (the
+    # sidecar ships no file of the repository).
+    "backend/src/app/content/shipped_gen.py": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_shipped_pack.py", "--stdout"],
+        [
+            "backend/content/shipped/",
+            "backend/content/releases/",
+            "backend/src/app/recipes/core/canonical.py",
+            "backend/src/app/recipes/core/shipped.py",
+            "backend/scripts/gen_shipped_pack.py",
+            "backend/ruff.toml",
+        ],
+    ),
     # The workspace manifest's JSON Schema, exported from its model (EP-14, EP-16; S0051).
     "contracts/workspace-manifest.schema.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_manifest_schema.py", "--stdout"],
         ["backend/src/app/workspaces/format/", "backend/scripts/export_manifest_schema.py", "backend/uv.lock"],
+    ),
+    # The dashboard recipe format 3's JSON Schema, exported from its models (B-core B.1, BC1; EP-16; S2500), which read
+    # the account kinds from `app.domain.accounts` (S2502 V8; the catalog's too).
+    "contracts/recipe.v3.schema.json": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/export_recipe_schema.py", "--stdout"],
+        ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_recipe_schema.py", "backend/uv.lock"],
+    ),
+    # The dashboard catalog, exported from its registry (B-core B.8, BC2; EP-16; S2502): the docs page's source (BC22).
+    "contracts/dashboard-catalog.json": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/export_dashboard_catalog.py", "--stdout"],
+        ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_dashboard_catalog.py", "backend/uv.lock"],
     ),
     # The workspace registry's JSON Schema, exported from its model (EP-14, EP-16; S0182).
     "contracts/workspace-registry.schema.json": (

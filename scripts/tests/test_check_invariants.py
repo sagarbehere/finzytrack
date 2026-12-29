@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path
@@ -1125,6 +1126,46 @@ class EnforcementTestsRan(unittest.TestCase):
                 self.cases[report] = entries
                 self.assertNotEqual(self.problems(), [], name)
                 self.cases[report] = saved
+
+    def test_a_listed_test_may_be_skipped_only_on_another_system(self) -> None:  # S2511, IMP-0149
+        meta, name = "scripts/tests/test_s.py", "test_s.T.test_mac"
+        listed = {(meta, name): "darwin"}
+
+        def problems(cases: list[tuple[str, str, bool]], system: str) -> list[str]:
+            saved = self.cases["scripts.xml"]
+            self.cases["scripts.xml"] = [*saved, *cases]
+            self.write()
+            self.cases["scripts.xml"] = saved
+            with unittest.mock.patch.object(ci, "ONE_SYSTEM_TESTS", listed):
+                return ci.ran_problems(RAN_INVARIANTS, self.reports, self.root, system)
+
+        for system in ("linux", "win32"):
+            self.assertEqual(problems([(meta, name, True)], system), [], system)
+        must_not_pass = {
+            "on its own system": ([(meta, name, True)], "darwin"),
+            "another test of the file": ([(meta, "test_s.T.test_other", True)], "linux"),
+            "beside a listed one": ([(meta, name, True), (meta, "test_s.T.test_other", True)], "linux"),
+            "a name that only starts with the listed one": ([(meta, name + "_too", True)], "linux"),
+            "the same name in another file": ([("scripts/tests/test_s2.py", name, True)], "linux"),
+        }
+        self.put("scripts/tests/test_s2.py", "# INV-01\n")
+        text = RAN_INVARIANTS.replace(f"`{meta}`", f"`{meta}`, `scripts/tests/test_s2.py`")
+        self.assertNotEqual(text, RAN_INVARIANTS)
+        for case, (cases, system) in must_not_pass.items():
+            with self.subTest(case=case), unittest.mock.patch(f"{__name__}.RAN_INVARIANTS", text):
+                extra = [] if "another file" in case else [("scripts/tests/test_s2.py", "test_a", False)]
+                found = problems([*cases, *extra], system)
+                self.assertTrue(any("may not be skipped" in p for p in found), found)
+
+    def test_the_real_list_is_the_three_the_owner_approved(self) -> None:  # S2511: only the owner adds a line
+        self.assertEqual(set(ci.ONE_SYSTEM_TESTS.values()), {"darwin"})
+        self.assertEqual(len(ci.ONE_SYSTEM_TESTS), 3)
+        for (path, name), _ in ci.ONE_SYSTEM_TESTS.items():
+            module, cls, test = name.split(".")
+            source = (REPO_ROOT / path).read_text(encoding="utf-8")
+            self.assertEqual(Path(path).stem, module)
+            self.assertRegex(source, rf'(?s)class {cls}\(.*@unittest\.skipUnless\(sys\.platform == "darwin", '
+                                     rf'"macOS firmlink spelling"\)\n    def {test}\(')
 
     def test_every_test_the_file_defines_must_run(self) -> None:  # S0105 round 1, F1
         self.put("backend/tests/platform/test_b.py", "# INV-01\nimport pytest\n\n\ndef test_inv():\n    pass\n\n\n"

@@ -160,6 +160,16 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S0194 (BL-0115): the caller gate's refusals, before any route (ARCHITECTURE §6.1's Forbidden and Invalid rows)
         "CALLER_NOT_ALLOWED": ErrorClass.FORBIDDEN,
         "REQUEST_TOO_LARGE": ErrorClass.INVALID,
+        # S2500 (B-core B.3, B.11): a recipe refused as a whole by `dashboards.validate`
+        "RECIPE_TOO_LARGE": ErrorClass.INVALID,
+        "FORMAT_NEWER": ErrorClass.INVALID,
+        # S2502 (B-core B.11): `dashboards.catalog`'s unknown section or entry
+        "CATALOG_SECTION_UNKNOWN": ErrorClass.NOT_FOUND,
+        "CATALOG_ENTRY_UNKNOWN": ErrorClass.NOT_FOUND,
+        "DASHBOARD_UNKNOWN": ErrorClass.NOT_FOUND,  # S2505: dashboards.get, validate {id}
+        "NOT_SHIPPED": ErrorClass.NOT_FOUND,  # S2505: dashboards.get {source: shipped}
+        "TOO_MANY_DASHBOARDS": ErrorClass.CONFLICT,  # S2505: the folder's state, not the request's
+        "TOO_MANY_THEMES": ErrorClass.CONFLICT,  # S2513: the same, of the themes' folder
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,

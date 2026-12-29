@@ -16,6 +16,7 @@ from app.boot.listing import Listing
 from app.boot.sequence import BootStatus
 from app.boot.switching import SwitchView
 from app.mcp.bridge import BridgeCommand
+from app.mirror.prepare_apart import SqlChildren
 from app.ops.ports import AgentKeysPort, AgentSwitchPort
 from app.platform.agent_keys import May
 from app.platform.engine_jobs.queue import QuitFacts
@@ -103,6 +104,12 @@ class ApiContainer(Protocol):
     @property
     def bridge(self) -> BridgeCommand:
         """How Claude Desktop starts the bridge for this install (S0248, the setup the switch shows)."""
+        ...
+
+    @property
+    def sql_children(self) -> SqlChildren:
+        """A recipe check's SQL children, every check's (S2504 round 2): `take` waits at most the check's own time on
+        a worker thread, never on the event loop."""
         ...
 
     def workspace(self, key: str, /) -> WorkspaceContainer | None:

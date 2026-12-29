@@ -144,6 +144,14 @@ class ErrorCode(StrEnum):
     NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
+    RECIPE_TOO_LARGE = "RECIPE_TOO_LARGE"
+    FORMAT_NEWER = "FORMAT_NEWER"
+    CATALOG_SECTION_UNKNOWN = "CATALOG_SECTION_UNKNOWN"
+    CATALOG_ENTRY_UNKNOWN = "CATALOG_ENTRY_UNKNOWN"
+    DASHBOARD_UNKNOWN = "DASHBOARD_UNKNOWN"
+    NOT_SHIPPED = "NOT_SHIPPED"
+    TOO_MANY_DASHBOARDS = "TOO_MANY_DASHBOARDS"
+    TOO_MANY_THEMES = "TOO_MANY_THEMES"
     INTERNAL = "INTERNAL"
 
 
@@ -1393,6 +1401,82 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This request is too large for Finzytrack.",
             data_safe=True,  # refused before any route ran
             next_step="Reload the window. If it happens again, report a problem.",
+            details=None,
+        ),
+        # S2500 (B-core B.3, B.11): `dashboards.validate`'s refusals of the recipe as a whole
+        ErrorSpec(
+            ErrorCode.RECIPE_TOO_LARGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard recipe is too large for Finzytrack to read.",
+            data_safe=True,  # a check: nothing is read or written
+            next_step="Make the recipe smaller, for example by splitting it into two dashboards.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.FORMAT_NEWER,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard was saved by a newer version of Finzytrack.",
+            data_safe=True,  # a check: nothing is read or written
+            next_step="Update Finzytrack to run or edit it.",
+            details=None,
+        ),
+        # S2502 (B-core B.11 `dashboards.catalog`): a section or an entry the catalog does not have
+        ErrorSpec(
+            ErrorCode.CATALOG_SECTION_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="The dashboard catalog has no section of that name.",
+            data_safe=True,  # a read of our own catalog
+            next_step="Ask for the catalog without a section to see its sections.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CATALOG_ENTRY_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="That section of the dashboard catalog has no entry of that name.",
+            data_safe=True,  # a read of our own catalog
+            next_step="Ask for the section without a name to see its entries.",
+            details=None,
+        ),
+        # S2505 (B-core B.11, BC4): the store's reads (`dashboards.list`, `get`, `validate {id}`)
+        ErrorSpec(
+            ErrorCode.DASHBOARD_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This workspace has no dashboard with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="List the dashboards to see their ids.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.NOT_SHIPPED,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="Finzytrack ships no dashboard with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Ask for the dashboard without the shipped version, or list the dashboards.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.TOO_MANY_DASHBOARDS,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The workspace's dashboards folder holds more than 256 files, more than Finzytrack reads.",
+            data_safe=True,  # refused before any file was read: nothing is written
+            next_step="Move some files out of the folder .finzytrack/dashboards in the workspace, then try again.",
+            details=None,
+        ),
+        # S2513 (B-core B.9, BC18): `dashboard_themes.list`
+        ErrorSpec(
+            ErrorCode.TOO_MANY_THEMES,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The workspace's dashboard-themes folder holds more than 256 files, more than Finzytrack reads.",
+            data_safe=True,  # refused before any file was read: nothing is written
+            next_step="Move some files out of the workspace's folder .finzytrack/dashboard-themes, then try again.",
             details=None,
         ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,

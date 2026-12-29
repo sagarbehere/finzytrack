@@ -1,0 +1,146 @@
+"""The workspace's colour themes, read (B-core B.9, B.10 "Pristine", B.11 `dashboard_themes.list`; S2513, BC18).
+
+The shipped themes and the `.json` files of `.finzytrack/dashboard-themes/`, by the dashboards store's rules
+(`app.recipes.usecases.store`): a file is its own `id`; of two files with one id `<id>.json` counts; a file with a
+shipped id is that theme's edited copy, unless it is pristine (its canonical text is a shipped version's,
+[OWN-THEMES]), when the shipped one is served and the file left as it is. Each file is read, checked
+(`app.recipes.usecases.check.check_theme`) and let go before the next; nothing is kept between calls: a theme is small
+(at most `MAX_THEME_BYTES`) and its check runs no SQL.
+
+A theme with a mistake has no `document`, so nothing can draw with it; the shipped Quiet Slate is always given beside
+the list as what to draw with instead (B.9, [UX-D25]). Which theme is in use is a setting nothing reads before BC10.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final
+
+from app.recipes.core.shipped import Pack
+from app.recipes.usecases.check import Checked, check_theme
+from app.recipes.usecases.store import (
+    Facts,
+    Folder,
+    FolderEntry,
+    NotShown,
+    Source,
+    Unreadable,
+    display_name,
+    facts_of,
+    opens,
+    why_unreadable,
+)
+
+__all__ = ["FALLBACK", "MAX_THEME_BYTES", "MAX_THEME_ISSUES", "THEMES", "ThemeEntry", "fallback", "list_themes"]
+
+THEMES: Final = (".finzytrack", "dashboard-themes")
+"""The workspace's themes folder, inside the workspace folder (B.10)."""
+MAX_THEME_BYTES: Final = 16 * 1024
+"""The largest theme file read: v0.3's largest is under 2 KB. Each call checks every file, so this bounds its time."""
+MAX_THEME_ISSUES: Final = 50
+"""The most issues listed for one theme (`Checked.total` counts them all): a folder holds up to 256 of them."""
+FALLBACK: Final = "quiet-slate"
+TOO_LARGE: Final = "it is larger than 16 KiB, more than any theme needs"
+
+
+@dataclass(frozen=True, slots=True)
+class ThemeEntry:
+    """One theme, or one file of the folder that is not shown (`source` None)."""
+
+    id: str | None
+    source: Source | None
+    path: str | None
+    """The workspace file's name: the file read, or a shipped theme's pristine file."""
+    version: int | None
+    """A shipped theme's version."""
+    checked: Checked | None = None
+    sha256: str | None = None
+    name: str | None = None
+    description: str | None = None
+    duplicate_of: str | None = None
+    unreadable: Unreadable | None = None
+    not_shown: NotShown | None = None
+
+
+def list_themes(pack: Pack, folder: Folder) -> tuple[ThemeEntry, ...]:
+    """Every theme by id, then the files that are not shown, by file name (`TooManyFiles` past the folder's bound)."""
+    shown = {fid: _shipped(pack, fid) for fid in pack.ids("theme")}
+    others: list[ThemeEntry] = []
+    groups: dict[str, list[tuple[Facts, Checked]]] = {}
+    for file in folder.names():
+        name = display_name(file.name)
+        found = _read(folder, file, name)
+        if isinstance(found, str):
+            words = NotShown("FILE_UNREADABLE", (("why", why_unreadable(found, TOO_LARGE)),))
+            others.append(ThemeEntry(None, None, name, None, unreadable=found, not_shown=words))
+            continue
+        facts, checked = found
+        if facts.id is None:
+            code = NotShown("ID_TOO_LONG" if facts.long_id else "NO_ID", ())
+            others.append(_entry(facts, checked, None, None, code))
+        else:
+            groups.setdefault(facts.id, []).append((facts, checked))
+    for fid, group in groups.items():
+        winner = opens(fid, [facts for facts, _ in group])
+        for facts, checked in group:
+            if facts is winner:
+                shown[fid] = _workspace(pack, fid, facts, checked)
+                continue
+            words = NotShown("DUPLICATE_ID", (("file", facts.name), ("id", fid)))
+            others.append(_entry(facts, None, None, winner.name, words))
+    others.sort(key=lambda e: ((e.path or "").casefold(), e.path or ""))
+    return (*(shown[fid] for fid in sorted(shown)), *others)
+
+
+def _read(folder: Folder, file: FolderEntry, name: str) -> tuple[Facts, Checked] | Unreadable:
+    if name != file.name:
+        return "bad_name"
+    data = folder.read(name) if file.regular else "not_a_file"
+    if isinstance(data, str):
+        return data
+    facts = facts_of(name, data, "name")
+    return facts if isinstance(facts, str) else (facts, check_theme(data.decode("utf-8")))
+
+
+def fallback(pack: Pack) -> ThemeEntry:
+    """The shipped Quiet Slate, whatever the workspace holds."""
+    return _shipped(pack, FALLBACK)
+
+
+def _shipped(pack: Pack, fid: str, pristine: Facts | None = None) -> ThemeEntry:
+    file = pack.files["theme"][fid]
+    facts = facts_of(f"{fid}.json", file.text.encode("utf-8"), "name")
+    assert not isinstance(facts, str)  # noqa: S101 (the build holds every pack file to UTF-8)
+    path, sha = (None, facts.sha256) if pristine is None else (pristine.name, pristine.sha256)
+    checked = check_theme(file.text)
+    return ThemeEntry(fid, "shipped", path, file.version, checked, sha, facts.title, facts.description)
+
+
+def _workspace(pack: Pack, fid: str, facts: Facts, checked: Checked) -> ThemeEntry:
+    if pack.shipped("theme", fid) is None:
+        return _entry(facts, checked, "yours")
+    if facts.canonical_sha256 is not None and pack.pristine_sha("theme", fid, facts.canonical_sha256):
+        return _shipped(pack, fid, facts)
+    return _entry(facts, checked, "edited")
+
+
+def _entry(
+    facts: Facts,
+    checked: Checked | None,
+    source: Source | None,
+    duplicate_of: str | None = None,
+    not_shown: NotShown | None = None,
+) -> ThemeEntry:
+    """A workspace file's entry."""
+    return ThemeEntry(
+        facts.id,
+        source,
+        facts.name,
+        None,
+        checked,
+        facts.sha256,
+        facts.title,
+        facts.description,
+        duplicate_of,
+        not_shown=not_shown,
+    )

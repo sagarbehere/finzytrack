@@ -2148,8 +2148,8 @@ id = "CAP-DASH-PARAMS"
 area = "Runtime, authoring and format"
 capability = "Parameter bar: date / select / number / boolean controls, `optionsFrom` sources, `minParam`/`maxParam`, `hidden`, `allowAll` (\"All\" = `*`), `showWhen`, persisted selections, templated defaults, dashboard vs widget parameters"
 v04 = "change"
-v04_note = "option sources served by the backend; saved selections keyed per dashboard (review:14 L5-17; review:L8 §1.4 #12.6)"
-status = "planned"
+v04_note = "option sources served by the backend; saved selections keyed per dashboard (review:14 L5-17; review:L8 §1.4 #12.6) **S2513 (BC6a part 2, BC6d; the backend half):** the values of a run (`app.recipes.core.params`): read by the declared type, `inherits` with the `*` rule, `PARAM_UNSET` when there is none, a value outside the options `rejected`; `dashboards.get`'s `param_deps` (`app.recipes.core.plan`); the run that answers them is S2514's, the parameter bar B-boards'"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2158,7 +2158,7 @@ legacy_entry = "`components/recipes/RecipeParameters.vue`"
 demo = "no"
 backlog = ["L5-17", "L5-16"]
 adrs = []
-code = []
+code = ["backend/src/app/recipes/core/params.py", "backend/src/app/recipes/core/plan.py", "backend/src/app/recipes/usecases/arguments.py"]
 tests = []
 
 [[capability]]
@@ -2238,8 +2238,8 @@ id = "CAP-DASH-THEMES"
 area = "Runtime, authoring and format"
 capability = "Dashboard color themes (Dusty Spectrum, Quiet Slate, Vivid Jewel), picker in Settings → Dashboards applied live, tiered recoloring, `theme.*` colors in recipes"
 v04 = "change"
-v04_note = "themes map onto CSS tokens; the active theme is a workspace setting (review:17 §2; review:23 §1.3) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.9-B.11; read BC18, writes BC10; the picker is B-boards'): v0.3's theme format checked strictly; a theme file with a shipped id is pristine by ADR-0019 as amended 2026-12-14 (the same comparison as dashboards)"
-status = "planned"
+v04_note = "themes map onto CSS tokens; the active theme is a workspace setting (review:17 §2; review:23 §1.3) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.9-B.11; read BC18, writes BC10; the picker is B-boards'): v0.3's theme format checked strictly; a theme file with a shipped id is pristine by ADR-0019 as amended 2026-12-14 (the same comparison as dashboards) **S2513 (BC18, the read half):** `dashboard_themes.list`: the three themes shipped as their version 1, the workspace's files checked strictly, a pristine one served as the shipped one, Quiet Slate always given as the fallback, a note on a colour hard to see; the setting and the writes are BC10's"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "config"
@@ -2248,7 +2248,7 @@ legacy_entry = "`components/settings/DashboardsTab.vue`; `composables/useDashboa
 demo = "no"
 backlog = ["L11.M-5"]
 adrs = ["ADR-0019", "ADR-0029"]
-code = []
+code = ["backend/src/app/recipes/usecases/themes.py", "backend/src/app/recipes/format/theme.py", "backend/src/app/recipes/operations.py"]
 tests = []
 
 [[capability]]
@@ -2328,8 +2328,8 @@ id = "CAP-DASH-FILES"
 area = "Runtime, authoring and format"
 capability = "Edit recipe files directly in `config/recipes/dashboards/`"
 v04 = "change"
-v04_note = "they live in the workspace's `.finzytrack/dashboards/` (review:23 §1.1)"
-status = "planned"
+v04_note = "they live in the workspace's `.finzytrack/dashboards/` (review:23 §1.1). **S2505 (BC4, the read half):** `dashboards.list` and `dashboards.get` read the folder afresh on each call (`app.recipes.usecases.store`, through `app.recipes.adapters.folder`: regular `.json` files only, at most 256 of them and 512 KiB each); a file is its own `id`; two files with one id open the one named `<id>.json`, else the first by name, the other listed as not shown; each file checked by the one checker through a bounded cache; the writes are BC10's"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2338,7 +2338,7 @@ legacy_entry = "`config/recipes/`"
 demo = "no"
 backlog = []
 adrs = []
-code = []
+code = ["backend/src/app/recipes/usecases/store.py", "backend/src/app/recipes/adapters/folder.py", "backend/src/app/recipes/operations.py"]
 tests = []
 
 [[capability]]
@@ -2346,8 +2346,8 @@ id = "CAP-DASH-VALIDATION"
 area = "Runtime, authoring and format"
 capability = "Recipe validation (dashboard, widget and step rules; id-conflict detection) on save and for the AI"
 v04 = "change"
-v04_note = "one strict backend checker (`dashboards.validate`, and `dashboards.run {check_only}` for frames); unknown keys and arguments refused in format 3; located structured issues; a 0.2/0.3 file runs as 0.3 ran it, with near-miss warnings (review:14 §0, §1) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.3; BC1, BC2, BC5, BC6a)"
-status = "planned"
+v04_note = "one strict backend checker (`dashboards.validate`, and `dashboards.run {check_only}` for frames); unknown keys and arguments refused in format 3; located structured issues; a 0.2/0.3 file runs as 0.3 ran it, with near-miss warnings (review:14 §0, §1) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.3; BC1, BC2, BC5, BC6a). **S2500 (BC1):** `dashboards.validate` with stages 1-3 (parse and version, shape with the near-miss rule, references and the step graph), issues as code, template and values with their place; stages 4-7, `{id}` and the version 2 rule come with BC2, BC5, BC4 and BC3a (BL-2500). **S2502 (BC2):** stage 4 (`app.recipes.usecases.stage4`): functions, generators, option sources and link pages named from the catalog, their arguments checked, dropped and deprecated functions named; a visualization's texts and `select` links checked in stage 3. **S2503 (BC5, its text half):** stage 6's INV-09 scan (`app.recipes.core.scan`: `MARKUP`, `URL_IN_OPTION`), the colour grammar, a chart's first series against `chartType`; stage 6's SQL part is BC5b's (BL-2507). **S2504 (BC5b):** stage 6's SQL part (`app.recipes.usecases.stage6`): each `sql` step prepared, never run, on the build's schema-only database (`app.mirror.schema_only`, from `contracts/mirror-ddl.sql`) under the QueryRunner's own confinement (`SQL_REFUSED`, `SQL_ERROR`), in a child process with its own SQLite heap and time (`app.mirror.prepare_apart`); SQL that reads another step, or that costs more to check than a check may use, is left to `dashboards.run {check_only}` (`SQL_UNCHECKED`, BL-2507's option (a)); the BQL allowlist (`app.recipes.core.bql`, `BQL_REFUSED`). **S2512 (BC6a, part 1):** all of a statement is prepared (as `EXPLAIN <sql>`), so what follows a `WHERE` is judged too, and a pass names the statement's parameters. **S2505 (BC4):** `dashboards.validate {id}` (a dashboard as `dashboards.get` serves it; `DASHBOARD_UNKNOWN`) and the warnings of a link to another dashboard, judged against the workspace's dashboards on each call (`app.recipes.core.dashboard_links`: `DASHBOARD_LINK_TARGET`, `DASHBOARD_LINK_PARAM`); list and get run the same checker; stage 7 is BL-2512's"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2356,16 +2356,16 @@ legacy_entry = "`helpers/recipe_validation.py`; `composables/useRecipeValidator.
 demo = "no"
 backlog = ["L5-03", "L5-08", "L5-10"]
 adrs = ["ADR-0029"]
-code = []
-tests = []
+code = ["backend/src/app/recipes/core/dashboard_links.py", "backend/src/app/recipes/usecases/check.py", "backend/src/app/recipes/usecases/shape.py", "backend/src/app/recipes/format/apart.py", "backend/src/app/recipes/usecases/stage4.py", "backend/src/app/recipes/core/references.py", "backend/src/app/recipes/core/scan.py", "backend/src/app/recipes/operations.py"]
+tests = ["backend/tests/recipes/test_shape.py", "backend/tests/recipes/test_references.py", "backend/tests/recipes/test_parse.py", "backend/tests/recipes/test_validate_op.py", "backend/tests/recipes/test_stage4.py", "backend/tests/recipes/test_scan.py"]
 
 [[capability]]
 id = "CAP-DASH-SCHEMA"
 area = "Runtime, authoring and format"
 capability = "Recipe format v2 (`schemaVersion: 2`, steps/DAG), one JSON Schema with generated TS, enums and AI appendix"
 v04 = "change"
-v04_note = "Recipe format v3 (`schemaVersion: 3`; kinds `sql`, `bql`, `ledger`, `fn`), strict, one JSON Schema with generated TS, the catalog for the AI (`dashboards.catalog`); v2 read and upgraded; catalogs generated from the registries into the docs and the AI's view (review:14 §0 #1; review:20 §7; RESUME 1(e)) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.1, B.8; BC1, BC2)"
-status = "planned"
+v04_note = "Recipe format v3 (`schemaVersion: 3`; kinds `sql`, `bql`, `ledger`, `fn`), strict, one JSON Schema with generated TS, the catalog for the AI (`dashboards.catalog`); v2 read and upgraded; catalogs generated from the registries into the docs and the AI's view (review:14 §0 #1; review:20 §7; RESUME 1(e)) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.1, B.8; BC1, BC2). **S2500 (BC1):** the format 3 models (`app.recipes.format.v3`) and the generated `contracts/recipe.v3.schema.json`; a visualization's own keys, the step specs and the TS types are BC2's. **S2502 (BC2):** the visualizations' keys in the models (`app.recipes.format.viz`), the count limits stated in the schema, the catalog (`app.recipes.catalog`), `dashboards.catalog` (scope `app`) and the generated `contracts/dashboard-catalog.json`; the `ledger` spec's schema is BC12a's, T15's keys BC2b's (BL-2504), the frontend's generated types wait for their first consumer (BL-2505). **S2503 (BC5):** a chart's `options` as a closed schema (`app.recipes.format.options`), colour settings typed by B.1's grammar"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2374,16 +2374,16 @@ legacy_entry = "`frontend/src/types/recipe.schema.json`"
 demo = "no"
 backlog = ["L5-10", "L5-14", "L5-15"]
 adrs = ["ADR-0029"]
-code = []
-tests = []
+code = ["backend/src/app/recipes/format/v3.py", "backend/src/app/recipes/format/viz.py", "backend/src/app/recipes/format/options.py", "backend/src/app/recipes/catalog/registry.py", "contracts/recipe.v3.schema.json", "contracts/dashboard-catalog.json"]
+tests = ["backend/tests/recipes/test_shape.py", "backend/tests/recipes/test_viz.py", "backend/tests/recipes/test_catalog.py", "backend/tests/recipes/test_catalog_op.py", "backend/tests/recipes/test_options.py", "backend/tests/recipes/test_colours.py"]
 
 [[capability]]
 id = "CAP-DASH-OPTIONS-SAFE"
 area = "Runtime, authoring and format"
 capability = "ECharts `options` pass-through (silent allow-list: `calendar`, `visualMap`, `radar`, `graphic`, `dataZoom`) with template strings"
 v04 = "change"
-v04_note = "options are data; HTML and JavaScript formatters rejected; tooltip values escaped (review:13 N1; review:14 §0; L8-20)"
-status = "planned"
+v04_note = "options are data; HTML and JavaScript formatters rejected; tooltip values escaped (review:13 N1; review:14 §0; L8-20) **B-core design** (B.6; BC5). **S2503 (BC5, the checker's half):** `options` is a closed allow-list schema at every depth (`app.recipes.format.options`; no `image`, rich text, `extraCssText`, tooltip `formatter`, `toolbox` or image `graphic`), colours by B.1's grammar, INV-09's scan of every recipe text (`MARKUP`, `URL_IN_OPTION`) with the XSS corpus at every text place; the renderer's escaping and its own formatter are B-boards' (L8-20)"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2391,26 +2391,26 @@ doc = "reference/dashboard-recipes.md#chart--echarts-visualizations"
 legacy_entry = "`RecipeChart.vue`"
 demo = "no"
 backlog = ["N1", "L8-20"]
-adrs = []
-code = []
-tests = []
+adrs = ["ADR-0029"]
+code = ["backend/src/app/recipes/format/options.py", "backend/src/app/recipes/core/scan.py", "backend/src/app/recipes/core/colours.py"]
+tests = ["backend/tests/recipes/test_options.py", "backend/tests/recipes/test_scan.py", "backend/tests/recipes/test_colours.py", "backend/tests/recipes/test_xss_corpus.py"]
 
 [[capability]]
 id = "CAP-DASH-SEED-FIX"
 area = "Runtime, authoring and format"
 capability = "Updated shipped dashboards: pristine copies refreshed; edited copies get a notice with one-click replace (backup)"
 v04 = "change"
-v04_note = "the shipped manifest, the newer-version notice with Compare…, Use the new version (your edit kept as a dashboard, never a backup file) and Keep mine; a file is pristine by ADR-0019 as amended 2026-12-14 (parsed as written, whitespace and key order ignored; the file never deleted) (review:14 §0a.3, Q4; review:15 §2) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.10; data BC4, writes BC10; the notice's screen is B-boards'; the widget library is cut)"
-status = "planned"
+v04_note = "the shipped manifest, the newer-version notice with Compare…, Use the new version (your edit kept as a dashboard, never a backup file) and Keep mine; a file is pristine by ADR-0019 as amended 2026-12-14 (parsed as written, whitespace and key order ignored; the file never deleted) (review:14 §0a.3, Q4; review:15 §2) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.10; data BC4, writes BC10; the notice's screen is B-boards'; the widget library is cut). **S2505 (BC4, the data):** the shipped pack and its manifest (`app.content.shipped_gen`, generated from the 0.2/0.3 releases' seed files, committed in `backend/content/releases/` (S2507), and `backend/content/shipped/`), the pristine rule (`app.recipes.core.canonical`, `app.recipes.core.shipped`), an edited copy's version and `newer_shipped` in `dashboards.list`; `dashboards.shipped_changes` moves to BL-2514"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "config"
 doc = "upgrade-notes/seed-content.md#getting-the-new-colors-on-a-dashboard-youve-edited"
 legacy_entry = "`seed_refresh/refresh.py`; `startup_tasks/tasks/seed_content_task.py`"
 demo = "no"
-backlog = ["L10-06", "L10-05"]
+backlog = ["L10-06", "L10-05", "BL-2514"]
 adrs = ["ADR-0019", "ADR-0029"]
-code = []
+code = ["backend/src/app/recipes/core/canonical.py", "backend/src/app/recipes/core/shipped.py", "backend/scripts/gen_shipped_pack.py", "backend/scripts/freeze_release_history.py"]
 tests = []
 
 [[capability]]
@@ -3084,18 +3084,18 @@ id = "CAP-VIZ-REGISTRY"
 area = "Catalog: visualization types"
 capability = "Viz types declared in six places (schema, `vizRegistry.ts`, chart part lists, renderer chain, per-chart field defaults, parameter sources)"
 v04 = "change"
-v04_note = "one self-describing registry (input frame contract, config schema, link slots, allowed options, formats) served by the backend and generated into docs and the AI guide; a contract test per entry (review:14 §0 #1, L5-14; review:L8 §1.4 #12)"
-status = "planned"
+v04_note = "one self-describing registry (input frame contract, config schema, link slots, allowed options, formats) served by the backend and generated into docs and the AI guide; a contract test per entry (review:14 §0 #1, L5-14; review:L8 §1.4 #12) **S2502 (B-core BC2):** the backend registry: each visualization's keys as a model (`app.recipes.format.viz`) and its catalog entry with the option schema and input grain (`app.recipes.catalog.registry`), served by `dashboards.catalog` and generated into `contracts/dashboard-catalog.json`; the frontend's renderer registry and its test against the catalog are B-boards' (BL-2505)"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
 doc = "reference/dashboard-recipes.md#visualizations"
 legacy_entry = "`recipes/vizRegistry.ts`; `RecipeWidgetRenderer.vue`"
 demo = "no"
-backlog = ["L5-14", "L5-15"]
-adrs = []
-code = []
-tests = []
+backlog = ["L5-14", "L5-15", "BL-2505"]
+adrs = ["ADR-0029"]
+code = ["backend/src/app/recipes/format/viz.py", "backend/src/app/recipes/catalog/registry.py"]
+tests = ["backend/tests/recipes/test_viz.py", "backend/tests/recipes/test_catalog.py"]
 
 [[capability]]
 id = "CAP-VIZ-KPI"
@@ -3444,8 +3444,8 @@ id = "CAP-GEN-VALUE"
 area = "Catalog: generators, formats, parameter sources, engines"
 capability = "Value generators `currentYear`, `currentMonth`, `defaultCurrency`"
 v04 = "change"
-v04_note = "resolved on the backend, pure, after the profile loads (fixes the USD→INR double run); `today` in the user's time zone (review:14 L5-16; review:10 I8; review:11 L3-10)"
-status = "planned"
+v04_note = "resolved on the backend, pure, after the profile loads (fixes the USD→INR double run); `today` in the user's time zone (review:14 L5-16; review:10 I8; review:11 L3-10) **S2513:** resolved from one `today` and the ledger (`app.recipes.core.params`); `defaultCurrency` is the first `operating_currency`, also with no income or expenses in it (owner, 2026-12-29: \"A\"; S2515), else the only currency, else no value: the card asks (owner, 2026-12-29: \"ask me for currency\"); used by a run from S2514"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -3454,7 +3454,7 @@ legacy_entry = "`recipes/functions/generators.ts`"
 demo = "no"
 backlog = ["I8", "L5-16", "L3-10"]
 adrs = []
-code = []
+code = ["backend/src/app/recipes/core/params.py"]
 tests = []
 
 [[capability]]
@@ -3462,8 +3462,8 @@ id = "CAP-GEN-OPTIONS"
 area = "Catalog: generators, formats, parameter sources, engines"
 capability = "Option generators `yearRange`, `monthOptions`, `quarterOptions`, `accountTypeOptions`, `datePresets`, `currencyOptions`"
 v04 = "change"
-v04_note = "backend; account types from the profile's roots (review:14 L5-16, L5-19)"
-status = "planned"
+v04_note = "backend; account types from the profile's roots (review:14 L5-16, L5-19) **S2513:** built (`app.recipes.core.params`), the account types the ledger's own roots; used by a run from S2514"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -3472,7 +3472,7 @@ legacy_entry = "`generators.ts`"
 demo = "no"
 backlog = ["L5-16", "L5-19"]
 adrs = []
-code = []
+code = ["backend/src/app/recipes/core/params.py"]
 tests = []
 
 [[capability]]
@@ -3480,8 +3480,8 @@ id = "CAP-GEN-DATES"
 area = "Catalog: generators, formats, parameter sources, engines"
 capability = "Date generators `today`, `startOfMonth`, `endOfMonth`, `startOfYear`, `endOfYear`"
 v04 = "change"
-v04_note = "backend, local civil dates (review:11 L3-10)"
-status = "planned"
+v04_note = "backend, local civil dates (review:11 L3-10) **S2513:** built (`app.recipes.core.params`), from the civil date the run is given; used by a run from S2514"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -3490,7 +3490,7 @@ legacy_entry = "`generators.ts`"
 demo = "no"
 backlog = ["L3-10"]
 adrs = []
-code = []
+code = ["backend/src/app/recipes/core/params.py"]
 tests = []
 
 [[capability]]
@@ -3498,8 +3498,8 @@ id = "CAP-GEN-OPTIONS-FROM"
 area = "Catalog: generators, formats, parameter sources, engines"
 capability = "Parameter `optionsFrom` sources: `currencies`, `holdings`, `commodities`, `years`, `accounts`, `expenseAccounts`, `incomeAccounts`, `budgetTotals`"
 v04 = "change"
-v04_note = "served as option-source endpoints, not derived in the FE (review:L8 §1.4 #12.6)"
-status = "planned"
+v04_note = "served as option-source endpoints, not derived in the FE (review:L8 §1.4 #12.6) **S2513:** read from the mirror in one go (`app.mirror.listing.choices`) and listed by `app.recipes.core.params`; `currencies` holds the ledger's default currency also when nothing is posted in it (S2515); `budgetTotals` is BC14's; used by a run from S2514"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -3508,7 +3508,7 @@ legacy_entry = "`RecipeParameters.vue`"
 demo = "no"
 backlog = []
 adrs = []
-code = []
+code = ["backend/src/app/recipes/core/params.py", "backend/src/app/mirror/listing.py"]
 tests = []
 
 [[capability]]
