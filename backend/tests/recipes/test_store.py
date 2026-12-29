@@ -93,7 +93,8 @@ def one(s: Store, fid: str) -> store_module.Entry:
 
 
 def test_the_fixtures_dashboard_has_no_issue() -> None:
-    assert store().served("month-summary").reading.checked == Checked((), SHIPPED, 0, (0, 0, 0))
+    deps = {"monthly-income": ("month", "year")}  # S2513: its period's parameters
+    assert store().served("month-summary").reading.checked == Checked((), SHIPPED, 0, (0, 0, 0), param_deps=deps)
 
 
 def test_with_no_file_the_shipped_dashboard_is_served() -> None:

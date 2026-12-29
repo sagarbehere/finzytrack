@@ -49,13 +49,12 @@ from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.limits import MAX_TOKENS
 from app.recipes.core.links import LINK_KEYS, MENU_KEYS
 from app.recipes.core.nearmiss import near_miss
-from app.recipes.core.tokens import TOKEN, inner, theme_name
+from app.recipes.core.tokens import TOKEN, inner, param_name, theme_name
 from app.recipes.core.walk import texts
 
 __all__ = ["AUTO", "MAX_CYCLE_NAMES", "Area", "parse_area", "references"]
 
 STEP_KINDS: Final = frozenset({"sql", "bql", "ledger", "fn"})
-_PARAM_TOKEN: Final = re.compile(r"^params\.([^:]+)(?::.+)?$")
 _PERIOD_TOKENS: Final = frozenset({"period.from", "period.to"})
 
 type Json = object
@@ -503,8 +502,7 @@ def _overlap(a: Area, b: Area) -> bool:
 
 def _token_rule(inner: str, scope: _Scope, allowed: frozenset[str], *, args: bool) -> str | tuple[str] | None:
     """None when the token may stand here; a parameter's name it names but that is not in scope; else the rule."""
-    if m := _PARAM_TOKEN.match(inner):
-        name = m.group(1)
+    if (name := param_name(inner)) is not None:
         return None if scope.has_param(name) else (name,)
     if inner in _PERIOD_TOKENS:
         return None if scope.has_period else 'a "{{period.…}}" token needs a period ("period") here'

@@ -22,7 +22,7 @@ from collections.abc import Iterator, Mapping
 from typing import Final, cast
 
 from app.recipes.core.issues import Parts
-from app.recipes.core.tokens import TOKEN, inner
+from app.recipes.core.tokens import TOKEN, inner, param_name
 from app.recipes.core.walk import texts
 
 __all__ = ["NOT_BUILT", "order", "param_deps"]
@@ -50,7 +50,6 @@ out (a test holds this equal to the catalog minus what runs)."""
 
 type Json = object
 type Obj = Mapping[str, Json]
-_PARAMS: Final = "params."
 _PERIOD: Final = ""
 """What a period token or SQL name is counted as (no parameter's name is empty), until the period's own parameters
 replace it."""
@@ -116,8 +115,8 @@ def _tokens(value: Json) -> Iterator[str]:
             continue
         for token in TOKEN.finditer(text):
             said = inner(token.group())
-            if said.startswith(_PARAMS):
-                yield said.removeprefix(_PARAMS).split(":", 1)[0]
+            if (name := param_name(said)) is not None:
+                yield name
             elif said.startswith("period."):
                 yield _PERIOD
 

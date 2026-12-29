@@ -6,7 +6,7 @@ dashboard's, else its default, read by the declared type (L5-09). Everything it 
 caller's values, one `today` (INV-07; the caller reads the clock once) and the ledger's own facts (`Ledger`). Nothing
 is guessed:
 
-- **A value** is text from the address or a JSON value. A date is a real `YYYY-MM-DD`; a number a plain decimal
+- **A value** is text from the address or a JSON value. A date is a real `YYYY-MM-DD`; a number as JSON
   (whole ones within 64 bits, which SQL can bind; one with a fraction at most 15 digits); a yes/no `true` or `false`; a
   `select`'s the option equal to it in value and type, else the one option written the same. Any other value is
   `rejected` and the default stands in for it. `*` is an option only with `allowAll`.
@@ -23,7 +23,7 @@ is guessed:
 
 from __future__ import annotations
 
-import re
+import json
 from calendar import monthrange
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -32,6 +32,7 @@ from decimal import Decimal
 from typing import Final, Protocol, cast
 
 from app.domain.accounts import KINDS
+from app.domain.money import plain
 from app.recipes.core.issues import Code, Issue, Parts, issue
 
 __all__ = [
@@ -58,8 +59,9 @@ MAX_SENT: Final = 10_000
 """The most options of one list an answer carries (`Resolved.sent`); a value is judged against the whole list."""
 INT64: Final = (-(2**63), 2**63 - 1)
 MAX_EXACT_DIGITS: Final = 15
-"""The digits of a number with a fraction: what a recipe's JSON number holds exactly."""
-_NUMBER: Final = re.compile(r"-?[0-9]{1,19}(?:\.[0-9]{1,19})?")
+"""The digits, and the places, of a number with a fraction: what a recipe's JSON number holds exactly."""
+MAX_NUMBER_CHARS: Final = 40
+"""The longest number read: 64 bits take 20 characters, an exact fraction fewer than 40."""
 MONTHS: Final = (
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
@@ -163,7 +165,7 @@ def written(value: Value) -> str:
         case bool():
             return "true" if value else "false"
         case Decimal():
-            return f"{value:f}"
+            return plain(value)
         case _:
             return str(value)
 
@@ -270,16 +272,23 @@ def _is_date(text: str) -> bool:
 
 
 def _number(raw: Json) -> int | Decimal | None:
-    """A whole number within SQLite's 64 bits, or a fraction a JSON number holds exactly."""
-    if isinstance(raw, bool) or not isinstance(raw, str | int | Decimal | float):
+    """A whole number within SQLite's 64 bits, or a fraction a JSON number holds exactly; a text is read as JSON's
+    number."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw, parse_float=Decimal) if len(raw) <= MAX_NUMBER_CHARS else None
+        except ValueError:
+            return None
+    if isinstance(raw, bool) or not isinstance(raw, int | Decimal | float):
         return None
-    text = raw if isinstance(raw, str) else f"{Decimal(str(raw)):f}" if abs(raw) <= INT64[1] else ""
-    if _NUMBER.fullmatch(text) is None:
+    number = Decimal(str(raw))
+    if not number.is_finite():
         return None
-    number = Decimal(text)
     if number == number.to_integral_value():
         return int(number) if INT64[0] <= number <= INT64[1] else None
-    return number if sum(c.isdigit() for c in text) <= MAX_EXACT_DIGITS else None
+    _, digits, exponent = number.as_tuple()
+    places = -cast("int", exponent)
+    return number if max(len(digits), places) <= MAX_EXACT_DIGITS else None
 
 
 # -- options -----------------------------------------------------------------------------------------------------------
@@ -367,8 +376,13 @@ def _generated(gen: Mapping[str, Json], today: date, ledger: Ledger) -> Value | 
         case "currentMonth":
             return today.month
         case "today":
-            size = {"year": 4, "month": 7}.get(str(gen.get("format")), 10)
-            return today.isoformat()[:size]
+            match gen.get("format"):
+                case "year":
+                    return f"{today.year:04}"
+                case "month":
+                    return f"{today.year:04}-{today.month:02}"
+                case _:
+                    return today.isoformat()
         case "startOfMonth":
             return _month_day(today, offset, last=False)
         case "endOfMonth":

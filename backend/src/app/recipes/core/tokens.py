@@ -15,11 +15,12 @@ from __future__ import annotations
 import re
 from typing import Final
 
-__all__ = ["THEME", "TOKEN", "TOKEN_PATTERN", "inner", "theme_name"]
+__all__ = ["THEME", "TOKEN", "TOKEN_PATTERN", "inner", "param_name", "theme_name"]
 
 TOKEN_PATTERN: Final = r"\{\{[^{}]*\}\}"  # noqa: S105 (a pattern, not a secret)
 """The token's pattern, as text: a JSON schema's `pattern` takes it (`app.recipes.catalog.args`)."""
 TOKEN: Final = re.compile(TOKEN_PATTERN)
+_PARAM: Final = re.compile(r"^params\.([^:]+)(?::.+)?$")
 THEME: Final = "theme."
 """A theme colour token's prefix: `{{theme.<name>}}`."""
 
@@ -27,6 +28,12 @@ THEME: Final = "theme."
 def inner(token: str) -> str:
     """What a token (a whole `TOKEN` match) says: its inner text without its outer spaces."""
     return token[2:-2].strip()
+
+
+def param_name(said: str) -> str | None:
+    """The parameter a token's inner text names (`params.<name>` or `params.<name>:<format>`), else None."""
+    match = _PARAM.match(said)
+    return None if match is None else match.group(1)
 
 
 def theme_name(text: str) -> str | None:

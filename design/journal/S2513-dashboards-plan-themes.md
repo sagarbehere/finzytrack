@@ -57,6 +57,7 @@ Parts 2 and 4 of `S2512-dashboards-run.md`'s Brief, one Light batch. That Brief 
 - **The ledger's facts are read all at once** (agent): `listing.choices`, 0.12 s on a synthetic mirror of 150,000 postings and 2,000 accounts, once per run. No reading on demand.
 - **A theme is answered as its JSON text** (agent), as a recipe is: one untrusted text for an AI app. Stated limit: a folder at both caps answers up to 16 MiB of theme text.
 - **`newer_shipped` for an edited theme is not answered** (agent): S2512's part 4 does not name it, and every shipped theme is at version 1.
+- **The gates' catches on the first hand-off commit, fixed** (agent; suites, meta-tests at f3e816b7): the concept counters and the money-and-dates check refused a second regex on numbers (a parameter's text is now read as a JSON number), a token split by hand (stage 3's pattern has one home in `core.tokens`), a decimal limit that read as a tolerance, and a date cut from a text; `test_store.py` compared a whole `Checked`, which now holds `param_deps`.
 - **For S2514** (agent): every parameter's list goes out with it, so a hostile recipe of 200 cards with 100 parameters each multiplies a list of accounts by 20,000; the run's answer needs one list per source, or a cap on options in all. A `Resolved.problem` belongs to the cards that read the parameter (`param_deps`, and the card's own).
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
@@ -69,4 +70,4 @@ Parts 2 and 4 of `S2512-dashboards-run.md`'s Brief, one Light batch. That Brief 
   - A theme → `test_themes.py` (a circle of series, eleven colours, markup, a link, a FIFO, both caps, a colour in another letter case, the fallback when the file of its id is broken).
 - Self-mutation: not run. Nothing here guards ledger data, privacy or security (Light); colours and texts go through S2503's `colour_rule` and scan, unchanged.
 - Population: `NOT_BUILT` equals the catalog minus what runs (`test_not_built_is_the_catalog_minus_what_runs`); the seven sources and the 14 generators each have a test; the three 0.3 themes are read and shipped byte for byte.
-- New regexes: `params._NUMBER` (bounded repeats) and `colours._OPAQUE` (fixed length), both matched whole: linear.
+- New regexes: `colours._OPAQUE` (a fixed length, matched whole). `tokens._PARAM` is stage 3's own, moved to the tokens' one home.
