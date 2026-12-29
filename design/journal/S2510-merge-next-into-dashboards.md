@@ -31,5 +31,10 @@
 - Checks added: none. Population: `git merge-tree` listed one conflict; `check_generated.py --all` named the three stale files.
 
 ## Verifier
+- Round 1, heads 8201b9cd to b3573d6b: PASS WITH FINDINGS (0 High, 1 Medium). Attacks: 4 (the 14 files both sides changed, line by line; the files one side changed; the seams; the generated files). The merge lost nothing.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | d | a4561107 wrote into S2504's journal that no options note was needed; that was untrue. The line now says the note was owed and not given, and the note goes to the owner. |
 
 ## Retro
