@@ -66,3 +66,15 @@ export type UndoRefused = Schemas['Refused']
  * postings. */
 export type TransactionItem = Schemas['TransactionBlock']
 export type TransactionPosting = Schemas['PostingItem']
+/** A Transactions draft's step as the window stages it, and as `transactions.drafts.get` answers it (S1012, TS8; S1059:
+ * the window's draft model, `features/transactions/draft/`). */
+export type StepInput = Schemas['StepInput']
+export type StepAnswer = Schemas['StepAnswer']
+/** A transaction as a step read it: `(id, content_hash)` locates it, `key_digest` is the entry read (R2-T1). */
+export type HeldTarget = Schemas['HeldTarget']
+export type TargetsScope = Schemas['TargetsScope']
+export type AllScope = Schemas['AllScope']
+export type StepAction = StepInput['action']
+export type CostSpec = Schemas['CostSpec']
+export type PostingSpec = Schemas['PostingSpec']
+export type MetaEdit = Schemas['MetaEdit']

@@ -1158,7 +1158,7 @@ id = "CAP-TXN-MODIFIED"
 area = "Transactions"
 capability = "Modified marker per row and an in-table diff (\"Show changes\": old struck through over new)"
 v04 = "keep"
-v04_note = ", with modification compared at written scale (review:L8 §1.1 A3, B9)"
+v04_note = ", with modification compared at written scale (review:L8 §1.1 A3, B9); the window's view of a row under the draft (old over new) built in S1059 (TS17), drawn with TS19"
 status = "planned"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1168,8 +1168,8 @@ legacy_entry = "`utils/transactionModification.ts`; `TransactionTable.vue`"
 demo = "no"
 backlog = ["L3-05"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/transactions/draft/view.ts"]
+tests = ["frontend/tests/unit/features/transactions/draft/view.test.ts"]
 
 [[capability]]
 id = "CAP-TXN-QUICKFIND"
@@ -1230,7 +1230,7 @@ id = "CAP-TXN-OPLOG"
 area = "Transactions"
 capability = "Staged operation list with per-operation Undo"
 v04 = "change"
-v04_note = "undo by per-operation inverse patches with conflict rules (an undone change can't come back) (review:L8v §2.1 #7)"
+v04_note = "undo by per-operation inverse patches with conflict rules (an undone change can't come back) (review:L8v §2.1 #7); v0.4: a step is undone by taking it out of the draft (Δ4: the last always, an earlier one only when no later step touches its cells); the model and encoder built in S1059 (TS17), the Steps popover with TS18/TS19"
 status = "planned"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1240,8 +1240,8 @@ legacy_entry = "`components/transactions/OperationSummary.vue`; `useTransactionS
 demo = "no"
 backlog = ["L8.M-1"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/transactions/draft/draft.ts", "frontend/src/features/transactions/draft/encode.ts"]
+tests = ["frontend/tests/unit/features/transactions/draft/draft.test.ts", "frontend/tests/unit/features/transactions/draft/encode.test.ts"]
 
 [[capability]]
 id = "CAP-TXN-BULK-CATEGORIZE"
