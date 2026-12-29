@@ -255,6 +255,7 @@ class BackendJobsTest(unittest.TestCase):
             "tests/z/test_c.py",
             "tests/z/test_d.py",
             "tests/z/d_support.py",
+            "tests/z/e_test.py",
         ]
 
         def problems(**shards: str) -> list[str]:
@@ -268,6 +269,8 @@ class BackendJobsTest(unittest.TestCase):
         self.assertEqual(problems(**good), [])
         moved = {**good, "b": "tests/z --ignore=tests/z/test_d.py", "c": "tests/z/test_d.py"}
         self.assertEqual(problems(**moved), [])  # a folder's slow file in a shard of its own (S1053)
+        moved_suffix = {**good, "b": "tests/z --ignore=tests/z/e_test.py", "c": "tests/z/e_test.py"}
+        self.assertEqual(problems(**moved_suffix), [])  # pytest's other test-module form, `*_test.py` (S1065 F2)
         cases = {
             "run twice": {**good, "rest": "tests --ignore=tests/x --ignore=tests/y"},
             "run by none": {**good, "rest": good["rest"] + " --ignore=tests/test_top.py"},

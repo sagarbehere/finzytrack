@@ -297,8 +297,10 @@ jobs:
     # large-files (`test_reconcile_status.py`, `test_apply_operation.py`) with mirror 21.1 (17.8), rest 9.5 (8.3).
     # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
     # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one
-    # shard, and that a file named is a test file). Each runner adds about a minute of setup (uv sync, the scratch
-    # volumes; at most 1.5 measured). Add a shard when a shard nears 25 minutes; the 60-minute backstop stays.
+    # shard, and that a file named is a test file). Each runner adds setup before its tests (checkout, uv sync, the
+    # scratch volumes): usually 0.6 to 1.6 min, once 5.5 (a slow fetch), so the largest upper bound with that outlier
+    # is about 27 min, far inside the backstop. Add a shard when a shard nears 25 minutes; the 60-minute backstop
+    # stays.
     name: backend-windows (${{ matrix.shard }})
     strategy:
       fail-fast: false
