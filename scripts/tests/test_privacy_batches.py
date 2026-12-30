@@ -32,12 +32,12 @@ import heavy_gate  # noqa: E402
 import privacy_scan as ps  # noqa: E402
 
 FAKE_UV = """#!{python}
-import json, os, signal, subprocess, sys, time
+import glob, json, os, signal, subprocess, sys, time
 names = sys.argv[sys.argv.index("--") + 1:]
 def say(**row):
     with open(os.environ["FAKE_LOG"], "a") as f:
         f.write(json.dumps(dict(row, pid=os.getpid())) + "\\n")
-say(event="start", argv=sys.argv, utf8=os.environ.get("PYTHONUTF8"))
+say(event="start", argv=sys.argv, utf8=os.environ.get("PYTHONUTF8"), folders=sum(map(os.path.isdir, glob.glob("../*"))))
 texts = {{n: open(n, encoding="utf-8", newline="").read() for n in names}}
 words = set(" ".join(texts.values()).split())
 if "HANG" in words:
@@ -186,6 +186,11 @@ class EveryTextOnce(FakeTool):
                                       "--disable-filter", "detect_secrets.filters.heuristic.is_lock_file",
                                       "--disable-filter", "detect_secrets.filters.heuristic.is_non_text_file"])
             self.assertEqual(r["utf8"], "1")
+
+    def test_a_batch_that_ended_leaves_the_disk_at_once(self) -> None:
+        self.limits(BATCH_FILES=1)
+        ps.detect_secrets({f"f{i}.txt": "plain\n" for i in range(12)})
+        self.assertLessEqual(max(r["folders"] for r in self.rows("start")), 4)  # as many as run at once
 
     def test_no_texts_start_nothing(self) -> None:
         self.assertEqual(ps.detect_secrets({}), {})
@@ -386,6 +391,20 @@ class Stopped(FakeTool):
         with self.assertRaisesRegex(ValueError, "own rules"):
             ps.alongside_detect_secrets({"a.txt": "HANG\n"}, work)
         self.assertNothingLeft()
+
+    def test_no_mode_starts_a_batch_in_the_thread_that_gets_signals(self) -> None:
+        # A signal raised while a process starts would lose it: the main thread never starts one.
+        seen: list[object] = []
+
+        def fake(texts: dict, stop: threading.Event) -> dict:
+            seen.append(threading.current_thread())
+            return {}
+
+        with mock.patch.object(ps, "detect_secrets", fake):
+            ps.run_message("commit message", "a subject\n", [])
+            ps.run(["a.md"], lambda p: b"text\n", [])
+        self.assertEqual(len(seen), 2)
+        self.assertNotIn(threading.main_thread(), seen)
 
     def test_a_stop_before_the_first_batch_starts_nothing(self) -> None:
         stop = threading.Event()
