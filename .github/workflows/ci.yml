@@ -297,7 +297,7 @@ jobs:
     # large-files (`test_reconcile_status.py`, `test_apply_operation.py`) with mirror 21.1 (17.8), rest 9.5 (8.3).
     # S1524: twelve, as `importing` with query took 41.9 of its 60 minutes on lane/import at e3b3eb2c (40.6 of tests).
     # S1522 since made its tests cheaper: that run's times per file, cut by what S1522 measured on the
-    # five files it names, give importing with query about 14 and importing-operations (the files whose tests call the
+    # five files it names, give importing with query about 14 and importing-operations (most of the files whose tests call the
     # operations through an app) about 14. Estimates, not yet runs.
     # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
     # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one

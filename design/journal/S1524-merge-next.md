@@ -20,7 +20,7 @@ Three files conflicted; no product source did.
 | `contracts/openapi.json`, `frontend/src/api/generated/openapi.ts` | generated again |
 
 - **Semantic conflicts, looked for and not found:** the backend of S1066 touches the Transactions draft only (`draft_operations.py`, `drafts.py`): a new stage, `transactions.drafts.settle`, over the session store the lane changed (S1515 to S1517: segments, format 5, the decision's fold), which is Import's family and leaves the draft's lines alone. Its rig, `DraftRig`, derives from the lane's `SessionRig`; outside `tests/importing` a rig still builds an app per call (S1522), and `client_post_raw` builds its own. `SaveBar` and `useProposal` have no caller on the lane: Import has no page yet (I10, I10b use them). S1068's shells answer the shell's reads; the lane adds no such read. S1066's settle is the window's only, so the tools for AI apps stay the lane's.
-- **`ci.yml`: twelve Windows backend shards, from eleven** (agent; only the importing shard and the comment's figures change). `importing-operations` runs the files whose tests call Import's operations through an app; `importing` keeps the readers, the email text and `tests/query`, and takes any new file. The figures: the job's own log of lane/import's CI run at e3b3eb2c (40.6 minutes of tests), each file's time cut by what S1522 measured on five of them:
+- **`ci.yml`: twelve Windows backend shards, from eleven** (agent; only the importing shard and the comment's figures change). `importing-operations` runs most of the files whose tests call Import's operations through an app; `importing` keeps the readers, the email text and `tests/query`, and takes any new file. The figures: the job's own log of lane/import's CI run at e3b3eb2c (40.6 minutes of tests), each file's time cut by what S1522 measured on five of them:
 
   | Shard | Its files at e3b3eb2c, min | Estimate after S1522, min |
   |---|---|---|
@@ -38,3 +38,10 @@ None.
 - **Not run here:** the engine's tests, `tests/platform`, the end-to-end specs, and the two Windows shards: their times are read from the push's CI, and the comment's estimates corrected if they are off.
 - Files both sides changed that git merged alone, read by hand where they are code: the registries' lists in `tests/architecture`, `tests/mcp` and `tests/ops` (each side's entries side by side).
 - New regexes: none. Population: none claimed.
+
+## Verifier
+- Round 1 (Light), head 48d87b30: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). The merge done again; test IDs of both parents explained; drafts of formats 3 and 4 settled by S1066's code for all four plan answers; 307 test files, each in one of 12 Windows shards (26.4 and 14.2 min by the CI log, about 13.5 and 14.2 with S1522).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | `importing-operations` runs most, not all, of the files whose tests call the operations. The words are corrected here and in ci.yml. |
