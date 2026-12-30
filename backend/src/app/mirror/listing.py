@@ -2510,22 +2510,19 @@ def check_targets(con: sqlite3.Connection, account: str, date: str, digest: str)
     return tuple(out)
 
 
-def padding_of(con: sqlite3.Connection, accounts: Sequence[str]) -> frozenset[PaddingEntry]:
-    """Every padding entry of a pad on one of `accounts` in this generation, Beancount's result before a change
-    (S2006's M4: the engine reports the plan's padding of the same pads, `pads.plan_fills`' watched accounts)."""
+def padding_of(con: sqlite3.Connection, account: str) -> frozenset[PaddingEntry]:
+    """Every padding entry of a pad on `account` or an account above it in this generation, Beancount's result before
+    a change (S2006's M4: the engine reports the plan's padding of the same pads, `pads.plan_fills`' watched
+    accounts); "above" is `_under` turned round: the account is the pad's account or below it."""
     for table in ("m_balance_assertions", "m_postings", "m_pad_directives"):
         require_table(con, table)
-    wanted = list(dict.fromkeys(accounts))
-    if not wanted:
-        return frozenset()
-    marks = ", ".join("?" * len(wanted))
     sql = (
         "SELECT d.date, d.account, d.source_account, p.amount, p.currency, b.account, b.date"  # noqa: S608 (fixed fragments, values bound)
         f" FROM m_postings p{_PAD_AT}"
         f" JOIN m_balance_assertions b ON b.amount_currency = p.currency AND {_CHECK_AT}"
-        f" WHERE p.transaction_flag = 'P' AND d.account IN ({marks})"
+        f" WHERE p.transaction_flag = 'P' AND {_under('?', 'd.account')}"
     )
+    rows = _run(con, sql, (account, account))
     return frozenset(
-        (_text(a), _text(b), _text(c), _text(n), _text(cur), _text(ca), _text(cd))
-        for a, b, c, n, cur, ca, cd in _run(con, sql, wanted)
+        (_text(a), _text(b), _text(c), _text(n), _text(cur), _text(ca), _text(cd)) for a, b, c, n, cur, ca, cd in rows
     )

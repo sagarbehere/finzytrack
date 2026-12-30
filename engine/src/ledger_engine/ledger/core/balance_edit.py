@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, cast
 
-from ledger_engine.kernel import place
+from ledger_engine.kernel import grammar, place
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import account_edit as ae
 from ledger_engine.ledger.core import balance_add, entry_keys
@@ -70,8 +70,6 @@ PAD_KEYS: Final = frozenset({"date", "key_digest", "source"})
 NEW_PAD_KEYS: Final = frozenset({"date", "source"})
 _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _DIGEST: Final = re.compile(r"[0-9a-f]{64}")
-_WRITTEN: Final = re.compile(r"-?[0-9]{1,64}(?:\.[0-9]{1,64})?")
-"""A number as the mirror writes it (`values.number`: plain notation; a negative zero a ledger holds included)."""
 _HEAD: Final = re.compile(r"DATE BALANCE ACCOUNT(?: [A-Z]+)+")
 _PLAIN_AMOUNT: Final = re.compile(r"DATE BALANCE ACCOUNT (?:MINUS )?NUMBER(?: TILDE (?:MINUS )?NUMBER)? CURRENCY")
 _PAD_HEAD: Final = re.compile(r"DATE PAD ACCOUNT ACCOUNT")
@@ -159,12 +157,12 @@ def _check(value: object) -> CheckRef | se.Refusal:
     for part in (date, digest, commodity):
         if isinstance(part, se.Refusal):
             return part
-    if not isinstance(number, str) or not _WRITTEN.fullmatch(number):
-        return _bad("the check's number is a plain number")
+    if not isinstance(number, str) or not tr.plain_number(number) or sum(c.isdigit() for c in number) > tr.MAX_DIGITS:
+        return _bad("the check's number is a plain number")  # as the mirror writes it: a held `-0` included
     return CheckRef(
         cast("datetime.date", date),
         cast("str", digest),
-        Decimal(number),  # exact: plain decimal text (`_WRITTEN`)
+        Decimal(number),  # exact: plain decimal text (`plain_number`)
         cast("str", commodity),
     )
 
@@ -256,8 +254,7 @@ def delete_of(value: Mapping[str, object]) -> Delete | se.Refusal:
 def watched(account: str) -> frozenset[str]:
     """The account and every account above it (`Assets:Bank:Checking` → also `Assets:Bank`, `Assets`): the accounts
     whose pads walk the account's checks (`beancount.ops.pad` pads an account's whole subtree)."""
-    parts = account.split(":")
-    return frozenset(":".join(parts[:n]) for n in range(1, len(parts) + 1))
+    return frozenset({account, *grammar.account_parents(account)})
 
 
 # ---- the targets ----------------------------------------------------------------------------------------------------

@@ -454,8 +454,13 @@ def test_a_day_change_onto_a_day_with_a_check_of_the_commodity_is_advice(rig: Ed
     )
 
 
-def test_the_watched_accounts_are_the_account_and_those_above_it() -> None:
-    assert check_edits.watched("Assets:Bank:Checking") == ["Assets", "Assets:Bank", "Assets:Bank:Checking"]
+def test_the_baseline_is_the_padding_of_the_pads_on_the_account_and_above_it(rig: EditRig) -> None:
+    """`listing.padding_of`: a sub-account's check sees its parent's pad (P3), an account beside it does not."""
+    reader = rig.container.containers[K].pinned().reader
+    kid = reader.padding_of("Assets:Parent:Kid")
+    assert kid == frozenset({("2024-01-31", "Assets:Parent", PAD, "5.00", "EUR", "Assets:Parent:Kid", "2024-02-01")})
+    assert {p[1] for p in reader.padding_of("Assets:Bank")} == {"Assets:Bank"}
+    assert reader.padding_of("Assets:Parent2") == frozenset()
 
 
 # ---- an AI's edited check must agree (ADR-0076 item 6) ---------------------------------------------------------------
@@ -485,6 +490,6 @@ def test_a_baseline_that_cannot_be_read_refuses_and_never_reads_as_no_fill(
 ) -> None:
     """INV-22, as the guard's (S0238's rule): an unreadable generation is its own outcome, never "filled nothing
     before", which would advise every fill as new or, worse, none."""
-    monkeypatch.setattr(Reader, "padding_of", lambda self, accounts: MirrorUnavailable("not_a_mirror", "test"))
+    monkeypatch.setattr(Reader, "padding_of", lambda self, account: MirrorUnavailable("not_a_mirror", "test"))
     rig.previews.answer = kept(pads=(fill(),))
     assert refusal(rig.delete({"target": target(), "with_pad": False}))[:2] == (503, "MIRROR_UNAVAILABLE")

@@ -95,7 +95,6 @@ __all__ = [
     "ProposeCheckDelete",
     "ProposeCheckEdit",
     "changed_fills",
-    "watched",
 ]
 
 EDIT_NAME: Final = "reconcile.propose_check_edit"
@@ -166,13 +165,6 @@ class ProposeCheckDelete(BaseModel, frozen=True, extra="forbid"):
 
 def _field(path: str, message: str) -> DomainError:
     return error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path=path, message=message),))
-
-
-def watched(account: str) -> list[str]:
-    """The account and every account above it: the pads whose walk the check is in (the engine's
-    `balance_edit.watched`)."""
-    parts = account.split(":")
-    return [":".join(parts[:n]) for n in range(1, len(parts) + 1)]
 
 
 def _target(reader: Reader, t: CheckTargetInput) -> CheckTarget:
@@ -265,7 +257,7 @@ def _advise(
 ) -> Callable[[tuple[PreviewPad, ...]], tuple[PreviewError, ...] | DomainError]:
     def advise(pads: tuple[PreviewPad, ...]) -> tuple[PreviewError, ...] | DomainError:
         """Step 5 on Beancount's padding of the plan, against the pinned generation's own (fail closed)."""
-        before = reader.padding_of(watched(account))
+        before = reader.padding_of(account)  # the pads on it or above it: the engine's `watch`
         if isinstance(before, MirrorUnavailable):
             return error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(unavailable(before).answer))
         changed = changed_fills(pads, before, asked)
