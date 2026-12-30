@@ -936,6 +936,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/transactions.drafts.settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Settle your proposed draft of transaction changes by what this run knows of its plan's save: saved, its steps leave; never saved, it takes changes again. The ledger is not changed. */
+        post: operations["transactions_drafts_settle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/transactions.drafts.stage": {
         parameters: {
             query?: never;
@@ -4758,6 +4775,21 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * DraftSettled
+         * @description What the settle found (`LastSave` but `unknown`, which it refuses): `none` (the draft was not proposed: nothing
+         *     changed), `not_saved` (its plan never saved: the draft takes stages again), `saved` (its save landed: the draft
+         *     and the steps it held are gone, `revision` null).
+         */
+        DraftSettled: {
+            /**
+             * Last Save
+             * @enum {string}
+             */
+            last_save: "none" | "saved" | "not_saved";
+            /** Revision */
+            revision: number | null;
+        };
+        /**
          * DraftStaleDetails
          * @description The draft's revision now (S1012, A-transactions B.2.2 `transactions.drafts.stage`): the call named an older one,
          *     so another call changed the draft since the caller read it.
@@ -5459,6 +5491,11 @@ export interface components {
         /** Envelope[DraftDiscarded] */
         Envelope_DraftDiscarded_: {
             data: components["schemas"]["DraftDiscarded"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[DraftSettled] */
+        Envelope_DraftSettled_: {
+            data: components["schemas"]["DraftSettled"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[DraftsPage] */
@@ -9709,6 +9746,16 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** SettleDraft */
+        SettleDraft: {
+            /** Draft Id */
+            draft_id: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+        };
         /**
          * SignInInput
          * @description A mailbox sign-in as a rule names it: its server, port and user name (Q16).
@@ -13433,6 +13480,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_DraftAnswer_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_drafts_settle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettleDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftSettled_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

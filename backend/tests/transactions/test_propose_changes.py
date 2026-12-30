@@ -568,6 +568,114 @@ def test_a_proposed_draft_takes_no_stage(rig: ProposeRig, change: str) -> None:
     assert {p: p.read_bytes() for p in rig.drafts_dir.rglob("*") if p.is_file()} == files
 
 
+# -- the settle (S1066, TS18; owner, 2026-12-30: "Settle from this run's proof (Rec.)") --------------------------------
+
+SETTLE = "transactions.drafts.settle"
+
+
+def files_of(rig: ProposeRig) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for p in rig.drafts_dir.rglob("*") if p.is_file()}
+
+
+@pytest.mark.op("transactions.drafts.settle")
+def test_a_settle_of_a_draft_whose_plan_never_saved_opens_it_for_more_steps(rig: ProposeRig) -> None:
+    """Esc out of the review, or a save proven not applied: the plan is let go (never applied after) and the draft
+    takes stages again, its steps kept."""
+    draft_id = proposed(rig)
+    answer = rig.ok(SETTLE, {"request_id": uid(), "draft_id": draft_id})
+    assert answer == {"last_save": "not_saved", "revision": 3}
+    assert rig.applies.released == ["plan-b"]
+    view = rig.store.view(Caller("window"), draft_id)
+    assert (getattr(view, "state", None), getattr(view, "plan_id", "kept")) == ("open", None)
+    more = rig.ok(
+        "transactions.drafts.stage",
+        {"request_id": uid(), "draft_id": draft_id, "expected_revision": 3, "append": [step({"kind": "keep"})]},
+    )
+    assert more["revision"] == 4
+    assert rig.get("transactions.drafts.get")["data"]["draft"]["steps"]["total"] == 2
+
+
+def test_a_settle_of_a_draft_whose_save_landed_ends_it_and_a_new_draft_may_start(rig: ProposeRig) -> None:
+    """Saved: the steps the plan held leave (a proposed draft took no stage after its plan, so they are all of them)."""
+    draft_id = proposed(rig)
+    rig.applies.held = "applied"
+    assert rig.ok(SETTLE, {"request_id": uid(), "draft_id": draft_id}) == {"last_save": "saved", "revision": None}
+    assert rig.get("transactions.drafts.get")["data"]["draft"] is None
+    assert stage(rig, step({"kind": "keep"}))["draft_id"] != draft_id  # a new draft, not DRAFTS_FULL
+
+
+@pytest.mark.error_code("DRAFT_HELD")
+def test_a_settle_while_the_save_runs_is_held_and_changes_nothing(rig: ProposeRig) -> None:
+    """Must not pass: a draft opened, or its steps removed, while its save may still land."""
+    draft_id = proposed(rig)
+    rig.applies.held = "in_flight"
+    files = files_of(rig)
+    assert rig.refused(SETTLE, {"request_id": uid(), "draft_id": draft_id}) == ("DRAFT_HELD", {"draft_id": draft_id})
+    assert files_of(rig) == files
+
+
+@pytest.mark.error_code("DRAFT_UNSETTLED")
+def test_a_settle_this_run_cannot_tell_about_keeps_the_draft_locked(rig: ProposeRig) -> None:
+    """A restart between the preview and the save (policy A's accepted cost): must not pass: opened or ended."""
+    draft_id = proposed(rig)
+    rig.applies.held = "unknown"
+    files = files_of(rig)
+    code, details = rig.refused(SETTLE, {"request_id": uid(), "draft_id": draft_id})
+    assert (code, details) == ("DRAFT_UNSETTLED", {"draft_id": draft_id})
+    assert files_of(rig) == files
+    code, _ = rig.refused(
+        "transactions.drafts.stage",
+        {"request_id": uid(), "draft_id": draft_id, "append": [step({"kind": "keep"})]},
+    )
+    assert code == "DRAFT_PROPOSED"
+
+
+def test_a_settle_of_an_open_draft_changes_no_step_and_asks_no_plan(rig: ProposeRig) -> None:
+    draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
+    files = files_of(rig)
+    assert rig.ok(SETTLE, {"request_id": uid(), "draft_id": draft_id}) == {"last_save": "none", "revision": 1}
+    assert files_of(rig) == files  # round 1, V9: nothing written, the revision unchanged (no DRAFT_STALE elsewhere)
+    assert rig.applies.released == []
+    assert rig.get("transactions.drafts.get")["data"]["draft"]["steps"]["total"] == 1
+
+
+@pytest.mark.parametrize("held", ["free", "applied"])
+def test_a_repeated_settle_answers_as_its_first_call(rig: ProposeRig, held: PlanHeld) -> None:
+    """A retried call (a lost answer) is told what the first did, and asks the plan store nothing more."""
+    draft_id = proposed(rig)
+    rig.applies.held = held
+    rid = uid()
+    first = rig.ok(SETTLE, {"request_id": rid, "draft_id": draft_id})
+    rig.applies.held = "in_flight"  # what a fresh look would say now: never consulted for a repeat
+    assert rig.ok(SETTLE, {"request_id": rid, "draft_id": draft_id}) == first
+    assert rig.applies.released == ["plan-b"]
+
+
+def test_a_retried_settle_never_lets_go_a_plan_proposed_after_it(rig: ProposeRig) -> None:
+    """Must not pass: a lost settle's retry, after the draft was proposed again, asking about (and letting go) the new
+    plan: the retry is told what the first call did."""
+    draft_id = proposed(rig)
+    rid = uid()
+    first = rig.ok(SETTLE, {"request_id": rid, "draft_id": draft_id})
+    assert first == {"last_save": "not_saved", "revision": 3}
+    rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 3})  # proposed again
+    rig.applies.held = "in_flight"
+    released = list(rig.applies.released)
+    assert rig.ok(SETTLE, {"request_id": rid, "draft_id": draft_id}) == first
+    assert rig.applies.released == released
+
+
+@pytest.mark.error_code("DRAFT_UNKNOWN")
+def test_a_settle_of_a_draft_never_made_is_unknown(rig: ProposeRig) -> None:
+    code, _ = rig.refused(SETTLE, {"request_id": uid(), "draft_id": uid()})
+    assert code == "DRAFT_UNKNOWN"
+
+
+def test_the_settle_is_the_windows_only(rig: ProposeRig) -> None:
+    """An AI app's draft is never proposed (its propose drops it), so the settle is not one of its tools."""
+    assert "transactions_drafts_settle" not in {t["name"] for t in rig.agent().result("tools/list")["tools"]}
+
+
 @pytest.mark.error_code("NOTHING_TO_CHANGE")
 def test_an_empty_draft_is_nothing_to_change(rig: ProposeRig) -> None:
     staged = stage(rig, step({"kind": "delete"}))

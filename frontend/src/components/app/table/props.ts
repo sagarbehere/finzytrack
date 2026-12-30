@@ -1,5 +1,6 @@
 // The DataTable's props and their defaults (S1049, BL-1046): the component's whole input, read by its composables as
 // `TableProps`. Kept here, not in the component, so the component's script is its wiring only (INV-12).
+import type { KeyAction } from '../keyGroups'
 import type { Noun } from './copy'
 import type {
   CellEdit,
@@ -44,6 +45,10 @@ export interface DataTableProps<B, L> {
   openWords?: string
   /** ⌘F moves focus to the page's filter bar. */
   focusFilter?: (() => void) | null
+  /** S1066 (R2-T8): ⌘S or ⌘↵ in an open cell, after its edit is kept (`onCommit`): the page saves. */
+  onSave?: (() => void) | null
+  /** The page's save keys an open cell takes (keep the edit, then `onSave`; S1066). */
+  saveActions?: readonly KeyAction[]
   /** The read's state (`useQueryState`): skeleton rows, the empty message, the bar. Without it: the data. */
   state?: TableState | null
   /** The row's ⋯ menu items; without it no ⋯ is drawn and Shift+F10 and a right-click are left alone. */
@@ -107,6 +112,8 @@ export const TABLE_DEFAULTS = {
   onOpen: null,
   openWords: 'Open the row',
   focusFilter: null,
+  onSave: null,
+  saveActions: () => [],
   state: null,
   rowMenu: null,
   rowLabel: null,

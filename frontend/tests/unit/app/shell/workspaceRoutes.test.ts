@@ -58,8 +58,13 @@ async function answer(label: string): Promise<void> {
 }
 const navLinks = () => [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Main"] a')]
 
+/** The reads of the pages these tests open only to check where they land (Transactions, Import); never looked at. */
+const PAGE_READS = ['accounts.list', 'transactions.list', 'transactions.totals'].map(
+  (op) => `GET /api/w/${A}/ops/${op}`,
+)
+
 async function shell(over: Parameters<typeof routes>[0] = {}) {
-  const server = fakeServer(routes(over))
+  const server = fakeServer(routes(over), PAGE_READS)
   const wrapper = await mountShell(server)
   const router = wrapper.vm.$router
   const path = () => router.currentRoute.value.fullPath

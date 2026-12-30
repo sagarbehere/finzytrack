@@ -370,7 +370,7 @@ watch(
   },
 )
 // BL-0097: the lost-edits notice at the start, and the flag while there are unsaved edits.
-useUnsavedFlag(browserStorage(), notices, () => ready.value?.workspace.name ?? null)
+useUnsavedFlag(browserStorage(), notices, () => ready.value?.workspace.name ?? null, openKey)
 const topBar = ref<InstanceType<typeof TopBar> | null>(null)
 const main = ref<HTMLElement | null>(null)
 const sidebar = ref<InstanceType<typeof AppSidebar> | null>(null)

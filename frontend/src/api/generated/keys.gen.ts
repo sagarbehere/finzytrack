@@ -167,6 +167,9 @@ export const operations = {
   '/api/w/{ws}/ops/transactions.drafts.get': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/transactions.drafts.settle': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/transactions.drafts.stage': {
     post: { scope: 'ledger', writes: 'none' },
   },

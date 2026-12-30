@@ -78,6 +78,7 @@ export const proposal = (over: Partial<Proposal> = {}): Proposal =>
     ack_required: false,
     breaks_reconciled: [],
     warnings: [],
+    review_reasons: [],
     expires_at: '2026-12-02T15:00:00Z',
     ...over,
   }) as Proposal

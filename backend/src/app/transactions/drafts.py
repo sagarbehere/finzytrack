@@ -11,9 +11,12 @@ call's request id (`app.transactions.steps.step_id`), and the ids it removed.
 
 **The states:** `new` (before the first call), `open`, `proposed` (S1013, TS6: the window proposed the draft, and the
 store holds that plan's id, B.2.3 "The lifetime rule"), and the end `discarded` (the folder is then removed). Events:
-`staged`, `proposed` and `discarded`. **A proposed draft is final** (owner's policy A, 2026-12-18): it takes no stage
-(the store answers `NotNow`: `DRAFT_PROPOSED`); a new propose of it, or its discard, is decided by what this run knows
-of its plan's save (`app.transactions.draft_operations.proposed_save`). An AI app's draft is never proposed: its
+`staged`, `proposed`, `discarded`, and the settle's `reopened` and `settled` (S1066, TS18). **A proposed draft takes
+no stage until this run proves what its plan did** (owner's policy A, 2026-12-18, as amended 2026-12-30: "Settle from
+this run's proof (Rec.)"): a stage is `NotNow` (`DRAFT_PROPOSED`); a new propose of it, its discard and its settle are
+decided by what this run knows of its plan's save (`app.transactions.draft_operations.proposed_save`): the settle
+opens it again (`reopened`) only when the plan never saved, ends it (`discarded`) when the save landed, and changes
+nothing on an open draft (`settled`). An AI app's draft is never proposed: its
 propose drops it (B.2.2 "Release").
 
 **The fold** (`steps_of`, the whole draft; `page_of`, one page): the lines in revision order; an added step goes to the
@@ -87,6 +90,8 @@ CHART: Final = Chart(
         Row("open", "discarded", "discarded"),
         Row("proposed", "proposed", "proposed"),
         Row("proposed", "discarded", "discarded"),
+        Row("proposed", "reopened", "open"),
+        Row("open", "settled", "open"),
     ),
     ends=frozenset({"discarded"}),
     held=frozenset(),
