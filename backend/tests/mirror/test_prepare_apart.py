@@ -231,7 +231,8 @@ def test_the_checks_own_time_ends_every_statement_not_reached() -> None:
 
 def test_a_statement_the_checks_end_cuts_is_not_called_costly() -> None:
     """What ended it was the check's time, not its own: it may be cheap, so the note says the check stopped."""
-    budget = PrepareBudget(statement_s=60, check_s=1.0, heap_bytes=1024 * 1024 * 1024)
+    # S1069: the check's time is below the heap's: on a fast Mac the 1 GiB heap ends chain(24) in about 0.9 s
+    budget = PrepareBudget(statement_s=60, check_s=0.5, heap_bytes=1024 * 1024 * 1024)
     assert apart_of(chain(24), budget=budget) == [Unchecked("not_checked")]
 
 

@@ -90,6 +90,18 @@ lists since the base): `next` and lane/import 12, `next` and lane/dashboards 11,
   lane's tests) `backend-windows (importing)` took 41.8 min, the next slowest 24.2; lane/dashboards adds nothing to it
   (its tests run in `mcp-recipes`, 22.6 min on lane/dashboards' run at db3535ea). For B's re-split.
 
+**Fixed in the merge: two of lane/dashboards' S2514 tests fail on this Mac** (the backend suite at 0130137f:
+`tests/mirror/test_apart.py::test_no_child_outlives_a_sidecar_that_was_killed[preparing]` and
+`tests/mirror/test_prepare_apart.py::test_a_statement_the_checks_end_cuts_is_not_called_costly`). Not the merge's:
+the first fails as well on lane/dashboards' own tree at db3535ea, run as old code (`git archive` of db3535ea,
+`PYTHONPATH` set, `app.__file__` in that tree; 2 of 2 runs). The cause, measured: here (SQLite 3.53.1) the 1 GiB
+heap stops the CTE chain in about 0.9 s (`prepare_apart` of `chain(24)`: `too_costly` in 0.86 to 1.08 s, child start
+included), not "minutes"; so the sidecar's one statement was over before the first test's 1.5 s, and the heap beat
+the second test's 1.0 s check time. CI runs no macOS job, so the lane's green CI could not see it. Test-only changes,
+the mechanism untouched: the sidecar prepares thirty copies of the statement (whitespace apart) in its one child, so
+it is still at work at 1.5 s on any machine; the second test's check time is 0.5 s, below the heap's. Each passed 3
+runs of 3 in isolation. **For B:** the lane's next tests of `mirror/apart` should not lean on the heap's time.
+
 **§4.4 broad review:** due. G2's broad review was followed by S1062 (lane/dashboards) and S1064 (lane/import);
 this slice holds the third and fourth weekly lane merges. The orchestrator starts it (one reviewer per area and an
 agreement reviewer).
@@ -97,9 +109,10 @@ agreement reviewer).
 **Reflection (PROCESS.md §9.3):** `design/process/reflections/2026-12-30-S1063-S2517.md`, from `retro_tally.py`.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
-- Checks added: none. Population: `git merge` listed 3 then 5 conflicts; `comm` of the three sides' changed files
+- Checks added: none; two of the lane's tests changed (Decisions, "Fixed in the merge"): the first still fails if a
+  killed sidecar's child outlives it, the second if a statement the check's time cuts is called `too_costly`. Population: `git merge` listed 3 then 5 conflicts; `comm` of the three sides' changed files
   since 20d9d93e listed 12 + 11 + 18 pairs, each read above.
 - The gates at the final head are reported in the hand-off to the orchestrator.
 
 ## Retro
-- Build about 90 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: two lanes merged together cost one gate run instead of two; it works when both merged the same `next` (here both at 20d9d93e). Process checks: privacy scan 0 catch / 1 false positive (two CI run ids read as account numbers in this journal; the ids taken out)
+- Build about 90 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: two lanes merged together cost one gate run instead of two; it works when both merged the same `next` (here both at 20d9d93e). Process checks: privacy scan 0 catch / 1 false positive (two CI run ids read as account numbers in this journal; the ids taken out); backend suite 1 catch / 0 false positive (two of the lane's timing tests red on macOS, which CI does not run)

@@ -185,7 +185,9 @@ apart.subprocess.Popen = told
 if sys.argv[1] == "running":
     run_one(Path(sys.argv[2]), sys.argv[3])
 else:
-    prepare_apart([(UserSql(sys.argv[3]), ())], None, PrepareBudget(600, 600, 1 << 30))
+    # S1069: thirty statements, each ended by the heap (about 0.9 s apiece on a fast Mac, so one was over before the
+    # test's 1.5 s), keep the one child at work on any machine
+    prepare_apart([(UserSql(sys.argv[3] + " " * i), ()) for i in range(30)], None, PrepareBudget(600, 600, 1 << 30))
 """
 
 
