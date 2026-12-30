@@ -118,6 +118,36 @@ def test_the_newest_waits_for_a_run_that_still_stops_and_another_is_busy(
     assert [[one["status"] for one in got[0]["widgets"]] for got in (got2, got4)] == [["ok", "ok"]] * 2
 
 
+@pytest.mark.parametrize("how", ["closes", "quits"])
+def test_a_run_that_waits_ends_with_the_workspace_and_the_app(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    started = record_children(monkeypatch)
+    slow_to_end = threading.Event()  # the older run is told to stop, and has not yet
+    real = RunSql.__exit__
+
+    def held(self: RunSql, *args: Any) -> None:
+        assert slow_to_end.wait(SOON)
+        real(self, *args)
+
+    monkeypatch.setattr(RunSql, "__exit__", held)
+    olds = [in_thread(lambda name=name: rig.refused(SLOW, view=view(1, name))) for name in "vw"]
+    assert wait_until(lambda: len(started) == 4)
+    waits, got = in_thread(lambda: rig.refused(QUICK, view=view(2)))
+    assert wait_until(lambda: len(rig.ws.runs.waiting) == 1)
+    if how == "closes":
+        rig.container.containers.clear()
+        waits.join(SOON)  # it does not wait for the older one
+        assert got
+    else:
+        rig.container.sql_children.close()
+    slow_to_end.set()
+    for thread in (waits, *(thread for thread, _ in olds)):
+        thread.join(SOON)
+    assert got[0][1]["code"] == "MIRROR_UNAVAILABLE"
+    assert all(one.returncode is not None for one in started)
+
+
 def test_a_run_whose_time_passes_while_it_waits_says_so(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     inside, go = held_queries(monkeypatch)
     olds = [
