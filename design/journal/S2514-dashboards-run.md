@@ -236,3 +236,9 @@ The owner's choice A. Before anything else: **what a statement costs is ended fr
 | V4-F4 | Low | The words for a text that is not UTF-8 name binary data too: two cases more in `test_a_text_cut_inside_a_character_says_so`. |
 | V4-F5 | Low | Seven more readers in BL-2522. |
 | V4-F6 | Low | `test_selfcheck.py::test_a_run_child_that_gives_another_reason_is_the_reports_error`. |
+
+BL-2506, BL-2510 and BL-2511 are done; the half of BL-2511 that prepares SQL over a step's tables is BC16's (B-core B.15).
+
+## Retro
+- 3 verifier rounds, 3 red-team runs, 3 fix rounds, 1 fresh round (both roles in one). Fix round 1 bounded time from inside SQLite and broke honest cards; the simplify option S2512's brief had already named (a process that can be ended) closed the High findings and removed the limits. Cheaper gate: when a bound on somebody else's engine needs a table of its dearest calls, offer the owner the outside bound before building the inside one.
+- Memory figures were too low three times, each measured on one shape at a time. A stated peak needs the shapes combined, and the words "most measured".
