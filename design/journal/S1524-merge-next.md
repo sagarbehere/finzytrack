@@ -32,3 +32,9 @@ Three files conflicted; no product source did.
 
 ## Inferences
 None.
+
+## Hand-off
+- **Run on the merge, 716a8c95:** `tests/importing`, `transactions`, `ops`, `mcp`, `api`, `architecture` (7,236 passed, 1 skipped, a Windows check); the scripts' meta tests (1,440, 4 skipped), `test_ci_workflows.py` among them; the frontend's type check, lint and unit tests (4,211 passed, 6 expected failures); ruff, pyright for every platform, `lint-imports`, the five check scripts, the generated files. The whole gate runs at the push.
+- **Not run here:** the engine's tests, `tests/platform`, the end-to-end specs, and the two Windows shards: their times are read from the push's CI, and the comment's estimates corrected if they are off.
+- Files both sides changed that git merged alone, read by hand where they are code: the registries' lists in `tests/architecture`, `tests/mcp` and `tests/ops` (each side's entries side by side).
+- New regexes: none. Population: none claimed.
