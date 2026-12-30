@@ -170,6 +170,12 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "NOT_SHIPPED": ErrorClass.NOT_FOUND,  # S2505: dashboards.get {source: shipped}
         "TOO_MANY_DASHBOARDS": ErrorClass.CONFLICT,  # S2505: the folder's state, not the request's
         "TOO_MANY_THEMES": ErrorClass.CONFLICT,  # S2513: the same, of the themes' folder
+        # S2514 (B-core B.11): dashboards.run's refusals; a run past its time is the request's, as a slow query's is
+        "RECIPE_INVALID": ErrorClass.INVALID,
+        "WIDGET_UNKNOWN": ErrorClass.NOT_FOUND,
+        "PARAM_UNKNOWN": ErrorClass.NOT_FOUND,
+        "RUN_DEADLINE": ErrorClass.INVALID,
+        "RUN_BUSY": ErrorClass.UNAVAILABLE,
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,
@@ -218,12 +224,18 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "ANCHOR_WRONG_CURRENCY": ErrorClass.INVALID,  # S1500 fix round 2 (RF-4): the account's open lists others
         # S1509 (BL-1500): CSV, XLS and XLSX by rule; each refuses the call before anything is staged
         "CURRENCY_NEEDED": ErrorClass.INVALID,
+        "CURRENCY_UNKNOWN": ErrorClass.INVALID,  # S1520: the account lists none, and no list has the code
         "RULE_NONE_FITS": ErrorClass.INVALID,
         "RULE_SEVERAL_FIT": ErrorClass.INVALID,
         "RULE_UNKNOWN": ErrorClass.INVALID,
         "RULE_INVALID": ErrorClass.INVALID,
         "COLUMNS_NOT_CONFIRMED": ErrorClass.INVALID,
         "SOURCE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1500 fix round 1 (V-7): a source id the import does not hold
+        "SESSION_STALE": ErrorClass.CONFLICT,  # S1516: the import changed since it was read
+        "IMPORT_LINE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1516: a line id the import does not hold
+        "SEVERAL_CATEGORIES": ErrorClass.INVALID,  # S1516: which posting is meant is not guessed
+        "SIGN_CONTRADICTS_BALANCE": ErrorClass.INVALID,  # S1518: the sign an AI app gave against its statement's words
+        "SOURCE_COMPLETE": ErrorClass.CONFLICT,  # S1518: a statement whose last batch came takes no more rows
         "DRAFT_UNKNOWN": ErrorClass.NOT_FOUND,  # S1012: another caller's draft is not told
         "DRAFT_STALE": ErrorClass.CONFLICT,  # S1012: another call changed the draft since it was read
         "DRAFTS_FULL": ErrorClass.CONFLICT,  # S1012: one draft per caller, none evicted
@@ -313,8 +325,10 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "AGENT_KEY_BLOCKED",  # S0323: the same; the key stays blocked until the restart either way
         "AGENT_KEY_REVOKE_NOT_SAVED",  # S0323 round 1: the same, for a revoke
         "SESSION_HELD",  # S0307: once the save's outcome is known
+        "SESSION_STALE",  # S1516: after reading the import again
         "DRAFT_STALE",  # S1012: after reading the draft again
         "DRAFT_HELD",  # S1013: once the save running now has ended
+        "RUN_BUSY",  # S2514: once one of the two dashboard runs under way has ended
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
         "SIGN_IN_NOT_SAVED",  # S1506: a write of the secrets file that failed just now may pass
         "AI_FAILED",  # S1508: the AI service may answer on another try

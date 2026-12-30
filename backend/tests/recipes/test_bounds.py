@@ -54,7 +54,7 @@ CHILD = """
 import json, resource, sys, threading, time, tracemalloc
 from app.mcp.encoding import Wrapping, _json, json_pieces
 from app.ops.encoding import plain
-from app.recipes.operations import ValidateOutput, _issue
+from app.recipes.operations import ValidateOutput, issue_out
 from app.recipes.usecases.check import check_text, check_value
 calls = int(sys.argv[1])
 text = sys.stdin.buffer.read().decode("utf-8")  # as `run_child` sends it
@@ -81,7 +81,7 @@ spent = time.perf_counter() - start
 traced = tracemalloc.get_traced_memory()[1]
 tracemalloc.stop()
 document = None if checked.document is None else json.dumps(checked.document, ensure_ascii=False)
-out = ValidateOutput(issues=[_issue(o) for o in checked.issues], issues_total=checked.total, document=document)
+out = ValidateOutput(issues=[issue_out(o) for o in checked.issues], issues_total=checked.total, document=document)
 http = len(out.model_dump_json().encode())
 structured = _json(plain(out), Wrapping.of(ValidateOutput).plan)
 mcp = len(structured) + len(json_pieces(structured.decode()))  # structuredContent and its text block

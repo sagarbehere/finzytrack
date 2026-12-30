@@ -82,6 +82,14 @@ def test_where_compares_by_the_columns_type() -> None:
     assert run("where", field="code").rows == ROWS
 
 
+@pytest.mark.parametrize("text", ["1_000", "\u0661\u0660", " 10 ", "+10", "1e1", "1E+1", "10.", "", "NaN", "1" * 129])
+def test_a_text_is_a_number_only_as_an_amount_is_written(text: str) -> None:
+    """RT2-L1: `1_000` and other scripts' digits were read as numbers nobody wrote."""
+    assert refused("where", field="amount", equals=text) == [("BAD_ARG", "/steps/0/args/equals")]
+    assert cells(run("where", field="amount", equals="10"), "amount") == ["10.00"]
+    assert cells(run("where", field="amount", equals="-0010.0"), "amount") == []
+
+
 def test_where_applies_every_condition_given() -> None:
     """S2513 F9. Must not pass: v0.3's one of them (`in`, else `notEquals`, else `equals`)."""
     assert run("where", field="currency", equals="USD", among=["EUR"]).rows == ()

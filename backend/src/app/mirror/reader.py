@@ -246,6 +246,10 @@ class Reader:
         """The declared account `name` as an import's anchor check reads it (`listing.anchor_facts`; S1500)."""
         return self._read(lambda m: listing.anchor_facts(m.con, name))
 
+    def knows_currency(self, code: str) -> bool | MirrorUnavailable:
+        """Whether the ledger states the code `code`, exactly (`listing.knows_currency`; S1520)."""
+        return self._read(lambda m: listing.knows_currency(m.con, code))
+
     def accounts_holding_ofx_id(self, account_id: str) -> tuple[str, ...] | MirrorUnavailable:
         """The declared accounts whose `ofx-bank-id` holds `account_id` (`listing.accounts_holding_ofx_id`; S1500)."""
         return self._read(lambda m: listing.accounts_holding_ofx_id(m.con, account_id))

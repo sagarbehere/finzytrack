@@ -17,11 +17,12 @@ Pure.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Final, cast
 
-from app.recipes.core.frames import NUMERIC, Cell, Column, Frame
+from app.recipes.core.frames import NUMERIC, Cell, Column, Frame, is_amount
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.params import is_date
 
@@ -107,18 +108,19 @@ def _as_cell(column: Column, value: object, key: Parts) -> _Key:
     if value is None:
         return False, ""
     if column.type in NUMERIC:
-        try:
-            number = None if isinstance(value, bool) else Decimal(str(value))
-        except InvalidOperation:
-            number = None
-        if number is not None and number.is_finite():
-            return True, number
+        # a text is a number only as an amount is written: `Decimal` also reads `1_000` and other scripts' digits
+        if is_amount(value) if isinstance(value, str) else type(value) is int or _finite(value):
+            return True, Decimal(str(value))
     elif column.type == "bool":
         if isinstance(value, bool):
             return True, str(value)
     elif isinstance(value, str) and (column.type != "date" or is_date(value)):
         return True, value
     raise _BadArg(key, f'"{column.name}" holds {column.type} values, and this is not one')
+
+
+def _finite(value: object) -> bool:
+    return isinstance(value, float) and math.isfinite(value)
 
 
 def _field(frame: Frame, args: Mapping[str, object]) -> int:

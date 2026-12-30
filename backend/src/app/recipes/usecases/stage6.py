@@ -20,26 +20,28 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Final, cast
 
-from app.mirror.prepare_apart import SqlChildren, Statement, prepare_apart
+from app.mirror.apart import SqlChildren
+from app.mirror.prepare_apart import Statement, prepare_apart
 from app.mirror.query import UserSql
-from app.mirror.schema_only import Mistake, Passed, Refused, Unchecked, Why
+from app.mirror.schema_only import Mistake, Passed, Prepared, Refused, Unchecked, Why
 from app.recipes.core.bql import allowed
 from app.recipes.core.issues import Code, Issue, Parts, cut_middle, issue
 
-__all__ = ["stage6"]
+__all__ = ["gate_issue", "stage6"]
 
 READS_STEP: Final = "it reads another step"
-TOO_COSTLY: Final = "checking it needs more time or memory than a check may use"
+NO_STEPS_YET: Final = "it reads another step, which does not work yet in this version of Finzytrack"
+TOO_COSTLY: Final = "it is too large, or checking it needs more time or memory than a check may use"
 NOT_CHECKED: Final = "the check stopped before it"
 
 
 def stage6(
     doc: dict[str, object], add: Callable[[Issue], None], children: SqlChildren | None = None
-) -> dict[Parts, tuple[str, ...] | None]:
+) -> dict[Parts, Prepared]:
     """Stage 6's SQL and BQL checks over `doc`'s steps (the module's docstring); each issue goes to `add`, in the
-    document's order. Answers the parameter names each `sql` step's statement asks for, by the step's place (S2513;
-    `Passed.params`), None for one that did not pass."""
-    asked: dict[Parts, tuple[str, ...] | None] = {}
+    document's order. Answers what the gate said of each `sql` step's statement, by the step's place (S2514): the run
+    gives SQLite only a `Passed`."""
+    gate: dict[Parts, Prepared] = {}
     steps = list(_steps(doc))
     statements: list[Statement] = []
     for _, kind, step in steps:
@@ -52,18 +54,29 @@ def stage6(
             continue
         if _sql(step) is None:
             continue
-        place: Parts = (*at, "sql")
-        asked[at] = None
-        match next(answers):
-            case Passed(params=params):
-                asked[at] = params
-            case Refused(what=what):
-                add(issue(Code.SQL_REFUSED, place, what=cut_middle(what)))
-            case Mistake(reason=reason):
-                add(issue(Code.SQL_ERROR, place, reason=reason.removesuffix(".")))
-            case Unchecked(why=why):
-                add(issue(Code.SQL_UNCHECKED, place, why=_words(why)))
-    return asked
+        gate[at] = judged = next(answers)
+        if isinstance(judged, Unchecked):
+            add(issue(Code.SQL_UNCHECKED, (*at, "sql"), why=_words(judged.why)))
+        elif not isinstance(judged, Passed):
+            add(gate_issue(judged, at))
+    return gate
+
+
+def gate_issue(judged: Refused | Mistake | Unchecked | None, at: Parts) -> Issue:
+    """Why the statement of the step at `at` does not run, an error on what reads it: the check's own words for a
+    refusal and a mistake (BL-2510), and why for a statement it left (BL-2511; None: the gate has no answer)."""
+    place: Parts = (*at, "sql")
+    match judged:
+        case Refused(what=what):
+            return issue(Code.SQL_REFUSED, place, what=cut_middle(what))
+        case Mistake(reason=reason):
+            return issue(Code.SQL_ERROR, place, reason=reason.removesuffix("."))
+        case Unchecked(why="reads_step"):
+            return issue(Code.SQL_REFUSED, place, what=NO_STEPS_YET)
+        case Unchecked(why="too_costly"):
+            return issue(Code.SQL_REFUSED, place, what=TOO_COSTLY)
+        case _:
+            return issue(Code.SQL_REFUSED, place, what=f"{NOT_CHECKED}; try again")
 
 
 def _words(why: Why) -> str:

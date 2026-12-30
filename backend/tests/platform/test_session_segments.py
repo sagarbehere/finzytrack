@@ -18,8 +18,9 @@ import random
 import shutil
 import threading
 import tracemalloc
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,7 @@ from app.platform.sessions import (
 from tests.platform.session_segments_support import (
     append_only,
     append_then_fold,
+    as_format,
     as_format_2,
     batch,
     begun,
@@ -700,7 +702,7 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
     assert state(store, session_id) == held
     ok(store.stage(WINDOW, session_id, uid(), batch(source_id, rows(30, 2))))
     value = json.loads((folder / SESSION).read_bytes())
-    assert value["format"] == 3
+    assert value["format"] == 5
     assert [len(s["segments"]) for s in value["sources"]] == [2, 1]
     ids = [[d["draft_id"] for d in s[1]] for s in state(store, session_id)[1]]
     assert ids == [[f"d{i}" for i in range(32)], ["d100", "d101"]]
@@ -708,17 +710,24 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
 
 @pytest.mark.inv("INV-17")
 @pytest.mark.usefixtures("keep_segments")
+@pytest.mark.parametrize(
+    ("written", "as_written"), [(2, as_format_2), (3, partial(as_format, 3)), (4, partial(as_format, 4))]
+)
 def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
-    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    store: SessionStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    written: int,
+    as_written: Callable[[Path], None],
 ) -> None:
     """An older build that opens the folder after a crash finds either its own format as it left it or a later one (not
-    there), never its own format with a line it would call damage. Must not pass: a batch's files or line beside a
-    format 2 snapshot; the call applied though the snapshot could not be replaced."""
+    there), never its own format with a line it would call damage. Must not pass: a batch's files or line beside an
+    earlier snapshot; the call applied though the snapshot could not be replaced."""
     base = tmp_path / "live"
     store = open_store(base)
     session_id, source_id = begun(store, rows(0, 30, pad=100))
     folder = root(base) / session_id
-    as_format_2(folder)
+    as_written(folder)
     old = files_of(folder)
     real = session_files.replace
 
@@ -737,10 +746,10 @@ def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
     for i in range(crashes.copies):
         found = files_of(root(tmp_path / "copies" / f"{i:04}") / session_id)
         formats.append(json.loads(found[SESSION])["format"])
-        if formats[-1] == 2:
+        if formats[-1] == written:
             assert {k: v for k, v in found.items() if k != SESSION + ".part"} == old
     assert formats == sorted(formats)
-    assert set(formats) == {2, 3}
+    assert set(formats) == {written, 5}
 
 
 # -- cost ----------------------------------------------------------------------------------------------------------

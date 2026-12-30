@@ -16,7 +16,7 @@ from typing import cast
 
 from app.recipes.catalog.args import function_args
 from app.recipes.core.issues import Code, Issue, Parts, issue
-from app.recipes.core.params import Resolved, Value, written
+from app.recipes.core.params import NO_DATES, Resolved, Value, written
 from app.recipes.core.tokens import TOKEN, inner
 from app.recipes.usecases.shape import Reader
 
@@ -70,7 +70,7 @@ def _value(token: str, at: Parts, values: Mapping[str, Resolved], period: tuple[
     said = inner(token)
     if said in ("period.from", "period.to"):
         if period is None:
-            raise _Bad(at, None, "the period's parameters make no dates")
+            raise _Bad(at, None, NO_DATES)
         return period[0] if said == "period.from" else period[1]
     name = said.removeprefix("params.")
     found = values.get(name)

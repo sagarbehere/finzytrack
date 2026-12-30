@@ -82,6 +82,9 @@ class Code(StrEnum):
     BAD_ARG = "BAD_ARG"
     NOT_BUILT_YET = "NOT_BUILT_YET"
     LOW_CONTRAST = "LOW_CONTRAST"
+    SHAPE = "SHAPE"
+    RUN_TIMEOUT = "RUN_TIMEOUT"
+    ROWS_CAPPED = "ROWS_CAPPED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,6 +268,25 @@ def spec_for(code: Code) -> CodeSpec:
                 "This colour is hard to see on a card in {mode} mode: its contrast is {ratio} to 1.",
                 "Choose a colour with a contrast of at least 3 to 1.",
             )
+        case Code.SHAPE:
+            # S2514 (BC6a, stage 5; B.1 "Untyped frames"): `rule` is ours, with the recipe's names in it, never a cell
+            return CodeSpec(
+                code,
+                "error",
+                "The query's answer does not fit here: {rule}.",
+                'Change the query, the step\'s "columns", or what the card draws.',
+            )
+        case Code.RUN_TIMEOUT:
+            # S2514 (Part A 1, [UX-D3]): one query's own limit; the whole run's is the operation's RUN_DEADLINE
+            return CodeSpec(
+                code,
+                "error",
+                "This query took longer than {seconds} seconds and was stopped.",
+                "Ask for a shorter period, or make the query simpler.",
+            )
+        case Code.ROWS_CAPPED:
+            # S2514 (Part A 1, [UX-D3])
+            return CodeSpec(code, "warning", "Showing the first {rows} rows of more.", "Narrow the filters to see all.")
 
 
 @dataclass(frozen=True, slots=True)

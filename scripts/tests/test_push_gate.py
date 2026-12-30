@@ -1340,6 +1340,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "backend/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
         "backend/tests/workspaces/assess_support.py": "os.walk over the test's temp folder (S0173)",
         "backend/tests/platform/test_secrets_file.py": "os.walk over the test's own app folder (S1506)",
+        "backend/tests/recipes/test_run.py": "rglob over the package backend/src/app/recipes (S2514)",
         "engine/scripts/probe_windows_share_save.py": "os.walk over the probe's own scratch folder",
         "engine/src/ledger_engine/ledger/fingerprint.py": "os.walk over a ledger's documents root (corpora or temp)",
         "engine/tests/ledger/save_support.py": "os.walk over the test's temp folder",

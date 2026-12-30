@@ -16,6 +16,8 @@ def sample_value(hint: object, mark: str) -> object:
         return get_args(hint)[0]
     if get_origin(hint) in (Union, UnionType):
         return sample_value(next(a for a in get_args(hint) if a is not type(None)), mark)
+    if get_origin(hint) is dict:  # S2514: an issue's values by their names
+        return {"name": sample_value(get_args(hint)[1], mark)}
     if get_origin(hint) is tuple:
         return (sample_value(get_args(hint)[0], mark),)
     if dataclasses.is_dataclass(hint) and isinstance(hint, type):  # S1013: a details field of our records

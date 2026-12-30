@@ -21,6 +21,11 @@ One route per registered operation (`app.ops.registry.Registry`), and no other w
 - the handler hands the call to the `Dispatcher` (`app.ops.dispatcher`), which runs it on a worker thread and returns
   the envelope's bytes encoded there (BL-0126), so FastAPI encodes nothing on the event loop.
 
+**A client that leaves** (S2517, B-core BC6b): the call of an operation that declares `stops_when_left` (a query; the
+registry refuses it on any other) has a watch beside it (`watch_client`), which reads the server's `http.disconnect`:
+the connection has closed. It only answers a question the run may ask (`OpContext.left`). It never ends a call, and no
+other operation has one, so a write runs to its end whoever still waits.
+
 **One validation text** (S0232, BL-0387): an op route's `VALIDATION_FAILED` issues point at the input's field
 (`/limit`, `/sql`), as the dispatcher's own validation does for the MCP tools, never at FastAPI's place of the value
 (`/query/limit`, `/body/sql`): the route's handler takes the place off each issue (`OpRoute`), and a POST without a
@@ -39,8 +44,11 @@ logged there, as the owner's app would answer it (S0230, the architecture read's
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import inspect
-from collections.abc import Callable, Coroutine, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, MutableMapping, Sequence
+from functools import partial
 from typing import Annotated, Any, cast, override
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
@@ -58,7 +66,7 @@ from app.ops.registry import Registry
 from app.platform.callers import WINDOW
 from app.workspaces.access import WorkspaceKey
 
-__all__ = ["RegistryRoute", "endpoint_op", "op_path", "ops_routers"]
+__all__ = ["RegistryRoute", "endpoint_op", "op_path", "ops_routers", "watch_client"]
 
 
 class RegistryRoute(APIRoute):
@@ -118,13 +126,19 @@ def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint
         ctx = context_of(request)
         dispatcher = Dispatcher(registry, ctx.container, run_in_threadpool, strict=strict)
         payload = params.get("inp")
-        answered = await dispatcher.call(
+        call = partial(
+            dispatcher.call,
             op.name,
             params.get("ws"),
             payload if payload is not None else {},
             WINDOW,
             request_id=ctx.request_id,
         )
+        if op.stops_when_left:
+            async with watch_client(request.receive) as left:
+                answered = await call(left=left)
+        else:
+            answered = await call()
         return Response(answered.body, media_type="application/json")  # no-store: `app.api.no_store`
 
     parameters = [inspect.Parameter("request", inspect.Parameter.KEYWORD_ONLY, annotation=Request)]
@@ -142,6 +156,28 @@ def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint
     endpoint.__signature__ = inspect.Signature(parameters, return_annotation=Response)
     endpoint.__name__ = op.mcp_name
     return endpoint
+
+
+@contextlib.asynccontextmanager
+async def watch_client(
+    receive: Callable[[], Awaitable[MutableMapping[str, Any]]],
+) -> AsyncGenerator[Callable[[], bool]]:
+    """Whether the request's client has gone, for the length of the block (the module's docstring). The body was read
+    before the endpoint began, so what `receive` still has to say is that the connection closed. A `receive` that fails
+    says nothing of the client: not gone, and nothing raised or logged."""
+    gone = asyncio.Event()
+
+    async def watch() -> None:
+        while (await receive())["type"] != "http.disconnect":
+            pass
+        gone.set()
+
+    task = asyncio.create_task(watch())
+    try:
+        yield gone.is_set
+    finally:
+        task.cancel()  # one that failed already is not asked, and says nothing (asyncio logs none that was cancelled)
+        await asyncio.wait((task,))
 
 
 type Handler = Callable[[Request], Coroutine[Any, Any, Response]]

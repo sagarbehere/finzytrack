@@ -45,10 +45,21 @@ class SessionRig(Rig):
         accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
         meta: Mapping[str, Mapping[str, Any]] | None = None,
         currencies: Mapping[str, Sequence[str]] | None = None,
+        commodities: Sequence[str] = (),
+        operating: Sequence[str] = (),
+        extra: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     ) -> None:
         """`accounts` are `m_accounts` rows (name, kind, open, close); `meta` the `open` metadata of some of them and
-        `currencies` the currencies their `open` lists (none: any)."""
-        super().__init__(tmp, txns or [], accounts=accounts)
+        `currencies` the currencies their `open` lists (none: any); `commodities` the codes the ledger has and
+        `operating` its operating currencies; `extra` as `write_mirror`'s."""
+        options = {"key": "operating_currency", "value_json": json.dumps(list(operating))}
+        super().__init__(
+            tmp,
+            txns or [],
+            accounts=accounts,
+            commodities=[(code, None) for code in commodities],
+            extra={**(extra or {}), **({"m_ledger_options": [options]} if operating else {})},
+        )
         for name in (GEN1, GEN2):
             con = sqlite3.connect(self.folder / name)
             try:
