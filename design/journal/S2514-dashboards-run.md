@@ -135,7 +135,7 @@ The owner's choice A. Before anything else: **what a statement costs is ended fr
 - **A run's child imports only what it runs** (`apart_child`): it is started, asked and answers `SELECT 1` in 0.03 s here; with the module that logs it took 0.1 s more.
 - **RT2-M1's cause stood in three more places**: a recipe's text and a dashboard file holding the number `1e99999999999999999999999` answered 500, and such a file made every dashboards operation of the workspace do so. Mended with it.
 - **`where` and a text** (RT2-L1): a text is a number only in the plain notation an amount is written in (`frames.is_amount`), so `1e3` as a text is refused too; a JSON number is read as before.
-- **Inferences added**: one. A NULL from `printf` or `format`, for a format that is not empty, is read as "the text is too long"; SQLite does not say why it gave NULL, and another cause (a conversion it does not know) is then called too long. One removed: `check_only` no longer speaks for rows it did not read.
+- **Inferences added**: one, removed again in fix round 3: a NULL from `printf` or `format`, for a format that is not empty, was read as "the text is too long", and a conversion SQLite does not know was then called that too. One removed: `check_only` no longer speaks for rows it did not read.
 
 | ID | Severity | Disposition |
 |---|---|---|

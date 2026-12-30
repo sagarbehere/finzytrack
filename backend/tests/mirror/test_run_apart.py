@@ -24,8 +24,10 @@ from app.mirror.query import SLOT, QueryLimits, QueryRefused, QueryRows, QueryRu
 from app.mirror.run_apart import NoAnswer, RunSql
 from tests.api.support import RecordingLog
 from tests.mirror.apart_support import (
+    MANY_VALUES,
     ONE_STEP,
     SOON,
+    TOO_MANY_VALUES,
     answering,
     ask,
     boot,
@@ -149,6 +151,9 @@ def test_a_text_too_long_for_printf_is_an_error_never_a_missing_row(mirror: Path
     assert got.reason == "too_large"
 
 
+NOT_UTF8 = "CAST(x'24ff' AS TEXT)"
+
+
 PRINTF = [
     "printf()", "printf(NULL)", "printf('')", "printf(x'00')", "printf(char(0, 98))", "printf('%s', NULL)", "printf(1)",
     "printf('%d|%i|%,d', 5, -5, 1234567)", "printf('%.2f|%!.20g|%e', 1.005, 0.1, 12.5)", "printf('%z')", "printf('%')",
@@ -164,6 +169,68 @@ def test_printf_is_sqlites_own_in_everything_else(mirror: Path) -> None:
     here = QueryRunner(str(mirror)).run_user_sql(UserSql(f"SELECT {columns}"))
     assert isinstance(here, QueryRows)
     assert run_one(mirror, f"SELECT {columns}") == here
+
+
+@pytest.mark.parametrize("sql", MANY_VALUES, ids=range(len(MANY_VALUES)))
+def test_a_run_refuses_more_values_than_printf_may_take_in_the_checks_words(mirror: Path, sql: str) -> None:
+    """RT3-M1: SQLite refuses the call as it prepares it, so no value ever becomes a text of Python's: 999 values of
+    one text of 250,000 bytes took 1.46 GB."""
+    assert run_one(mirror, sql) == QueryRefused("invalid", TOO_MANY_VALUES)
+
+
+@pytest.mark.parametrize("count", [0, 1, 2, 50, 100])
+@pytest.mark.parametrize("function", ["printf", "format"])
+def test_no_number_of_values_reaches_the_silent_one(mirror: Path, function: str, count: int) -> None:
+    given = "".join([", 1"] * count)
+    fits = run_one(mirror, f"SELECT length({function}('%200000d'{given})) AS n")
+    assert fits == QueryRows(("n",), ((200_000,),), None)
+    got = run_one(mirror, f"SELECT {function}('%300000d'{given}) IS NULL AS x")
+    assert got == QueryRefused("too_large", "The query made or read a text or blob that is too long.")
+
+
+def test_a_format_that_gives_nothing_is_not_called_too_long(mirror: Path) -> None:
+    """RT3-L3, V3-F1: SQLite's own `printf` stops at a conversion it does not know, and gives NULL when nothing stood
+    before it. Asked of every letter: the NULLs are those, whatever the length limit."""
+    here = QueryRunner(str(mirror))
+    unknown = 0
+    for letter in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_&":
+        sql = f"SELECT printf('%{letter}', 'a') AS x"
+        own, got = here.run_user_sql(UserSql(sql)), run_one(mirror, sql)
+        if isinstance(own, QueryRows) and own.rows == ((None,),):
+            unknown += 1
+            assert got == QueryRefused(
+                "invalid", "printf or format gave nothing for its format; check its % conversions"
+            )
+        else:
+            assert got == own
+    assert unknown > 20
+
+
+HINDI = "'नमस्ते दुकान'"
+CUT = (
+    "printf or format made a text that is not valid: a precision counts bytes and can cut a character; with ! it"
+    " counts characters, as in %!.10s"
+)
+
+
+@pytest.mark.parametrize(
+    ("call", "says"),
+    [
+        (f"printf('%.4s', {HINDI})", CUT),
+        (f"length(format('%.4s|', {HINDI}))", CUT),
+        (f"printf('%.*s', 5, {HINDI})", CUT),
+        (f"printf('%s', {NOT_UTF8})", "printf or format was given a text that is not valid UTF-8"),
+        (f"printf({NOT_UTF8})", "printf or format was given a text that is not valid UTF-8"),
+    ],
+)
+def test_a_text_cut_inside_a_character_says_so(mirror: Path, call: str, says: str) -> None:
+    """V3-F2: it was "user-defined function raised exception"."""
+    assert run_one(mirror, f"SELECT {call} AS x") == QueryRefused("invalid", says)
+
+
+def test_the_way_the_message_names_counts_characters(mirror: Path) -> None:
+    got = run_one(mirror, f"SELECT printf('%!.4s', {HINDI}) AS x, printf('%.6s', {HINDI}) AS y")
+    assert got == QueryRows(("x", "y"), (("नमस्", "नम"),), None)
 
 
 # -- the process's bounds ----------------------------------------------------------------------------------------------
@@ -193,9 +260,6 @@ def test_a_child_that_waited_is_still_watched(mirror: Path) -> None:
         assert time.monotonic() - started < SOON
         assert child is not None
         assert child.why == "timeout"  # the child that waited, not another
-
-
-NOT_UTF8 = "CAST(x'24ff' AS TEXT)"
 
 
 @pytest.mark.parametrize(

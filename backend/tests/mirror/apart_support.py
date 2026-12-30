@@ -122,6 +122,24 @@ def gone(pid: int) -> Callable[[], bool]:
     return ended
 
 
+def values(n: int, one: str = "1") -> str:
+    """`n` values of a call, each `one`."""
+    return ", ".join([one] * n)
+
+
+TOO_MANY_VALUES: Final = "printf and format take a format and at most 100 values in a dashboard"
+MANY_VALUES: Final = (
+    f"SELECT printf('%s', {values(101)}) AS x",
+    f"SELECT format('%s', {values(101)}) AS x",
+    f"SELECT \"PrintF\"('%s', {values(500, 'account')}) AS x FROM m_postings",
+    f"SELECT printf('%s', [Format]('%s', {values(101)})) AS x",
+    f"SELECT iif(0, printf('%s', {values(101)}), 1) AS x",
+    f"SELECT account FROM m_postings ORDER BY printf('%s', {values(101, 'account')})",
+    f"SELECT count(*) AS n FROM m_postings GROUP BY account HAVING printf('%s', {values(101)}) = '1'",
+)
+"""A `printf` or `format` of more values than a dashboard may give it, wherever it stands (S2514 fix round 3)."""
+
+
 def make_long(mirror: Path, narration: str) -> None:
     """The first posting's narration made `narration`."""
     con = sqlite3.connect(mirror)

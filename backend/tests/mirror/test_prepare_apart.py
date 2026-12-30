@@ -25,10 +25,10 @@ from app.mirror import apart, apart_child
 from app.mirror import prepare_apart as prepare_module
 from app.mirror.apart import SqlChildren
 from app.mirror.prepare_apart import PrepareBudget, prepare_apart
-from app.mirror.query import UserSql
+from app.mirror.query import MAX_PRINTF_VALUES, UserSql
 from app.mirror.schema_only import Mistake, Passed, Refused, SchemaOnly, Unchecked
 from tests.api.support import RecordingLog
-from tests.mirror.apart_support import boot, failures, record_children
+from tests.mirror.apart_support import MANY_VALUES, TOO_MANY_VALUES, boot, failures, record_children, values
 
 pytestmark = [pytest.mark.inv("INV-09"), pytest.mark.cap("CAP-DASH-VALIDATION")]
 
@@ -399,6 +399,22 @@ def test_each_answer_of_ours_is_read_back() -> None:
     ):
         wire = json.dumps([5, *apart_child._judged(prepared)]).encode() + b"\n"  # pyright: ignore[reportPrivateUsage]
         assert prepare_module._decode(wire, 5, UserSql("SELECT 1")) == prepared  # pyright: ignore[reportPrivateUsage]
+
+
+# ---------------------------------------------------------------- printf's values (S2514 fix round 3, RT3-M1)
+
+
+def test_printf_takes_a_hundred_values_and_every_other_function_what_sqlite_gives_it() -> None:
+    """The owner, 2026-12-30: "keep our printf version and limit it to 100 values"."""
+    assert MAX_PRINTF_VALUES == 100
+    assert apart_of(*MANY_VALUES) == [Mistake(TOO_MANY_VALUES)] * len(MANY_VALUES)
+    fine = [
+        f"SELECT printf('%s', {values(100)}), FORMAT('%s', {values(100)}), printf(), format('a')",
+        f"SELECT printf('%s', {values(99)}, printf('%s', {values(100)}))",
+        *(f"SELECT {name}({values(200)})" for name in ("json_array", "json_object", "coalesce", "max", "min")),
+        "SELECT 'printf(' || " + " || ".join(["','"] * 150),
+    ]
+    assert apart_of(*fine) == [ok(sql) for sql in fine]
 
 
 # ---------------------------------------------------------------- nothing left behind

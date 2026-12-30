@@ -86,6 +86,8 @@ ONLY_SELECT = "Only a SELECT that reads the mirror can run here."
 NO_MEMORY = "The query needs more memory than queries may use now (the queries running at the same time share it)."
 # The mirror's own objects are read from the file itself, not from a list here, so a new table is readable at once.
 OBJECTS_SQL = "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view')"
+RAISED: Final = "user-defined function raised exception"
+"""SQLite's error when Python's side of a function fails, whatever it raised."""
 INT64: Final = (-(2**63), 2**63 - 1)  # what SQLite can bind
 
 # The most memory Python's objects take for one value and one row, from `sys.getsizeof` on CPython 3.13: a str is at
@@ -270,34 +272,92 @@ class Guard:
         return True
 
 
-class Printf:
-    """SQLite's `printf` and `format`, asked on an empty in-memory connection of the same limits, with their one silent
-    answer made an error (S2514 fix round 2, RT2-H2): past `max_value_bytes` they give NULL, so a condition on it drops
-    its row and a figure is wrong with nothing said. Of SQLite 3.53.1's functions only these two do
-    (`test_query.py::test_only_printf_is_silent_past_the_length_limit`). They give NULL for no format and for an empty
-    one too, which stays. Stated limit: a text argument that is not valid UTF-8, or a precision that cuts one inside a
-    character, is an error here."""
+PRINTF: Final = ("printf", "format")
+"""One function under two names."""
+MAX_PRINTF_VALUES: Final = 100
+"""The most values a call of either takes after its format in a dashboard (the owner, 2026-12-30: "keep our printf
+version and limit it to 100 values"): Python makes a text of each before `Printf` is asked."""
+PRINTF_VALUES: Final = "printf and format take a format and at most 100 values in a dashboard"
+PRINTF_NOTHING: Final = "printf or format gave nothing for its format; check its % conversions"
+PRINTF_CUT: Final = (
+    "printf or format made a text that is not valid: a precision counts bytes and can cut a character; with ! it counts"
+    " characters, as in %!.10s"
+)
+PRINTF_GIVEN: Final = "printf or format was given a text that is not valid UTF-8"
+NO_LIMIT: Final = 1_000_000_000  # SQLite's own most for a value's length: its heap ends a text long before
 
-    __slots__ = ("_con",)
+
+def register_printf(con: sqlite3.Connection, function: Callable[..., SqlValue]) -> None:
+    """`function` as `printf` and `format` on `con`, for a format and at most `MAX_PRINTF_VALUES` values. SQLite's own,
+    which take any number, are taken away on this connection, so SQLite refuses a longer call while it prepares the
+    statement (`printf_values`): none of its values is ever read. No other function is touched."""
+    for name in PRINTF:
+        for count in range(MAX_PRINTF_VALUES + 2):  # no format at all, then the format and each number of values
+            con.create_function(name, count, function, deterministic=True)
+        con.create_window_function(name, -1, None)  # Python's way to remove a function: SQLite finds no other
+
+
+def printf_values(error: sqlite3.Error) -> str | None:
+    """`PRINTF_VALUES` when `error` is SQLite's for a call `register_printf` left no function for; else None. SQLite
+    gives it no code of its own, so its message is matched."""
+    message = str(error).lower()
+    asked = (f"wrong number of arguments to function {name}()" for name in PRINTF)
+    return PRINTF_VALUES if message in asked else None
+
+
+class Printf:
+    """SQLite's `printf` and `format` for a dashboard's run, asked on an empty in-memory connection of the same limits
+    (S2514 fix rounds 2 and 3). It is there for one silent answer: past `max_value_bytes` SQLite's own give NULL, so a
+    condition on it drops its row and a figure is wrong with nothing said (RT2-H2). Of SQLite 3.53.1's functions only
+    these two do (`test_query.py::test_only_printf_is_silent_past_the_length_limit`).
+
+    **A NULL is asked about, never read** (RT3-L3): the same call is made again with no length limit. A text now means
+    it was too long, an error as SQLite's other functions give it; NULL again means the format itself gives nothing (a
+    conversion SQLite does not know stands before any text), an error that says so. No format, and an empty one, give
+    NULL as SQLite's do. A text that is not UTF-8, given or made, is an error with its own words (`why`): Python holds
+    none, and a precision without `!` counts bytes.
+
+    **Memory**: one call's values are Python texts while it runs, `MAX_PRINTF_VALUES` and the format of at most
+    `max_value_bytes` each; calls in one another run one after the other, their answers in SQLite's heap."""
+
+    __slots__ = ("_con", "_problem")
 
     def __init__(self, limits: QueryLimits) -> None:
+        self._problem: str | None = None
         self._con = sqlite3.connect(":memory:")
         self._con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, limits.max_value_bytes)
-
-    def register(self, con: sqlite3.Connection) -> None:
-        for name in ("printf", "format"):
-            con.create_function(name, -1, self, deterministic=True)
 
     def __call__(self, *args: SqlValue) -> SqlValue:
         if not args:
             return None
         holes = ",".join("?" * len(args))
-        (text, empty) = self._con.execute(
-            f"SELECT printf({holes}), ifnull(length(CAST(? AS TEXT)), 0) = 0", (*args, args[0])
+        (made, empty) = self._con.execute(
+            f"SELECT CAST(printf({holes}) AS BLOB), ifnull(length(CAST(? AS TEXT)), 0) = 0", (*args, args[0])
         ).fetchone()
-        if text is None and not empty:
-            raise OverflowError  # Python gives it to SQLite as "string or blob too big"
-        return text
+        if made is None:
+            if empty:
+                return None
+            if self._too_long(f"SELECT printf({holes}) IS NOT NULL", args):
+                raise OverflowError  # Python gives it to SQLite as "string or blob too big"
+            self._problem = PRINTF_NOTHING
+            raise ValueError(PRINTF_NOTHING)
+        try:
+            return made.decode("utf-8")
+        except UnicodeDecodeError:
+            self._problem = PRINTF_CUT
+            raise
+
+    def _too_long(self, sql: str, args: tuple[SqlValue, ...]) -> bool:
+        """The limit stays off: whatever this answers, the call is an error and the statement ends."""
+        self._con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, NO_LIMIT)
+        return bool(self._con.execute(sql, args).fetchone()[0])
+
+    def why(self, error: sqlite3.Error) -> str | None:
+        """The words for `error` when a call of ours raised it: SQLite says only that a function did. With no problem
+        kept, the call was never made: Python could not read a text it was given."""
+        if str(error) != RAISED:
+            return None
+        return self._problem or PRINTF_GIVEN
 
     def close(self) -> None:
         self._con.close()
@@ -388,7 +448,7 @@ class QueryRunner:
         try:
             try:
                 if printf is not None:
-                    printf.register(con)
+                    register_printf(con, printf)
                 objects = frozenset(name.lower() for (name,) in con.execute(OBJECTS_SQL))
                 guard = confine(con, limits, objects, resolver)
             except MemoryError:  # the shared heap was used up before the query ran: not the query's fault
@@ -409,6 +469,8 @@ class QueryRunner:
             except sqlite3.Error as e:
                 if resolver.out_of_memory:  # the guard refused a read because it could not ask SQLite
                     return QueryRefused("too_large", NO_MEMORY)
+                if printf is not None and (why := printf.why(e) or printf_values(e)) is not None:
+                    return QueryRefused("invalid", why)
                 return _refusal(e, guard)
             except MemoryError:  # SQLite reached its hard heap limit (SQLITE_NOMEM; Python raises MemoryError)
                 return QueryRefused("too_large", NO_MEMORY)

@@ -58,6 +58,7 @@ SQL_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.query", "Printf.__call__"): (
         "SQLite's own `printf` asked on an empty in-memory connection, every argument bound (S2514; never the mirror)"
     ),
+    ("app.mirror.query", "Printf._too_long"): "the same call once more, to ask whether its answer was too long",
     ("app.mirror.query", "confine"): "`PRAGMA hard_heap_limit` with an int of the configured limits",
     ("app.mirror.schema_only", "SchemaOnly.prepare"): (
         "a recipe's SQL (`sql: UserSql`) prepared on the in-memory schema-only database under the runner's own"
@@ -82,7 +83,11 @@ ENTRY_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.query", "Resolver._ask"): "the resolver's recording authorizer, on its empty in-memory connection",
     ("app.mirror.query", "QueryRunner.run_user_sql"): "the time limit's progress handler (L1-10)",
     ("app.mirror.query", "Printf.__init__"): "the length limit of its empty in-memory connection",
-    ("app.mirror.query", "Printf.register"): (
+    (
+        "app.mirror.query",
+        "Printf._too_long",
+    ): "its length limit lifted for one more call, after which the statement ends",
+    ("app.mirror.query", "register_printf"): (
         "`printf` and `format` that raise where SQLite's give NULL for a text that is too long, before the confinement"
     ),
     ("app.mirror.schema_only", "_open"): "the helpers' stubs, never called (`HELPERS`), before the confinement",

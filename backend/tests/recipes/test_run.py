@@ -15,6 +15,7 @@ import pytest
 from app.mirror.run_apart import RunSql
 from app.mirror.schema_only import Passed
 from app.recipes.core.plan import NOT_BUILT
+from tests.mirror.apart_support import MANY_VALUES, TOO_MANY_VALUES
 from tests.recipes.run_support import CHART, Rig, board, card, codes, fn, said, sql
 
 pytestmark = [
@@ -144,6 +145,15 @@ def test_only_a_passed_statement_runs_and_none_in_this_process(rig: Rig, monkeyp
     assert prepared  # the app's own reads
     ours = ("'good'", "'refused'", "'mistake'", "'costly'", "'explain'", "c29")
     assert not [text for text in prepared for one in ours if one in text]
+
+
+def test_the_check_and_the_run_say_the_same_of_printfs_values(rig: Rig) -> None:
+    doc = board(*(card(f"c{i}", sql(f"s{i}", text)) for i, text in enumerate(MANY_VALUES)))
+    ran = rig.run(doc)["widgets"]
+    r = rig.post("dashboards.validate", {"document": doc})
+    checked = [one for one in r.json()["data"]["issues"] if one["severity"] == "error"]
+    assert [one["issues"] for one in ran] == [[one] for one in checked]
+    assert {said(one) for one in checked} == {f"This SQL has a mistake: {TOO_MANY_VALUES}."}
 
 
 def test_sql_over_a_step_and_a_costly_statement_say_why(rig: Rig) -> None:
