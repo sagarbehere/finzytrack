@@ -551,6 +551,7 @@ class Batch:
         """{name: [(line, hashed_secret)]} of a batch that ended; ToolError unless it ended well and is readable."""
         if self.proc.returncode != 0:
             said = self.err.read_text(encoding="utf-8", errors="replace").strip()[-500:]
+            said = said or "it said nothing (as when the temporary folder's disk is full)"
             raise ToolError(f"detect-secrets {self.label} failed (exit {self.proc.returncode}): {said}")
         try:
             results = json.loads(self.out.read_text(encoding="utf-8"))["results"]
