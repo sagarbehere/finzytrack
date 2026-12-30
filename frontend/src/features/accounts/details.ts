@@ -30,7 +30,7 @@ import { accountWords, needs, pastWords } from './marker'
 import { amountText, bareAmount, closedWords, commodityOrder, ownOf, unitsText, type ClosedItem } from './tree'
 
 /** A label and its value; `tone` `fails` draws the value as what fails (red words, never an amount's colour). */
-export interface Row {
+interface Row {
   readonly label: string
   readonly value: string
   readonly tone?: 'fails' | 'muted'
@@ -163,7 +163,7 @@ export function spanLine(s: Span, from: CivilDate | null, to: CivilDate): string
 
 // --- Reconciliation --------------------------------------------------------------------------------------------------
 
-export interface ReconEntry {
+interface ReconEntry {
   readonly state: 'fails' | 'reconciled' | 'unreconciled'
   /** "The check at the end of 2026-11-30 fails", "Reconciled through 2026-11-30", "Never reconciled"; with several
    * commodities, prefixed by the commodity ("VTI: no check"). */

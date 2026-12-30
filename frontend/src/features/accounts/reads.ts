@@ -158,7 +158,7 @@ const GET = '/api/w/{ws}/ops/accounts.get' as const
 const VOCABULARY = '/api/w/{ws}/ops/metadata.vocabulary' as const
 const TRANSACTIONS = '/api/w/{ws}/ops/transactions.list' as const
 /** Each list's page of `accounts.get`: the panel shows five and "Show all" the rest of this page. */
-export const DETAIL_PAGE = 100
+const DETAIL_PAGE = 100
 
 /** One account's details (no read while `name` is null). */
 export function useAccountDetail(ws: string, name: MaybeRefOrGetter<string | null>) {
