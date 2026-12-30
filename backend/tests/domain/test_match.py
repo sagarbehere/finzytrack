@@ -36,7 +36,6 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import cast
 
 import pytest
 from hypothesis import given, settings
@@ -45,7 +44,6 @@ from hypothesis import strategies as st
 from app.domain.match import (
     BANK_KINDS,
     ID_SCAN,
-    KIND_OF,
     KINDS,
     LIKENESS_CHARS,
     MAX_LISTED,
@@ -54,7 +52,6 @@ from app.domain.match import (
     WIDE_WINDOW_DAYS,
     WINDOW_DAYS,
     Candidate,
-    Evidence,
     Found,
     Item,
     KeyRow,
@@ -724,6 +721,7 @@ _posts = st.lists(
 )
 
 
+_KINDS = {"identical": "same_bank_id", "transfer": "transfer_half"}  # "Otherwise a possible duplicate"
 _MARKS: dict[frozenset[tuple[object, ...]], int] = {}
 _SAID: dict[int, frozenset[tuple[object, ...]]] = {}
 
@@ -760,7 +758,7 @@ def test_every_line_lists_its_candidates_by_the_spec(
             (marks[str(s[0]), int(str(s[1]))], *((s[0], *s[2:6]) if s[2] == "transfer" or s[3] is not None else ()))
             for s in e[0]
         )
-        assert g.kinds == tuple(k for k in KINDS if any(KIND_OF[cast("Evidence", s[2])] == k for s in e[0]))
+        assert g.kinds == tuple(k for k in KINDS if any(_KINDS.get(str(s[2]), "possible_duplicate") == k for s in e[0]))
         assert _MARKS.setdefault(said, g.mark) == g.mark
         assert _SAID.setdefault(g.mark, said) == said
     for i, g in enumerate(got):

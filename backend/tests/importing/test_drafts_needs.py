@@ -230,6 +230,12 @@ def test_kinds_an_earlier_build_did_not_keep_are_not_known_never_none(
     assert rig.get("import.drafts.totals", session_id=imp.id)["data"]["kinds_unknown"] == 1
 
 
+@pytest.mark.parametrize(("kind", "evidence"), [(k, e) for k, some in KINDS.items() for e in sorted(some)])
+def test_a_line_whose_kinds_were_not_kept_is_under_those_it_lists(kind: str, evidence: str) -> None:
+    status = {"needs": ["review"], "match": {"candidates": [{"evidence": evidence}]}}
+    assert filters_of({"draft_id": "d", "other": [{"account": FOOD}], "status": status}) == {"review", kind}
+
+
 @pytest.mark.parametrize("account", [None, FOOD])
 @pytest.mark.parametrize("match", [None, {"kinds": ["transfer_half"], "candidates": []}])
 @pytest.mark.parametrize("stored", [[], ["category"], ["review"], ["category", "review"]])

@@ -77,7 +77,7 @@ its candidates, apart from another of the same number: the sum of the candidates
 found by (`_told`), taken from the matcher's own answer (S1521 fix round 1): a transfer's other half by prefix sums, so
 a crowd is not read for it either (S1517); a candidate sharing an id by its `_evidence`, since those are all read. The
 rest (`same_details` or `nearby`) follows from the candidate's own date and payee, which its own mark stands for.
-`kinds` are the kinds (`KIND_OF`) of all of them, those not listed too (S1523): the identical ones share an id, so all
+`kinds` are the kinds (`kind_of`) of all of them, those not listed too (S1523): the identical ones share an id, so all
 are read; the transfers' other halves are counted by bisection; the others are what is left of `total`.
 
 **Reconcile: pairs** (`pair`; ADR-0028: "one-to-one assignment"; "First-match pairing" rejected; A-accounts B.3
@@ -127,7 +127,6 @@ __all__ = [
     "EVIDENCE",
     "ID_SCAN",
     "KINDS",
-    "KIND_OF",
     "LIKENESS_CHARS",
     "MAX_LISTED",
     "MAX_PAIRS",
@@ -156,6 +155,7 @@ __all__ = [
     "elements",
     "find",
     "h_element",
+    "kind_of",
     "legacy_elements",
     "likeness",
     "line_keys",
@@ -196,14 +196,6 @@ EVIDENCE: Final[tuple[Evidence, ...]] = ("identical", "transfer", "same_details"
 type MatchKind = Literal["same_bank_id", "transfer_half", "possible_duplicate"]
 """A kind of match a line has (S1523): an identical candidate, a transfer's other half, or any other candidate."""
 KINDS: Final[tuple[MatchKind, ...]] = ("same_bank_id", "transfer_half", "possible_duplicate")
-KIND_OF: Final[Mapping[Evidence, MatchKind]] = {
-    "identical": "same_bank_id",
-    "transfer": "transfer_half",
-    "same_details": "possible_duplicate",
-    "same_id": "possible_duplicate",
-    "nearby": "possible_duplicate",
-}
-"""The kind each evidence is of (A-import, "Finance meaning": "Otherwise a possible duplicate")."""
 type IdBasis = Literal["key", "legacy", "reference"]
 """What a shared id is: an import key element (`ofx`, `email`, `h`), a legacy key, or a bank reference alone."""
 type IdSource = Literal["bank", "content", "other"]
@@ -503,6 +495,17 @@ class _Pool:
             amounts.marks.append(amounts.marks[-1] + c.mark + (_told(c, "transfer") if c.other_half else 0))
             if c.other_half:
                 _put(self.transfers.setdefault((c.currency, c.amount), _List()), code, j)
+
+
+def kind_of(evidence: Evidence) -> MatchKind:
+    """The kind of match each evidence is of (A-import, "Finance meaning": "Otherwise a possible duplicate")."""
+    match evidence:
+        case "identical":
+            return "same_bank_id"
+        case "transfer":
+            return "transfer_half"
+        case "same_details" | "same_id" | "nearby":
+            return "possible_duplicate"
 
 
 def _told(c: Candidate, *said: object) -> int:

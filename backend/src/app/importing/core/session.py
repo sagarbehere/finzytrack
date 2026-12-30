@@ -33,7 +33,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, Final, Literal, cast
 
-from app.domain.match import KIND_OF, MatchKind
+from app.domain.match import MatchKind, kind_of
 from app.platform.staged import Chart, Row
 
 __all__ = [
@@ -114,7 +114,7 @@ def _kinds(match: Mapping[str, Any] | None) -> set[MatchKind]:
     if match is None:
         return set()
     kept: list[MatchKind] | None = match.get("kinds")
-    return set(kept) if kept is not None else {KIND_OF[c["evidence"]] for c in match["candidates"]}
+    return set(kept) if kept is not None else {kind_of(c["evidence"]) for c in match["candidates"]}
 
 
 def shown_status(draft: Mapping[str, Any]) -> dict[str, Any]:

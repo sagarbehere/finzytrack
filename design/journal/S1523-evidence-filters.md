@@ -36,7 +36,7 @@
 - **The counts stay in one object, `needs`** (agent), named by the filter's words; its text says that they overlap.
 
 ## Hand-off
-Built: `Listing.kinds`, `KINDS`, `KIND_OF` (`app.domain.match`); `status.match.kinds`; the filters `same_bank_id`, `transfer_half`, `possible_duplicate` and their counts; `kinds_unknown`. Tests: `backend/tests/importing/test_drafts_needs.py`, unless another file is named.
+Built: `Listing.kinds`, `KINDS`, `kind_of` (`app.domain.match`); `status.match.kinds`; the filters `same_bank_id`, `transfer_half`, `possible_duplicate` and their counts; `kinds_unknown`. Tests: `backend/tests/importing/test_drafts_needs.py`, unless another file is named.
 
 - **Seen failing on bd1fa72a's source:** 23 new and changed cases: 21 of `test_drafts_needs.py`, since the filters are unknown words there and no line has `kinds`, and both of `test_kinds_alone_open_no_decision`, for the reason it names. The cases of `test_match.py` ask for names that are not there.
 - **Checks and their must-not-pass tests:**
@@ -51,5 +51,6 @@ Built: `Listing.kinds`, `KINDS`, `KIND_OF` (`app.domain.match`); `status.match.k
   | Paging and cursors under each filter | S1521's tests, now over the six words |
 - **The red team's comparison again** (`fuzz_mark.py`, seeds 1 to 3, 25,000 changes each): 34,426 changes of a fact, no decision left standing; no decision opened without one. In the same runs, `kinds` against the full list's, 150,000 lines: equal every time; 1,496 of them had a kind that no listed candidate shows.
 - **Mutants:** 17 on the counts, the kinds, the comparison, the filters and what is not known: all killed.
+- **Found by the gate after the first hand-off commit:** the table from evidence to kind was module state (INV-11, `test_no_unregistered_module_state_in_the_tree`); it is a function now, `kind_of`, and its three mutants were run again: two killed, the third (`same_id` told as the bank's) got `test_a_line_whose_kinds_were_not_kept_is_under_those_it_lists` and is killed.
 - **Tests changed because the behaviour did:** `duplicate` in S1521's tests; its rig holds matches of the three kinds; the test of a sixth candidate that becomes a transfer's other half, which `kinds` now tells.
 - **New regexes:** none. **Population:** none claimed.
