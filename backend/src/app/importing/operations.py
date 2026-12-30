@@ -146,7 +146,7 @@ from app.importing.matching import (
     status_fields,
     windows,
 )
-from app.importing.reading import AnchorFrom, SourceKind, SourceRows, draft_of, source_facts, source_rows
+from app.importing.reading import MAX_ENTRIES, AnchorFrom, SourceKind, SourceRows, draft_of, source_facts, source_rows
 from app.importing.rules.choice import Chosen, NamedInvalid, NamedUnknown, NoneFits, SeveralFit, choose
 from app.importing.rules.model import Sign, TabularRule, for_statement
 from app.importing.rules.store import RuleFile, read_rules
@@ -486,8 +486,8 @@ class StatementCheck(BaseModel, frozen=True):
 
     kind: Literal["balance_column", "ofx", "agent", "none"] = Field(
         description=(
-            "What it checked against: the file's Balance column, an OFX file's closing balance, the balances an AI "
-            "app stated (agent), or nothing."
+            "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI "
+            "app stated (agent), or none. How many lines were compared with them is `checked_rows`."
         )
     )
     opening: Money | None
@@ -658,8 +658,9 @@ class Parsed(BaseModel, frozen=True):
     drafts_page: Page[Draft]
     balances_not_checked: BalancesNotChecked | None = Field(
         description=(
-            "Set when the statement gives balances and they could not be checked, because some rows were not read: "
-            "tell the user. Null otherwise."
+            "Set when rows that were read state balances (a file's Balance column, or the opening and closing you "
+            "gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, "
+            "so also when no row that was read states a balance, and for an OFX file, whose closing is only shown."
         )
     )
 
@@ -1310,7 +1311,8 @@ def _not_checked(read: _Read) -> dict[str, Any] | None:
         return None
     rows = "1 row was" if n == 1 else f"{n} rows were"
     message = (
-        f"The balances could not be checked, because {rows} not read. source.buckets.rejected lists them with why."
+        f"The balances could not be checked, because {rows} not read. source.buckets.rejected lists them with why "
+        f"(at most {MAX_ENTRIES:,} entries; source.buckets.counts.rejected counts every row)."
     )
     return {"unread_rows": n, "message": message}
 
@@ -1485,8 +1487,8 @@ class SourceTotals(BaseModel, frozen=True):
     to_save: SourceAmounts = Field(description="The lines counted in `to_save` only.")
     opening: Money | None = Field(
         description=(
-            "The statement's opening balance in the ledger's sign. Null when it has none, or when rows of its file "
-            "could not be read, so its balances were not checked (`balances_not_checked` of `import.parse_file`)."
+            "The statement's opening balance in the ledger's sign. Null when it has none, and for a file with a "
+            "Balance column while a row of it is unread (`balances_not_checked` of `import.parse_file`)."
         )
     )
     opening_known: bool = Field(
@@ -1497,8 +1499,9 @@ class SourceTotals(BaseModel, frozen=True):
     )
     closing: Money | None = Field(
         description=(
-            "The statement's closing balance in the ledger's sign. Null as `opening` is. Whether the lines add up to "
-            "it is the statement check's to say (`import.parse_file`)."
+            "The statement's closing balance in the ledger's sign. Null when it states none, and for a file with a "
+            "Balance column while a row of it is unread. Whether the lines add up to it is the statement check's to "
+            "say (`import.parse_file`)."
         )
     )
 

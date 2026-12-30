@@ -7931,7 +7931,7 @@ export interface components {
         };
         /** Parsed */
         Parsed: {
-            /** @description Set when the statement gives balances and they could not be checked, because some rows were not read: tell the user. Null otherwise. */
+            /** @description Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown. */
             balances_not_checked: components["schemas"]["BalancesNotChecked"] | null;
             drafts_page: components["schemas"]["Page_Draft_"];
             /** Session Id */
@@ -9252,7 +9252,7 @@ export interface components {
          * @description As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.
          */
         RowsStaged: {
-            /** @description Set when the statement gives balances and they could not be checked, because some rows were not read: tell the user. Null otherwise. */
+            /** @description Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown. */
             balances_not_checked: components["schemas"]["BalancesNotChecked"] | null;
             drafts_page: components["schemas"]["Page_Draft_"];
             /** Session Id */
@@ -10100,7 +10100,7 @@ export interface components {
             all_lines: components["schemas"]["SourceAmounts"];
             /**
              * Closing
-             * @description The statement's closing balance in the ledger's sign. Null as `opening` is. Whether the lines add up to it is the statement check's to say (`import.parse_file`).
+             * @description The statement's closing balance in the ledger's sign. Null when it states none, and for a file with a Balance column while a row of it is unread. Whether the lines add up to it is the statement check's to say (`import.parse_file`).
              */
             closing: (string & {
                 readonly __ftBrand: 'Money';
@@ -10111,7 +10111,7 @@ export interface components {
             };
             /**
              * Opening
-             * @description The statement's opening balance in the ledger's sign. Null when it has none, or when rows of its file could not be read, so its balances were not checked (`balances_not_checked` of `import.parse_file`).
+             * @description The statement's opening balance in the ledger's sign. Null when it has none, and for a file with a Balance column while a row of it is unread (`balances_not_checked` of `import.parse_file`).
              */
             opening: (string & {
                 readonly __ftBrand: 'Money';
@@ -10331,7 +10331,7 @@ export interface components {
             counts: components["schemas"]["StatementCounts"];
             /**
              * Kind
-             * @description What it checked against: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or nothing.
+             * @description Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.
              * @enum {string}
              */
             kind: "balance_column" | "ofx" | "agent" | "none";

@@ -400,7 +400,7 @@ def test_rows_prove_and_contradict_nothing_while_one_is_unread(rig: SessionRig, 
         "unread_rows": 1,
         "message": (
             "The balances could not be checked, because 1 row was not read. source.buckets.rejected lists them with "
-            "why."
+            "why (at most 1,000 entries; source.buckets.counts.rejected counts every row)."
         ),
     }
     assert (data["sign_checked"], data["balances_not_checked"]) == (False, told)

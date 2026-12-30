@@ -445,7 +445,8 @@ def test_a_file_with_an_unread_row_has_no_verdict_and_says_so(rig: SessionRig, t
         "unread_rows": 1,
         "message": (
             "The balances could not be checked, because 1 row was not read. "
-            "source.buckets.rejected lists them with why."
+            "source.buckets.rejected lists them with why "
+            "(at most 1,000 entries; source.buckets.counts.rejected counts every row)."
         ),
     }
     nothing: tuple[Any, ...] = (None, None, None, None, 0, [], [], False)
@@ -475,7 +476,7 @@ def test_an_ai_app_is_told_that_a_files_balances_were_not_checked(rig: SessionRi
 READ = ("2026-03-02,A,-5.00,95.00", "2026-03-03,B,-5.00,90.00", "2026-03-04,C,20.00,110.00")
 
 
-def test_rows_the_file_shows_to_be_no_transaction_cost_the_check_nothing(rig: SessionRig, tmp_path: Path) -> None:
+def test_rows_the_reader_sets_aside_cost_the_check_nothing(rig: SessionRig, tmp_path: Path) -> None:
     # no digit at all, or as wide as the rule says with no date and no digit in the amount; and the rule's own footer
     first, second, third = READ
     data = parsed_rows(
@@ -510,8 +511,8 @@ def test_a_listed_row_that_may_be_a_transaction_leaves_the_balances_unchecked(
 
 
 def test_a_file_with_no_balance_to_check_says_nothing_of_one(rig: SessionRig, tmp_path: Path) -> None:
-    unread = "2026-03-03,X,1.O,"
-    data = parsed_rows(rig, tmp_path, "2026-03-02,A,-5.00,", unread)  # its Balance cells are empty
+    unread = "2026-03-03,X,1.O,90.00"  # the only balance of the first file
+    data = parsed_rows(rig, tmp_path, "2026-03-02,A,-5.00,", unread)
     assert (data["source"]["statement"]["kind"], data["balances_not_checked"]) == ("none", None)
     no_column = BALANCED.replace(", balance: 4", "")
     data = parsed_rows(rig, tmp_path, "2026-03-02,A,-5.00,95.00", unread, rule=no_column, into=data["session_id"])

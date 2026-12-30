@@ -10005,7 +10005,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "The statement's opening balance in the ledger's sign. Null when it has none, or when rows of its file could not be read, so its balances were not checked (`balances_not_checked` of `import.parse_file`).",
+                "description": "The statement's opening balance in the ledger's sign. Null when it has none, and for a file with a Balance column while a row of it is unread (`balances_not_checked` of `import.parse_file`).",
                 "title": "Opening"
               },
               "opening_known": {
@@ -10023,7 +10023,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "The statement's closing balance in the ledger's sign. Null as `opening` is. Whether the lines add up to it is the statement check's to say (`import.parse_file`).",
+                "description": "The statement's closing balance in the ledger's sign. Null when it states none, and for a file with a Balance column while a row of it is unread. Whether the lines add up to it is the statement check's to say (`import.parse_file`).",
                 "title": "Closing"
               }
             },
@@ -11639,7 +11639,7 @@
             "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
             "properties": {
               "kind": {
-                "description": "What it checked against: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or nothing.",
+                "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.",
                 "enum": [
                   "balance_column",
                   "ofx",
@@ -11896,7 +11896,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set when the statement gives balances and they could not be checked, because some rows were not read: tell the user. Null otherwise."
+            "description": "Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown."
           }
         },
         "required": [
@@ -13503,7 +13503,7 @@
             "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
             "properties": {
               "kind": {
-                "description": "What it checked against: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or nothing.",
+                "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.",
                 "enum": [
                   "balance_column",
                   "ofx",
@@ -13761,7 +13761,7 @@
                 "type": "null"
               }
             ],
-            "description": "Set when the statement gives balances and they could not be checked, because some rows were not read: tell the user. Null otherwise."
+            "description": "Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown."
           },
           "sign_checked": {
             "description": "True only when both balances are given and the rows lead from one to the other with the sign you gave. False: nothing shows that the plus and minus are right, so tell the user to check them.",

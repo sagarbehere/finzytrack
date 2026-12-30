@@ -17,7 +17,7 @@ Two rows left by S1518: BL-1564 (its red team's RT-2) and BL-1563 (beside its ve
   | U1 | An unread row's amount is zero, so the balances judge the lines that were read | Its amount is not known. While a row is unread no balance is compared with the lines: no break, no `sign_reversed`, nothing counted as checked |
   | U2 | An unread row belongs to the day before it, or after it, or stands last or first in its day | Its date is not known, and a file does not say in which order it lists a day. So no part of the file is told as untouched by it |
   | U3 | The last balance read is the closing, the first one gives the opening | The unread row may be the last or the first. Neither is given |
-  | U4 | A listed row is only a note (`Page 1 of 2`, a rate under a line) | Its look is not read. The reader's own buckets decide: what the file shows to be no transaction (no digit at all; no date and no digit in the amount; blank; the rule's header and footer) costs nothing, and every row it lists may be one |
+  | U4 | A listed row is only a note (`Page 1 of 2`, a rate under a line) | Its look is not read. The reader's own buckets decide: every row it lists as not read may be a transaction. The rows it sets aside (no digit at all; no date and no digit in the amount; blank; the rule's header and footer) cost nothing. That does not show each of them to be no transaction: one with a filled balance can be (stated limit, BL-1566) |
 
   No inference is kept.
 - **Goal:** an import refuses at once a currency its save would refuse, and its Balance column's check never calls right signs reversed, or reversed ones right, because of a row nobody could read.
@@ -106,8 +106,8 @@ Built: the currency rule in `operations._check_anchor` (the one function; `impor
 
 ## Decisions, fix round 1
 - **The machinery is removed, not mended** (the orchestrator's direction). It took the days beside an unread row out of the comparison and looked for a safe place to go on. Every such place rests on what a file does not say: in which order it lists a day, which day a row belongs to, which way a chain runs. The first hand-off, a second reading and two reviewers each found another hole. S1518 had met the same fact and answered it: no sum, no verdict.
-- **The rule:** while a row of the file is unread, the Balance column's check gives no break, no `sign_reversed`, no opening, no closing, an empty `not_checked` and `checked_rows` 0. `lines_sum` stays: it is the read lines' sum. `balances_not_checked {unread_rows, message}`, S1518's field, is now in both operations' answers. It is null when the file has no Balance column or none of its read rows states a balance, since there is nothing to check.
-- **What counts as unread: every row the reader lists, and only those.** The reader already asks the question at hand, on facts of the file and the rule: a row with no digit, one as wide as the rule says with no date and no digit in its amount, a blank one, and the rule's own header and footer lines are set aside and cost nothing (`test_rows_the_file_shows_to_be_no_transaction_cost_the_check_nothing`). A row it lists has the shape of some real transaction: `Pending,SHOP,-3.00,` moves money; `,SHOP,-3.00,` is how a bank prints a day's second line; `Total,,20.00,110.00` cannot be told from either; `Page 1 of 2` is as narrow as a line that lost its separators (`test_a_listed_row_that_may_be_a_transaction_leaves_the_balances_unchecked`).
+- **The rule:** while a row of the file is unread, the Balance column's check gives no break, no `sign_reversed`, no opening, no closing, an empty `not_checked` and `checked_rows` 0. `lines_sum` stays: it is the read lines' sum. `balances_not_checked {unread_rows, message}`, S1518's field, is now in both operations' answers. It is null when the file has no Balance column or none of its read rows states a balance (every row unread, or the only balance on an unread one).
+- **What counts as unread: every row the reader lists, and only those.** The reader already asks the question at hand, on facts of the file and the rule: a row with no digit, one as wide as the rule says with no date and no digit in its amount, a blank one, and the rule's own header and footer lines are set aside and cost nothing (`test_rows_the_reader_sets_aside_cost_the_check_nothing`). Being set aside is not proof: a row with no date, no amount and a filled balance (`,PAYMENT,,60.00`) can be money that moved, and the check does not know of it (R2-1; BL-1566). A row it lists has the shape of some real transaction: `Pending,SHOP,-3.00,` moves money; `,SHOP,-3.00,` is how a bank prints a day's second line; `Total,,20.00,110.00` cannot be told from either; `Page 1 of 2` is as narrow as a line that lost its separators (`test_a_listed_row_that_may_be_a_transaction_leaves_the_balances_unchecked`).
 - **What it costs:** a file whose rule leaves one such note in the body (a page number on a line of its own, a rate under a line in the amount's column, a total the footer count misses) has no balance check at all, where 094e6607 had one. In the layouts the repo has (v0.3's rules for BofA and Axis, with their preambles and footers) no note is listed: the only listed row is a real one, a 31 February. The answer names the rows, and the cure is the rule's footer count or the row itself.
 - **A misread line is no longer placed** in a file that also has an unread row: the check that would name its row is off until every row is read. Also S1518's cost.
 - **`check_balance_column` is as at 094e6607**, but for `root()`: a file read whole answers as before. Compared on the verifier's generator (Hand-off, fix round 1).
@@ -126,10 +126,27 @@ Built: `core.statement.not_compared`, called by `operations._read_tabular` while
   | Check | Test |
   |---|---|
   | No verdict, no opening, no closing with an unread row, and the answer says so (U1 to U3; V1, V2, V4, RT-M1, RT-L1, RT-L5) | `test_a_file_with_an_unread_row_has_no_verdict_and_says_so` |
-  | What costs nothing, and what counts (U4) | `test_rows_the_file_shows_to_be_no_transaction_cost_the_check_nothing`, `test_a_listed_row_that_may_be_a_transaction_leaves_the_balances_unchecked` |
+  | What costs nothing, and what counts (U4) | `test_rows_the_reader_sets_aside_cost_the_check_nothing`, `test_a_listed_row_that_may_be_a_transaction_leaves_the_balances_unchecked` |
   | Nothing said where there is nothing to check | `test_a_file_with_no_balance_to_check_says_nothing_of_one` |
   | An answer kept by an earlier build | `test_stage_rows.py`, `test_a_repeat_of_a_file_read_before_its_answer_named_unchecked_balances_is_answered` |
 - **Mutants:** 15 on the changed lines. 13 killed at first; the two survivors (a read row with an empty balance cell; a balance only a printed row states) got two more files in the first test and are killed.
 - **Tests changed because the behaviour did:** the tests of the removed days are gone with them; `test_statement.py` is 094e6607's again, less the test named in the first hand-off and with the cost test. The hand-made answer of `tests/mcp/test_encoder.py` has the new field.
 - **Contracts:** `balances_not_checked` on `import.parse_file` too; `unread_row` is gone; the words of the totals' `opening` and `closing`, and of the two currency refusals.
 - **New regexes:** none. **Population:** none claimed.
+
+## Fresh round (round 2), on fix round 1
+- Head 081006de: PASS WITH FINDINGS (0 High, 0 Medium, 6 Low). The finding classes of round 1's tables are accepted. Closed with words, a row and limits; no mechanism.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | b | A set-aside row with a filled balance and nothing else (`,PAYMENT,,60.00` between two dated lines) still lets right signs read as reversed, with `balances_not_checked` null. Older than the slice: its repro and must-not-pass test are in BL-1566, it is a stated limit, and U4 and "What counts as unread" are corrected. |
+| R2-2 | Low | b | An answer or an import kept by an earlier build shows its old verdict beside a null. A stated limit: no released build has this import (below). |
+| R2-3 | Low | d | The field's words were untrue when the only balance stands on an unread row, or every row is unread. Corrected, in the contract and in B.2. |
+| R2-4 | Low | d | The totals' words for opening and closing were untrue for OFX and `import.stage_rows` sources with unread rows. Limited to a file's Balance column. |
+| R2-5 | Low | d | A-import Part A still said that an unread line shows at the row after the gap, and the source row had no words for "not checked". Text corrected; board 2b is not redrawn, and I10's row names it for the screen's slice. |
+| R2-6 | Low | d | The message now says that `rejected` lists at most 1,000 entries and where every row is counted. A statement's `kind` is described as which balances it is about, not what was compared. |
+
+- **No release has this import** (looked for on 2026-12-30): none of the tags v0.1.1 to v0.2.3 and `legacy-final`, nor `main` or `release/0.2.x`, holds `import.parse_file` or `stage_rows`; GitHub's releases end at v0.2.3. So only a build of `next` or of this lane can have kept such an answer or import, and discarding the import is the cure.
+
+## Retro
+- 2 verifier rounds, 1 red-team run, 1 fix round; findings 1H/2M/16L. Cheaper gate: the brief should have asked "has this fact been met before, and what was the answer there?": S1518's "no sum, no verdict" was in the file being edited, and the first build wrote a second mechanism beside it.
