@@ -159,6 +159,12 @@ def test_a_workspace_that_closed_stops_the_run_in_a_query_too(path: Path) -> Non
     with pytest.raises(Stopped):
         ran(path, board(card("a", sql("s", ENDLESS))), stopped=lambda: time.monotonic() > started + 0.5)
     assert time.monotonic() - started < 15  # never the query's 30 s
+    started = time.monotonic()
+    with pytest.raises(Stopped):  # nor called the run's end when less than a query's time was left
+        ran(
+            path, board(card("a", sql("s", ENDLESS))), RunLimits(run_s=20),
+            stopped=lambda: time.monotonic() > started + 0.5,
+        )  # fmt: skip
 
 
 def test_the_parameters_of_each_card_are_read_within_the_time(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
