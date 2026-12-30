@@ -7,7 +7,7 @@
 // it adds ⌥U's words ("⌥U next unbalanced"). The tooltip is drawn in the popup layer (never clipped by the table's
 // scroll region or a pinned cell below) and is the same words the icons already say to a screen reader, so it is
 // hidden from one (`aria-hidden` on its body).
-import { CircleDot, Paperclip, Trash2, TriangleAlert } from '@lucide/vue'
+import { CircleDot, Paperclip, TriangleAlert } from '@lucide/vue'
 import { TooltipArrow, TooltipContent, TooltipPortal } from 'reka-ui'
 import { computed, ref } from 'vue'
 
@@ -42,12 +42,14 @@ const target = computed(() => layer?.value ?? null)
             ><TriangleAlert aria-hidden="true" class="size-3.75"
           /></span>
           <span v-else-if="m.kind === 'pending'" role="img" :aria-label="m.words" class="font-bold">!</span>
-          <!-- S1067: the draft's kinds (a dot for a changed row, as board 4 draws it; a bin for a deleted one) -->
-          <span v-else-if="m.kind === 'changed'" role="img" :aria-label="m.words" class="text-primary inline-flex"
+          <!-- S1067: the draft's kinds, one dot as board 4 draws it on a changed and on a deleted row (the legend's
+               "changed in your draft"; fix round 1, V5); each says its own words -->
+          <span
+            v-else-if="m.kind === 'changed' || m.kind === 'deleted'"
+            role="img"
+            :aria-label="m.words"
+            class="text-primary inline-flex"
             ><CircleDot aria-hidden="true" class="size-3.75"
-          /></span>
-          <span v-else-if="m.kind === 'deleted'" role="img" :aria-label="m.words" class="text-destructive inline-flex"
-            ><Trash2 aria-hidden="true" class="size-3.75"
           /></span>
           <template v-else>
             <span role="img" :aria-label="m.words" class="inline-flex"

@@ -2,8 +2,9 @@
 // kept draft and its save (`useDraftSave`), the rows drawn with the draft on them (`rows.ts`), the grid's columns, and
 // the acts (`draft/edits.ts`) by cell, key and menu:
 // - a kept cell edit is one step (`onCommit`); a cell the draft holds read-only says why (`readOnly`, BL-1165);
-// - ⌘⌫ Delete and ⌥K Keep on the focused transaction (R2-D32, R2-D15), ⌥A Add a line (its dialog's state), the ⋯'s
-//   Delete or Keep, Add a line… and Remove line (the focused line); ⌘Z the last step, R2-D17's words with none;
+// - ⌘⌫ Delete and ⌥K Keep on the focused transaction (R2-D32, R2-D15), ⌥A Add posting (its dialog's state), the ⋯'s
+//   Delete or Keep, Add posting… and Remove posting (the focused line, never one the draft already removed: fix round
+//   1, V7); Part A's words (fix round 1, V6); ⌘Z the last step, R2-D17's words with none;
 // - Show changes and Show draft only (the bar's toggles); the draft rows these filters do not select, counted from
 //   the server's answer (`transactions.of_targets`, R2-D8: never from the loaded pages), and Show draft only drawing
 //   exactly that answer's transactions.
@@ -183,7 +184,7 @@ export function usePageDraft(
     if (draft.value.steps.length < before) showToast({ tone: 'info', title: `Undone: ${last.label}` })
   }
 
-  // ⌥A, the ⋯ menu: Add a line
+  // ⌥A, the ⋯ menu: Add posting
   const addLine = shallowRef<{ row: TxnRow; currency: string | null } | null>(null)
   const addOpen = ref(false)
   const addRefused = ref<string | null>(null)
@@ -207,7 +208,7 @@ export function usePageDraft(
     }
     if (make(at.row, acts)) addOpen.value = false
   }
-  /** The ⋯'s Remove line on the focused line. */
+  /** The ⋯'s Remove posting on the focused line. */
   function removeLineAt(row: TxnRow, index: number): void {
     const entry = entryOf(row)
     if (entry === undefined) return
@@ -217,7 +218,8 @@ export function usePageDraft(
     else make(row, { ok: true, acts: [r.act] })
   }
 
-  /** The row's ⋯ items of the draft: Delete or Keep, Add a line…, and Remove line on the focused line. */
+  /** The row's ⋯ items of the draft: Delete or Keep, Add posting…, and Remove posting on the focused line (its
+   * account under it), not on a line the draft removed (Show changes draws it, struck). */
   function menuItems(row: TxnRow): RowMenuItem[] {
     const entry = entryOf(row)
     const table = page.table()
@@ -228,17 +230,18 @@ export function usePageDraft(
         ? { label: 'Keep', keys: chordOf(KEYS.transactions.keep), run: () => void make(row, keepAct(row)) }
         : { label: 'Delete', keys: chordOf(KEYS.transactions.delete), run: () => void make(row, deleteAct(row)) },
       {
-        label: 'Add a line…',
+        label: 'Add posting…',
         keys: chordOf(KEYS.transactions.add_line),
         run: () => {
           openAddLine(row)
         },
       },
-      ...(line === undefined || at === null
+      ...(line === undefined || at === null || line.removed
         ? []
         : [
             {
-              label: `Remove line: ${line.account}`,
+              label: 'Remove posting',
+              note: line.account,
               run: () => {
                 removeLineAt(row, at)
               },

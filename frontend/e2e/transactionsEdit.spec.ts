@@ -5,7 +5,8 @@
 // ⌘⌫ marks the focused transaction deleted ("will be deleted when you save"), ⌥K keeps it, ⌘Z takes back the Keep and
 // then the Delete; ⌘S from an open cell keeps its edit first and saves; while the save runs the sent row's cells take
 // no edit ("This row is being saved."); the demo is not a test copy and `txn.batch` is not promoted (Δ6), so the save
-// says "Not saved." and the row edits again. The propose is held back a moment by the test (`page.route`) so the
+// says "Not saved." and the row edits again; ⌥A opens "Add posting" with the transaction's currency, and Shift+F10's
+// "Remove posting" removes a line (fix round 1, V2, V3). The propose is held back a moment by the test (`page.route`) so the
 // locked row can be tried; nothing else is stood in for. This spec writes the demo's kept draft (`ownRun`).
 // Stated limit: a save that lands cannot happen on the demo, so the focus and selection after a landed save and the
 // "Last save" line are checked over the real page against an invented sidecar (`pageSave.test.ts`).
@@ -117,6 +118,15 @@ test('[INV-33] [CAP-TXN-INLINE-EDIT] a payee edited by keyboard, Show changes, D
   }
   await expect(bar).not.toContainText('Checking the last save')
   await expect(bar).toContainText('2 steps')
+  // the settle has freed the sent steps (fix round 1, V4: wait for that state, not for time): the bar's step list
+  // offers every step's Undo again, none "This row is being saved."
+  await bar.getByRole('button', { name: '2 steps' }).focus()
+  await page.keyboard.press('Enter')
+  const steps = page.getByRole('dialog', { name: 'Steps' })
+  await expect(steps.getByRole('button', { name: /^Undo / })).toHaveCount(2)
+  await expect(steps.locator('[aria-disabled="true"]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(steps).toHaveCount(0)
   // unlocked again: the row edits
   await grid.locator('[tabindex="0"]').focus()
   await toColumn(page, grid, 'Payee')
@@ -126,6 +136,27 @@ test('[INV-33] [CAP-TXN-INLINE-EDIT] a payee edited by keyboard, Show changes, D
   // the refusal is the only error the flow meets (the apply's 403, UNPROMOTED_MUTATOR_ON_REAL_LEDGER)
   expect(problems.filter((p) => !p.includes('/ops/changes.apply') && !p.includes('403'))).toEqual([])
   problems.length = 0
+
+  // ⌥A on the focused row: "Add posting", the transaction's currency already chosen (S.5; fix round 1, V2), Esc
+  await expect(grid.locator('input')).toHaveCount(0)
+  // its Currency field reads the ledger's commodities: Esc waits for that answer (closing sooner cancels the read)
+  const commodities = page.waitForResponse((r) => r.url().includes('/ops/commodities.list'))
+  await page.keyboard.press('Alt+KeyA')
+  const add = page.getByRole('dialog', { name: 'Add posting' })
+  await expect(add).toBeVisible()
+  await expect(add.getByRole('button', { name: /^Currency: [A-Z]/ })).toBeVisible()
+  await commodities
+  await page.keyboard.press('Escape')
+  await expect(add).toHaveCount(0)
+  // Shift+F10 on the row's second line, then "Remove posting": one more step (V3)
+  await toColumn(page, grid, 'Account')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Shift+F10')
+  const remove = page.getByRole('menuitem', { name: /^Remove posting/ })
+  await expect(remove).toBeVisible()
+  await remove.focus()
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('3 steps')
 
   // leave the demo's draft as it was: Discard…, Tab, Enter
   await bar.getByRole('button', { name: /^Discard/ }).focus()

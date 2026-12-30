@@ -152,7 +152,7 @@ export const KEYS = {
     /** S1067 (R2-D15): keeps the focused transaction marked deleted (the same key as Import's Keep). */
     keep: act('transactions.keep', 'Keep a transaction marked for deletion', 'page', 'transactions', [alt('k')]),
     /** S1067 (Part A "Add posting (⌥A or the ⋯ menu)"). */
-    add_line: act('transactions.add_line', 'Add a line to the transaction', 'page', 'transactions', [alt('a')]),
+    add_line: act('transactions.add_line', 'Add a posting to the transaction', 'page', 'transactions', [alt('a')]),
     /** S1067 (J-D4, R2-T24): the draft's last step, with no cell open (in a field ⌘Z is the text's). */
     undo: act('transactions.undo', 'Undo the draft’s last step', 'page', 'transactions', [mod('z')]),
   },

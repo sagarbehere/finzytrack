@@ -196,7 +196,7 @@ describe('[CAP-TXN-DELETE] Delete and Keep (R2-D32, R2-D15)', () => {
   })
 })
 
-describe('[CAP-TXN-INLINE-EDIT] Add a line and Remove line (S.5, D19)', () => {
+describe('[CAP-TXN-INLINE-EDIT] Add posting and Remove posting (S.5, D19; Part A’s words, verifier round 1, V6)', () => {
   it('the transaction’s currency is offered when its lines have exactly one, else none (never invented)', () => {
     expect(currencyOf(rowOf(block(1)).lines)).toBe('EUR')
     const mixed = block(5, { postings: [line(), line({ commodity: 'USD', source_index: 1 })] })
@@ -206,7 +206,7 @@ describe('[CAP-TXN-INLINE-EDIT] Add a line and Remove line (S.5, D19)', () => {
     const { row } = rowOf(block(1))
     expect(acts(addLineAct(row, { account: 'Expenses:Tips', units: ' -2.50 ', commodity: 'EUR' }))).toEqual([
       {
-        label: 'Add a line · 1 txn',
+        label: 'Add posting · 1 txn',
         action: { kind: 'posting_add', posting: { account: 'Expenses:Tips', units: '-2.50', commodity: 'EUR' } },
       },
     ])
@@ -221,11 +221,11 @@ describe('[CAP-TXN-INLINE-EDIT] Add a line and Remove line (S.5, D19)', () => {
     expect(why(addLineAct(row, { account: 'A:B', units: '1,5', commodity: 'EUR' }))).toBe(AMOUNT_FORM)
     expect(why(addLineAct(row, { account: 'A:B', units: '1.50', commodity: '' }))).toBe(AMOUNT_CURRENCY)
   })
-  it('Remove line: a written line by its place; a line a step added by taking that step back', () => {
+  it('Remove posting: a written line by its place; a line a step added by taking that step back', () => {
     const r = rowOf(block(1))
     expect(removeLine(EMPTY_DRAFT, r.row, r.lines, 1)).toEqual({
       kind: 'step',
-      act: { label: 'Remove a line · 1 txn', action: { kind: 'posting_remove', source_index: 1 } },
+      act: { label: 'Remove posting · 1 txn', action: { kind: 'posting_remove', source_index: 1 } },
     })
     const d = withStep(EMPTY_DRAFT, block(1), { kind: 'posting_add', posting: { account: 'Expenses:Tips' } })
     const added = rowOf(block(1), d)

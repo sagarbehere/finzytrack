@@ -1,7 +1,8 @@
 <script setup lang="ts">
-// "Add a line" (S1067, A-transactions TS19a; Part A "Add posting (⌥A or the ⋯ menu) uses the transaction's currency",
-// S.5; board 3's note; INV-15, INV-33): a small form for one new line of the focused transaction, made into one draft
-// step when it is done (`edits.addLineAct`). Account: the accounts the ledger declares, open on the transaction's date
+// "Add posting" (S1067, A-transactions TS19a; Part A "Add posting (⌥A or the ⋯ menu) uses the transaction's currency",
+// S.5; board 3's note; INV-15, INV-33): a small form for one new posting of the focused transaction, made into one draft
+// step when it is done (`edits.addLineAct`). The page mounts it already open (`v-if`), so its fields are set on mount
+// as on every later open (fix round 1, V2: the first open left the currency empty). Account: the accounts the ledger declares, open on the transaction's date
 // (never a new name, INV-15). Amount: as typed, with its sign (no sign is assumed for any account), or empty for
 // Beancount to fill in. Currency: the ledger's commodities, the transaction's currency first (`currencyOf`).
 // Keys: focus starts on Account; Tab moves on; Enter on Add makes the line; Esc closes with focus back on the row
@@ -33,12 +34,16 @@ const uid = useId()
 const account = ref<string | null>(null)
 const units = ref('')
 const commodity = ref<string | null>(null)
-watch(open, (now) => {
-  if (!now) return
-  account.value = null
-  units.value = ''
-  commodity.value = props.currency
-})
+watch(
+  open,
+  (now) => {
+    if (!now) return
+    account.value = null
+    units.value = ''
+    commodity.value = props.currency
+  },
+  { immediate: true },
+)
 const dirty = computed(() => account.value !== null || units.value !== '')
 
 /** The currency picker's Tab or Shift+Tab kept its pick: focus moves on through the form's controls. */
@@ -56,7 +61,7 @@ function add(): void {
 </script>
 
 <template>
-  <DialogShell v-model:open="open" title="Add a line" :description="props.rowLabel" :dirty="dirty">
+  <DialogShell v-model:open="open" title="Add posting" :description="props.rowLabel" :dirty="dirty">
     <form class="flex flex-col gap-3" @submit.prevent="add">
       <FormField :id="`${uid}-account`" label="Account">
         <AccountCombobox
@@ -91,7 +96,7 @@ function add(): void {
       <p v-if="props.refused !== null" role="alert" class="text-destructive text-sm">{{ props.refused }}</p>
       <div class="flex justify-end gap-2">
         <Button type="button" variant="outline" @click="open = false">Cancel</Button>
-        <Button type="submit">Add line</Button>
+        <Button type="submit">Add posting</Button>
       </div>
     </form>
   </DialogShell>

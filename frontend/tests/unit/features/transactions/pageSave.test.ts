@@ -378,6 +378,14 @@ describe('[CAP-TXN-INLINE-EDIT] an edit on the page is a staged step', () => {
     await settle()
     expect(rowOf(4)?.textContent).toContain('will be deleted when you save')
     expect(rowOf(4)?.querySelector('s')).not.toBeNull()
+    // board 4: the deleted row's Status mark is the draft's dot, the legend's "changed in your draft" (V5)
+    const icon = (el: Element | null | undefined) =>
+      [...(el?.querySelector('svg')?.classList ?? [])].filter((c) => c.startsWith('lucide-')).join(' ')
+    const legend = [...document.querySelectorAll('[aria-label="What the status icons mean"] > span')].find((s) =>
+      s.textContent.includes('changed in your draft'),
+    )
+    expect(icon(legend)).not.toBe('')
+    expect(icon(rowOf(4)?.querySelector('[aria-label="Will be deleted when you save"]'))).toBe(icon(legend))
     key(document.activeElement, { key: 'k', code: 'KeyK', altKey: true })
     await settle()
     expect(rowOf(4)?.textContent).not.toContain('will be deleted when you save')
@@ -426,6 +434,88 @@ describe('[CAP-TXN-INLINE-EDIT] an edit on the page is a staged step', () => {
     await settle()
     expect(text(w)).toContain('2 transactions changed (1 not shown by these filters)')
     expect(w.findAll('button').some((b) => b.text() === 'Show draft only')).toBe(true)
+  })
+})
+
+/** The grid's cell (a `td`) of transaction `n` whose text holds `text`: a line's Account cell, by its account. */
+const cellWith = (n: number, text: string) =>
+  [...(rowOf(n)?.querySelectorAll<HTMLElement>('td') ?? [])].find((td) => td.textContent.trim() === text) ?? null
+const menuItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+const menuItem = (label: string) => menuItems().find((m) => m.textContent.trim().startsWith(label)) ?? null
+const appended = (side: ReturnType<typeof sidecar>['s']) =>
+  stages(side).flatMap((c) => (c.body['append'] ?? []) as { label: string; action: Record<string, unknown> }[])
+
+describe('[CAP-TXN-INLINE-EDIT] [INV-33] Add posting and Remove posting on the page (S.5, D19; verifier round 1, V2, V3)', () => {
+  it('⌥A on the focused row opens "Add posting" with the transaction’s currency, the first time too (S.5)', async () => {
+    await page()
+    payeeOf(3)?.click()
+    await settle()
+    key(document.activeElement, { key: 'å', code: 'KeyA', altKey: true })
+    await settle()
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog?.textContent).toContain('Add posting')
+    // must not pass: the first open of the page's dialog leaves the currency empty (V2)
+    expect(dialog?.querySelector('[aria-label^="Currency:"]')?.getAttribute('aria-label')).toBe('Currency: EUR')
+    key(document.activeElement, { key: 'Escape' })
+    await settle()
+  })
+
+  it('Shift+F10 on a line, then "Remove posting": one step removing that line by its written place', async () => {
+    const { side } = await page()
+    // invented transaction 4 (`t3`) has three lines; its second is the receivable, written third (source_index 2)
+    cellWith(4, 'Assets:Receivable')?.click()
+    await settle()
+    key(document.activeElement, { key: 'F10', shiftKey: true })
+    await settle()
+    const item = menuItem('Remove posting')
+    expect(item?.textContent).toContain('Assets:Receivable')
+    item?.click()
+    await settle()
+    expect(appended(side).map((a) => a.action)).toEqual([{ kind: 'posting_remove', source_index: 2 }])
+    expect(appended(side)[0]?.label).toBe('Remove posting · 1 txn')
+  })
+
+  it('must not pass: "Remove posting" offered on a line already removed (Show changes draws it, struck; V7)', async () => {
+    const { w, side } = await page()
+    const toggle = () => w.findAll('button').find((b) => b.text() === 'Show changes')
+    cellWith(4, 'Assets:Receivable')?.click()
+    await settle()
+    key(document.activeElement, { key: 'F10', shiftKey: true })
+    await settle()
+    menuItem('Remove posting')?.click()
+    await settle()
+    expect(appended(side)).toHaveLength(1)
+    await toggle()?.trigger('click')
+    await settle()
+    // the removed line is drawn struck at its place; its ⋯ offers no Remove posting there
+    const removed = cellWith(4, 'Assets:Receivable')
+    expect(removed?.querySelector('s')).not.toBeNull()
+    removed?.click()
+    await settle()
+    key(document.activeElement, { key: 'F10', shiftKey: true })
+    await settle()
+    expect(menuItems().length).toBeGreaterThan(0)
+    expect(menuItem('Remove posting')).toBeNull()
+    key(document.activeElement, { key: 'Escape' })
+    await settle()
+  })
+})
+
+describe('[CAP-TXN-MODIFIED] Show draft only draws the server’s answer (R2-D8; verifier round 1, V3)', () => {
+  it('only the draft’s transactions, as the server answers them; must not pass: a listed row not in the draft', async () => {
+    const { w, side } = await page()
+    side.hidden.add('t2/h2') // invented transaction 3 is `t2`: the filters do not select it
+    await typeInto(3, 'Riverside Deli')
+    key(editor(), { key: 'Enter' })
+    await settle()
+    expect(rowOf(7)).not.toBeNull()
+    const only = w.findAll('button').find((b) => b.text() === 'Show draft only')
+    await only?.trigger('click')
+    await until(() => rowOf(7) === null)
+    expect(text(w)).toContain('Showing only the transactions in your draft.')
+    expect(rowOf(7)).toBeNull()
+    expect(rowOf(3)?.textContent).toContain('Riverside Deli')
+    expect(grid()?.querySelectorAll('tbody[id]').length).toBe(1)
   })
 })
 

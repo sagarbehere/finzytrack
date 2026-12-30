@@ -9,9 +9,9 @@
 //   being saved (BL-1165).
 // - **Delete** (⌘⌫, R2-D32: one verb; no confirm, INV-16: it only marks the row in the draft) and **Keep** (⌥K, R2-D15:
 //   reverses the delete, as a step, so ⌘Z brings the delete back).
-// - **Add a line** (⌥A, the ⋯ menu; Part A: "uses the transaction's currency", S.5): one `posting_add` with an account
+// - **Add posting** (⌥A, the ⋯ menu; Part A's words, fix round 1, V6; Part A: "uses the transaction's currency", S.5): one `posting_add` with an account
 //   the ledger declares (picked, INV-15), units as typed (or left out for Beancount to fill in) and the currency; the
-//   transaction's currency is offered first when its lines have exactly one. **Remove line** (the ⋯ menu): a written
+//   transaction's currency is offered first when its lines have exactly one. **Remove posting** (the ⋯ menu): a written
 //   line by its place (`posting_remove`); a line a step added by taking that step back; never the last line ("A
 //   transaction needs at least one posting.", D19).
 // - **⌘Z** (J-D4) undoes the draft's last step; with none, R2-D17's words say where a saved change is undone.
@@ -42,8 +42,8 @@ export const PLUGIN_LINE = 'This line is made by a plugin, not written in a file
 export const ADDED_LINE = 'This line is added in your draft. Remove it and add it again to change it.'
 export const REMOVED_LINE = 'This line is removed in your draft. Undo that step to bring it back.'
 export const ONE_LINE = 'A transaction needs at least one posting.'
-export const NEEDS_ACCOUNT = 'A line needs an account.'
-export const PICK_ACCOUNT = 'Pick an account for the line.'
+export const NEEDS_ACCOUNT = 'A posting needs an account.'
+export const PICK_ACCOUNT = 'Pick an account for the posting.'
 export const AMOUNT_FORM = 'Type the amount as a number, for example 12.50 or -12.50.'
 export const AMOUNT_CURRENCY = 'Pick a currency for the amount.'
 export const DATE_FORM = 'Type the date as year-month-day, for example 2026-12-30.'
@@ -181,7 +181,7 @@ export function currencyOf(lines: readonly ShownLine[]): string | null {
   return all.size === 1 ? ([...all][0] ?? null) : null
 }
 
-/** Add a line (⌥A): the line the user filled in, checked for what the step needs. */
+/** Add posting (⌥A): the line the user filled in, checked for what the step needs. */
 export function addLineAct(
   row: TxnRow,
   line: { readonly account: string; readonly units: string; readonly commodity: string },
@@ -200,10 +200,10 @@ export function addLineAct(
     ...(units === '' ? {} : { units }),
     ...(line.commodity === '' ? {} : { commodity: line.commodity }),
   }
-  return done([{ label: one('Add a line'), action: { kind: 'posting_add', posting } }])
+  return done([{ label: one('Add posting'), action: { kind: 'posting_add', posting } }])
 }
 
-/** What Remove line does to `line`: a step to make, the id of the step that added it (taken back), or why not. */
+/** What Remove posting does to `line`: a step to make, the id of the step that added it (taken back), or why not. */
 export type LineRemoval =
   | { readonly kind: 'step'; readonly act: Act }
   | { readonly kind: 'undo'; readonly stepId: string }
@@ -228,7 +228,7 @@ export function removeLine(draft: Draft, row: TxnRow, lines: readonly ShownLine[
   if (line.source_index === null) return { kind: 'refused', why: PLUGIN_LINE }
   return {
     kind: 'step',
-    act: { label: one('Remove a line'), action: { kind: 'posting_remove', source_index: line.source_index } },
+    act: { label: one('Remove posting'), action: { kind: 'posting_remove', source_index: line.source_index } },
   }
 }
 

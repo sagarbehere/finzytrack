@@ -28,6 +28,7 @@ import {
   rowMaker,
   type TxnRow,
 } from '../../../../src/features/transactions/rows'
+import { rowMarks } from '../../../../src/features/transactions/status'
 import { blockId } from '../../../../src/features/transactions/view'
 import { entry, proposal } from '../changes/proposalFixtures'
 import { block, line, nowhere } from './draft/blocks'
@@ -138,6 +139,23 @@ describe('[CAP-TXN-MODIFIED] Show changes: the old value as written (R2-T25, R2-
   })
 })
 
+describe('[CAP-TXN-MODIFIED] the Status column’s draft marks (verifier round 1, V3: M15)', () => {
+  const kinds = (b: TransactionItem, d: Draft) => rowMarks(row(b, d)).map((m) => m.kind)
+  it('a row with a step that changes it is marked changed; a deleted row is marked deleted', () => {
+    const b = block(1)
+    expect(kinds(b, step(EMPTY_DRAFT, b, { kind: 'set', field: 'payee', value: 'Riverside Deli' }))).toEqual([
+      'changed',
+    ])
+    expect(kinds(b, step(EMPTY_DRAFT, b, { kind: 'delete' }))).toEqual(['deleted'])
+  })
+  it('must not pass: a row whose steps leave it as it was (a delete, then Keep) marked changed', () => {
+    const b = block(1)
+    const d = step(step(EMPTY_DRAFT, b, { kind: 'delete' }), b, { kind: 'keep' })
+    expect(kinds(b, d)).toEqual([])
+    expect(kinds(b, EMPTY_DRAFT)).toEqual([])
+  })
+})
+
 describe('[CAP-TXN-SAVE] the rows a save sent (BL-1165)', () => {
   it('every target of a sent step, and only those', () => {
     const d = step(step(EMPTY_DRAFT, block(1), { kind: 'delete' }), block(2), { kind: 'delete' })
@@ -191,12 +209,30 @@ describe('[CAP-TXN-MODIFIED] the draft rows the filters hide (R2-D8)', () => {
 })
 
 describe('[CAP-TXN-SAVE] Δ10: the saved toast counts the deleted transactions from the Proposal', () => {
-  it('"Saved 42 transactions. 2 deleted." from the entries; none deleted, no second sentence', () => {
+  // Δ10's own numbers: the change as built read "Saved 44 transactions." (every entry listed); Part A's words for the
+  // same change are "Saved 42 transactions. 2 deleted.", so the first number leaves the deleted ones out (verifier
+  // round 1, V1). Must not pass: a deleted transaction counted in both numbers.
+  it('"Saved 42 transactions. 2 deleted." for 44 entries of which 2 are removed (Δ10)', () => {
+    const entries = [
+      ...Array.from({ length: 42 }, () => entry({ change: 'changed' })),
+      entry({ change: 'removed' }),
+      entry({ change: 'removed' }),
+    ]
+    expect(savedToast(proposal({ entries })).title).toBe('Saved 42 transactions. 2 deleted.')
+  })
+  it('an added transaction counts as saved; none deleted, no second sentence', () => {
     const p = proposal({
-      entries: [entry({ change: 'changed' }), entry({ change: 'removed' }), entry({ change: 'removed' })],
+      entries: [entry({ change: 'added' }), entry({ change: 'changed' }), entry({ change: 'removed' })],
     })
-    expect(savedToast(p).title).toBe('Saved 3 transactions. 2 deleted.')
+    expect(savedToast(p).title).toBe('Saved 2 transactions. 1 deleted.')
     expect(savedToast(proposal({ entries: [entry({ change: 'changed' })] })).title).toBe('Saved 1 transaction.')
+  })
+  it('only deletions: "Saved. 2 transactions deleted." (never "Saved 0 transactions.")', () => {
+    const two = proposal({ entries: [entry({ change: 'removed' }), entry({ change: 'removed' })] })
+    expect(savedToast(two).title).toBe('Saved. 2 transactions deleted.')
+    expect(savedToast(proposal({ entries: [entry({ change: 'removed' })] })).title).toBe(
+      'Saved. 1 transaction deleted.',
+    )
   })
 })
 
