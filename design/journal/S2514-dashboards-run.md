@@ -127,3 +127,48 @@ The owner's choice A. Before anything else: **what a statement costs is ended fr
 - **SQLite's silent limit** (RT2-H2). Asked of all 196 function forms of SQLite 3.53.1, by a low length limit against a high one, and by a full heap against an empty one: only `printf` and `format` answer NULL past the length limit; everything else raises, and a full heap always raises. In the run's child those two are SQLite's own, asked on an empty connection, and a NULL that means "too long" becomes an error.
 - **`check_only` reads what the run reads** (V2-F3). Every false answer it has given came from one row standing for all of them. It now runs the same steps and leaves out the frames, so it says what the run says; `not_judged` goes.
 - **Removed**: `recipe_limits` with its three limits and their fields, `QueryRunner.limited`, `run_user_sql`'s `timeout_s` and `stopped`, `THREAD_STACK` and its call in `main`, the check child's timer and its two pipe threads, `query_step`, `not_judged` and the one-row reads.
+
+## Decisions, fix round 2
+- **As designed above**, all agent. The keeper looks every 50 ms (`apart.TICK_S`); an answer read just before its time ran out is kept, and the next statement gets a new child.
+- **A check stops at the close and at the quit too**: "Not shortened" of fix round 1 no longer holds. `SqlChildren.until` gives each call the stop of its own workspace.
+- **The thread stack** is gone: the sidecar's threads have the system's own size again, as before S2514. No recipe's SQL runs on them; `query.sql` does, as it did before (BL-1151 now says what that means on Windows, and that `printf` is silent there too).
+- **A run's child imports only what it runs** (`apart_child`): it is started, asked and answers `SELECT 1` in 0.03 s here; with the module that logs it took 0.1 s more.
+- **RT2-M1's cause stood in three more places**: a recipe's text and a dashboard file holding the number `1e99999999999999999999999` answered 500, and such a file made every dashboards operation of the workspace do so. Mended with it.
+- **`where` and a text** (RT2-L1): a text is a number only in the plain notation an amount is written in (`frames.is_amount`), so `1e3` as a text is refused too; a JSON number is read as before.
+- **Inferences added**: none. One removed: `check_only` no longer speaks for rows it did not read.
+
+| ID | Severity | Disposition |
+|---|---|---|
+| RT2-H1 | High | The process is ended from outside: `test_apart.py::test_a_step_that_never_ends_is_ended_at_its_time`, `test_a_child_is_ended_when_the_workspace_closes_or_the_app_quits` (running and preparing), `test_no_child_outlives_a_sidecar_that_was_killed` (both); over HTTP `test_run_operation.py::test_a_run_ends_when_its_workspace_closes_or_the_app_quits`, `test_two_hostile_runs_end_in_their_time_and_other_reads_go_on`; the whole sidecar, one SIGTERM, `test_main.py::test_one_stop_ends_a_dashboards_statement_in_flight`. |
+| RT2-H2 | High | `test_run_apart.py::test_a_text_too_long_for_printf_is_an_error_never_a_missing_row`, `test_printf_is_sqlites_own_in_everything_else`; the population, `test_query.py::test_only_printf_is_silent_past_the_length_limit`. |
+| V2-F1, V2-F2 | | The limits are gone: `test_a_long_text_in_the_ledger_breaks_no_figure` (to 240,000 characters, a 47-character Hindi account in `LIKE`), `test_run_bounds.py::test_a_long_text_in_the_ledger_breaks_no_card`. |
+| RT2-M1 | Medium | `test_run_operation.py::test_a_number_no_decimal_holds_is_no_value`, `test_a_file_with_such_a_number_is_a_mistake_and_stops_no_other_dashboard`. |
+| RT2-L1 | Low | `test_functions.py::test_a_text_is_a_number_only_as_an_amount_is_written`. |
+| V2-F3 | Low | `test_run_operation.py::test_check_only_says_what_the_run_says_without_its_frame` (9 cards, the verifier's among them). |
+| V2-F4 | Low | B.7 and B.3 rewritten; the sentence is gone with the limit it described. |
+
+## Hand-off, fix round 2
+- Checks that accept or refuse, beside those in the table:
+  - What a child sends → `test_run_apart.py::test_an_answer_that_is_not_ours_is_none` (36 answers; its neighbour `test_an_answer_of_ours_is_read`), `test_more_rows_or_bytes_than_were_asked_for_are_not_taken`, `test_a_child_that_never_stops_talking_is_stopped`, `test_our_longest_line_is_never_longer_than_may_be_read`; the check's → `test_prepare_apart.py::test_an_answer_that_is_not_one_of_ours_is_none` (15).
+  - The runner's confinement there → `test_a_statement_outside_the_allowlist_is_refused_here_too` (the 39 of `REFUSED`, passed by force); its answers unchanged → `test_the_answer_is_the_runners_own` (14, by type and `repr`).
+  - A failed process → `test_run_bounds.py::test_a_process_that_gives_no_answer_is_its_cards_error_never_empty`, `test_a_statement_that_ends_its_process_is_its_own_error_alone`.
+  - Memory → `test_a_statement_that_needs_more_memory_than_a_run_may_use_is_an_error`; the stack → `test_stack.py` (prepared and run in the real children; with 1 MiB the child ends and the card has an error).
+  - Only a `Passed` → `test_run.py::test_a_run_asks_for_a_passed_statement_only`, `test_only_a_passed_statement_runs_and_none_in_this_process`.
+- Tests first: the new modules do not import at 0a472cf9, so its behaviour is the reviewers' own repros, run again: a `printf` past 8 KiB turned a count of 2 into 1 with nothing said (now 2); a 10,000-byte narration and a long payee in `LIKE` made cards errors (now `ok`); the number of RT2-M1 answered 500 (now `BAD_VALUE`, or the default with `rejected`); `check_only` called a good card an error (now `ok`); one stop took 90 s to end the app (now 0.1 s). `test_functions.py`, which does import there: 8 failed, 15 passed.
+- **Measured** (Linux x86-64, 16 threads, 54,000 postings, over HTTP in one process, median of 7; before is 0a472cf9):
+
+| Dashboard | Before | Now |
+|---|---|---|
+| 17 cards of sums and lists, stored | 0.379 s | 0.453 s |
+| the same, a document not saved | 0.415 s | 0.470 s |
+| 17 cards of 100 made rows, stored | 0.269 s | 0.359 s |
+| one card, stored | 0.261 s | 0.351 s |
+| 10,000 rows of 29 numbers, stored | 0.891 s | 1.390 s |
+
+  About 0.25 s of each is the test's own app. 0.3's 53 queries over the verifier's large mirror: the same answers in the child as in the sidecar for the 52 that end within a second (46 answers, 6 mistakes), 1.59 s against 1.46 s. The sidecar peaked at 379 MB reading 57 MB of control characters.
+- **Hostile, now**: two runs of three such cards (the red team's `jsonb_patch` and `trim`, and fifty steps of 12 s) both end at 60.7 s, with 299 other reads beside them answered (the slowest 0.23 s); a workspace closed at 5.2 s ends both within 0.1 s; one stop of the app at 8.0 s ends it at 8.1 s (it was 90 s).
+- Mutants on the changed guards (`scripts/mutants.py`, plan in the session scratchpad): 57, on the keeper, the stop, the child's end, each rule of the answer's reading, `printf`, the run's use of it and the small fixes. 52 killed at first; the 5 survivors (what a check's end cut called costly; the stop of three of the four checks; a stop in a run's last seconds called its deadline) each got a test and are killed, the last one by hand. One mutant (an answer line without a bound) made a test take the machine's memory for a minute and a half, so that test's flood now ends by itself.
+- Contracts: `dashboards.run`'s `status` loses `not_judged`; its `check_only` words. The log's event `mirror.sql_check_child_failed` is `mirror.sql_child_failed`, with `work` (`prepare` or `run`).
+- **Untested here**: Windows and macOS. Every test above is written to run there, but the whole sidecar's stop (POSIX's SIGTERM). The Job Object around a child has only `test_apart.py`'s stand-in here; `windows_job` itself has its own tests on the runner.
+- **Stated limits**: `query.sql` still runs in the sidecar, so its own statements can still delay a quit (BL-1151). Four slow checks still hold every check's place for up to 10 s, and an unsaved dashboard's run beside them then says "try again".
+- **Suites** (Linux): the whole backend suite at 513ed596 (with `FT_REQUIRE_PROCESS_TESTS`, beside another lane's suite): 15,073 passed, 1 failed, 26 skipped (other systems' tests), 11 xfailed. The one, `test_writes_end_to_end.py::test_a_single_21_mb_file_is_previewed_confirmed_and_saved_byte_for_byte`, waits at most 30 s for the engine's rebuild after a save, which nothing here touches; alone it passes (twice, 26 and 27 s in all). A stop in a run's last seconds was mended after it (0d1df69a, one line and its test); there the mirror, run, operation and architecture tests: 1,591 passed, 1 skipped. pyright for Linux and Windows, ruff, the import contracts, deptry, vue-tsc and the frontend's API tests (191) are green.
