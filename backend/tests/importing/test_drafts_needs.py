@@ -93,6 +93,7 @@ def paged(imp: Import, limit: int, **ask: Any) -> list[str]:
         got = page(imp, limit=limit, **ask, **cursor)
         assert got["session_revision"] == imp.revision
         out += [x["draft_id"] for x in got["items"]]
+        assert len(out) == len(set(out))
         totals.add(got["total"])
         if got["next_cursor"] is None:
             assert totals == {len(out)}
@@ -175,6 +176,7 @@ def test_no_line_is_skipped_or_listed_twice_while_others_change_between_pages(
         assert set(ids) <= set(under)
         assert got["total"] == len(under)
         listed += ids
+        assert len(listed) == len(set(listed))
         pages += 1
         if got["next_cursor"] is None:
             break
@@ -187,7 +189,6 @@ def test_no_line_is_skipped_or_listed_twice_while_others_change_between_pages(
                 edits=[{"draft_id": imp.ids[i], **rand.choice([{"set": {"account": FOOD}}, {"clear": ["account"]}])}]
             )
     assert pages > 1
-    assert len(listed) == len(set(listed))
     assert always <= set(listed)
     assert listed == sorted(listed, key=imp.ids.index)
 

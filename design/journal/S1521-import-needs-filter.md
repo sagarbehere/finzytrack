@@ -36,3 +36,34 @@ Part P4 of `S1515-import-draft-edits.md` ("Parts", "Shapes decided here", "Caps"
 - **Neighbours:** a decision, a decision taken back, a category given and a file added between two pages; a source given with the filter; a page that ends on the last line under the filter; no line under it; a read that stops, meets damage or meets a discard; a cursor kept from before this slice (`parse_file`'s stored answer holds one).
 - **Expected doc impact:** A-import B.2 (the two rows, As built, the cost table) and B.7; `capabilities.toml`; contracts and the generated client; the backlog.
 - **Open questions:** none that blocks; the chips by evidence go to the orchestrator with their row.
+
+## Decisions
+- **The counts are in `import.drafts.totals`, as `needs`** (agent): the spec's row for it said they come there with P4, and the totals already read the import once (B-J17). Named by the filter's values, so a chip and its list are asked for with one word.
+- **`total` of a filtered page is the lines under the filter** (agent), as `Page` defines it.
+- **A filtered page reads the import once, through the store's `drafts`** (agent): the page, its total and "is there another" are then of one state. Rejected: a filtered read in the store, which would make P4 a change of the store (Full); two reads, one to find the lines and one to fetch them, between which a decision can land; page after page until one is full, which reads the edit log each time.
+- **The cursor keeps its shape without `needs`** (agent): `import.parse_file`'s stored answer holds one, and a repeat of that request gives it out again. With `needs`, its filter field is `<needs>:<source or nothing>`; a source's id is a UUID, so no two filters write the same.
+- **An import discarded while a filtered page is read is `SESSION_UNKNOWN`** (agent), as for the totals: "no line needs review" would be a false outcome.
+- **The mark takes the fact the matcher reads** (agent; BL-1557): `other_leg_keyed` as the candidate has it, by a key on another leg or by a legacy id that `source_account` gives to that leg. A change of a ledger candidate's mark opens decided lines once in an import an earlier build read; the limit S1517 already states (R1), and no released build reads imports.
+- **The chips by evidence are BL-1567**, not built (agent): their meaning is not stated where two kinds of evidence meet on one line, or for a decided one.
+
+## Hand-off
+Built: `needs` on `import.drafts.list`, `needs` in `import.drafts.totals`, `filters_of` (`app.importing.core.session`), BL-1557. Tests: `backend/tests/importing/test_drafts_needs.py`, unless another file is named.
+
+- **Seen failing on 0f49724f's source:** 13 of the 15 in the new file (the input has no `needs`), and BL-1557's three cases for the reason each names. The two that pass are guards: a cursor from before the filter, and a word that is no filter.
+- **Checks and their must-not-pass tests:**
+
+  | Check | Test |
+  |---|---|
+  | Each filter against a brute-force list written from the spec's words; the counts; page sizes 1, 3 and all; one source | `test_each_filter_lists_and_counts_what_a_brute_force_list_does` |
+  | No line skipped or listed twice while others change between pages | `test_no_line_is_skipped_or_listed_twice_while_others_change_between_pages` (each filter), `test_each_line_decided_as_it_is_listed_leaves_none_unlisted` (and a file added) |
+  | Opened again with no candidate: `review`, not `duplicate` (F2) | `test_a_line_opened_again_with_no_candidate_left_needs_review_and_is_no_duplicate` |
+  | A cursor under its own filter only; one from before still reads on | `test_a_cursor_is_read_only_under_its_own_filter`, `test_a_cursor_kept_from_before_the_filter_still_reads_on` |
+  | The caller's own import; an unknown source; a word that is no filter | `test_an_ai_app_filters_its_own_import_and_no_other`, `test_a_filter_is_one_of_the_four_words` |
+  | A stop, damage, a discard during the read | `test_a_read_that_stops_or_meets_damage_lists_nothing`, `test_an_import_discarded_while_it_is_read_is_gone_never_empty` |
+  | A sixth candidate that becomes a transfer's other half (BL-1557) | `test_drafts_decide.py`: `test_a_candidate_past_the_five_listed_that_becomes_a_transfer_opens_the_decision_again`, `test_a_ledger_candidates_mark_tells_a_transfers_other_half_apart` |
+  | An opening of 0.00 (BL-1557) | `test_drafts_totals.py`: `test_the_opening_of_a_file_read_by_an_earlier_build`, its fourth case |
+- **Mutants:** 20 on the filters, the cursor and paging, the counts, the discard, the mark and the opening: all killed (one by its time limit, a page that never moved on; the tests now stop at the first line listed twice).
+- **Cost:** on 20,000 lines a filtered page takes 0.1 to 0.3 s, the totals 0.16 s (one run on this machine); on 200 lines 0.01 s.
+- **Tests changed because the behaviour did:** the totals' set of keys, and the encoder's example of the totals, have `needs`.
+- **Seen while building:** the tests of `import.drafts.*` build the app anew at every call, which is most of their time: the new file took 170 s of test time so and 6 s with one app kept per test (its `OneApp`). The same change in `tests/transactions/support.py` and `session_support.py` would shorten the Windows import group.
+- **Population:** none claimed. **New regexes:** none.

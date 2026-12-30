@@ -491,6 +491,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         {
             "session_revision": 1,
             "counts": {"to_decide": 1, "left_out": 0, "to_save": 0},
+            "needs": {"review": 1, "category": 1, "duplicate": 1, "left_out": 0},  # S1521
             "kept": 0,
             "sources": [
                 {
