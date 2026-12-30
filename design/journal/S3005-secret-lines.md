@@ -18,7 +18,6 @@
 - **The simpler option, plain lines only (no reader of the tool's), loses secrets found today:** 4 of 13 planted against 5 before; unquoted values are found only through the readings that quote them. Dropped. (agent)
 - **All readings, whatever the others found:** the plain lines first, then the tool's own two, then each line's unquoted values in quotes. The tool's flow (its file filters, its handling of a failed read) stays in use: its reading hands over the plain lines, and the wrapped detectors go through the rest. The proof of reading is now given after the detectors ended, so an OSError inside one refuses the scan (S3004's V2-2, a stated limit until now). (agent)
 - **The value's shape.** A quote as its end was tried and dropped: 661 lock-file hashes inside quoted strings. A lock file's `sha512-` integrity hash is not taken: 575 lines of `pnpm-lock.yaml`. Nothing else in the tracked files is flagged. (agent)
-- A value on several lines of a file is one hit of the tool's, on the first line found (as before). The plain lines come first, so that line is the one an editor shows. (agent)
 - The hang limit is 240 s per million of load (120 before): the readings double the work on the slowest shape. (agent)
 
 ## Measurements (mini PC, `FT_HEAVY_WORKERS=5`)
@@ -37,6 +36,26 @@ A line of 20,000 spaces inside an INI value now costs 2 s, as it did in any othe
 - Self-mutation: 20 mutants of the changed lines, 17 killed at first; the three survivors (the tool's first reading dropped, any `sha...` value skipped, the plain lines last) each got a test and are killed, the unmutated code passing the same run.
 - New regexes: `VALUE`, at 200,000 and 400,000 characters in nine shapes: 0.5 to 5 ms and 1 to 10 ms, so linear; 1 to 6 times a plain search.
 - Population: none.
+
+## Verifier
+- Round 1, head 02bd7b33: **FAIL** (0 High, 2 Medium, 3 Low). Attacks: 7, among them 18,000 random files against the base and 35 mutants.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | A regression: a value also on a marked or pinned line hid the line without the mark, which the base refused. Fixed: every line of a value is a hit (`test_a_mark_or_pin_excuses_the_value_on_its_own_line_only`) |
+| F2 | Medium | c | `AUTH=<value>` before a backtick, `.`, `:` and others was missed, one of the three gaps. Fixed: anything but a quote or code ends a value (`MISSED`, one row an end) |
+| F3 | Low | c | 16 surviving mutants of `VALUE`: rows for each character, end and prefix; all run again below |
+| F4 | Low | c | False alarms: `sha256:<hash>` is no longer taken. A bare commit ID after a `:` still is (GATES.md says to use backticks); four old journals changed so |
+| F5 | Low | d | "At most 18 in any shape" was false for one line of thousands of values: reworded; the refusal is in BL-3011 |
+
+- The shapes missed by the base too are in BL-3011, by the owner's answer.
+
+## Decisions, fix round 1
+- `proven_scan.py`'s `results` holds every (line, value) its detectors gave, not the tool's one hit a value. `SameAsOnePass` now asks for each of the tool's hits with its line. (agent)
+
+## Hand-off, fix round 1
+- Self-mutation: 43 mutants, the verifier's among them, after the unmutated code passed: 42 killed; the survivor (a quote may end a value) flags more, not less.
+- The tracked files of this lane, lane/import and lane/dashboards: no finding but the four journals changed here.
 
 ## Golden changes
 - `scripts/tests/test_privacy_scan.py`, two CSP tests: they counted exactly one finding; the INI reading, now always looked at, escapes the quotes of the same secret on the same line and gives it a second time. What they prove (the line stays flagged) is unchanged.

@@ -81,7 +81,7 @@
     DataTable page keeps its one noun (existing copy tests).
 - Dependencies added: none.
 - Open questions: none (the choices are UI detail inside the design; Decisions below).
-- Base: e5435a1022010a7b83346d35c1ed4fa15116010c.
+- Base: `e5435a1022010a7b83346d35c1ed4fa15116010c`.
 
 ## Decisions
 - **The refresh rule judges a list by its pages** (agent; BL-0440 F1): at the pause's end a first-page list whose every

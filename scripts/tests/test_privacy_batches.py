@@ -649,11 +649,9 @@ class SameAsOnePass(unittest.TestCase):
         self.assertGreater(len(reported), 27 * len(SUFFIXES) // 2)
         whole = {k: sorted(v) for k, v in ps.detect_secrets(texts).items()}  # one run: more than the tool alone (S3005)
         for key, hits in want.items():
-            self.assertLessEqual({(hashed, ext) for _, hashed, ext in hits}, {(h, ext) for _, h, ext in whole[key]}, key)
+            self.assertLessEqual(set(hits), set(whole[key]), key)
         found = sorted(str(f) for f in ps.entropy_findings(texts, whole))
-        # A value on several lines of a file is one hit of the tool's, on whichever line it was found first.
-        self.assertLessEqual({(f.path, f.sample) for f in ps.entropy_findings(texts, want)},
-                             {(f.path, f.sample) for f in ps.entropy_findings(texts, whole)})
+        self.assertLessEqual(set(reported), set(found))
         for files, load in ((3, ps.BATCH_LOAD), (11, ps.BATCH_LOAD), (1000, 5_000), (ps.BATCH_FILES, ps.BATCH_LOAD)):
             with self.subTest(files=files, load=load), mock.patch.object(ps, "BATCH_FILES", files), \
                     mock.patch.object(ps, "BATCH_LOAD", load), mock.patch.object(ps, "ONE_RUN_LOAD", 0):
@@ -682,6 +680,11 @@ MISSED = {
     "before a comment": (f"some prose here\nAUTH={bare('12')} # note\n", 2),
     "two on a line, the second": (f"some prose here\nA={'a' * 16} B={bare('13')}\n", 2),
     "in braces": (f"some prose here\n{{auth: {bare('14')}}}\n", 2),
+    "without a last line end": (f"some prose here\nAUTH={bare('27')}", 2),
+    "after spaces and a tab": (f"some prose here\nAUTH = \t{bare('28')}\n", 2),
+    "with every character": (f"some prose here\nAUTH=+/_-{bare('29')}-_/+==\n", 2),
+    "beginning like another prefix": (f"some prose here\nAUTH=key-{bare('30')}\n", 2),
+    **{f"before {end!r}": (f"some prose here\nset AUTH={bare(end)}{end} now\n", 2) for end in "`.:#!?%@*\\,;&|<>)]}\u2026"},
     "after CRLF lines": (f"some prose here\r\nAUTH={bare('15')}\r\n", 2),
     "beginning like a hash": (f"some prose here\nAUTH=sha{bare('23')}\n", 2),
     "alone": (f"AUTH={bare('16')}\n", 1),
@@ -720,11 +723,14 @@ class EveryLineChecked(unittest.TestCase):
         text = f'a: "{bare("24")}"{MARK}\nb: 1\nb: 1\nc:\n  {bare("25")}\n'
         self.assertEqual(self.lines_found({"a.yaml": text}), {"a.yaml": {4}})  # the line of its key
 
-    def test_a_value_found_twice_keeps_the_line_it_is_on(self) -> None:
-        # PyYAML ends a line at LINE SEPARATOR and counts one more; the plain lines come first and count as an editor does.
-        value = bare("26")
-        got = ps.detect_secrets({"a.yaml": f'a: 1\u2028k: "{value}"\n'})["a.yaml"]
-        self.assertEqual({(line, ext) for line, _, ext in got}, {(1, ".txt"), (1, ".yaml")})
+    def test_a_mark_or_pin_excuses_the_value_on_its_own_line_only(self) -> None:
+        # Verifier F1: the tool keeps one hit for a value in a file; the excused line's must not stand for the others.
+        v, h = bare("31"), raw("32", HEX, 64)
+        texts = {"comment.toml": (f'[s]\n# old: "{v}"{MARK}\nauth = "{v}"\n', {3}), "after.cfg": (f'[a]\nAUTH={v}\nx = "{v}"{MARK}\n', {2}),
+                 "pin.cfg": (f'[a]\n# sha256 = "{h}"\napi_seed = {h}\n', {3}), "pin after.cfg": (f'[a]\nseed = {h}\nsha256 = "{h}"\n', {2}),
+                 "a.yaml": (f'seed: {v}\nx: "{v}"{MARK}\n', {1}), "plain.py": (f'x = "{v}"{MARK}\ny = "{v}"\nz = "{v}"\n', {2, 3}),
+                 "prose.md": (f"prose here\n`x={v}`{MARK}\n`x={v}`\n", {3})}
+        self.assertEqual(self.lines_found({n: t for n, (t, _) in texts.items()}), {n: lines for n, (_, lines) in texts.items()})
 
     def test_every_detector_reads_an_ini_comment(self) -> None:
         # Our own rules do not count here: only detect-secrets' hits are looked at.
@@ -737,7 +743,10 @@ class EveryLineChecked(unittest.TestCase):
         texts = {"marked": f"some prose here\nAUTH={bare('20')}{MARK}\n",
                  "pinned": f'prose here\nsha256: "{raw("21", HEX, 64)}"\n',
                  "lock": f"a: 1\nresolution: {{integrity: sha512-{digest}}}\n",
-                 "code": "prose here\nx = some_function_name(argument)\npassword = read_the_password()\n",
+                 "code": "prose here\nx = some_function_name(argument)\npassword = read_the_password()\n"
+                         f"x = {bare('33')}(1)\nx = {bare('34')}[1]\nx = {bare('35')}.name\n",
+                 "image": f"FROM python@sha256:{raw('36', HEX, 64)} AS base\nprose here\n",
+                 "requirement": f"prose here\n    --hash=sha256:{raw('37', HEX, 64)} \\\n",
                  "hash in a string": f'prose here\nx = [{{ hash = "sha256:{raw("22", HEX, 64)}" }}]\n'}
         self.assertEqual(self.lines_found(texts), {name: set() for name in texts})
 

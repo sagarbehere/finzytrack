@@ -10,12 +10,13 @@ Windows) imports the tool afresh with that log off.
 The readings of a file (S3005, BL-3010). The tool alone gives its detectors one reading, and a second one only when the
 first had no hit: of a text that reads as INI, just the `key = value` lines, without comments and section names; and a
 hit that our rules excuse ended its work on the file. Here the detectors get all of these, whatever the others found:
-  1. the file's lines as they are (first, so a value found twice keeps its true line number);
+  1. the file's lines as they are;
   2. and 3. the tool's own two readings, which put quotes around the values of INI and YAML texts;
   4. of each line, the unquoted values of 16 characters or more after a `=` or `:`, in quotes (`quoted_values`): the
-     tool's entropy rules see quoted values only, and its INI reader gives up on a file for one line of prose. A lock
-     file's integrity hash (`sha512-...`) is not taken.
-So hits are only added to the tool's own. Stated limit: an unquoted value with neither sign before it, or a shorter one,
+     tool's entropy rules see quoted values only, and its INI reader gives up on a file for one line of prose. A package's
+     hash (`sha512-...`, `sha256:...`) is not taken.
+The tool keeps one hit for a value in a file, on the first line it found it; here `results` has every line of it, so a
+mark or pin on one line never hides the value on another. So hits are only added to the tool's own. Stated limit: an unquoted value with neither sign before it, or a shorter one,
 is found only by the rules that need no quotes.
 
 How: the places in `detect_secrets.core.scan` where a file is opened, its lines are taken and its detectors run are
@@ -49,11 +50,15 @@ from detect_secrets.main import main
 from detect_secrets.settings import configure_settings_from_baseline, get_settings
 
 VERIFY = "detect_secrets.filters.common.is_ignored_due_to_verification_policies"
-# An unquoted value: the characters detect-secrets' entropy rules know, up to where a value ends (a quote does not end
-# one: the value is then inside a quoted string). Not a package lock's integrity hash. Timed in S3005's journal.
-VALUE = re.compile(r"""[=:][ \t]*(?!sha(?:256|384|512)-)([A-Za-z0-9+/_-]{16,}+={0,2}+)(?=[\s,;&|<>)\]}]|$)""")
+# An unquoted value: a run of the characters detect-secrets' entropy rules know. Not one that a quote ends (it is inside
+# a quoted string), nor code (`name(`, `name[`, `name.member`), nor a package's hash (`sha512-...`, `sha256:...`).
+VALUE = re.compile(
+    r"""(?<!sha256)(?<!sha384)(?<!sha512)[=:][ \t]*(?!sha(?:256|384|512)-)"""
+    r"""([A-Za-z0-9+/_-]{16,}+={0,2}+)(?!["'(\[]|\.\w)"""
+)
 opened: dict[str, tuple[bytes, str]] = {}  # file -> the bytes of the handle the tool then reads, and its encoding
 readings: dict[str, list[list[str]]] = {}  # file -> every list of lines its detectors get
+found: dict[str, dict[tuple[int, str], dict]] = {}  # file -> {(line, hashed value): the tool's row for it}
 read: dict[str, str] = {}  # file -> digest, once its detectors went through all of them
 tool_lines = scan._get_lines_from_file
 tool_detectors = scan._process_line_based_plugins
@@ -102,20 +107,22 @@ def scan_files(self: SecretsCollection, *filenames: str, num_processors: int | N
     if VERIFY in get_settings().filters:
         sys.exit("proven_scan: refused: run it with --no-verify")
     if len(filenames) == 1:
-        found = [scan_one(filenames[0])]
+        scanned = [scan_one(filenames[0])]
     else:
         settings = (get_settings().json(), list(get_settings().filters))
         with multiprocessing.Pool(num_processors or os.cpu_count(), pool_process, settings) as pool:
-            found = list(pool.imap_unordered(scan_one, filenames))
-    for filename, secrets, digest in found:
+            scanned = list(pool.imap_unordered(scan_one, filenames))
+    for filename, secrets, digest in scanned:
         for secret in secrets:
             self[secret.filename].add(secret)
+            found.setdefault(filename, {}).setdefault((secret.line_number, secret.secret_hash), secret.json())
         if digest is not None:
             read[filename] = digest
 
 
 def output_with_read(*args, **kwargs) -> dict:
-    return {**tool_output(*args, **kwargs), "read": read}
+    results = {name: list(rows.values()) for name, rows in found.items()}
+    return {**tool_output(*args, **kwargs), "results": results, "read": read}
 
 
 scan.open = open_and_keep  # the tool's module looks `open` up here before the builtins
