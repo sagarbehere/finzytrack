@@ -54,7 +54,7 @@ function flagOf(names: readonly string[]): { workspace: string } | { workspaces:
   return names.length === 1 ? { workspace: names[0] as string } : { workspaces: [...names] }
 }
 
-function guarded(f: () => void): void {
+function guardedRun(f: () => void): void {
   try {
     f()
   } catch {
@@ -71,11 +71,11 @@ export function useUnsavedFlag(
   workspaceKey: Readonly<Ref<string | null>> | null = null,
 ): void {
   let flag: unknown
-  guarded(() => {
+  guardedRun(() => {
     flag = storage.read('unsaved')
   })
   // Removed whatever it held: a value that is not JSON reads as nothing (S0202 verifier V2).
-  guarded(() => {
+  guardedRun(() => {
     storage.remove('unsaved')
   })
   const notice = lostEditsNotice(flag)
@@ -84,25 +84,35 @@ export function useUnsavedFlag(
   // page were not discarded by the user, so their flag stays for the next start (S0202 verifier V4).
   /** Each workspace's display name, learned while it was shown (its key: the shell's open workspace). */
   const names = new Map<string, string>()
-  let last: readonly string[] = []
+  /** The workspace whose hand edits the flag holds: set while it is shown dirty, cleared on its dirty → clean while
+   * shown, kept through a switch's screen (S0202 V4). */
+  let guarded: string | null = null
+  let wasDirty = false
+  /** What storage holds now, as this run last wrote it (round 3, V3-2: compared with this, not the last set). */
+  let stored: string | null = null
   watch(
     () => [hasUnsavedChanges.value, unkeptKeys.value, workspace(), workspaceKey?.value ?? null] as const,
     ([dirty, unkept, name, key]) => {
       if (name !== null && key !== null) names.set(key, name)
-      const lost = new Set<string>()
-      if (dirty && name !== null) lost.add(name)
+      if (name !== null) {
+        if (dirty) guarded = name
+        else if (wasDirty) guarded = null
+      }
+      wasDirty = dirty
+      if (name === null) return
+      const lost = new Set<string>(guarded === null ? [] : [guarded])
       for (const k of unkept) {
         const known = names.get(k)
         if (known !== undefined) lost.add(known)
       }
-      const was = last
-      last = [...lost]
-      if (name === null) return
-      guarded(() => {
-        const flag = flagOf(last)
+      const flag = flagOf([...lost])
+      const text = flag === null ? null : JSON.stringify(flag)
+      if (text === stored) return
+      guardedRun(() => {
         if (flag !== null) storage.write('unsaved', flag)
-        else if (was.length > 0) storage.remove('unsaved')
+        else storage.remove('unsaved')
       })
+      stored = text
     },
     { flush: 'sync', immediate: true }, // the shown workspace's name is known from the start
   )

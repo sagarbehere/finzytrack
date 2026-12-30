@@ -193,6 +193,17 @@ describe('[BL-0097] steps not kept yet, by workspace (S1066)', () => {
     expect('unsaved' in storage.data).toBe(false)
   })
 
+  it('V3-2: must not pass: A’s steps kept while the switch screen shows, B opens clean, the flag still names A', () => {
+    const storage = memory()
+    const { show } = shell(storage)
+    setUnkeptEdits('A', true)
+    expect(storage.data['unsaved']).toEqual({ workspace: 'Books A' })
+    show(null, null) // the switch's screen
+    setUnkeptEdits('A', false) // staged meanwhile: kept on this computer
+    show('Books B', 'B')
+    expect('unsaved' in storage.data).toBe(false)
+  })
+
   it('MU2: names only the workspace whose steps wait, never the one shown with nothing waiting', () => {
     const storage = memory()
     const { show } = shell(storage)

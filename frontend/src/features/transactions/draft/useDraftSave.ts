@@ -161,8 +161,12 @@ export function useDraftSave(
       } catch (e) {
         // round 1 (V2): a refusal of the window's own says its true words, and nothing else (never "quit"); round 2:
         // none while a plan is held (a check that still cannot tell: the review says so, the steps stay locked)
+        // round 3 (V3-3): the phase's own words (Save's disabled reason) when the settle first left one
         if (e instanceof SaveRefused && !flow.held.value)
-          showToast({ tone: 'info', title: kept.state.value.phase === 'checking' ? CHECKING : e.message })
+          showToast({
+            tone: 'info',
+            title: saveDisabled.value ?? (kept.state.value.phase === 'checking' ? CHECKING : e.message),
+          })
         throw e instanceof SaveRefused ? clientError('CLIENT_ABORTED') : e
       }
       try {

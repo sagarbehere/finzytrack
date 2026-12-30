@@ -15,6 +15,8 @@ import { defineComponent, h, shallowRef } from 'vue'
 
 import { AppError } from '../../../../../src/api/errors'
 import type { Proposal } from '../../../../../src/api/schemas'
+import { addNew, type Draft, type Made } from '../../../../../src/features/transactions/draft/draft'
+import type { KeptDraft } from '../../../../../src/features/transactions/draft/keptStore'
 import { entry, proposal } from '../../changes/proposalFixtures'
 
 /** Invented, INV-23: one step on one made-up row. */
@@ -41,9 +43,12 @@ interface Sidecar {
   /** Settles whose answer is lost on the way back (the next ones). */
   loseSettles: number
   nextPlan: number
+  /** Each stage's answer by request id (a repeat is answered once). */
+  staged: Map<string, unknown>
 }
 
 const H = vi.hoisted(() => ({
+  kept: new Map<string, unknown>(),
   sidecars: new Map<string, unknown>(),
   toasts: [] as string[],
 }))
@@ -75,6 +80,7 @@ function sidecar(ws: string): Sidecar {
     settleAnswers: new Map(),
     loseSettles: 0,
     nextPlan: 1,
+    staged: new Map(),
   }
   H.sidecars.set(ws, s)
   return s
@@ -115,7 +121,26 @@ function post(s: Sidecar, op: string, body: Record<string, unknown>): Promise<{ 
   switch (op) {
     case 'transactions.drafts.stage': {
       if (d?.proposed != null) return Promise.reject(refusal('DRAFT_PROPOSED'))
-      return Promise.reject(new Error('this test makes no step'))
+      const rid = body['request_id'] as string
+      const repeat = s.staged.get(rid)
+      if (repeat !== undefined) return Promise.resolve({ data: repeat })
+      let into = d
+      if (into === null) {
+        into = { id: `d${String(s.staged.size + 2)}`, revision: 0, steps: [], proposed: null } // a new draft
+        s.draft = into
+      } else if (body['expected_revision'] !== into.revision) return Promise.reject(refusal('DRAFT_STALE'))
+      const draft = into
+      const added = (body['append'] as Record<string, unknown>[]).map((x, i) => {
+        const id = `${rid}.${String(i)}`
+        draft.steps.push({ ...x, id })
+        return id
+      })
+      const gone = new Set(body['remove'] as string[])
+      draft.steps = draft.steps.filter((x) => !gone.has(x['id'] as string))
+      draft.revision += 1
+      const answer = { draft_id: draft.id, revision: draft.revision, added }
+      s.staged.set(rid, answer)
+      return Promise.resolve({ data: answer })
     }
     case 'transactions.drafts.settle': {
       const rid = body['request_id'] as string
@@ -216,6 +241,18 @@ vi.mock('../../../../../src/components/app/useToasts', () => ({
 vi.mock('../../../../../src/components/app/useConfirm', () => ({
   useConfirm: () => () => Promise.resolve(true),
 }))
+// the window's kept draft of each workspace, so a test makes a step as TS19's page will (`make`)
+vi.mock('../../../../../src/features/transactions/draft/keptStore', async (actual) => {
+  const real = await actual<typeof import('../../../../../src/features/transactions/draft/keptStore')>()
+  return {
+    ...real,
+    createKeptDraft: (io: Parameters<typeof real.createKeptDraft>[0], o: { key: string }) => {
+      const k = real.createKeptDraft(io, o)
+      H.kept.set(o.key, k)
+      return k
+    },
+  }
+})
 vi.mock('vue-router', async (actual) => ({
   ...(await actual<object>()),
   useRouter: () => ({ push: () => undefined }),
@@ -446,5 +483,122 @@ describe('[CAP-TXN-SAVE] the real save flow over the settle (fix round 2)', () =
     await rest()
     expect(H.toasts.filter((t) => t.startsWith('Your draft was settled in another window'))).toHaveLength(1)
     expect(a.ds.state.value.draft.steps).toEqual([])
+  })
+})
+
+/** Invented, INV-23: a new transaction, as a step the user makes. */
+const ADD = {
+  kind: 'add' as const,
+  transaction: {
+    date: '2026-12-01',
+    flag: '*',
+    narration: 'New',
+    postings: [{ account: 'Expenses:Food', units: '5.00', commodity: 'EUR' }, { account: 'Assets:Bank' }],
+  },
+}
+const made =
+  (label: string) =>
+  (draft: Draft, id: string): Made =>
+    addNew(draft, { id, label, action: ADD })
+const keptOf = (ws: string) => H.kept.get(ws) as KeptDraft
+
+// Round 3 (V3-1; owner, 2026-12-30: "Edits made during the few seconds of a save wait in the window"): a step made
+// while the draft is proposed is staged after the settle, none dropped, none twice, through the real flow.
+describe('[CAP-TXN-SAVE] steps made while the draft is proposed (round 3)', () => {
+  it('during the review, then Esc: kept in the window, staged after the settle', async () => {
+    const s = sidecar('ws-during-review')
+    const a = await page('ws-during-review')
+    a.ds.review()
+    await rest()
+    expect(keptOf('ws-during-review').make(made('during'))).toBeNull()
+    await rest()
+    expect(s.draft?.steps).toHaveLength(1) // never staged into the proposed draft
+    expect(a.ds.state.value.unkept).toBe(1)
+    a.ds.flow.cancel()
+    await rest()
+    expect(s.draft?.proposed).toBeNull()
+    expect(s.draft?.steps).toHaveLength(2)
+    expect(a.ds.state.value.unkept).toBe(0)
+    expect(a.ds.state.value.draft.steps).toHaveLength(2)
+  })
+
+  it('during the save, then Saved: only the new step is left, in a new draft', async () => {
+    const s = sidecar('ws-during-save')
+    s.apply = ['hang']
+    const a = await page('ws-during-save')
+    a.ds.save()
+    await rest()
+    expect(a.tag()).toBe('applying')
+    keptOf('ws-during-save').make(made('during'))
+    await rest()
+    s.release?.('saved')
+    await rest()
+    expect(a.ds.state.value.draft.steps.map((x) => x.label)).toEqual(['during'])
+    expect(s.draft?.id).not.toBe('d1')
+    expect(s.draft?.steps).toHaveLength(1)
+    expect(a.ds.state.value.unkept).toBe(0)
+  })
+
+  it.each([
+    ['not_applied', 'notSaved'],
+    ['stale', 'stale'],
+  ] as const)('%s shown, a step made, then Preview again: the new plan holds both steps', async (answer, tag) => {
+    const ws = `ws-during-${answer}`
+    const s = sidecar(ws)
+    s.apply = [answer]
+    const a = await page(ws)
+    a.ds.review()
+    await rest()
+    a.ds.flow.confirm()
+    await rest()
+    expect(a.tag()).toBe(tag)
+    keptOf(ws).make(made('during'))
+    await rest()
+    a.ds.flow.previewAgain()
+    await rest()
+    expect(a.tag()).toBe('reviewing')
+    expect(s.draft?.steps).toHaveLength(2)
+    expect(a.ds.state.value.sent.size).toBe(2)
+  })
+
+  it('V3-1: Not saved that may pass, a step made, then Preview again: settled first, the new plan holds both', async () => {
+    const s = sidecar('ws-may-pass-again')
+    s.apply = ['may_pass']
+    const a = await page('ws-may-pass-again')
+    a.ds.review()
+    await rest()
+    a.ds.flow.confirm()
+    await rest()
+    expect(a.ds.state.value.sent.size).toBe(1) // Save again may still use the plan: not settled yet
+    keptOf('ws-may-pass-again').make(made('during'))
+    await rest()
+    expect(s.draft?.steps).toHaveLength(1)
+    H.toasts = []
+    a.ds.flow.previewAgain()
+    await rest()
+    expect(H.toasts).not.toContain('This row is being saved.')
+    expect(a.tag()).toBe('reviewing')
+    expect(s.plans.get('p1')).toBe('released')
+    expect(s.draft?.steps).toHaveLength(2)
+    expect(a.ds.state.value.sent.size).toBe(2)
+  })
+
+  it('V3-3: Preview again whose settle first this run cannot tell about: the honest words, never "This row is being saved."', async () => {
+    const s = sidecar('ws-again-unsettled')
+    s.apply = ['may_pass']
+    const a = await page('ws-again-unsettled')
+    a.ds.review()
+    await rest()
+    a.ds.flow.confirm()
+    await rest()
+    s.plans.set('p1', 'unknown') // the sidecar forgot the plan while Not saved showed
+    H.toasts = []
+    a.ds.flow.previewAgain()
+    await rest()
+    expect(a.ds.state.value.phase).toBe('unsettled')
+    expect(H.toasts).not.toContain('This row is being saved.')
+    expect(H.toasts).toContain(
+      'Finzytrack cannot tell whether your last save went through. Check Activity, then discard the draft and make the changes again.',
+    )
   })
 })
