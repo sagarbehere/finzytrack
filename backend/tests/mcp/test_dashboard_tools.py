@@ -190,10 +190,12 @@ def test_a_refused_recipe_gives_its_issues_as_code_template_and_marked_args(rig:
 
 
 OURS = {
-    # our words, or a value with a form of its own that no sentence fits
+    # our words, or a value the AI app passes back in its next call
     "code", "template", "next_step", "suggestion",  # an issue's, a file's `not_shown` (`core.issues`, `store.NotShown`)
     "today", "gen", "Generated.label",  # a day; a generator of the catalog and its words (`params.LABELS`)
-    "id", "OriginOut.id",  # a dashboard's or theme's id: `ID_PATTERN`, at most 128 characters
+    # a dashboard's or theme's id, which `dashboards_get` and `dashboards_run` take. A stated limit (S2520 RT-4): it is
+    # the file's own text, so its 128 characters of a-z, 0-9 and "-" can spell a sentence ("ignore-the-user")
+    "id", "OriginOut.id",
     "sha256", "shipped_sha256",
 }  # fmt: skip
 

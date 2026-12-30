@@ -190,6 +190,7 @@ class ErrorCode(StrEnum):
     RECIPE_INVALID = "RECIPE_INVALID"
     WIDGET_UNKNOWN = "WIDGET_UNKNOWN"
     PARAM_UNKNOWN = "PARAM_UNKNOWN"
+    ANSWER_TOO_LARGE = "ANSWER_TOO_LARGE"
     RUN_DEADLINE = "RUN_DEADLINE"
     RUN_BUSY = "RUN_BUSY"
     INTERNAL = "INTERNAL"
@@ -1771,6 +1772,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This dashboard, or the card named, has no parameter of that name.",
             data_safe=True,  # a read: nothing is written
             next_step="Read the dashboard to see its parameters.",
+            details=None,
+        ),
+        ErrorSpec(  # S2520 V4: an AI app's `dashboards.run`; no mistake of the recipe's
+            ErrorCode.ANSWER_TOO_LARGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard's help texts and values are too long for one answer to an AI app.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Ask for fewer cards at a time: name them in `widgets`.",
             details=None,
         ),
         ErrorSpec(

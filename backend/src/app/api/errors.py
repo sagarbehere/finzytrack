@@ -27,7 +27,7 @@ from starlette.exceptions import HTTPException
 
 from app.api.container import ContainerFactory, RequestContext
 from app.api.envelope import STATE_KEY, Meta, context_of, meta_of
-from app.domain.errors import DomainError, ErrorClass
+from app.domain.errors import DomainError, ErrorClass, pointer
 from app.domain.errors import Issue as DomainIssue
 from app.ops.op import Op
 from app.platform.engine_jobs.text import Words, envelope_words
@@ -211,8 +211,7 @@ def _issue(e: Any) -> DomainIssue:
     """A located issue: the JSON pointer of the value (`/query/n`, `/body/postings/1/amount`) and pydantic's message
     (the message names the rule, never the value sent)."""
     loc: tuple[object, ...] = tuple(e.get("loc", ()))
-    path = "/" + "/".join(str(p).replace("~", "~0").replace("/", "~1") for p in loc)
-    return DomainIssue(path=path, message=str(e.get("msg", "")))
+    return DomainIssue(path=pointer(loc), message=str(e.get("msg", "")))
 
 
 async def on_http_error(request: Request, exc: Exception) -> JSONResponse:

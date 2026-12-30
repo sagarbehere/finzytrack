@@ -38,7 +38,7 @@ from app.ops.fields import CivilDate, Untrusted
 from app.ops.op import Op
 from app.platform.callers import is_ai_caller
 from app.platform.errors import ErrorCode, MirrorUnavailableDetails, RecipeInvalidDetails, RecipeProblem, error
-from app.recipes.agent_answer import AgentLimits, shortened
+from app.recipes.agent_answer import AgentLimits, AnswerTooLarge, shortened
 from app.recipes.core.dashboard_links import dashboard_links
 from app.recipes.core.frames import ColumnType
 from app.recipes.core.issues import Code, Issue, issue
@@ -152,7 +152,7 @@ class HelpOut(BaseModel, frozen=True):
 
 class CardOut(BaseModel, frozen=True):
     """One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,
-    `error` has at least one error in `issues`."""
+    `error` has at least one error in `issues` (for an AI app at least in `issues_total`)."""
 
     id: Untrusted
     status: Literal["ok", "empty", "error"]
@@ -203,6 +203,8 @@ def run_dashboard(ctx: OpContext, inp: RunInput) -> RunOutput:
     except RecipeInvalid as found:
         problems = tuple(_problem(one) for one in found.issues)
         raise error(ErrorCode.RECIPE_INVALID, RecipeInvalidDetails(problems, found.total)) from None
+    except AnswerTooLarge:
+        raise error(ErrorCode.ANSWER_TOO_LARGE) from None
     except RunDeadline:
         raise error(ErrorCode.RUN_DEADLINE) from None
     except NoMirror as found:
@@ -393,6 +395,7 @@ RUN: Final = Op(
         ErrorCode.RECIPE_INVALID,
         ErrorCode.WIDGET_UNKNOWN,
         ErrorCode.PARAM_UNKNOWN,
+        ErrorCode.ANSWER_TOO_LARGE,
         ErrorCode.RUN_DEADLINE,
         ErrorCode.RUN_BUSY,
     ),

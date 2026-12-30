@@ -32,7 +32,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from itertools import accumulate
+from itertools import accumulate, islice
 from typing import Any, Final, Literal, cast
 
 from app.mirror.apart import SqlChildren
@@ -413,7 +413,8 @@ class _Steps:
 
 @dataclass(slots=True)
 class _Wire:
-    """A frame as the answer writes it, made once for the cards that draw it."""
+    """The rows of a frame that some card had room for (and at most one more), as the answer writes them, made once for
+    the cards that draw it."""
 
     rows: list[list[WireCell]]
     ends: list[int]
@@ -478,14 +479,21 @@ class _Answer:
 
     def _rows(self, place: Parts, frame: Frame) -> Sequence[Sequence[WireCell]] | None:
         """The frame's rows that fit, counted for this card; None when it has rows and room for none."""
-        wire = self.wires.get(place)
-        if wire is None:
-            rows = [[_written(cell) for cell in row] for row in frame.rows]
-            sizes = (len(json.dumps(row, ensure_ascii=False).encode()) + 1 for row in rows)
-            wire = self.wires[place] = _Wire(rows, list(accumulate(sizes)), _head(frame.columns))
-        fits = bisect_right(wire.ends, self.room - wire.head)
-        if self.room < wire.head or (wire.rows and fits == 0):
+        wire = self.wires.get(place) or _Wire([], [], _head(frame.columns))
+        room = self.room - wire.head
+        end = wire.ends[-1] if wire.ends else 0
+        # S2520 RT-2: written only until the room is used, since a number of a few bytes may be 300 as text. The room
+        # only shrinks, so a later card never needs more of the frame than an earlier one did
+        for row in islice(frame.rows, len(wire.rows), None):
+            if end > room:
+                break
+            wire.rows.append([_written(cell) for cell in row])
+            end += len(json.dumps(wire.rows[-1], ensure_ascii=False).encode()) + 1
+            wire.ends.append(end)
+        fits = bisect_right(wire.ends, room)
+        if room < 0 or (frame.rows and fits == 0):
             return None
+        self.wires[place] = wire
         self.room -= wire.head + (wire.ends[fits - 1] if fits else 0)
         return wire.rows if fits == len(wire.rows) else wire.rows[:fits]
 

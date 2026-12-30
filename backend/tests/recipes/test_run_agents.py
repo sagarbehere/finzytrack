@@ -117,6 +117,50 @@ def test_the_rows_are_the_answers_not_a_cards_and_shared_evenly(rig: Rig) -> Non
     assert ran(rig, doc, widgets=["c3", "c1999"])["widgets"][1]["issues"][0]["path"] == "/widgets/2"
 
 
+WIDE = "hex(zeroblob(40000))"
+HUGE = ", ".join([*(f"hex(zeroblob(120000)) AS w{i}" for i in range(5)), "x"])
+SHARED: dict[str, tuple[list[tuple[int, str]], list[int] | None]] = {
+    # each card's rows and cell, and how many of them the AI app gets (None: only that the answer is near a cap)
+    "wide beside fewer rows": ([(10, WIDE), (9, "x")], [10, 9]),
+    "wide beside more rows": ([(10, WIDE), (11, "x")], [10, 11]),
+    "a wide one beside many": ([(40, "hex(zeroblob(2000))"), *[(45, "x")] * 19], [40, *[45] * 19]),
+    "one that never fits": ([(10, HUGE), (2000, "x")], [0, 1000]),
+    "all wide": ([(10, WIDE)] * 20, None),
+    "wide and long": ([(1000, "hex(zeroblob(5000))"), (1000, "x"), (300, "hex(zeroblob(1000))")], None),
+}
+
+
+@pytest.mark.parametrize("name", SHARED)
+def test_a_row_is_left_out_only_when_the_answer_is_near_a_cap(rig: Rig, name: str) -> None:
+    """V2. Must not pass: a card cut to its even share while the others leave theirs unused."""
+    cards, expected = SHARED[name]
+    doc = board(*(card(f"c{i}", sql(f"s{i}", numbers(n, cell))) for i, (n, cell) in enumerate(cards)))
+    result = called(rig, doc)
+    rows = kept(bare(data_of(result)))
+    if expected is not None:
+        assert rows == expected
+        return
+    size = len(json.dumps(result["structuredContent"], ensure_ascii=False, separators=(",", ":")).encode())
+    whole = rig.run(doc)["widgets"]
+    left = [one["frame"]["rows"][n] for one, n in zip(whole, rows, strict=True) if n < len(one["frame"]["rows"])]
+    assert left
+    smallest = min(len(json.dumps(row)) for row in left)  # the next row of a card that was cut
+    assert sum(rows) == 1000 or size + smallest + len(rows) * 600 > MIB  # what each card's ROWS_CAPPED may take
+
+
+def test_a_short_option_list_leaves_its_room_to_a_long_one(tmp_path: Path) -> None:
+    """V2: of the lists too. Must not pass: a list of few long options cut to its even share beside one that leaves
+    its own."""
+    rig = Rig(tmp_path, rows=[(2026, f"Expenses:A{i:03}", "Expenses", "1.00", "INR") for i in range(300)])
+    short = {"name": "account", "type": "select", "optionsFrom": "accounts", "default": "Expenses:A000"}
+    wide = [{"value": n, "label": "x" * 1000} for n in range(190)]
+    doc = board(
+        card("a", sql("s", "SELECT :account AS a, :n AS n")),
+        params=[short, {"name": "n", "type": "select", "options": wide, "default": 1}],
+    )
+    assert [one["cut"] for one in ran(rig, doc)["option_lists"]] == [False, False]
+
+
 def test_a_card_the_window_cut_says_how_many_rows_the_ai_app_has(rig: Rig) -> None:
     """Must not pass: "the first 10000 rows" over 1,000 of them, or two sentences of one cut."""
     (got,) = ran(rig, board(card("a", sql("s", numbers(10_001)))))["widgets"]
@@ -198,9 +242,10 @@ def test_long_option_lists_are_cut_and_say_so(tmp_path: Path) -> None:
     assert 500 < len(accounts["options"]) < 9000
     assert not rig.run(doc)["option_lists"][0]["cut"]
     assert got["widgets"][0]["frame"]["rows"] == [[rows[-1][1], "1"]]  # judged by the whole list
+    assert len(got["widgets"][1]["frame"]["rows"]) > 300  # the lists leave the figures their part
 
 
-@pytest.mark.error_code("RECIPE_INVALID")
+@pytest.mark.error_code("ANSWER_TOO_LARGE")
 def test_what_cannot_be_cut_is_refused_when_it_leaves_no_room(rig: Rig) -> None:
     """Help texts and values are whole or not there: past half of the answer they leave the figures none."""
     long = {"name": "p", "type": "select", "default": "x" * 1000}
@@ -209,9 +254,36 @@ def test_what_cannot_be_cut_is_refused_when_it_leaves_no_room(rig: Rig) -> None:
     )
     assert rig.run(doc)["widgets"][0]["status"] == "ok"
     error = error_of(called(rig, doc))
-    (one,) = error["details"]["issues"]
-    assert (error["code"], one["code"], one["args"]["limit"]) == ("RECIPE_INVALID", "TOO_MANY", MIB // 2)
+    assert error["code"] == "ANSWER_TOO_LARGE"  # V4: no mistake of the recipe's, and nothing for the checker to find
+    assert (error["see"], "`widgets`" in error["next_step"]) == (None, True)
     assert len(ran(rig, doc, widgets=["c0", "c1"])["widgets"]) == 2
+
+
+LONG = "\u0001" * 130
+
+
+@pytest.mark.parametrize("check_only", [False, True])
+def test_issues_are_counted_and_never_a_reason_to_refuse(rig: Rig, check_only: bool) -> None:
+    """V3. Must not pass: a run refused for the size of its issues; or an issue left out and not counted."""
+    wrong = {"type": "table", "columns": [{"key": LONG, "label": "x"}]}
+    cards = [card(f"c{i}", sql("s", "SELECT 1 AS n"), title=LONG, visualization=wrong) for i in range(199)]
+    linked = {"type": "kpi", "clickLink": {"page": "dashboard", "query": {"tab": LONG}}}  # warns, and is drawn
+    text = numbers(1000, "hex(zeroblob(500)) AS w, x")  # its rows want all the room that is left
+    doc = board(*cards, card("last", sql("s", text), title=LONG, visualization=linked))
+    result = called(rig, doc, check_only=check_only)
+    assert len(json.dumps(result["structuredContent"], ensure_ascii=False, separators=(",", ":")).encode()) <= MIB
+    got = bare(data_of(result))["widgets"]
+    window = rig.run(doc, check_only=check_only)["widgets"]
+    assert [(one["status"], one["issues_total"]) for one in got] == [
+        (one["status"], one["issues_total"] + (one["id"] == "last" and not check_only)) for one in window
+    ]
+    listed = [len(one["issues"]) for one in got]
+    assert 0 < sum(listed) < sum(one["issues_total"] for one in got)
+    assert max(listed) <= 1  # one each before a second for anyone
+    assert (got[-1]["status"], window[-1]["issues_total"]) == ("ok", 1)
+    if not check_only:
+        assert 100 < len(got[-1]["frame"]["rows"]) < 1000
+        assert codes(got[-1]) == ["ROWS_CAPPED"]
 
 
 def test_check_only_is_never_short_of_rows_it_does_not_send(rig: Rig) -> None:
@@ -220,6 +292,14 @@ def test_check_only_is_never_short_of_rows_it_does_not_send(rig: Rig) -> None:
     got = ran(rig, doc, check_only=True)
     assert [(one["status"], one["frame"], one["issues"]) for one in got["widgets"]] == [("ok", None, [])] * 3
     assert got == rig.run(doc, check_only=True)
+
+
+def test_check_only_says_what_the_run_itself_cut(rig: Rig) -> None:
+    """V1, RT-1. Must not pass: silence over a cut that the person's card has too."""
+    doc = board(card("a", sql("s", numbers(10_001))))
+    (window,) = rig.run(doc, check_only=True)["widgets"]
+    assert [(one["code"], one["args"]) for one in window["issues"]] == [("ROWS_CAPPED", {"rows": 10_000})]
+    assert ran(rig, doc, check_only=True)["widgets"] == [window]
 
 
 # -- one at a time -----------------------------------------------------------------------------------------------------
@@ -377,8 +457,9 @@ def test_an_ai_app_is_told_that_the_ledger_changed_during_its_run(
     assert ran(rig, ONE)["issues"] == []
 
 
-def test_the_dashboards_own_issues_are_counted_when_they_are_cut(rig: Rig) -> None:
+def test_the_dashboards_own_issues_are_counted_when_they_are_cut(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """Must not pass: a shorter list of the dashboard's issues with nothing said, or without the ledger's state."""
+    monkeypatch.setattr("app.recipes.run_operation.AgentLimits", lambda: AgentLimits(answer_bytes=MIB // 2))
     with_errors(rig, 1)
     steps = [sql(f"s{i}", "SELECT nope", columns={f"{'x' * 60}{n}": "nope" for n in range(5)}) for i in range(90)]
     got = ran(rig, board(card("a", sql("x", "SELECT 1 AS n")), steps=steps))
@@ -397,3 +478,18 @@ def test_the_window_gets_the_same_answer_as_before(rig: Rig) -> None:
     r = rig.post("dashboards.run", {"document": doc})
     (got,) = body(r)["data"]["widgets"]
     assert (len(got["frame"]["rows"]), got["issues"]) == (3000, [])
+
+
+@pytest.mark.error_code("VALIDATION_FAILED")
+def test_the_place_of_a_wrong_input_is_short(rig: Rig) -> None:
+    """RT-3. Must not pass: an error as long as a key the caller sent, over MCP or over HTTP."""
+    params = {"k" * 300_000: 1}
+    error = error_of(called(rig, ONE, params=params))
+    r = rig.post("dashboards.run", {"document": ONE, "params": params})
+    for found in (error, body(r)["error"]):
+        (path,) = {one["path"] for one in found["issues"]}
+        assert found["code"] == "VALIDATION_FAILED"
+        assert path.startswith("/params/kkkk")
+        assert "…" in path
+        assert len(path) < 200
+    assert len(r.content) < 2000

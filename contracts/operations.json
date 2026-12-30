@@ -9064,7 +9064,7 @@
             "type": "string"
           },
           "CardOut": {
-            "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues`.",
+            "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`).",
             "properties": {
               "id": {
                 "title": "Id",
@@ -9612,6 +9612,7 @@
         "type": "object"
       },
       "errors": [
+        "ANSWER_TOO_LARGE",
         "DASHBOARD_UNKNOWN",
         "FORMAT_NEWER",
         "INTERNAL",

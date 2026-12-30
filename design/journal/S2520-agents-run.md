@@ -36,7 +36,7 @@
 ## Decisions
 - **The answer is cut after the run, not the run** (agent). `query.sql` caps the rows SQLite reads for an AI app. A dashboard cannot: a function after a step of 1,001 rows would then be an error for the AI app and a figure for the person (S2514: nothing is worked out from a part). So `RunLimits` is the window's and `AgentLimits` is the answer's.
 - **"1,000 rows and 1 MiB an answer" is read as written** (agent): for all cards together, not for each. The bytes are the JSON as the AI app reads it, marks included, which is stricter than `query.sql`'s count (memory; about 13 times as much could be sent).
-- **Even shares** (agent): in the cards' order, the first large one would have left the rest nothing.
+- **Even shares** (agent): in the cards' order, the first large one would have left the rest nothing. (Replaced in fix round 1: turns.)
 - **A card whose rows do not fit is `ok` with none of them** (agent), where the window's run makes it an error for its 64 MiB: at 1 MiB this is ordinary, and "error" would tell the AI app that a chart the person sees is broken.
 - **`issues_total` for the dashboard's own issues** (agent), in the window's answer too: their list is cut for an AI app, and nothing else could say so.
 - **What a client that left does to its run: the design decided it** (B.7 "Cancellation"), so it did not go to the owner. The fact used is the end of the response, not a second reader of the connection beside Starlette's own; it holds also when the client left before the stream began.
@@ -63,3 +63,48 @@
 - The async-edge review list (`tests/architecture/test_async_edge.py`): `StreamingResponse` in the MCP route is now `_Answer`, whose two calls on the loop are an in-memory flag and Starlette's own constructor.
 - **Untested here**: Windows and macOS (nothing is skipped there); a real AI app (Claude Desktop), by hand.
 - **Stated limits**: a cancel an AI app only announces does not reach the run (BL-2526); a parameter list's read asks no stop (BL-2524); an AI app's run takes one of the workspace's two run places for at most 60 s.
+
+## Verifier
+- Round 1, head 77366bd1: PASS WITH FINDINGS (0 High, 2 Medium, 2 Low). Mutants: 36, 34 killed, two equivalent. The recipes, mirror, workspaces and platform suites at that head: 6,862 passed, 14 skipped.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | `check_only` did not tell an AI app what the run itself had cut. It says what the window is told: `test_check_only_says_what_the_run_itself_cut`. |
+| V2 | Medium | e | Cards were ordered by rows, so one of few wide rows kept only its even share of the bytes. The room is given in turns: `test_a_row_is_left_out_only_when_the_answer_is_near_a_cap` (6 shapes), `test_a_short_option_list_leaves_its_room_to_a_long_one`. |
+| V3 | Low | a | Long issues could refuse a run. They have a part of their own, and a card may keep its count alone: `test_issues_are_counted_and_never_a_reason_to_refuse`. |
+| V4 | Low | d | The size refusal spoke of a mistake in the recipe. It is `ANSWER_TOO_LARGE` now and asks for fewer `widgets`: `test_what_cannot_be_cut_is_refused_when_it_leaves_no_room`. |
+
+## Security red team
+- Run 1, head 77366bd1: PASS WITH FINDINGS (0 High, 2 Medium, 2 Low). Attacks: 55 statements at the gate, 10,902 fuzzed documents, 25 rounds of leaving clients.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 | Medium | a | V1. |
+| RT-2 | Medium | e | A recipe of 5.5 KB took the sidecar to 1.5 GB: every frame was written as text before the room was looked at. Written only until the room is used now: `test_run_bounds.py::test_no_cell_is_written_that_the_answer_has_no_room_for`. |
+| RT-3 | Low | e | A place repeated a key of any length. One `pointer` for both edges cuts each part to 100 characters: `test_the_place_of_a_wrong_input_is_short`. |
+| RT-4 | Low | c | An `id` can spell a sentence. Stated as a limit in B.7 and in `test_dashboard_tools.py`. |
+
+- Remark: B.7's "Agent limits" points to BC16 for the `steps` tables.
+
+## Decisions, fix round 1
+- **Turns, not shares** (agent): one row more for each card whose next row fits. It needs no order of the cards and no second pass, and it uses up a cap before it leaves a row out, whichever of the two is met.
+- **`ANSWER_TOO_LARGE` is a code of its own** (agent), since `RECIPE_INVALID`'s sentence, its next step and its `see` all speak of a mistake to correct.
+- **RT-2 stayed contained** (agent): only `_Answer._rows` changed, so no lower cap for AI apps was needed. The room only shrinks from card to card, so a later card of the same frame never needs a row the earlier one did not write. The answers for what fits are the same: the older tests of the caps are unchanged.
+- **Measured** (agent; Linux, Python 3.13, the peak resident memory of the test process, about 97 MB before the run):
+
+| Recipe | Before | Now |
+|---|---|---|
+| The red team's (16 columns of `(x+i)*1.2345678901234e-300`, 10,000 rows, 23 sorts), the window | 1,497 MB | 357 MB (58.6 MB answered, the same bytes) |
+| The same, an AI app | 1,497 MB | 205 MB |
+| The same, two at once, the window | not measured | 488 MB |
+| 60 sorts of 54 short numbers, the window / an AI app | 529 / 447 MB | 530 / 448 MB |
+
+  S2514's 1,136 MB (a full SQLite heap, `printf` and the widest row, two runs) was not measured again; its widest row alone took 631 MB, two at once 712 MB.
+- **A stated limit**: short numbers cost more as Python texts than as JSON, so the last row of the table stays; the memory of the frames (64 MiB) bounds it.
+
+## Hand-off, fix round 1
+- Tests first, on 77366bd1's code: 10 failed, 55 passed in `test_run_agents.py` and `test_run_bounds.py`. One case, a row that never fits, first failed for the test's own SQL, and was rewritten after the fix.
+- Checks with their must-not-pass tests: the tables above.
+- Self-mutation, on the changed lines, the unmutated code first: 30 mutants, 27 killed at first. The three survivors (the issues' bytes beside the rows', all the room for the option lists, the issues of a card that was cut) got stronger tests and are killed (run again, 3 of 3).
+- Contracts: the error `ANSWER_TOO_LARGE`; words of `CardOut`. New regexes, population: none.
+- Rows filed: none.
