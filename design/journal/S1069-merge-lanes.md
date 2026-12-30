@@ -112,10 +112,22 @@ agreement reviewer).
 **Reflection (PROCESS.md §9.3):** `design/process/reflections/2026-12-30-S1063-S2517.md`, from `retro_tally.py`.
 
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
-- Checks added: none; the lane's slow-prepare tests changed (Decisions, "Fixed in the merge"): each still fails if a
-  stopped or orphaned child outlives its stop, or a statement the check's time cuts is called `too_costly`. Population: `git merge` listed 3 then 5 conflicts; `comm` of the three sides' changed files
+- Checks added: none; the lane's slow-prepare tests changed (Decisions, "Fixed in the merge"): the sidecar test fails if
+  the orphaned child is not gone within 5 s of its sidecar's kill (it ends in mid-statement, well before the 20-link
+  chain's own 13.5 s: fix round 1, V1), the close test if a stopped child is not gone, and the check-time test if a
+  statement the check's time cuts is called `too_costly`. Population: `git merge` listed 3 then 5 conflicts; `comm` of the three sides' changed files
   since 20d9d93e listed 12 + 11 + 18 pairs, each read above.
 - The gates at the final head are reported in the hand-off to the orchestrator.
 
+## Verifier round 1 (head 503e186e): PASS WITH FINDINGS (0 High)
+- V1 Medium (c), fixed: since 5debb80e the sidecar test (`test_no_child_outlives_a_sidecar_that_was_killed[preparing]`)
+  waited `SOON` (30 s) for the orphaned child, longer than the 20-link chain's own 13.5 s, so a child that finished its
+  statement before it ended (the verifier's mutant in `apart_child._serve`: a graceful end, a sentinel and a join, in
+  place of `os._exit` mid-statement) passed in 15.5 s. The wait is now `ENDS_AT_ONCE` (5 s). Proof, on copies of the
+  verifier's trees with the new test, each run as its own code (`app.__file__` in that tree): base 2 passed; the
+  mutant 2 failed (both parameters; `running` also, its never-ending step).
+- V2 Low (d), fixed: `roadmap.md`'s lane/dashboards row listed S2517 as in flight; it landed (bec09c50) and is in this
+  merge: now landed, in flight none.
+
 ## Retro
-- Build about 90 min, fix 45 min (the lane's macOS-red tests), 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: two lanes merged together cost one gate run instead of two; it works when both merged the same `next` (here both at 20d9d93e). Process checks: privacy scan 0 catch / 1 false positive (two CI run ids read as account numbers in this journal; the ids taken out); backend suite 2 catch / 0 false positive (the lane's timing tests red on macOS, which CI does not run; the second after my first fix)
+- Build about 90 min, fix 45 min (the lane's macOS-red tests, then V1), 1 verifier round, findings 0H/1M/1L. Cheaper gate: two lanes merged together cost one gate run instead of two; it works when both merged the same `next` (here both at 20d9d93e). Process checks: privacy scan 0 catch / 1 false positive (two CI run ids read as account numbers in this journal; the ids taken out); backend suite 2 catch / 0 false positive (the lane's timing tests red on macOS, which CI does not run; the second after my first fix)

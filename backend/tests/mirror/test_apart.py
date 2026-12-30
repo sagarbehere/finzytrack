@@ -49,6 +49,8 @@ SLOW_PREPARE = (
 )
 """A chain of CTEs SQLite inlines exponentially: within a 1 GiB heap, seconds of preparing (S1069: 13.5 s on a fast
 Mac, then a `Mistake`). Four more links fill the heap instead, in under a second there."""
+ENDS_AT_ONCE = 5.0
+"""How long a child may take to end once its sidecar is killed: it ends in mid-statement, never after it."""
 LARGE = PrepareBudget(statement_s=600, check_s=600, heap_bytes=1 << 30)
 
 
@@ -209,7 +211,9 @@ def test_no_child_outlives_a_sidecar_that_was_killed(mirror: Path, what: str) ->
         assert not ended()
         sidecar.kill()
         sidecar.wait()
-        outlived = not wait_until(ended)
+        # S1069 verifier V1: well below SLOW_PREPARE's own 13.5 s (S1069, a fast Mac), so a child that finished its
+        # statement before it ended is red, not only one that never ends
+        outlived = not wait_until(ended, ENDS_AT_ONCE)
         if outlived and sys.platform != "win32":
             os.kill(child, signal.SIGKILL)  # ours: never left running when the test fails
         assert not outlived
