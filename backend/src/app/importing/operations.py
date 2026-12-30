@@ -119,7 +119,7 @@ from pydantic import BaseModel, Field
 from app.domain.accounts import STATEMENT_KINDS
 from app.domain.cash_codes import CASH
 from app.domain.errors import Issue
-from app.domain.match import WIDE_WINDOW_DAYS, WINDOW_DAYS, Listing, Thresholds, find
+from app.domain.match import WIDE_WINDOW_DAYS, WINDOW_DAYS, Listing, MatchKind, Thresholds, find
 from app.domain.match import Stopped as MatchStopped
 from app.domain.minor_units import ISO_4217_CODES, fits_minor_unit, minor_unit
 from app.domain.money import exact_sum, plain
@@ -606,6 +606,13 @@ class DraftMatch(BaseModel, frozen=True):
             "again after the next file of its account, since nobody can tell whether its candidates are the same."
         )
     )
+    kinds: list[MatchKind] | None = Field(
+        description=(
+            "The kinds of match among all the candidates, those not listed too: `same_bank_id` (evidence `identical`), "
+            "`transfer_half` (`transfer`), `possible_duplicate` (any other). Null when they are not known, for a line "
+            "read by an earlier version of Finzytrack: then it can have a kind that no listed candidate shows."
+        ),
+    )
     candidates: list[MatchEntry]
 
 
@@ -692,8 +699,9 @@ class ListDrafts(PageInput, frozen=True, extra="forbid"):
         default=None,
         description=(
             "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), "
-            "`duplicate` (something that may be the same line is listed in `status.match`, decided or not; no verdict "
-            "that it is) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them."
+            "`same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no "
+            "verdict that it is the same line; a line is under each kind it has and stays there when it is decided) "
+            "or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them."
         ),
     )
 
@@ -1581,12 +1589,16 @@ class LineCounts(BaseModel, frozen=True):
 
 
 class FilterCounts(BaseModel, frozen=True):
-    """How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several. Lines only: a
-    row that could not be read is no line and is in none of these counts (`unread_rows` of its file)."""
+    """How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several, so
+    they can add up to more than the lines there are: one in several kinds of match is still one line to decide, counted
+    once in `review`. Lines only: a row that could not be read is no line and is in none of these counts
+    (`unread_rows` of its file)."""
 
     review: int
     category: int
-    duplicate: int
+    same_bank_id: int
+    transfer_half: int
+    possible_duplicate: int
     left_out: int
 
 
@@ -1594,6 +1606,12 @@ class DraftsTotals(BaseModel, frozen=True):
     session_revision: int
     counts: LineCounts
     needs: FilterCounts
+    kinds_unknown: int = Field(
+        description=(
+            "How many lines have a match whose kinds were not kept (read by an earlier version of Finzytrack). Each is "
+            "counted under the kinds of the candidates it lists only, so the counts by kind can be too low by them."
+        )
+    )
     kept: int = Field(description="How many of the lines to save were kept by a decision.")
     sources: list[SourceTotals] = Field(
         description="Each file apart: two files can hold the same lines, so they are never added up."
@@ -1634,6 +1652,7 @@ def _totals(ctx: OpContext, inp: SessionRef) -> DraftsTotals:
         session_revision=held.revision,
         counts=LineCounts(to_decide=counts["to_decide"], left_out=counts["left_out"], to_save=counts["to_save"]),
         needs=FilterCounts(**{name: under[name] for name in FilterCounts.model_fields}),
+        kinds_unknown=sum(not x.kinds_known for x in lines),
         kept=sum(x.kept for x in lines),
         sources=sources,
     )
@@ -1743,8 +1762,8 @@ DRAFTS: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting "
-        "and the category still to give. Give needs for only those to review, without a category, with a possible "
-        "duplicate or left out."
+        "and the category still to give. Give needs for only those to review, without a category, with one kind of "
+        "match (same bank ID, a transfer's other half, possible duplicate) or left out."
     ),
     input=ListDrafts,
     output=DraftsPage,

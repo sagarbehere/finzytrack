@@ -77,6 +77,8 @@ its candidates, apart from another of the same number: the sum of the candidates
 found by (`_told`), taken from the matcher's own answer (S1521 fix round 1): a transfer's other half by prefix sums, so
 a crowd is not read for it either (S1517); a candidate sharing an id by its `_evidence`, since those are all read. The
 rest (`same_details` or `nearby`) follows from the candidate's own date and payee, which its own mark stands for.
+`kinds` are the kinds (`KIND_OF`) of all of them, those not listed too (S1523): the identical ones share an id, so all
+are read; the transfers' other halves are counted by bisection; the others are what is left of `total`.
 
 **Reconcile: pairs** (`pair`; ADR-0028: "one-to-one assignment"; "First-match pairing" rejected; A-accounts B.3
 "Matching" 1; conventions: "probably the same line" is about pairing): a statement line against the ledger only,
@@ -124,6 +126,8 @@ __all__ = [
     "BANK_KINDS",
     "EVIDENCE",
     "ID_SCAN",
+    "KINDS",
+    "KIND_OF",
     "LIKENESS_CHARS",
     "MAX_LISTED",
     "MAX_PAIRS",
@@ -141,6 +145,7 @@ __all__ = [
     "Item",
     "Kind",
     "Listing",
+    "MatchKind",
     "Seen",
     "Stopped",
     "Thresholds",
@@ -188,6 +193,17 @@ _LEGACY_KINDS: Final = frozenset({"ofx", "upi", "imps", "neft", "rrn"})
 type Evidence = Literal["identical", "transfer", "same_details", "same_id", "nearby"]
 EVIDENCE: Final[tuple[Evidence, ...]] = ("identical", "transfer", "same_details", "same_id", "nearby")
 """The evidence a candidate is found by, strongest first (`find`)."""
+type MatchKind = Literal["same_bank_id", "transfer_half", "possible_duplicate"]
+"""A kind of match a line has (S1523): an identical candidate, a transfer's other half, or any other candidate."""
+KINDS: Final[tuple[MatchKind, ...]] = ("same_bank_id", "transfer_half", "possible_duplicate")
+KIND_OF: Final[Mapping[Evidence, MatchKind]] = {
+    "identical": "same_bank_id",
+    "transfer": "transfer_half",
+    "same_details": "possible_duplicate",
+    "same_id": "possible_duplicate",
+    "nearby": "possible_duplicate",
+}
+"""The kind each evidence is of (A-import, "Finance meaning": "Otherwise a possible duplicate")."""
 type IdBasis = Literal["key", "legacy", "reference"]
 """What a shared id is: an import key element (`ofx`, `email`, `h`), a legacy key, or a bank reference alone."""
 type IdSource = Literal["bank", "content", "other"]
@@ -394,12 +410,14 @@ class Seen:
 class Listing:
     """A line's candidates (`find`): at most `MAX_LISTED`, the strongest evidence first; `total` counts them all, a
     lower bound when `total_exact` is False (the module's docstring); `mark` is the sum over those counted, the ones
-    not listed too, of their marks and of what each is found by (S1517; the module's docstring)."""
+    not listed too, of their marks and of what each is found by (S1517; the module's docstring); `kinds` the kinds of
+    match among those counted, in `KINDS`' order (S1523)."""
 
     candidates: tuple[Seen, ...]
     total: int
     total_exact: bool
     mark: int
+    kinds: tuple[MatchKind, ...]
 
     @property
     def strongest(self) -> Evidence:
@@ -569,6 +587,7 @@ def _listing(
     exact = True
     by_amount = mark = 0
     gathered: list[tuple[tuple[int, int, int, int, int, int], Seen]] = []
+    halves = 0  # the transfers' other halves, all of them among `by_amount`
     extra = 0  # candidates by id alone: another amount, or past the narrow window
     for k, (pool, side) in enumerate(pools):
         own = None if side == "ledger" or files is None else files[i]
@@ -577,6 +596,7 @@ def _listing(
             if (ids := pool.ids.get((x.currency, e))) is not None:
                 exact &= not _nearest(ids, at, WIDE_WINDOW_DAYS, pool.width, own, got, ID_SCAN, steps)
         if (legs := pool.transfers.get((x.currency, x.amount))) is not None:
+            halves += _within(legs, at, window, pool.width)
             _nearest(legs, at, window, pool.width, own, got, MAX_LISTED, steps)
         for theirs in pool.spans:  # the pair's window: the wider of the line's and the candidate's (the ledger's: 0)
             if (amounts := pool.amounts.get((x.currency, x.amount, theirs))) is not None:
@@ -604,7 +624,14 @@ def _listing(
         for _key, s in gathered[:MAX_LISTED]
         for alike in (likeness(x.payee, pools[0 if s.against == "ledger" else 1][0].cands[s.target].payee),)
     )
-    return Listing(listed, by_amount + extra, exact, mark)
+    total = by_amount + extra
+    same = sum(s.evidence == "identical" for _key, s in gathered)
+    of: dict[MatchKind, int] = {
+        "same_bank_id": same,
+        "transfer_half": halves,
+        "possible_duplicate": total - same - halves,
+    }
+    return Listing(listed, total, exact, mark, tuple(k for k in KINDS if of[k]))
 
 
 def _order(evidence: Evidence) -> int:
@@ -669,6 +696,12 @@ def _nearest(
                     out[j] = apart
                     took += 1
     return False
+
+
+def _within(lst: _List, at: int, days: int, width: int) -> int:
+    """How many entries of `lst` are within `days` of day `at` (by bisection)."""
+    lo = bisect_left(lst.codes, (at - days) * width)
+    return bisect_left(lst.codes, (at + days + 1) * width, lo) - lo
 
 
 def _count(lst: _List, at: int, days: int, width: int, own: int | None) -> tuple[int, int]:

@@ -36,6 +36,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import cast
 
 import pytest
 from hypothesis import given, settings
@@ -44,6 +45,8 @@ from hypothesis import strategies as st
 from app.domain.match import (
     BANK_KINDS,
     ID_SCAN,
+    KIND_OF,
+    KINDS,
     LIKENESS_CHARS,
     MAX_LISTED,
     MAX_PAIRS,
@@ -51,6 +54,7 @@ from app.domain.match import (
     WIDE_WINDOW_DAYS,
     WINDOW_DAYS,
     Candidate,
+    Evidence,
     Found,
     Item,
     KeyRow,
@@ -756,6 +760,7 @@ def test_every_line_lists_its_candidates_by_the_spec(
             (marks[str(s[0]), int(str(s[1]))], *((s[0], *s[2:6]) if s[2] == "transfer" or s[3] is not None else ()))
             for s in e[0]
         )
+        assert g.kinds == tuple(k for k in KINDS if any(KIND_OF[cast("Evidence", s[2])] == k for s in e[0]))
         assert _MARKS.setdefault(said, g.mark) == g.mark
         assert _SAID.setdefault(g.mark, said) == said
     for i, g in enumerate(got):
@@ -1459,3 +1464,21 @@ def test_a_lines_mark_tells_which_candidate_is_the_transfers_other_half() -> Non
 
     cases = [(False, False), (True, False), (False, True), (True, True)]
     assert len({mark(*c) for c in cases}) == len(cases)
+
+
+@pytest.mark.parametrize("others", [0, 1])
+@pytest.mark.parametrize("halves", [0, 1, 5, 6, 400])
+@pytest.mark.parametrize("same", [0, 1])
+def test_the_kinds_are_those_of_every_candidate(others: int, halves: int, same: int) -> None:
+    """S1523. A crowd of transfers' other halves is counted, not read, and hides no other kind; nor is one made up."""
+    posts = [
+        *(post("-1.00", 0, "Q", "v1:ofx:A") for _ in range(same)),
+        *(post("-1.00", 0, "P", other_leg_keyed=True) for _ in range(halves)),
+        *(post("-1.00", 3, "Q") for _ in range(others)),
+        post("-1.00", 4, "P"),  # past the window
+        post("-1.00", -4, "P", other_leg_keyed=True),
+    ]
+    (listing,) = find([line("-1.00", 0, "P", "v1:ofx:A")], posts)
+    want = [k for k, n in (("same_bank_id", same), ("transfer_half", halves), ("possible_duplicate", others)) if n]
+    assert (listing is None) == (not want)
+    assert listing is None or (list(listing.kinds), listing.total) == (want, same + halves + others)

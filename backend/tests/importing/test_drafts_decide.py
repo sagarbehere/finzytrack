@@ -206,7 +206,8 @@ def _match(*payees: str) -> dict[str, Any]:
         "strongest": "nearby",
         "total": len(payees),
         "total_exact": True,
-        "candidates": [{"payee": p} for p in payees],
+        "kinds": ["possible_duplicate"],
+        "candidates": [{"payee": p, "evidence": "nearby"} for p in payees],
     }
 
 
@@ -225,6 +226,17 @@ def _decided(draft: dict[str, Any], decision: str) -> dict[str, Any]:
 
 def _then(draft: dict[str, Any], match: Any, needs: tuple[str, ...] = ("category", "review")) -> dict[str, Any]:
     return fold_draft(draft, {"set": {"status": {"needs": [*needs], "match": match}}})
+
+
+@pytest.mark.parametrize("before", ["with", "without"])
+def test_kinds_alone_open_no_decision(before: str) -> None:
+    """S1523: they follow from the candidates, which the mark stands for. Must not pass: a decision opened because this
+    build keeps them and the one before did not, or the other way round."""
+    kept = _match("a", "b")
+    bare = {k: v for k, v in kept.items() if k != "kinds"}
+    first, then = (kept, bare) if before == "with" else (bare, kept)
+    held = _then(_decided(_line(first), "leave_out"), then)
+    assert shown_status(held)["decision"] == "leave_out"
 
 
 @pytest.mark.parametrize(
@@ -332,7 +344,9 @@ def test_a_candidate_past_the_five_listed_that_becomes_a_transfer_opens_the_deci
     assert (match["total"], [c["evidence"] for c in match["candidates"]]) == (6, ["transfer"] * 5)
     rig.swap(GEN2)
     add(imp, "b.ofx", HAT)
-    assert status(imp)["match"] == match  # nothing listed tells it
+    now = status(imp)["match"]
+    assert (now["candidates"], now["total"]) == (match["candidates"], 6)  # nothing listed tells it
+    assert (match["kinds"], now["kinds"]) == (["transfer_half", "possible_duplicate"], ["transfer_half"])
     assert said(imp) == (["category", "review"], None, "leave_out")
 
 

@@ -388,6 +388,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                 "strongest": "nearby",
                 "total": 1,
                 "total_exact": True,
+                "kinds": None,  # S1523: a line an earlier build read
                 "candidates": [
                     {
                         "against": "ledger",
@@ -491,7 +492,15 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         {
             "session_revision": 1,
             "counts": {"to_decide": 1, "left_out": 0, "to_save": 0},
-            "needs": {"review": 1, "category": 1, "duplicate": 1, "left_out": 0},  # S1521
+            "needs": {  # S1521, S1523
+                "review": 1,
+                "category": 1,
+                "same_bank_id": 0,
+                "transfer_half": 0,
+                "possible_duplicate": 1,
+                "left_out": 0,
+            },
+            "kinds_unknown": 0,
             "kept": 0,
             "sources": [
                 {

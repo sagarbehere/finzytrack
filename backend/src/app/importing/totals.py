@@ -21,7 +21,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from app.domain.money import exact_sum, negated, plain
-from app.importing.core.session import Filter, filters_of, shown_status
+from app.importing.core.session import Filter, filters_of, kinds_known, shown_status
 
 __all__ = ["Counted", "amounts", "counted", "opening_of"]
 
@@ -35,13 +35,15 @@ class Counted:
     count: Literal["to_decide", "left_out", "to_save"]
     kept: bool
     filters: frozenset[Filter]
+    kinds_known: bool
 
 
 def counted(draft: Mapping[str, Any]) -> Counted:
     filters = filters_of(draft)
     count = "left_out" if "left_out" in filters else "to_decide" if "review" in filters else "to_save"
     amount = Decimal(draft["anchor"]["amount"])  # exact: the draft's amount text (`plain`)
-    return Counted(draft["source_id"], amount, count, shown_status(draft)["decision"] == "keep", filters)
+    kept = shown_status(draft)["decision"] == "keep"
+    return Counted(draft["source_id"], amount, count, kept, filters, kinds_known(draft["status"]["match"]))
 
 
 def amounts(lines: Iterable[Counted]) -> dict[str, str]:

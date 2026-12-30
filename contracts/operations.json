@@ -9375,7 +9375,9 @@
                 "enum": [
                   "review",
                   "category",
-                  "duplicate",
+                  "same_bank_id",
+                  "transfer_half",
+                  "possible_duplicate",
                   "left_out"
                 ],
                 "type": "string"
@@ -9385,7 +9387,7 @@
               }
             ],
             "default": null,
-            "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `duplicate` (something that may be the same line is listed in `status.match`, decided or not; no verdict that it is) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them.",
+            "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them.",
             "title": "Needs"
           }
         },
@@ -9564,6 +9566,21 @@
                 "title": "Total Exact",
                 "type": "boolean"
               },
+              "kinds": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/MatchKind"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kinds of match among all the candidates, those not listed too: `same_bank_id` (evidence `identical`), `transfer_half` (`transfer`), `possible_duplicate` (any other). Null when they are not known, for a line read by an earlier version of Finzytrack: then it can have a kind that no listed candidate shows.",
+                "title": "Kinds"
+              },
               "candidates": {
                 "items": {
                   "$ref": "#/$defs/MatchEntry"
@@ -9576,6 +9593,7 @@
               "strongest",
               "total",
               "total_exact",
+              "kinds",
               "candidates"
             ],
             "title": "DraftMatch",
@@ -9782,6 +9800,14 @@
             "title": "MatchEntry",
             "type": "object"
           },
+          "MatchKind": {
+            "enum": [
+              "same_bank_id",
+              "transfer_half",
+              "possible_duplicate"
+            ],
+            "type": "string"
+          },
           "MatchTarget": {
             "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
             "properties": {
@@ -9904,7 +9930,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with a possible duplicate or left out.\nUse for: see the lines of an import in progress, a page at a time."
+      "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with one kind of match (same bank ID, a transfer's other half, possible duplicate) or left out.\nUse for: see the lines of an import in progress, a page at a time."
     },
     {
       "name": "import.drafts.totals",
@@ -9938,7 +9964,7 @@
       "output": {
         "$defs": {
           "FilterCounts": {
-            "description": "How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several. Lines only: a\nrow that could not be read is no line and is in none of these counts (`unread_rows` of its file).",
+            "description": "How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several, so\nthey can add up to more than the lines there are: one in several kinds of match is still one line to decide, counted\nonce in `review`. Lines only: a row that could not be read is no line and is in none of these counts\n(`unread_rows` of its file).",
             "properties": {
               "review": {
                 "title": "Review",
@@ -9948,8 +9974,16 @@
                 "title": "Category",
                 "type": "integer"
               },
-              "duplicate": {
-                "title": "Duplicate",
+              "same_bank_id": {
+                "title": "Same Bank Id",
+                "type": "integer"
+              },
+              "transfer_half": {
+                "title": "Transfer Half",
+                "type": "integer"
+              },
+              "possible_duplicate": {
+                "title": "Possible Duplicate",
                 "type": "integer"
               },
               "left_out": {
@@ -9960,7 +9994,9 @@
             "required": [
               "review",
               "category",
-              "duplicate",
+              "same_bank_id",
+              "transfer_half",
+              "possible_duplicate",
               "left_out"
             ],
             "title": "FilterCounts",
@@ -10106,6 +10142,11 @@
           "needs": {
             "$ref": "#/$defs/FilterCounts"
           },
+          "kinds_unknown": {
+            "description": "How many lines have a match whose kinds were not kept (read by an earlier version of Finzytrack). Each is counted under the kinds of the candidates it lists only, so the counts by kind can be too low by them.",
+            "title": "Kinds Unknown",
+            "type": "integer"
+          },
           "kept": {
             "description": "How many of the lines to save were kept by a decision.",
             "title": "Kept",
@@ -10124,6 +10165,7 @@
           "session_revision",
           "counts",
           "needs",
+          "kinds_unknown",
           "kept",
           "sources"
         ],
@@ -11015,6 +11057,21 @@
                 "title": "Total Exact",
                 "type": "boolean"
               },
+              "kinds": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/MatchKind"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kinds of match among all the candidates, those not listed too: `same_bank_id` (evidence `identical`), `transfer_half` (`transfer`), `possible_duplicate` (any other). Null when they are not known, for a line read by an earlier version of Finzytrack: then it can have a kind that no listed candidate shows.",
+                "title": "Kinds"
+              },
               "candidates": {
                 "items": {
                   "$ref": "#/$defs/MatchEntry"
@@ -11027,6 +11084,7 @@
               "strongest",
               "total",
               "total_exact",
+              "kinds",
               "candidates"
             ],
             "title": "DraftMatch",
@@ -11232,6 +11290,14 @@
             ],
             "title": "MatchEntry",
             "type": "object"
+          },
+          "MatchKind": {
+            "enum": [
+              "same_bank_id",
+              "transfer_half",
+              "possible_duplicate"
+            ],
+            "type": "string"
           },
           "MatchTarget": {
             "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
@@ -12879,6 +12945,21 @@
                 "title": "Total Exact",
                 "type": "boolean"
               },
+              "kinds": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/MatchKind"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kinds of match among all the candidates, those not listed too: `same_bank_id` (evidence `identical`), `transfer_half` (`transfer`), `possible_duplicate` (any other). Null when they are not known, for a line read by an earlier version of Finzytrack: then it can have a kind that no listed candidate shows.",
+                "title": "Kinds"
+              },
               "candidates": {
                 "items": {
                   "$ref": "#/$defs/MatchEntry"
@@ -12891,6 +12972,7 @@
               "strongest",
               "total",
               "total_exact",
+              "kinds",
               "candidates"
             ],
             "title": "DraftMatch",
@@ -13096,6 +13178,14 @@
             ],
             "title": "MatchEntry",
             "type": "object"
+          },
+          "MatchKind": {
+            "enum": [
+              "same_bank_id",
+              "transfer_half",
+              "possible_duplicate"
+            ],
+            "type": "string"
           },
           "MatchTarget": {
             "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",

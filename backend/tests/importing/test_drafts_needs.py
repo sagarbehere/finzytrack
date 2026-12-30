@@ -3,7 +3,8 @@
 real session store and a synthetic mirror (INV-23).
 
 Spec (S1515, "Shapes decided here"): `review` = flagged and undecided; `category` = a posting without an account;
-`duplicate` = has candidates, decided or not; `left_out`; a line left out needs nothing. A cursor names a place in the
+`left_out`; a line left out needs nothing. The owner, 2026-12-30: a line is under every kind of match it has
+(`same_bank_id`, `transfer_half`, `possible_duplicate`), decided or not. A cursor names a place in the
 import, not in the filtered list. Each count is the length of its list.
 
 Must not pass: a line skipped or listed twice when another is decided between two pages; a line counted and not
@@ -21,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from app.importing import operations
 from app.importing.core.session import filters_of, shown_status
 from app.platform.sessions import SessionStore, StoppedRead, Unreadable
 from tests.importing.drafts_support import FOOD, Import, add, decide
@@ -37,7 +39,12 @@ pytestmark = [
 ]
 
 LIST = "import.drafts.list"
-FILTERS = ("review", "category", "duplicate", "left_out")
+KINDS = {
+    "same_bank_id": {"identical"},
+    "transfer_half": {"transfer"},
+    "possible_duplicate": {"same_details", "same_id", "nearby"},
+}
+FILTERS = ("review", "category", *KINDS, "left_out")
 
 
 def _review(line: Any) -> bool:
@@ -51,10 +58,21 @@ def _category(line: Any) -> bool:
     return line["status"]["decision"] != "leave_out" and any(p["account"] is None for p in line["other"])
 
 
+def _kind(evidence: set[str]) -> Callable[[Any], bool]:
+    """By the evidence listed: every candidate is listed here (at most five a line)."""
+
+    def under(line: Any) -> bool:
+        match = line["status"]["match"]
+        assert match is None or match["total"] == len(match["candidates"])
+        return match is not None and any(c["evidence"] in evidence for c in match["candidates"])
+
+    return under
+
+
 ORACLE: dict[str, Callable[[Any], bool]] = {
     "review": _review,
     "category": _category,
-    "duplicate": lambda line: line["status"]["match"] is not None,
+    **{name: _kind(evidence) for name, evidence in KINDS.items()},
     "left_out": lambda line: line["status"]["decision"] == "leave_out",
 }
 """The spec's words over a line's stated facts, never over its `needs`, which the code under test writes."""
@@ -62,7 +80,13 @@ ORACLE: dict[str, Callable[[Any], bool]] = {
 
 @pytest.fixture
 def rig(tmp_path: Path) -> SessionRig:
-    return SessionRig(tmp_path, LEDGER, ACCOUNTS, META)
+    return SessionRig(tmp_path, [*LEDGER, half("-5.00"), half("-12.00")], ACCOUNTS, META)
+
+
+def half(amount: str, day: str = "2026-03-04") -> T:
+    """The other half of a transfer another account's statement wrote."""
+    legs = (P("Assets:Bank:Checking", amount), P(FOOD, amount[1:], meta={"import-key": f"v1:ofx:S{amount}"}))
+    return T(day, "MOVE", "", legs)
 
 
 def page(imp: Import, **ask: Any) -> Any:
@@ -92,11 +116,12 @@ def bank(n: int) -> list[str]:
 
 
 def mixed(rig: SessionRig, tmp: Path) -> Import:
-    """Two files that share lines 4 to 9 of the first, and a third of one line; no line decided."""
+    """Two files that share lines 4 to 9 of the first under other ids, and a third with lines 2 and 3 under their own
+    ids and one line more; line 4 is in two kinds, line 11 in one of them alone; no line decided."""
     lines = bank(12)
     imp = Import(rig, tmp, *lines)
     add(imp, "b.ofx", ofx(*(x.replace("F-", "Z-") for x in lines[4:10])))
-    add(imp, "c.ofx", ofx(trn("-77.00", "ALONE", "20260304", "Y-1")))
+    add(imp, "c.ofx", ofx(*lines[2:4], trn("-77.00", "ALONE", "20260304", "Y-1")))
     imp.ids = [x["draft_id"] for x in imp.lines()]
     return imp
 
@@ -122,6 +147,11 @@ def test_each_filter_lists_and_counts_what_a_brute_force_list_does(rig: SessionR
     assert set(counts["needs"]) == set(FILTERS)
     assert counts["counts"]["to_decide"] == counts["needs"]["review"]  # the footer and the chip, one rule
     assert counts["counts"]["left_out"] == counts["needs"]["left_out"]
+    assert counts["kinds_unknown"] == 0
+    for x in every:
+        match = x["status"]["match"]
+        assert match is None or match["kinds"] == [k for k in KINDS if ORACLE[k](x)]
+    assert every[4]["status"]["match"]["kinds"] == ["transfer_half", "possible_duplicate"]
 
 
 def one_twin_that_goes(tmp_path: Path) -> tuple[SessionRig, Import]:
@@ -135,15 +165,15 @@ def one_twin_that_goes(tmp_path: Path) -> tuple[SessionRig, Import]:
     return rig, Import(rig, tmp_path, *bank(1))
 
 
-def test_a_line_opened_again_with_no_candidate_left_needs_review_and_is_no_duplicate(tmp_path: Path) -> None:
+def test_a_line_opened_again_with_no_candidate_left_needs_review_and_is_in_no_kind(tmp_path: Path) -> None:
     """F2: the ledger entry it was decided about is gone when the next file comes."""
     rig, imp = one_twin_that_goes(tmp_path)
-    assert paged(imp, 5, needs="duplicate") == imp.ids
+    assert paged(imp, 5, needs="possible_duplicate") == imp.ids
     decide(imp, 0, "keep")
-    assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="duplicate")) == ([], imp.ids)
+    assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="possible_duplicate")) == ([], imp.ids)
     rig.swap(GEN2)
     add(imp, "b.ofx", ofx(trn("-77.00", "ALONE", "20260304", "Y-1")))
-    assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="duplicate")) == (imp.ids, [])
+    assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="possible_duplicate")) == (imp.ids, [])
 
 
 def test_a_line_flagged_and_never_decided_stays_under_review_when_its_candidate_goes(tmp_path: Path) -> None:
@@ -153,20 +183,62 @@ def test_a_line_flagged_and_never_decided_stays_under_review_when_its_candidate_
     add(imp, "b.ofx", ofx(trn("-77.00", "ALONE", "20260304", "Y-1")))
     status = imp.lines()[0]["status"]
     assert (status["match"], status["decision"], status["reopened"]) == (None, None, None)
-    assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="duplicate")) == (imp.ids, [])
+    assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="possible_duplicate")) == (imp.ids, [])
     counts = rig.get("import.drafts.totals", session_id=imp.id)["data"]
     assert (counts["needs"]["review"], counts["counts"]["to_decide"]) == (1, 1)
 
 
+@pytest.mark.parametrize("decision", ["undecided", "keep", "leave_out"])
+def test_a_kind_only_an_unlisted_candidate_has_is_the_lines_too(tmp_path: Path, decision: str) -> None:
+    """Six transfers' other halves, then an entry two days on that is none: five are listed, all of the first kind.
+    Must not pass: a line of one kind, as listed; one gone from its kinds when it is decided (the owner: "every
+    matching chip, keep decided lines")."""
+    near = T("2026-03-06", "NEAR", "", (P("Assets:Bank:Checking", "-1.00"), P(FOOD, "1.00")))
+    rig = SessionRig(tmp_path, [*LEDGER, *(half("-1.00") for _ in range(6)), near], ACCOUNTS, META)
+    imp = Import(rig, tmp_path, *bank(1))
+    decide(imp, 0, decision)
+    match = imp.lines()[0]["status"]["match"]
+    assert (match["total"], {c["evidence"] for c in match["candidates"]}) == (7, {"transfer"})
+    assert match["kinds"] == ["transfer_half", "possible_duplicate"]
+    counts = rig.get("import.drafts.totals", session_id=imp.id)["data"]["needs"]
+    for kind, n in (("same_bank_id", 0), ("transfer_half", 1), ("possible_duplicate", 1)):
+        assert (len(paged(imp, 5, needs=kind)), counts[kind]) == (n, n)
+    assert counts["review"] == (decision == "undecided")  # in two kinds, one line to decide
+
+
+def test_kinds_an_earlier_build_did_not_keep_are_not_known_never_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """K2. Must not pass: "in no other kind" said of a line whose unlisted candidates nobody kept the kinds of."""
+    real = operations.status_fields
+
+    def without(*a: Any, **k: Any) -> Any:
+        match = real(*a, **k)
+        return None if match is None else {n: v for n, v in match.items() if n != "kinds"}
+
+    rig = SessionRig(tmp_path, [*LEDGER, *(half("-1.00") for _ in range(7))], ACCOUNTS, META)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(operations, "status_fields", without)
+        imp = Import(rig, tmp_path, *bank(2))
+    rig.restart_app()  # this build
+    first, second = imp.lines()
+    assert (first["status"]["match"]["kinds"], second["status"]["match"]) == (None, None)
+    counts = rig.get("import.drafts.totals", session_id=imp.id)["data"]
+    assert (counts["kinds_unknown"], counts["needs"]["review"]) == (1, 1)
+    assert paged(imp, 5, needs="transfer_half") == imp.ids[:1]  # by those it lists
+    decide(imp, 0, "keep")
+    assert rig.get("import.drafts.totals", session_id=imp.id)["data"]["kinds_unknown"] == 1
+
+
 @pytest.mark.parametrize("account", [None, FOOD])
-@pytest.mark.parametrize("match", [None, {"candidates": []}])
+@pytest.mark.parametrize("match", [None, {"kinds": ["transfer_half"], "candidates": []}])
 @pytest.mark.parametrize("stored", [[], ["category"], ["review"], ["category", "review"]])
 def test_a_flag_a_writer_forgot_clears_nothing(account: str | None, match: Any, stored: list[str]) -> None:
     """RT-L3: with a candidate and no decision, `review`; with a posting without an account, `category`. Must not pass:
     a line the Save gate would let through because no `needs` was written."""
     draft = {"draft_id": "d", "other": [{"account": account}], "status": {"needs": stored, "match": match}}
     want = {n for n, on in (("category", account is None), ("review", match is not None)) if on} | set(stored)
-    assert filters_of(draft) - {"duplicate"} == want
+    assert filters_of(draft) - {"transfer_half"} == want
     assert set(shown_status(draft)["needs"]) == want  # what the line says and what it is listed under
 
 
@@ -222,10 +294,10 @@ def test_each_line_decided_as_it_is_listed_leaves_none_unlisted(rig: SessionRig,
             break
         if not cursor:
             add(imp, "d.ofx", ofx(trn("-77.00", "ALONE", "20260304", "X-1")))
-            want += [x["draft_id"] for x in imp.lines()[18:]]
+            want += [x["draft_id"] for x in imp.lines()[20:]]
         cursor = {"cursor": got["next_cursor"]}
     assert listed == want
-    assert len(want) == 14
+    assert len(want) == 19
     assert page(imp, needs="review")["items"] == []
 
 
@@ -263,9 +335,9 @@ def test_a_cursor_kept_from_before_the_filter_still_reads_on(rig: SessionRig, tm
 
 
 @pytest.mark.error_code("VALIDATION_FAILED")
-def test_a_filter_is_one_of_the_four_words(rig: SessionRig, tmp_path: Path) -> None:
+def test_a_filter_is_one_of_the_words(rig: SessionRig, tmp_path: Path) -> None:
     imp = Import(rig, tmp_path, *LINES)
-    for word in ("keep", "identical", "", "Review"):
+    for word in ("keep", "identical", "duplicate", "", "Review"):
         assert refusal(rig.request(LIST, session_id=imp.id, needs=word))[1] == "VALIDATION_FAILED"
 
 

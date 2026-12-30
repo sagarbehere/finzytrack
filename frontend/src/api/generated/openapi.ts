@@ -671,7 +671,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with a possible duplicate or left out. */
+        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with one kind of match (same bank ID, a transfer's other half, possible duplicate) or left out. */
         get: operations["import_drafts_list"];
         put?: never;
         post?: never;
@@ -4773,6 +4773,11 @@ export interface components {
             /** Candidates */
             candidates: components["schemas"]["MatchEntry"][];
             /**
+             * Kinds
+             * @description The kinds of match among all the candidates, those not listed too: `same_bank_id` (evidence `identical`), `transfer_half` (`transfer`), `possible_duplicate` (any other). Null when they are not known, for a line read by an earlier version of Finzytrack: then it can have a kind that no listed candidate shows.
+             */
+            kinds: components["schemas"]["MatchKind"][] | null;
+            /**
              * Strongest
              * @enum {string}
              */
@@ -5184,6 +5189,11 @@ export interface components {
              * @description How many of the lines to save were kept by a decision.
              */
             kept: number;
+            /**
+             * Kinds Unknown
+             * @description How many lines have a match whose kinds were not kept (read by an earlier version of Finzytrack). Each is counted under the kinds of the candidates it lists only, so the counts by kind can be too low by them.
+             */
+            kinds_unknown: number;
             needs: components["schemas"]["FilterCounts"];
             /** Session Revision */
             session_revision: number;
@@ -5997,18 +6007,24 @@ export interface components {
         FileUnreadableWhy: "not_local" | "not_absolute" | "missing" | "not_a_file" | "link_out" | "extension" | "unreadable" | "changed";
         /**
          * FilterCounts
-         * @description How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several. Lines only: a
-         *     row that could not be read is no line and is in none of these counts (`unread_rows` of its file).
+         * @description How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several, so
+         *     they can add up to more than the lines there are: one in several kinds of match is still one line to decide, counted
+         *     once in `review`. Lines only: a row that could not be read is no line and is in none of these counts
+         *     (`unread_rows` of its file).
          */
         FilterCounts: {
             /** Category */
             category: number;
-            /** Duplicate */
-            duplicate: number;
             /** Left Out */
             left_out: number;
+            /** Possible Duplicate */
+            possible_duplicate: number;
             /** Review */
             review: number;
+            /** Same Bank Id */
+            same_bank_id: number;
+            /** Transfer Half */
+            transfer_half: number;
         };
         /**
          * FiltersAnswer
@@ -7044,6 +7060,8 @@ export interface components {
             shared_id: ("key" | "legacy" | "reference") | null;
             target: components["schemas"]["MatchTarget"] | null;
         };
+        /** @enum {string} */
+        MatchKind: "same_bank_id" | "transfer_half" | "possible_duplicate";
         /**
          * MatchTarget
          * @description A ledger transaction as a draft names it (B-J25): its id and content hash.
@@ -13234,8 +13252,8 @@ export interface operations {
                 session_id: string;
                 /** @description One source's drafts; leave it out for every source. */
                 source_id?: string | null;
-                /** @description Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `duplicate` (something that may be the same line is listed in `status.match`, decided or not; no verdict that it is) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. */
-                needs?: ("review" | "category" | "duplicate" | "left_out") | null;
+                /** @description Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. */
+                needs?: ("review" | "category" | "same_bank_id" | "transfer_half" | "possible_duplicate" | "left_out") | null;
             };
             header?: never;
             path: {

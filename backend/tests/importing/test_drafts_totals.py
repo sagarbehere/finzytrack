@@ -187,7 +187,7 @@ def test_two_files_and_two_currencies_are_never_added_up(rig: SessionRig, tmp_pa
         ("EUR", "2384.50"),
         ("USD", "-5.00"),
     ]
-    assert set(data) == {"session_revision", "counts", "needs", "kept", "sources"}  # no sum over them
+    assert set(data) == {"session_revision", "counts", "needs", "kinds_unknown", "kept", "sources"}  # no sum over them
 
 
 def test_rows_that_could_not_be_read_are_told_beside_counts_of_nothing_left_to_do(

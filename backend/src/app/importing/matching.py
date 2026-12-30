@@ -27,7 +27,7 @@ the rules are `app.domain.match`'s.
 - **The windows**: each line is listed with its own file's `match_window_days` (the source's meta holds it;
   a source staged before S1510 fix round 6 has none and takes the rule key's default), never a later file's (RT3-2).
 - **The draft's status** (`status_fields`, `restatus`): `keys`, and `status.match` `{strongest, total, total_exact,
-  candidates: [{against, target?, draft_id?, date, payee, amount, account, evidence, shared_id, id_source,
+  kinds, candidates: [{against, target?, draft_id?, date, payee, amount, account, evidence, shared_id, id_source,
   id_repeated, same_amount, days_apart, payee_likeness}]}` (owner, 2026-12-27: "Show, don't pair (Rec.)"); a line
   with any candidate needs `review`: nothing is decided or left out here (owner, 2026-12-27, "1. A"); Save waits until
   each is decided, one by one: no action leaves lines out by their evidence (owner, 2026-12-28: "Remove the bulk
@@ -285,5 +285,6 @@ def status_fields(
         "total": listing.total,
         "total_exact": listing.total_exact,
         "mark": f"{listing.mark:x}",  # every candidate counted, those not listed too; kept, never answered
+        "kinds": list(listing.kinds),  # of every candidate counted; `core.session.match_digest` leaves them out
         "candidates": entries,
     }

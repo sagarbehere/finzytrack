@@ -33,6 +33,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, Final, Literal, cast
 
+from app.domain.match import KIND_OF, MatchKind
 from app.platform.staged import Chart, Row
 
 __all__ = [
@@ -43,12 +44,13 @@ __all__ = [
     "canonical",
     "filters_of",
     "fold_draft",
+    "kinds_known",
     "match_digest",
     "set_fields",
     "shown_status",
 ]
 
-Filter = Literal["review", "category", "duplicate", "left_out"]
+Filter = Literal["review", "category", "same_bank_id", "transfer_half", "possible_duplicate", "left_out"]
 """The filters of `import.drafts.list` (`needs`), and the chips' counts (`filters_of`)."""
 
 FOLDER: Final = "import-sessions"
@@ -93,8 +95,26 @@ def canonical(value: Any) -> str:
 
 
 def match_digest(match: Any) -> str:
-    """A line's `status.match` as it is compared: the SHA-256 of its canonical JSON."""
+    """A line's `status.match` as it is compared: the SHA-256 of its canonical JSON, without `kinds`. They follow from
+    the candidates, which its `mark` stands for, so they say nothing more, and a build that keeps them opens no
+    decision made without them (S1523)."""
+    if isinstance(match, dict):
+        match = {k: v for k, v in cast("dict[str, Any]", match).items() if k != "kinds"}
     return hashlib.sha256(canonical(match).encode()).hexdigest()
+
+
+def kinds_known(match: Mapping[str, Any] | None) -> bool:
+    """Whether every kind of match the line has is known: a build before S1523 kept none, and then a candidate past the
+    five listed may be of a kind that no listed one is of."""
+    return match is None or match.get("kinds") is not None
+
+
+def _kinds(match: Mapping[str, Any] | None) -> set[MatchKind]:
+    """The kinds of match a line has: those kept, else those of the candidates it lists (`kinds_known`)."""
+    if match is None:
+        return set()
+    kept: list[MatchKind] | None = match.get("kinds")
+    return set(kept) if kept is not None else {KIND_OF[c["evidence"]] for c in match["candidates"]}
 
 
 def shown_status(draft: Mapping[str, Any]) -> dict[str, Any]:
@@ -118,20 +138,23 @@ def shown_status(draft: Mapping[str, Any]) -> dict[str, Any]:
         needs = []
     elif decision is None and (reopened is not None or status["match"] is not None or "review" in held):
         needs.append("review")
+    match: Mapping[str, Any] | None = status["match"]
+    if match is not None and not kinds_known(match):
+        status = {**status, "match": {**match, "kinds": None}}  # said, never left out of the answer
     return {**status, "needs": needs, "decision": decision, "reopened": reopened}
 
 
 def filters_of(draft: Mapping[str, Any]) -> frozenset[Filter]:
     """The filters a line is under, over `shown_status`: `review` (flagged and not decided), `category` (a posting
-    without an account), `duplicate` (it has a candidate, decided or not) and `left_out`. A line left out needs nothing,
-    so it is under neither of the first two. The one place that says so: the filter, the chips' counts and the footer's
-    counts all read it, so no line is counted and not listed (S1521; the Save gate, I8, reads it too). **Of lines
-    only:** a row of a file that could not be read is no line, is under no filter, and still blocks Save (A-import Part
-    A item 1), so no line under `review` or `category` never means that an import can be saved."""
+    without an account), each kind of match it has, decided or not (`same_bank_id`, `transfer_half`,
+    `possible_duplicate`; the owner, 2026-12-30: "every matching chip, keep decided lines"; S1523) and `left_out`. A
+    line left out needs nothing, so it is under neither of the first two. The one place that says so: the filter, the
+    chips' counts and the footer's counts all read it, so no line is counted and not listed (S1521; the Save gate, I8,
+    reads it too). **Of lines only:** a row of a file that could not be read is no line, is under no filter, and still
+    blocks Save (A-import Part A item 1), so no line under `review` or `category` never means that an import can be
+    saved."""
     status = shown_status(draft)
-    under: set[Filter] = set(status["needs"])
-    if status["match"] is not None:
-        under.add("duplicate")
+    under: set[Filter] = {*status["needs"], *_kinds(status["match"])}
     if status["decision"] == "leave_out":
         under.add("left_out")
     return frozenset(under)
