@@ -159,6 +159,7 @@ def test_the_opening_of_a_file_read_by_an_earlier_build(
     value["format"] = 4
     del value["sources"][0]["meta"]["facts"]["statement"]["opening_ledger_sign"]
     path.write_bytes(json.dumps(value).encode())
+    rig.restart_app()  # this build
     (then,) = totals(rig, data["session_id"])["sources"]
     assert now["opening_known"] is True
     assert (then["opening"], then["opening_known"]) == (opening, known)

@@ -16,14 +16,12 @@ import base64
 import json
 import random
 from collections.abc import Callable
-from functools import cached_property
 from pathlib import Path
-from typing import Any, override
+from typing import Any
 
 import pytest
 
 from app.platform.sessions import SessionStore, StoppedRead, Unreadable
-from tests.api.support import Client, client, create_app
 from tests.importing.drafts_support import FOOD, Import, add, decide
 from tests.importing.ofx_files import trn
 from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx, write
@@ -59,25 +57,9 @@ ORACLE: dict[str, Callable[[Any], bool]] = {
 """The spec's words over a line's stated facts, never over its `needs`, which the code under test writes."""
 
 
-class OneApp(SessionRig):
-    """A rig that keeps its app: these tests make many small calls, and building the app is most of each."""
-
-    @cached_property
-    def http(self) -> Client:
-        return client(create_app(lambda: self.container), raise_app_exceptions=False)
-
-    @override
-    def request(self, op: str, **params: Any) -> Any:
-        return self.http.get(f"/api/w/{K}/ops/{op}", params=params)
-
-    @override
-    def post(self, op: str, payload: Any) -> Any:
-        return self.http.request("POST", f"/api/w/{K}/ops/{op}", json=payload)
-
-
 @pytest.fixture
 def rig(tmp_path: Path) -> SessionRig:
-    return OneApp(tmp_path, LEDGER, ACCOUNTS, META)
+    return SessionRig(tmp_path, LEDGER, ACCOUNTS, META)
 
 
 def page(imp: Import, **ask: Any) -> Any:
@@ -145,7 +127,7 @@ def test_a_line_opened_again_with_no_candidate_left_needs_review_and_is_no_dupli
     folders = tmp_path / "rig", tmp_path / "other"
     for folder in folders:
         folder.mkdir()
-    rig = OneApp(folders[0], [*LEDGER, twin], ACCOUNTS, META)
+    rig = SessionRig(folders[0], [*LEDGER, twin], ACCOUNTS, META)
     (rig.folder / GEN2).write_bytes((SessionRig(folders[1], LEDGER, ACCOUNTS, META).folder / GEN2).read_bytes())
     imp = Import(rig, tmp_path, *bank(1))
     assert paged(imp, 5, needs="duplicate") == imp.ids
