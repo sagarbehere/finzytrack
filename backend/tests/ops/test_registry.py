@@ -659,3 +659,19 @@ def test_s1038_a_config_scope_stage_declares_request_id_reused_too() -> None:
     }
     assert "a stage declares REQUEST_ID_REUSED" in problems(stage(scope="config", errors=(), **plain))
     assert registry_problems((stage(scope="config", errors=(ErrorCode.REQUEST_ID_REUSED,), **plain),)) == []
+
+
+# -- S2517: an operation that stops when its client leaves -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["propose", "stage", "apply"])
+def test_s2517_only_a_read_stops_when_its_client_leaves(kind: Any) -> None:
+    """Must not pass: a write that ends because nobody waits for its answer."""
+    declared = Op("area.verb", 1, kind, "ledger", "s", Staged, Out, (), run, stops_when_left=True)
+    assert "only a query stops when its client leaves" in problems(declared)
+
+
+def test_s2517_a_run_that_callers_share_does_not_stop_for_one_of_them() -> None:
+    declared = op(input=NoInput, joined=True, stops_when_left=True)
+    assert "a joined operation's run is every caller's" in problems(declared)
+    Registry((op(stops_when_left=True),))

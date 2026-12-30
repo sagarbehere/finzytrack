@@ -34,6 +34,8 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   (`agents=True`): the owner's OQ-1 B (2026-12-18) makes an AI-allowed config write a propose that `changes.apply`
   applies, with its trail entry and Undo (BL-1134), never a direct write; a change-log write (`declared_writes="trail"`,
   S1057, BL-1043) on any kind but a stage, or on an app-scope stage (the change log is a workspace's);
+- `stops_when_left` (S2517) on any kind but a query, or on a joined operation (its run is every caller's): a write that
+  started runs to its end whether or not its client left;
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -149,6 +151,10 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
             yield f"agents_at_once is 1 or more (or None), not {op.agents_at_once}"
         if not op.agents:
             yield "agents_at_once bounds agent calls: only an operation offered to agents declares it"
+    if op.stops_when_left and op.kind != "query":
+        yield "only a query stops when its client leaves (a write that started runs to its end; S2517)"
+    if op.stops_when_left and op.joined:
+        yield "a joined operation's run is every caller's: it does not stop when one of them leaves (S2517)"
     if op.joined:
         if op.input.model_fields:
             yield "a joined operation takes no input (every caller asks the same question)"

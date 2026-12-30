@@ -19,6 +19,10 @@ and the answer's `ledger_version` is that generation's. A publish meanwhile chan
 `ai.provider.*` operations (and later the AI calls of other slices); None when the host has none (a wiring bug: the
 operation answers `INTERNAL`).
 
+**Whether the client left** (`left()`, S2517): only a read that declares it (`Op.stops_when_left`) may ask; for every
+other operation the question itself is a fault (`LeftNotDeclared`), so a write cannot stop because nobody waits for its
+answer. What the edge says is that the connection has closed, never that the client is slow.
+
 **The app's ports** (`app`, S1038, BL-1036): an app operation's files and services (the AI apps' switch and keys, Claude
 Desktop's config; `app.ops.ports.AppPorts`), the dispatcher's host itself; a workspace operation has no use for them.
 
@@ -39,7 +43,15 @@ from app.platform.callers import Caller
 from app.workspaces.access import Current as CurrentWorkspace
 from app.workspaces.containers import PinnedRead, WorkspaceContainer
 
-__all__ = ["CurrentWorkspace", "NoWorkspace", "OpContext", "PinnedRead", "ReadUnavailable", "unavailable"]
+__all__ = [
+    "CurrentWorkspace",
+    "LeftNotDeclared",
+    "NoWorkspace",
+    "OpContext",
+    "PinnedRead",
+    "ReadUnavailable",
+    "unavailable",
+]
 
 type UnavailableAnswer = Literal["busy", "gone"]
 
@@ -68,6 +80,10 @@ class NoWorkspace(RuntimeError):
     """An app-scope operation asked for a workspace container: a declaration bug (`INTERNAL`)."""
 
 
+class LeftNotDeclared(RuntimeError):
+    """An operation that does not declare `stops_when_left` asked whether its client left: a bug (`INTERNAL`)."""
+
+
 @dataclass(slots=True, eq=False)
 class OpContext:
     """One call's context (the module's docstring). `current` answers the open workspace from the gate's record."""
@@ -80,6 +96,8 @@ class OpContext:
     on_started: Callable[[], None] = field(default=lambda: None)
     stopped: Callable[[], bool] = field(default=lambda: False)
     """The run's stop check (S0307, T7): true once the workspace's open it was admitted in has ended."""
+    client_left: Callable[[], bool] | None = None
+    """What `left()` asks; None for an operation that does not declare it (the module's docstring)."""
     ledger_version: str | None = None
     pinned: PinnedRead | None = None
     ai_provider: Callable[[], AiProvider | None] = field(default=lambda: None)
@@ -91,6 +109,13 @@ class OpContext:
         if self.ws_container is None:
             raise NoWorkspace
         return self.ws_container
+
+    def left(self) -> bool:
+        """Whether the caller's client has gone (the module's docstring); `LeftNotDeclared` for an operation that does
+        not declare that it stops then."""
+        if self.client_left is None:
+            raise LeftNotDeclared
+        return self.client_left()
 
     def read(self) -> PinnedRead:
         """The call's one read of the open workspace's mirror (the module's docstring): the generation pinned the first
