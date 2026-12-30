@@ -17,5 +17,16 @@
 - Tests first: `FloorHistoryPart3` failed at 9990a23f with these three findings alone.
 - New regexes: none. Population: the findings of the range from the floor to 796353ab: 3 new, 3 rows.
 
+- The scripts' whole meta-tests: 1,485 OK at a1d565a8. One run just before the commit had one error in one module, whose output was not kept; the next run and the verifier did not see it again.
+
+## Verifier
+- Round 1 (Light), head a1d565a8: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). The three blobs are on `next` at origin and hold that one value; the rows excuse only those blobs, at that path, in a range scan.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | Eleven later published blobs of three journals are refused for the same reason, by a scan of old history only: BL-3012, by the owner's answer of 2026-12-30 |
+| F2 | Low | d | `check_push.py` counted three excused blobs: six |
+
 ## Retro
+- Build 15 min, fix 5 min, 1 verifier round, findings 0H/0M/2L.
 - Cheaper gate: S3005 ran the scan's three test files and not the scripts' whole meta-tests, which take 2 minutes and scan the known history; a change to a scan rule runs them before its landing.

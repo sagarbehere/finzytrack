@@ -30,7 +30,7 @@ On success it prints one line per pushed ref for `check_staged.py --range` and `
     `next` (read with `git ls-remote` at the URL the push goes to, never from this clone's remote-tracking refs,
     which a commit can move); when the remote has none, FLOOR..LOCAL_SHA, where FLOOR is the commit that started
     v0.4 from an empty tree (so the legacy history below it is not read); the bare LOCAL_SHA (its whole history)
-    only when FLOOR is not below it. The findings already in v0.4's public history (three blobs and one commit
+    only when FLOOR is not below it. The findings already in v0.4's public history (six blobs and one commit
     message, by exact sha) are excused by `privacy_scan.HISTORY_BASELINE`, so FLOOR..HEAD passes on known history
     and refuses anything new (S0031 verifier R2-4);
   and, for a pushed annotated tag, `tag TAG_SHA` for it and for every tag object it points through (a tag of a
