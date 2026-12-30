@@ -32,3 +32,28 @@
 - Dependencies added: none.
 - Expected doc impact: I-investments B.2 and B.10 D3 (as built), ARCHITECTURE's `investments/` line, shared-layer §7.1, capabilities, backlog, generated contracts. No user docs (no screen).
 - Open questions: Q1 to Q5, under Decisions.
+
+## Decisions
+- **An exchange of two securities is flagged, not read as a merger** (agent; the owner's rule, stated facts only; departs from [R11-T15]'s must-not-pass "row 7 still matches"): the account answers `unclear`, `exchanged`, when it has held several securities only if the two sides of such a transaction are two holdings. An account that has held several however the exchange is read is unaffected. The answer still moves only to `unclear`. **Q1, BL-3005.**
+- **The table's other readings are built as written** (it is the owner-accepted design), and what they still infer is **Q2, BL-3007**: row 8, row 6 beside a cash account elsewhere in the tree, and the general sentence "a class moves only to or from `unclear`". Every one-step addition (an account, a security, a folio) to every institution of up to three accounts, two parents and two folios was tried with a throwaway script: 12 pairs of rows move one layout to another. The ten listed cases hold.
+- **Folios on only some accounts with securities: `unclear`** (**Q3**, in BL-3007): the design defines a fund house by its folios and is silent here; reading the rows in order would turn a broker into a fund house as a folio is added.
+- **A cash account is `investments.holdings`' cash account** (one rule), so BL-3003's answer (**Q4**) also decides row 5.
+- **The commodity an account's `cash-position` names is its cash** (agent): the design's "held only currencies" would move `account_and_cash` to `account` when a broker's cash account buys its sweep fund; the ledger states that fund is cash there.
+- **Row 8 needs the institution's only account with a security** (agent): two accounts of one security each, apart in the tree, say nothing, and the design's text ("one account") allows both readings; the narrower one answers `unclear`.
+- **An account that only carries a `folio`** (nothing posted yet) counts for rows 1 and 2, which read the stated folio alone.
+- **`plugins` in this answer** (agent): B.2 gives the plugins no place; D3's row asks for the read, and Bring in and Set institution…, its readers, read the layouts too. Only the two names the design adapts to, as written. `pedantic` is **Q5, BL-3006**.
+- **A missing or malformed `plugin` option is `MIRROR_UNAVAILABLE`**, never "no plugin": Beancount always has the option.
+
+## Hand-off (PROCESS.md §3 step 4; ADR-0057)
+- Checks, each with its must-not-pass test (`tests/domain/test_layouts.py` unless named):
+  - each row and their order: `test_each_row_of_the_table`, `test_one_folio_in_two_accounts_wins_over_an_account_per_folio`; the listed changes: `test_a_listed_change_never_moves_one_layout_to_another`;
+  - which accounts count: `test_deposits_and_i_bonds_are_left_out`, `test_an_institution_is_only_the_stated_fact`, `test_an_account_opened_after_the_day_does_not_count`, `test_cash_only_is_the_opens_list_or_what_it_has_held`, `test_a_sweep_fund_is_cash_only_where_the_account_says_so`;
+  - what is not claimed: `test_one_transaction_that_exchanges_two_securities_is_not_read_as_a_merger`, `test_a_switch_in_a_folio_is_not_two_funds`, `test_folios_on_some_accounts_only_say_neither_kind`, and over the mirror `test_an_exchange_in_one_transaction_is_flagged_not_read_as_a_merger` (`tests/investments/test_layouts.py`);
+  - the plugin row: `test_the_two_plugins_as_the_ledger_writes_them`, `test_a_plugin_option_not_as_the_build_writes_it_is_not_a_mirror`; the real load, an included file's `plugin` line and a merger: `test_layouts_real_engine.py`;
+  - the input (one of institution and kind): `test_an_input_not_of_its_form_is_refused`.
+- Run as old code: at `436a4fde` the domain tests fail to import (`ModuleNotFoundError: app.domain.investments.layouts`), run before any code was written; the other two files need the operation and `Reader.layouts`, absent there.
+- Self-mutation (`scripts/mutants.py` through `heavy_gate.py`, each run importing `app` from its own copy, checked): 30 tried on the first tests, 24 killed; the 6 survivors (`day`, an `open` allowing a security, row 3 with one folio, row 8 beside another account, an exchange across two accounts, across two transactions) each got a test, the six then run again: 6 killed, 0 survived.
+- Population: `why` has 15 codes: 9 rows, 3 rules for one institution, 3 across a kind. Agent-visible operations 40 to 41.
+- Time: `listing.exchanges` over 400,000 postings, 300,000 of them in the account asked: 0.3 s.
+- Stated limits: a folio written with spaces inside it reads as several folios (ADR-0026's list form); an I Bond with no `asset-class` counts as a security; a cash account opened with no list and never used says nothing ([R11-T14]).
+- Shared files changed: `mirror/listing.py` and `mirror/reader.py` (additions), `mcp/jobs.py` (one job), `main.py` (the registry line). No engine, DDL or protocol change.
