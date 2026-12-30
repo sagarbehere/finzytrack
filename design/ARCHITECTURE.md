@@ -374,7 +374,8 @@ backend/src/app/
                  `dashboards.get` (scope `config`), the checks cached in `workspaces/recipe_cache.py`. Built
                  (S2514, BC6a): `usecases/run.py` (one run: only a statement the gate passed runs, in
                  `mirror/run_apart.py`'s process), `core/frames.py` (a query's typed columns), `core/drawn.py` (stage 5) and
-                 `run_operation.py` (`dashboards.run`, the window's alone until BC6c). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
+                 `run_operation.py` (`dashboards.run`; an AI app's answer shortened by `agent_answer.py`, S2520).
+                 Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
                  dashboards, Budgets and Investments; `PriceIndex`, the budget resolver and the balance fold

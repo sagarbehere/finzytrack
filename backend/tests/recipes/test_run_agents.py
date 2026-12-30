@@ -175,12 +175,21 @@ def test_a_row_too_large_for_the_answer_is_said_and_never_empty_or_an_error(rig:
     assert small["frame"]["rows"] == [["1"]]
 
 
+def test_a_short_card_the_run_itself_cut_still_says_so(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Must not pass: a part of a query's rows sent as if it were all of them, because the part fits."""
+    monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(rows=5))
+    (got,) = ran(rig, board(card("a", sql("s", numbers(9)))))["widgets"]
+    assert (len(got["frame"]["rows"]), got["frame"]["truncated"]) == (5, True)
+    assert [(one["code"], one["args"]) for one in got["issues"]] == [("ROWS_CAPPED", {"rows": 5})]
+
+
 def test_long_option_lists_are_cut_and_say_so(tmp_path: Path) -> None:
     rows = [(2026, f"Expenses:{'Long' * 10}{i:05}", "Expenses", "1.00", "INR") for i in range(9000)]
     rig = Rig(tmp_path, rows=rows)
     param = {"name": "account", "type": "select", "optionsFrom": "accounts", "default": rows[-1][1]}
     month = {"name": "month", "type": "select", "options": [{"value": 1, "label": "One"}], "default": 1}
-    doc = board(card("a", sql("s", "SELECT :account AS a, :month AS m")), params=[param, month])
+    full = card("full", sql("f", numbers(1000, "hex(zeroblob(1000))")))  # the lists and the rows both want the room
+    doc = board(card("a", sql("s", "SELECT :account AS a, :month AS m")), full, params=[param, month])
     result = called(rig, doc)
     assert len(json.dumps(result["structuredContent"], ensure_ascii=False, separators=(",", ":")).encode()) <= MIB
     got = bare(data_of(result))

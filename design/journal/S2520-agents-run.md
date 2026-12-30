@@ -32,3 +32,33 @@
 - Not here: `query.sql` in its own process (BL-1151); the memo (BC9); pivots (BC8, which flattens them for an AI app); `label_parts` (BC12c); **`steps` tables counted in `QueryLimits`**: SQL over a step is refused until BC16, so there is no such table to count, and BC16's row takes that half of T6.
 - Neighbours: (1) ways in: `id`, `document`, `widgets`, `check_only`; the bridge and the route. (2) Shares: the agents' four slots and the one encoder; the workspace's two run places, of which AI apps take at most one, so the window always keeps one. (3) Silent: nothing an AI app sends is logged; a run whose AI app left is no failure.
 - Open questions: none.
+
+## Decisions
+- **The answer is cut after the run, not the run** (agent). `query.sql` caps the rows SQLite reads for an AI app. A dashboard cannot: a function after a step of 1,001 rows would then be an error for the AI app and a figure for the person (S2514: nothing is worked out from a part). So `RunLimits` is the window's and `AgentLimits` is the answer's.
+- **"1,000 rows and 1 MiB an answer" is read as written** (agent): for all cards together, not for each. The bytes are the JSON as the AI app reads it, marks included, which is stricter than `query.sql`'s count (memory; about 13 times as much could be sent).
+- **Even shares** (agent): in the cards' order, the first large one would have left the rest nothing.
+- **A card whose rows do not fit is `ok` with none of them** (agent), where the window's run makes it an error for its 64 MiB: at 1 MiB this is ordinary, and "error" would tell the AI app that a chart the person sees is broken.
+- **`issues_total` for the dashboard's own issues** (agent), in the window's answer too: their list is cut for an AI app, and nothing else could say so.
+- **What a client that left does to its run: the design decided it** (B.7 "Cancellation"), so it did not go to the owner. The fact used is the end of the response, not a second reader of the connection beside Starlette's own; it holds also when the client left before the stream began.
+- **`STALE` compares ledger versions, not generations** (agent): a rebuild of the same ledger changes no figure.
+- **`BUSY`'s words stay** (agent; Part A 1 has a sentence for this case): the code is also the four slots' and the preview's, and its general sentence is true of all three.
+- **`RECIPE_INVALID` names `dashboards_validate` in `see`** (B.11).
+- **The slots of an AI app's `query.sql` stay needed**: it runs in the sidecar's own SQLite heap until BL-1151. A run has had its own process since S2514, so sharing the slot now bounds processor and memory, not that heap.
+
+## Hand-off (PROCESS.md §3.4; ADR-0057)
+- Checks that accept, tag, cut or refuse, each with its must-not-pass test (`A` is `tests/recipes/test_run_agents.py`, `D` is `tests/mcp/test_dashboard_tools.py`):
+  - One slot for the group, held until the run ended → `A::test_an_ai_apps_query_and_run_share_one_slot` (five pairs, `check_only` too; another tool and the window go on), `test_ai_apps_never_hold_both_places_of_the_window`; `test_mcp_route.py::test_s2520_the_end_of_one_of_several_runs_frees_one_slot`.
+  - The registry's refusals of a group → `test_registry.py::test_s2520_operations_of_one_group_state_one_bound`, `test_s2520_the_products_one_group_is_the_two_that_run_sql`.
+  - The run's deadline for an AI app (F6) → `A::test_an_ai_apps_run_ends_at_the_runs_deadline_and_gives_its_slot_back`. One process at a time (T6) → `A::test_a_run_has_one_process_for_its_sql_and_one_for_its_check`.
+  - 1,000 rows and 1 MiB, and what is cut says so (T6) → `A::test_at_most_a_thousand_rows_and_it_says_so`, `test_the_rows_are_the_answers_not_a_cards_and_shared_evenly`, `test_a_card_the_window_cut_says_how_many_rows_the_ai_app_has`, `test_a_short_card_the_run_itself_cut_still_says_so`, `test_an_answer_is_at_most_a_mebibyte_and_says_what_is_missing` (6 shapes), `test_a_row_too_large_for_the_answer_is_said_and_never_empty_or_an_error`, `test_long_option_lists_are_cut_and_say_so`, `test_what_cannot_be_cut_is_refused_when_it_leaves_no_room`, `test_the_dashboards_own_issues_are_counted_when_they_are_cut`; no cut where no row is sent → `test_check_only_is_never_short_of_rows_it_does_not_send`.
+  - Marks (T5, F14) → `D::test_no_hostile_text_stands_outside_a_wrapper` (each tool), `test_every_text_a_dashboard_tool_declares_is_wrapped_or_named_as_ours`, `test_a_refused_recipe_gives_its_issues_as_code_template_and_marked_args`; `test_encoder.py::test_S2520_the_bare_fields_of_a_record_are_exactly_an_issues_own_words`.
+  - The AI app that left → `A::test_a_run_whose_ai_app_left_ends_its_statement_and_holds_its_slot_until_it_has`; `test_client_left.py::test_S2520_a_write_whose_AI_app_left_is_completed`, `test_S2520_an_AI_app_that_waits_is_never_taken_for_one_that_left`.
+  - `LEDGER_ERRORS`, `STALE` (BL-2521) → `A::test_an_ai_app_is_told_that_the_ledger_has_errors`, `test_an_ai_app_is_told_that_the_ledger_changed_during_its_run` (a rebuild of the same ledger says nothing).
+- Tests first, on the brief's commit (29d3abbf, whose code is 2d3ee94c's): 39 failed, 124 passed in the five files. The 124 are the older tests, those that hold what was right, and the four hostile-name cases of the older dashboard tools. One of the 39 (`dashboards_validate` with text that is not JSON) failed for the test's own mistake, not for a leak.
+- Self-mutation (`scripts/mutants.py`, the unmutated code first): 54 loosening mutants on the slot, the registry, the client that left, the caps, the ledger's state and the marks. 51 killed at first. The three survivors (a slot count above one, the options' bytes beside the rows', a short frame the run had cut) each got a test and are killed (run again, 3 of 3).
+- Population: every `dashboards_*` and `dashboard_themes_*` tool offered to AI apps, by name from the registry: 6 in, 0 out. Its oracle for the declared texts is a list of the fields that are ours, written by hand (`D::OURS`); the catalog is left out of that half, since every text of it is ours, and is in the other half.
+- New regexes: `registry.GROUP` (one word, on our own declarations; no input reaches it).
+- Contracts: `dashboards.run` offered to agents, its `issues_total`, the codes `LEDGER_ERRORS` and `STALE`, words.
+- Deviations: `steps` tables counted in `QueryLimits` is BC16's now; `BUSY` keeps its general sentence.
+- **Untested here**: Windows and macOS (nothing is skipped there); a real AI app (Claude Desktop), by hand.
+- **Stated limits**: a cancel an AI app only announces does not reach the run (BL-2526); a parameter list's read asks no stop (BL-2524); an AI app's run takes one of the workspace's two run places for at most 60 s.
