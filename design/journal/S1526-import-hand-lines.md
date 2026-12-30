@@ -89,3 +89,46 @@ Built: `import.add_blank`; in `import.drafts.update`'s `edits`, a line by hand's
 - **Not covered:** a disk that loses more than the store's own power model tests; the price of a line in two currencies (D10).
 - **Population:** none claimed. **New regexes:** none. **Dependencies:** none.
 - **A pass on rerun:** `test_ofx_hostile.py::test_the_linear_time_guard_fails_a_quadratic_pass`, a timing test of the OFX reader that this slice does not touch, failed once in the whole run beside another push and the mutants (load 10 to 16), and passed alone.
+
+## Verifier
+- Round 1, head `c3d56acd`: PASS WITH FINDINGS (0 High, 0 Medium, 7 Low). 26 mutants, 22 killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Low | e | A refusal by the ledger did not say which of several edits it was about. Fixed: its `issues` name the edit or the posting (`test_a_refusal_of_one_edit_of_several_names_it`, `test_an_unknown_currency_is_told_with_its_posting_whichever_it_is`). |
+| V-2 | Low | d | Four messages spoke of a statement or a rule a line by hand does not have. One wording for both (`test_a_refusal_speaks_of_no_statement_or_rule_a_line_by_hand_does_not_have`). |
+| V-3 | Low | d | A file added while a reader is among the lines by hand is not on the pages that follow. A stated limit (A-import B.2). |
+| V-4 | Low | c | No test held a flagged, undecided line out of `to_save`. `test_a_flagged_line_by_hand_is_in_no_sum_to_save_until_it_is_kept`. |
+| V-5 | Low | c | No test held the second posting's currency. V-1's second test. |
+| V-6 | Low | d | The docstring of `FORMAT` was a format behind. Corrected. |
+| V-7 | Low | d | The guide's job for editing did not name splitting, completing or removing. Corrected. |
+
+## Data-safety red team
+- Run 1, head `c3d56acd`: PASS WITH FINDINGS (0 High, 0 Medium, 3 Low, and one older fault). 1,060 fuzz seeds with faults.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | b | The log was read twice for a whole read, so a call landing between showed half of a scope. Fixed: one pass (`test_a_call_that_lands_while_all_is_read_is_read_whole_or_not_at_all`). |
+| F2 | Low | e | At the size bound a line by hand could be neither completed nor removed. Removal goes through (`test_at_the_size_limit_a_line_by_hand_can_still_be_removed`); the rest is a stated limit and BL-1571. |
+| F3 | Low | a | `import.sessions.get` and `.list` told an import discarded meanwhile as open with 0 lines. Fixed: asked again after the count (`test_an_import_discarded_while_its_lines_are_counted_is_gone`). |
+| P1 | Low | e | Older: a create raises `IndexError` for a failed folder sync. It is BL-1552's first fault, met again; added there. |
+
+## Finance red team
+- Run 1, head `c3d56acd`: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| FR-1 | Medium | a | A decision stood when an edit changed the line's match past the five candidates listed. Fixed: a line by hand's mark has its date, amount and payee, and its own date and payee count where not all are listed (`test_a_line_that_becomes_an_unlisted_entrys_equal_opens_its_decision`, `test_an_unlisted_line_by_hand_that_changes_opens_the_others_decision`). |
+| FR-2 | Low | a | `{"remove": true}` removed posting 1. Fixed: the three places are strict integers (`test_an_edit_of_another_shape_is_refused`). |
+| FR-3 | Low | d | -3 written as -3.00 opened a decision at a later, unrelated edit. Fixed: amounts are compared by value (`test_a_decision_stands_while_nothing_of_its_match_changes`, `test_an_amount_written_another_way_opens_no_decision_beyond_the_five_listed`). |
+
+## Decisions, fix round 1
+- **A line's own date and payee count only when it has more candidates than are listed** (agent; FR-1). With all of them listed, what is said of each stands in the list and is compared as it is, so a payee that changes nothing opens nothing. With more, the unlisted ones are counted and never read, so the decision opens when the line's own date or payee changes, though none of them may read otherwise: the safe direction, stated. Rejected: counting the same payees over the whole crowd in the matcher, which is exact for `same_details` but not for the days apart, and a new part of the matcher.
+- **A file's line keeps its mark** (agent): it is matched as it was read, so its id is enough, and no decision on a file's line is opened by this change but through the next item.
+- **Amounts are compared by value in the digest of every list** (agent; FR-3), not only for lines by hand, which the list does not tell apart. A decision an earlier build made on a line with a candidate is therefore opened once (stated). The amount shown on another line stays as it was written before, until its candidates are listed again: equal, and written another way.
+- **A call passes the size bound when every edit in it is a removal** (agent; F2), by the store's own rule for calls that take away: 1 MiB in all.
+- **`ACCOUNT_UNKNOWN` gets no place** (agent; V-1): its details name the accounts.
+- **Inferences added:** none.
+
+## Hand-off, fix round 1
+- **Seen failing on `c3d56acd`:** 18 cases, for the reasons they name. V-4's test passes there: the reviewer's mutant stands for it.

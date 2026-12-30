@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any, Final, Literal, Self, override
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StrictInt, field_validator, model_validator
 
 from app.domain.money import plain
 from app.ops.fields import AmountInput, CivilDateInput, RequestId, SessionId
@@ -142,7 +142,7 @@ class PostingFields(BaseModel, frozen=True, extra="forbid"):
 class PostingEdit(BaseModel, frozen=True, extra="forbid"):
     """One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`)."""
 
-    index: int | None = Field(
+    index: StrictInt | None = Field(
         default=None,
         ge=1,
         description=(
@@ -154,9 +154,9 @@ class PostingEdit(BaseModel, frozen=True, extra="forbid"):
     clear: (
         Annotated[list[Literal["account", "amount", "currency"]], Field(min_length=1), AfterValidator(_once)] | None
     ) = Field(default=None, description="Parts to take away.")
-    remove: int | None = Field(default=None, ge=1, description="The posting to remove, by its place as `index`.")
+    remove: StrictInt | None = Field(default=None, ge=1, description="The posting to remove, by its place as `index`.")
     add: PostingFields | None = Field(default=None, description="A posting to add.")
-    at: int | None = Field(
+    at: StrictInt | None = Field(
         default=None, ge=1, description="With add: before the posting at this place, as `index`. Else it goes last."
     )
 

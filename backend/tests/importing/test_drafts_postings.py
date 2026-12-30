@@ -123,6 +123,11 @@ SHAPES: list[Any] = [
     [{"index": 1, "set": {"amount": "1.00"}}, {"index": 1, "set": {"account": FOOD}}],
     [{"index": 1, "set": {"amount": "1.00"}}, {"remove": 1}],
     [{"remove": 1}, {"remove": 1}],
+    [{"remove": True}],  # never the posting 1 (FR-2)
+    [{"remove": "1"}],
+    [{"remove": 1.0}],
+    *([{"index": n, "set": {"amount": "1.00"}}] for n in (True, "1", 1.0)),
+    *([{"add": {}, "at": n}] for n in (True, "1", 1.0)),
     [{"index": 1, "set": {"amount": "1,00"}}],
     [{"index": 1, "set": {"amount": 1.0}}],
     [{"index": 1, "set": {"price": "1.00"}}],
@@ -203,3 +208,18 @@ def test_a_split_line_has_no_one_category_until_it_is_put_together(imp: Import) 
     edit(imp, {"remove": 2}, {"remove": 3})
     imp.ok(scope={"all": True, "set": {"account": FOOD}})
     assert {x["other"][0]["account"] for x in imp.lines()} == {FOOD}
+
+
+@pytest.mark.error_code("CURRENCY_UNKNOWN")
+def test_an_unknown_currency_is_told_with_its_posting_whichever_it_is(imp: Import) -> None:
+    """V-1, V-5: the second posting of the second edit."""
+    held = imp.rig.files()
+    for place, last in (("set", {"index": 1, "set": {"currency": "eur"}}), ("add", {"add": posting(None, "1", "eur")})):
+        edits = [
+            {"draft_id": imp.ids[1], "postings": [{"add": posting(None, "1.00")}]},
+            {"draft_id": imp.ids[0], "postings": [{"add": posting(None, "1.00")}, last]},
+        ]
+        err = body(imp.send(edits=edits))["error"]
+        assert err["code"] == "CURRENCY_UNKNOWN"
+        assert [i["path"] for i in err["issues"]] == [f"/edits/1/postings/1/{place}/currency"]
+    assert imp.rig.files() == held

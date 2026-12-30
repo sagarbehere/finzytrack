@@ -55,6 +55,7 @@ from app.domain.match import (
     Item,
     KeyRow,
     Listing,
+    amount_text,
     elements,
     legacy_elements,
 )
@@ -130,7 +131,10 @@ def _mark(*facts: Any) -> int:
     **Stated limit** (S1521 R2-1; BL-1569): a ledger candidate's date, payee and narration are in its `content_hash`
     alone, which joins them with `|` unescaped (a frozen format, INV-21). So an entry whose payee and narration move a
     `|` between them ("A|B" and "C", then "A" and "B|C") keeps its mark, though its payee is another one, and one past
-    the five listed can turn from `nearby` to `same_details` with the decision left standing."""
+    the five listed can turn from `nearby` to `same_details` with the decision left standing.
+
+    **A line by hand** can change, so its date, amount (by value) and payee are in its mark; a file's line is matched as
+    it was read, so its id is enough (S1526 fix round 1, FR-1)."""
     return int.from_bytes(hashlib.sha256(canonical(facts).encode()).digest())
 
 
@@ -217,7 +221,8 @@ def as_matched(draft: Mapping[str, Any]) -> tuple[object, ...] | None:
 class Earlier:
     """An earlier line of the import (the module's docstring): its draft's id, its anchor amount as written, its
     status as held without its match (canonical JSON text, so a large import keeps no dicts of it), a digest of its
-    match, whether a decision holds on it, and the matcher's view of it."""
+    match, whether a decision holds on it, the matcher's view of it, and `own`, a digest of its own date and payee when
+    it is a line by hand, which can change, else 0 (`status_fields`)."""
 
     draft_id: str
     amount: str
@@ -225,6 +230,7 @@ class Earlier:
     match: str
     decided: bool
     item: Item
+    own: int = 0
 
 
 def earlier_line(draft: Mapping[str, Any]) -> Earlier:
@@ -235,19 +241,17 @@ def earlier_line(draft: Mapping[str, Any]) -> Earlier:
     anchor = draft["anchor"]
     text: Mapping[str, Any] = draft.get("as_read") or draft
     keys = tuple(draft.get("keys") or ())
-    item = Item(
-        date.fromisoformat(draft["date"]),
-        Decimal(anchor["amount"]),  # exact: the draft's amount text (`plain`)
-        anchor["currency"],
-        _payee(text.get("payee") or "", text.get("narration") or ""),
-        keys,
-        _mark(draft["draft_id"]),
-    )
+    amount = Decimal(anchor["amount"])  # exact: the draft's amount text (`plain`)
+    payee = _payee(text.get("payee") or "", text.get("narration") or "")
+    by_hand = draft.get("source_id") is None
+    own = _mark(draft["date"], payee) if by_hand else 0
+    named = (draft["draft_id"], draft["date"], amount_text(amount), payee) if by_hand else (draft["draft_id"],)
+    item = Item(date.fromisoformat(draft["date"]), amount, anchor["currency"], payee, keys, _mark(*named))
     status: Mapping[str, Any] = draft.get("status") or {}
     rest = {k: v for k, v in status.items() if k != "match"}
     match = match_digest(status.get("match"))
     made: Mapping[str, Any] = draft.get("decision") or {}
-    return Earlier(draft["draft_id"], anchor["amount"], canonical(rest), match, made.get("match") == match, item)
+    return Earlier(draft["draft_id"], anchor["amount"], canonical(rest), match, made.get("match") == match, item, own)
 
 
 def restatus(line: Earlier, match: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -282,9 +286,12 @@ def status_fields(
     anchor: str,
     ledger: Sequence[tuple[MatchRow, Candidate]],
     lines: Sequence[Target],
+    own: int = 0,
 ) -> dict[str, Any] | None:
     """A draft's `status.match` for `listing` (the module's docstring), or None. A candidate `against: session` names
-    `lines[target]`, the import's lines in the order given to the matcher."""
+    `lines[target]`, the import's lines in the order given to the matcher. `own` (`Earlier.own`) joins the `mark` when
+    not every candidate is listed: what is said of those past the five (the days apart, the same payee) follows from the
+    line's own date and payee too, and is kept nowhere else. When all are listed, it stands in the list itself."""
     if listing is None:
         return None
     entries: list[dict[str, Any]] = []
@@ -318,11 +325,12 @@ def status_fields(
         entry["days_apart"] = seen.days_apart
         entry["payee_likeness"] = seen.likeness
         entries.append(entry)
+    mark = listing.mark + (own if listing.total > len(listing.candidates) else 0)
     return {
         "strongest": listing.strongest,
         "total": listing.total,
         "total_exact": listing.total_exact,
-        "mark": f"{listing.mark:x}",  # every candidate counted, those not listed too; kept, never answered
+        "mark": f"{mark:x}",  # every candidate counted, those not listed too; kept, never answered
         "kinds": list(listing.kinds),  # of every candidate counted; `core.session.match_digest` leaves them out
         "candidates": entries,
     }

@@ -17,6 +17,7 @@ of lines by hand alone told as empty; a line lost by a fold; an older build that
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -25,7 +26,7 @@ from typing import Any
 import pytest
 
 from app.importing.core.session import fold_draft
-from app.platform import sessions
+from app.platform import sessions, staged
 from app.platform.sessions import Answered, SessionStore, Unknown, View
 from tests.api.support import body
 from tests.importing.drafts_support import BLANK, CHECKING, FOOD, UPDATE, ByHand, Import, add, decide
@@ -725,3 +726,166 @@ def test_a_damaged_line_by_hand_is_damage_never_a_smaller_import(hand: ByHand) -
         assert body(hand.rig.request(op, session_id=hand.id))["error"]["code"] == "SESSION_UNREADABLE"
     hand.rig.ok("import.sessions.discard", {"request_id": uid(), "session_id": hand.id})
     assert [x["damaged"] for x in hand.rig.get("import.sessions.list")["data"]["sessions"]] == [False]
+
+
+# --- fix round 1 ------------------------------------------------------------------------------------------------------
+
+
+def saved(*payees: str, amount: str = "-3.00", day: str = "2026-03-06") -> list[T]:
+    return [T(day, p, "", (P(CHECKING, amount), P(FOOD, amount.removeprefix("-")))) for p in payees]
+
+
+def decision(line: dict[str, Any]) -> tuple[Any, Any]:
+    return line["status"]["decision"], line["status"]["reopened"]
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+@pytest.mark.parametrize("decided", ["keep", "leave_out"])
+def test_a_line_that_becomes_an_unlisted_entrys_equal_opens_its_decision(tmp_path: Path, decided: str) -> None:
+    """FR-1 (i): six saved entries, the last alone with a payee and past the five listed."""
+    hand = ByHand(SessionRig(tmp_path, [*LEDGER, *saved(*[""] * 5, "COFFEE")], ACCOUNTS, META), tmp_path)
+    line = hand.cash("2026-03-06", "-3.00")
+    match = hand.line(line)["status"]["match"]
+    assert (match["total"], [c["payee"] for c in match["candidates"]]) == (6, [""] * 5)
+    hand.ok(decide={"draft_id": line, "decision": decided})
+    hand.edit(line, set={"payee": "COFFEE"})
+    assert decision(hand.line(line)) == (None, decided)
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+@pytest.mark.parametrize("change", [{"payee": "COFFEE"}, {"date": "2026-03-04"}, {"date": "2026-03-09"}], ids=str)
+def test_an_unlisted_line_by_hand_that_changes_opens_the_others_decision(
+    rig: SessionRig, tmp_path: Path, change: dict[str, str]
+) -> None:
+    """FR-1 (ii)."""
+    file = Import(rig, tmp_path, trn("-3.00", "COFFEE", "20260306", "F-3"))
+    hand = ByHand(rig, tmp_path, file)
+    made = [hand.cash("2026-03-06", "-3.00") for _ in range(6)]
+    match = hand.line(file.ids[0])["status"]["match"]
+    assert made[5] not in [c["draft_id"] for c in match["candidates"]]
+    hand.ok(decide={"draft_id": file.ids[0], "decision": "keep"})
+    hand.edit(made[5], set=change)
+    assert decision(hand.line(file.ids[0])) == (None, "keep")
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+def test_a_decision_stands_while_nothing_of_its_match_changes(rig: SessionRig, tmp_path: Path) -> None:
+    """Texts the matcher reads nothing of, a payee that is no candidate's, an amount written another way (FR-3), and
+    then an unrelated line that has every line of the account listed again."""
+    file = Import(rig, tmp_path, trn("-3.00", "COFFEE", "20260306", "F-3"))
+    hand = ByHand(rig, tmp_path, file)
+    line = hand.cash("2026-03-06", "-3", "COFFEE")
+    ids = (file.ids[0], line)
+    for x in ids:
+        hand.ok(decide={"draft_id": x, "decision": "keep"})
+    hand.edit(line, set={"amount": "-3.00", "narration": "with Sam", "account": FOOD})
+    hand.cash("2026-05-06", "-9.00", "OTHER")
+    assert [decision(hand.line(x)) for x in ids] == [("keep", None)] * 2
+    hand.edit(line, set={"amount": "-3.0"})
+    hand.cash("2026-03-06", "-9.00", "OTHER")
+    assert [decision(hand.line(x)) for x in ids] == [("keep", None)] * 2
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+def test_an_amount_written_another_way_opens_no_decision_beyond_the_five_listed(
+    rig: SessionRig, tmp_path: Path
+) -> None:
+    file = Import(rig, tmp_path, trn("-3.00", "COFFEE", "20260306", "F-3"))
+    hand = ByHand(rig, tmp_path, file)
+    made = [hand.cash("2026-03-06", "-3") for _ in range(6)]
+    for x in (file.ids[0], made[5]):
+        hand.ok(decide={"draft_id": x, "decision": "keep"})
+    for x in made:
+        hand.edit(x, set={"amount": "-3.00"})
+    hand.cash("2026-03-06", "-9.00")
+    assert [decision(hand.line(x)) for x in (file.ids[0], made[5])] == [("keep", None)] * 2
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+def test_a_payee_that_changes_nothing_said_of_the_candidates_opens_nothing(tmp_path: Path) -> None:
+    """All of them are listed, so what is said of each is compared as it is."""
+    hand = ByHand(SessionRig(tmp_path, [*LEDGER, *saved(*[""] * 5)], ACCOUNTS, META), tmp_path)
+    line = hand.cash("2026-03-06", "-3.00")
+    hand.ok(decide={"draft_id": line, "decision": "keep"})
+    hand.edit(line, set={"payee": "COFFEE"})
+    assert decision(hand.line(line)) == ("keep", None)
+
+
+@pytest.mark.parametrize("op", ["import.sessions.get", "import.sessions.list"])
+def test_an_import_discarded_while_its_lines_are_counted_is_gone(
+    hand: ByHand, monkeypatch: pytest.MonkeyPatch, op: str
+) -> None:
+    """F3. Must not pass: an open import of 0 lines."""
+    hand.blank()
+    name = op.removeprefix("import.sessions.").replace("get", "view").replace("list", "views")
+    real = getattr(SessionStore, name)
+
+    def then_gone(self: SessionStore, *a: Any) -> Any:
+        seen = real(self, *a)
+        monkeypatch.setattr(SessionStore, name, real)
+        self.discard(WINDOW, hand.id, uid(), Step("discarded", echo))
+        return seen
+
+    monkeypatch.setattr(SessionStore, name, then_gone)
+    told = body(hand.rig.request(op, **({"session_id": hand.id} if name == "view" else {})))
+    if name == "view":
+        assert told["error"]["code"] == "SESSION_UNKNOWN"
+    else:
+        assert told["data"]["sessions"] == []
+
+
+@pytest.mark.error_code("IMPORT_TOO_LARGE")
+def test_at_the_size_limit_a_line_by_hand_can_still_be_removed(hand: ByHand, monkeypatch: pytest.MonkeyPatch) -> None:
+    """F2: a line that cannot be completed there would keep the import from being saved. Must not pass: any other edit
+    beside the removal let past the limit."""
+    line, other = hand.blank()["draft_id"], hand.blank()["draft_id"]
+    size = sum(len(v) for k, v in hand.rig.files().items() if k.endswith(".jsonl"))
+    bounds = tuple(replace(b, max_bytes=size) if b.family == "import" else b for b in staged.BOUNDS)
+    monkeypatch.setattr(staged, "BOUNDS", bounds)
+    text = {"draft_id": other, "set": {"payee": "x"}}
+    assert hand.refused(edits=[text])[0] == "IMPORT_TOO_LARGE"
+    assert hand.refused(edits=[{"draft_id": line, "remove": True}, text])[0] == "IMPORT_TOO_LARGE"
+    hand.edit(line, remove=True)
+    assert [x["draft_id"] for x in hand.lines()] == [other]
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"date": "2025-12-31"}, "ANCHOR_NOT_OPEN"),
+        ({"currency": "eur"}, "CURRENCY_UNKNOWN"),
+        ({"anchor_account": CARD}, "ANCHOR_WRONG_CURRENCY"),
+        ({"anchor_account": FOOD}, "ANCHOR_WRONG_KIND"),
+    ],
+)
+def test_a_refusal_of_one_edit_of_several_names_it(hand: ByHand, change: dict[str, str], code: str) -> None:
+    """V-1."""
+    a, b = hand.cash("2026-03-06", "-1.00"), hand.cash("2026-03-06", "-2.00")
+    err = body(hand.send(edits=[{"draft_id": a, "set": {"date": "2026-03-07"}}, {"draft_id": b, "set": change}]))[
+        "error"
+    ]
+    assert (err["code"], [i["path"] for i in err["issues"]]) == (code, ["/edits/1/set"])
+
+
+def test_a_refusal_speaks_of_no_statement_or_rule_a_line_by_hand_does_not_have(hand: ByHand) -> None:
+    """V-2: one wording for a file and for a line by hand."""
+    asks = {
+        "CURRENCY_NEEDED": {"anchor_account": CHECKING},
+        "ANCHOR_WRONG_KIND": {"anchor_account": FOOD, "currency": "EUR"},
+        "ANCHOR_WRONG_CURRENCY": {"anchor_account": CARD, "currency": "EUR"},
+        "ANCHOR_NOT_OPEN": {"anchor_account": "Assets:Late", "currency": "EUR", "date": "2026-03-04"},
+    }
+    for code, facts in asks.items():
+        err = body(hand.ask(**facts))["error"]
+        assert err["code"] == code
+        assert "statement's" not in err["message"]
+
+
+@pytest.mark.op("import.drafts.totals")
+def test_a_flagged_line_by_hand_is_in_no_sum_to_save_until_it_is_kept(hand: ByHand) -> None:
+    """V-4."""
+    line = hand.cash("2026-03-04", "-12.50")
+    (group,) = hand.totals()["by_hand"]
+    assert (group["all_lines"]["net"], group["to_save"]["net"]) == ("-12.50", "0")
+    hand.ok(decide={"draft_id": line, "decision": "keep"})
+    assert hand.totals()["by_hand"][0]["to_save"]["net"] == "-12.50"

@@ -179,9 +179,9 @@ ENDED_KEPT: Final = 256
 """How many ended sessions of a family keep their ending call's answer for a repeat (the oldest goes first)."""
 FORMAT: Final = 6
 """The session file's format this build writes. A new kind of edit raises it, whatever the family (S1516; shared-layer
-§2.8): 5, S1517's decisions; 4, S1516's texts and categories. Format 3, S1515: a source as its segments, the whole lines
-counted; format 2, S1035: the owner as the caller codec's object. It reads 1 to 4, and a higher one by its envelope as a
-later build's (`_newer`)."""
+§2.8): 6, S1526's lines by hand and edits of postings, with the log's size after a fold; 5, S1517's decisions; 4,
+S1516's texts and categories. Format 3, S1515: a source as its segments, the whole lines counted; format 2, S1035: the
+owner as the caller codec's object. It reads 1 to 5, and a higher one by its envelope as a later build's (`_newer`)."""
 SEGMENT_CHARGE: Final = 1 << 16
 """What each segment past a source's first counts toward the fold, in bytes: a source appended to in any batches costs
 at most this much rewriting per batch, and at the 64 MiB bound a session holds about a thousand segments at most."""
@@ -777,14 +777,13 @@ class SessionStore:
         folder = self._root / session_id
         out: list[T] = []
         held = [s for s in v.sources if s.source_id in source_ids]
-        ops = self._draft_ops(folder, v, after=v.folded_through) if held else {}
+        ops, made = self._read_ops(folder, v, stop, sources=bool(held), hand=hand)
         for s in held:
             for draft in _records(folder, s):
                 if stop():
                     raise StoppedRead
                 out.append(keep(self._folded(draft, ops)))
-        if hand:
-            out.extend(self._hand(folder, v, keep, stop))
+        out.extend(keep(self._folded({"draft_id": target[2:]}, made)) for target in made)
         return out
 
     def hand_lines[T](
@@ -795,19 +794,24 @@ class SessionStore:
         caller's session as `drafts`."""
         return self.drafts(viewer, session_id, (), keep, stop, hand=True)
 
-    def _hand[T](
-        self, folder: Path, v: View, keep: Callable[[dict[str, Any]], T], stop: Callable[[], bool]
-    ) -> Iterator[T]:
+    def _read_ops(
+        self, folder: Path, v: View, stop: Callable[[], bool], *, sources: bool, hand: bool
+    ) -> tuple[dict[str, list[bytes]], dict[str, list[bytes]]]:
+        """With `sources` the ops of the sources' drafts, as `_draft_ops` past the last fold, and with `hand` those of
+        the drafts edits made, in the order made: from the log's start, where a fold keeps them. One pass over the log,
+        so a call that lands meanwhile is in both or in neither (S1526 fix round 1, F1)."""
         ops: dict[str, list[bytes]] = {}
-        makes = self._family.makes
-        # from the log's start: a fold keeps their edits there, with their revisions
-        for line in self._lines(folder, v.folded_through, after=0):
+        made: dict[str, list[bytes]] = {}
+        makes = self._family.makes if hand else None
+        for line in self._lines(folder, v.folded_through, after=0 if hand else v.folded_through):
             if stop():
                 raise StoppedRead
             for target, op in _edits_of(line):
-                if target in ops or (makes is not None and is_draft_target(target) and makes(op)):
+                if target in made or (makes is not None and is_draft_target(target) and makes(op)):
+                    made.setdefault(target, []).append(_dumps(op))
+                elif sources and is_draft_target(target) and line.r > v.folded_through:
                     ops.setdefault(target, []).append(_dumps(op))
-        return (keep(self._folded({"draft_id": target[2:]}, ops)) for target in ops)
+        return ops, made
 
     def _draft_ops(
         self, folder: Path, v: View, *, after: int, stop: Callable[[], bool] = lambda: False

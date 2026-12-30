@@ -20,10 +20,11 @@ import pytest
 
 from app.platform import sessions
 from app.platform.adapters import session_files
-from app.platform.sessions import EDITS, SESSION, SessionStore, Unreadable, View
+from app.platform.sessions import EDITS, SESSION, SessionStore, Unreadable, View, draft_target
 from tests.platform.session_segments_support import as_format, begun, made, never, ok, rows, seen, setting, state
 from tests.platform.session_segments_support import store as store
-from tests.platform.session_store_support import WINDOW, root, uid
+from tests.platform.session_store_support import WINDOW, echo, root, uid
+from tests.platform.steps import Step
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.cap("CAP-IMP-SESSION-PERSIST")]
 
@@ -147,3 +148,33 @@ def test_a_size_of_another_shape_is_damage(store: SessionStore, folded: tuple[Pa
     (folder / SESSION).write_bytes(json.dumps(value).encode())
     with pytest.raises(Unreadable):
         store.view(WINDOW, session_id)
+
+
+def test_a_call_that_lands_while_all_is_read_is_read_whole_or_not_at_all(
+    store: SessionStore, folded: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F1: one call that edits a source's draft and one made by an edit, landing after the log was first read, its
+    snapshot refused by the disk, so nothing says that the read met it. Must not pass: half of the call."""
+    _, session_id = folded
+    (source,) = seen(store, session_id).sources
+    both = tuple((draft_target(d), {"set": {"payee": "both"}}) for d in ("d0", "h1"))
+    real_lines, real_replace = SessionStore._lines, session_files.replace  # pyright: ignore[reportPrivateUsage]
+    landed: list[bool] = []
+
+    def full(where: Path, name: str, data: Any) -> None:
+        if name == SESSION:
+            raise OSError(errno.ENOSPC, "full")
+        real_replace(where, name, data)
+
+    def lines(self: SessionStore, *a: Any, **k: Any) -> Any:
+        yield from real_lines(self, *a, **k)
+        if not landed:
+            landed.append(True)
+            with monkeypatch.context() as m:
+                m.setattr(session_files, "replace", full)
+                ok(store.stage(WINDOW, session_id, uid(), Step("edited", echo, edits=both)))
+
+    monkeypatch.setattr(SessionStore, "_lines", lines)
+    got = store.drafts(WINDOW, session_id, [source.source_id], lambda d: d, never, hand=True)
+    assert landed
+    assert len({d["payee"] == "both" for d in got if d["draft_id"] in ("d0", "h1")}) == 1

@@ -121,7 +121,8 @@ import binascii
 import json
 import uuid
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -131,7 +132,7 @@ from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
 from app.domain.cash_codes import CASH
-from app.domain.errors import DomainError, Issue
+from app.domain.errors import DomainError, ErrorClass, Issue
 from app.domain.match import WIDE_WINDOW_DAYS, WINDOW_DAYS, Candidate, Item, Listing, MatchKind, Thresholds, find
 from app.domain.match import Stopped as MatchStopped
 from app.domain.minor_units import ISO_4217_CODES, fits_minor_unit, minor_unit
@@ -149,7 +150,7 @@ from app.importing.core.statement import (
     proves_sign,
 )
 from app.importing.core.tabular import ColumnsNotConfirmed
-from app.importing.edits import AddBlank, Change, UpdateDrafts, change_of, stated_postings
+from app.importing.edits import AddBlank, Change, UpdateDrafts, change_of
 from app.importing.judging import Judge
 from app.importing.matching import (
     Earlier,
@@ -299,6 +300,8 @@ def _info(ctx: OpContext, v: View | Damaged) -> SessionInfo:
             read_only=False,
             damaged=True,
         )
+    lines = sum(s.drafts for s in v.sources) + sum(_by_hand(ctx, v.session_id, listed))
+    _there(ctx, v.session_id)  # discarded since: gone, never an open import with fewer lines (S1526 fix round 1, F3)
     mine = v.owner.same(viewer)  # S1006: the key, never the name (design S-K §10)
     return SessionInfo(
         session_id=v.session_id,
@@ -307,7 +310,7 @@ def _info(ctx: OpContext, v: View | Damaged) -> SessionInfo:
         created=v.created,
         last_change=v.touched,
         sources=len(v.sources),
-        drafts=sum(s.drafts for s in v.sources) + sum(_by_hand(ctx, v.session_id, listed)),
+        drafts=lines,
         files=[name for s in v.sources if isinstance(name := s.meta.get(SOURCE_NAME), str)],
         client=v.owner.client if is_ai_caller(v.owner) else None,
         read_only=not mine,
@@ -333,29 +336,35 @@ def _by_hand[T](ctx: OpContext, session_id: str, keep: Callable[[dict[str, Any]]
 
 
 def _list(ctx: OpContext, _inp: NoInput) -> SessionList:
-    """A session whose lines by hand do not read is damaged, as each of its pages says: told to the window only."""
+    """A session whose lines by hand do not read is damaged, as each of its pages says: told to the window only. One
+    discarded meanwhile is not listed."""
     ctx.read()  # the answer's ledger_version
     out: list[SessionInfo] = []
     for v in _store(ctx).views(ctx.caller):
         try:
             out.append(_info(ctx, v))
         except DomainError as e:
-            if e.code != ErrorCode.SESSION_UNREADABLE:
+            if e.code not in (ErrorCode.SESSION_UNREADABLE, ErrorCode.SESSION_UNKNOWN):
                 raise
-            if not is_ai_caller(ctx.caller):
+            if e.code == ErrorCode.SESSION_UNREADABLE and not is_ai_caller(ctx.caller):
                 out.append(_info(ctx, Damaged(v.session_id)))
     return SessionList(sessions=out)
 
 
 def _get(ctx: OpContext, inp: SessionRef) -> SessionInfo:
     ctx.read()
+    return _info(ctx, _there(ctx, inp.session_id))
+
+
+def _there(ctx: OpContext, session_id: str) -> View:
+    """The session as the caller may see it (`SESSION_UNKNOWN`, `SESSION_UNREADABLE`)."""
     try:
-        v = _store(ctx).view(ctx.caller, inp.session_id)
+        v = _store(ctx).view(ctx.caller, session_id)
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
     if isinstance(v, Unknown):
         raise error(ErrorCode.SESSION_UNKNOWN)
-    return _info(ctx, v)
+    return v
 
 
 def _discarded(_v: View) -> dict[str, Any]:
@@ -1169,12 +1178,12 @@ def _matches(
         ),
     ]
 
-    def status_of(found_: Listing | None) -> dict[str, Any] | None:
-        return status_fields(found_, anchor=read.anchor, ledger=ledger, lines=targets)
+    def status_of(found_: Listing | None, own: int = 0) -> dict[str, Any] | None:
+        return status_fields(found_, anchor=read.anchor, ledger=ledger, lines=targets, own=own)
 
     edits: list[tuple[str, Any]] = []
     for line, its in zip(earlier, found, strict=False):  # only the lines whose status changes are kept
-        new = restatus(line, status_of(its))
+        new = restatus(line, status_of(its, line.own))
         if new is not None:
             edits.append((draft_target(line.draft_id), {"set": {"status": new}}))
     return keys, found[len(earlier) :], status_of, tuple(edits)
@@ -1663,7 +1672,11 @@ def _update(ctx: OpContext, inp: UpdateDrafts) -> DraftsUpdated:
     def answer(v: View) -> dict[str, Any]:
         return {"session_revision": v.revision, "changed": len(done.reached), "lines": lines}
 
-    step = Step("edited", answer, edits=edits, plan_id=None, body=body)  # T3: a held plan no longer matches
+    # a call that only removes lines may pass the import's bound (S1526 fix round 1, F2): a line by hand that cannot be
+    # completed there would keep the import from being saved
+    removes = inp.edits is not None and all(e.remove for e in inp.edits)
+    # `plan_id`: a held plan no longer matches (T3)
+    step = Step("edited", answer, edits=edits, plan_id=None, body=body, grows=not removes)
     try:
         out = store.stage(owner, inp.session_id, inp.request_id, step, inp.expected_revision, ctx.stopped)
     except Unreadable:
@@ -1755,15 +1768,34 @@ def _refused(change: Change, judge: Judge, missing: Collection[str]) -> None:
 def _known(reader: Reader, change: Change, after: Mapping[str, dict[str, Any]]) -> None:
     """The currencies and own accounts the call gives, held to the ledger: a line by hand's own account by the anchor
     check, with the currency and date the line has after the call. Whether another posting's account takes its currency,
-    or is open on the date, is Beancount's to say at the save, as for a category."""
-    codes: dict[str, None] = {}
-    for draft_id, ops in change.by_line.items():
-        codes.update({c: None for p in stated_postings(ops) if (c := p.get("currency")) is not None})
+    or is open on the date, is Beancount's to say at the save, as for a category. Each refusal says which edit, and
+    which posting, it is about (fix round 1, V-1)."""
+    known: set[str] = set()
+    for i, (draft_id, ops) in enumerate(change.by_line.items()):  # in the order of `edits`, each line once
         if {"date", "account", "currency"} & ops.get("own", {}).keys():
             line = after[draft_id]
-            _check_own(reader, line["anchor"]["account"], line["anchor"]["currency"], line["date"])
-    for code in codes:
-        _check_code(reader, code, None, stated_in="request")
+            with _told_at(f"/edits/{i}/set"):
+                _check_own(reader, line["anchor"]["account"], line["anchor"]["currency"], line["date"])
+        for j, p in enumerate(ops.get("postings") or ()):
+            for name in ("set", "add"):
+                code: str | None = p.get(name, {}).get("currency")
+                if code is not None and code not in known:
+                    with _told_at(f"/edits/{i}/postings/{j}/{name}/currency"):
+                        _check_code(reader, code, None, stated_in="request")
+                    known.add(code)
+
+
+@contextmanager
+def _told_at(path: str) -> Generator[None]:
+    """A refusal raised inside, with the place in the call that it is about."""
+    try:
+        yield
+    except DomainError as e:
+        if e.issues or e.error_class is not ErrorClass.INVALID:
+            raise
+        raise error(
+            ErrorCode(e.code), e.details, issues=(Issue(path, "the refusal is about this part of the call"),)
+        ) from None
 
 
 def _check_own(reader: Reader, account: str | None, currency: str | None, day: str | None) -> None:
@@ -1802,7 +1834,7 @@ def _rematched(
         found = _found(ctx, items, ledger, [k for _x, k, _w in files], [w for _x, _k, w in files])
         targets = [_target(x) for x in lines]
         for line, its in zip(lines, found, strict=True):
-            status = restatus(line, status_fields(its, anchor=pair[0], ledger=ledger, lines=targets))
+            status = restatus(line, status_fields(its, anchor=pair[0], ledger=ledger, lines=targets, own=line.own))
             if status is not None:
                 new.setdefault(line.draft_id, {})["status"] = status
     return new
@@ -2141,10 +2173,9 @@ UPDATE: Final[Op[Any, Any]] = Op(
     version=1,
     scope="ledger",
     summary=(
-        "Change the lines of your open import: categories, texts, flags, tags, links (edits or scope), split a line "
-        "(edits), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, "
-        "one line per call. All or nothing. A statement line's date and amount stay as read. Your ledger is not "
-        "changed."
+        "Change the lines of your open import: categories, texts, flags, tags, links (edits or scope), postings "
+        "(edits), or keep or leave out one (decide). Ask the user about each flagged line before you decide it, one "
+        "per call. All or nothing. A statement line's date and amount stay as read. Your ledger is not changed."
     ),
     input=UpdateDrafts,
     output=DraftsUpdated,

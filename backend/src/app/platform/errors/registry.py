@@ -1883,9 +1883,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_WRONG_KIND,
             ErrorClass.INVALID,
             retryable=False,
-            message="A statement's account must be an Assets or Liabilities account.",
+            message="A statement or a line of an import is for an Assets or Liabilities account.",
             data_safe=True,  # nothing was read into an import
-            next_step="Choose the bank or card account this statement is for.",
+            next_step="Choose the bank, card or cash account it is for.",
             details=AnchorWrongKindDetails,
             see="accounts_list",
         ),
@@ -1894,7 +1894,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_NOT_OPEN,
             ErrorClass.INVALID,
             retryable=False,
-            message="This account is not open on every date of the statement's lines.",
+            message="This account is not open on every date it is used on here.",
             data_safe=True,  # nothing was read into an import
             next_step="Choose another account, or change this account's open or close date first.",
             details=AnchorNotOpenDetails,
@@ -1905,11 +1905,11 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_WRONG_CURRENCY,
             ErrorClass.INVALID,
             retryable=False,
-            message="This account does not take the statement's currency.",
+            message="This account does not take this currency.",
             data_safe=True,  # nothing was read into an import
             next_step=(
                 "Check the code where it is stated, the parsing rule's default_currency included: a space around it or "
-                "a small letter makes it another code. If it is right, choose the account this statement is for, or "
+                "a small letter makes it another code. If it is right, choose another account, or "
                 "add the currency to this account's open first."
             ),
             details=AnchorWrongCurrencyDetails,
@@ -1920,9 +1920,12 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.CURRENCY_NEEDED,
             ErrorClass.INVALID,
             retryable=False,
-            message="Finzytrack cannot tell the statement's currency.",
+            message="The currency is not stated, and Finzytrack does not guess it.",
             data_safe=True,  # nothing was read into an import
-            next_step="Name the statement's currency, or add default_currency to the parsing rule, and read it again.",
+            next_step=(
+                "Name the currency and send it again. For a CSV, XLS or XLSX file you can add default_currency to its "
+                "parsing rule instead."
+            ),
             details=CurrencyNeededDetails,
         ),
         # S1520 (BL-1564; owner, 2026-12-30): the account's `open` lists no currency, so the books or ISO 4217 decide
