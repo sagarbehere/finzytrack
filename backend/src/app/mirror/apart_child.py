@@ -25,7 +25,7 @@ from queue import SimpleQueue
 from typing import Any, Final
 
 from app.mirror.files import MirrorUnavailable
-from app.mirror.query import QueryLimits, QueryRefused, QueryRows, QueryRunner, SqlValue, UserSql
+from app.mirror.query import NO_MEMORY, QueryLimits, QueryRefused, QueryRows, QueryRunner, SqlValue, UserSql
 from app.mirror.schema_only import Mistake, Passed, Prepared, Refused, SchemaOnly, Unchecked
 
 __all__ = ["BATCH_CHARS", "BATCH_ROWS", "CHILD_STACK", "prepare", "run"]
@@ -35,6 +35,8 @@ BATCH_ROWS: Final = 200
 BATCH_CHARS: Final = 64 * 1024
 """A line of rows is closed at this many rows, or once its texts hold this many characters."""
 ENDED: Final = 3
+OWN_MEMORY: Final = "The query needs more memory than one query of a dashboard may use."
+"""For `NO_MEMORY`, which says that queries share it: here the process's heap is the one statement's."""
 
 type Requests = Iterator[list[Any]]
 
@@ -119,7 +121,7 @@ def _run(requests: Requests) -> None:
                     _send(at, "rows", batch)
                 _send(at, "end", got.truncated, len(got.rows))
             case QueryRefused(reason=reason, message=message):
-                _send(at, "refused", reason, message)
+                _send(at, "refused", reason, OWN_MEMORY if message == NO_MEMORY else message)
             case MirrorUnavailable(reason=reason, detail=detail):
                 _send(at, "unavailable", reason, detail)
 

@@ -197,8 +197,7 @@ def test_a_statement_that_needs_more_memory_than_a_run_may_use_is_an_error(mirro
     log = RecordingLog()
     with RunSql(str(mirror), SqlChildren(log=log), time.monotonic) as run:
         got = ask(run, hungry)
-        assert isinstance(got, QueryRefused)
-        assert got.reason == "too_large"
+        assert got == QueryRefused("too_large", "The query needs more memory than one query of a dashboard may use.")
         assert ask(run, "SELECT 2 AS n") == QueryRows(("n",), ((2,),), None)
     assert failures(log) == []
 
@@ -291,12 +290,13 @@ def test_more_rows_or_bytes_than_were_asked_for_are_not_taken(mirror: Path, monk
 
 
 def test_a_child_that_never_stops_talking_is_stopped(mirror: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A line without an end is read up to the longest ours can be; rows without an end, up to the rows asked for."""
+    """A line without an end is read up to the longest ours can be; rows without an end, up to the rows asked for. (Both
+    stop by themselves far past that, so a reader that is wrong fails here and takes no machine down.)"""
     monkeypatch.setattr(run_apart, "longest_line", lambda: 1 << 20)
     started = time.monotonic()
-    answering(monkeypatch, b"[1", more="while True: out.write(b' ' * 65536)")
+    answering(monkeypatch, b"[1", more="for _ in range(4096): out.write(b' ' * 65536)")
     assert run_one(mirror, "SELECT 1") == NoAnswer("failed")
-    answering(monkeypatch, *lines(HEAD), more=f"while True: out.write({lines(ROWS)[0]!r})")
+    answering(monkeypatch, *lines(HEAD), more=f"for _ in range(200_000): out.write({lines(ROWS)[0]!r})")
     assert run_one(mirror, "SELECT 1") == NoAnswer("failed")
     assert time.monotonic() - started < SOON
 

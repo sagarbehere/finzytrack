@@ -7,6 +7,8 @@ closes and when the app quits, and it never outlives the sidecar. What each side
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 import sys
 import threading
@@ -197,13 +199,17 @@ def test_no_child_outlives_a_sidecar_that_was_killed(mirror: Path, what: str) ->
     )
     try:
         assert sidecar.stdout is not None
-        ended = gone(int(sidecar.stdout.readline()))
+        child = int(sidecar.stdout.readline())
+        ended = gone(child)
         with pytest.raises(subprocess.TimeoutExpired):  # it is at work
             sidecar.wait(1.5)
         assert not ended()
         sidecar.kill()
         sidecar.wait()
-        assert wait_until(ended)
+        outlived = not wait_until(ended)
+        if outlived and sys.platform != "win32":
+            os.kill(child, signal.SIGKILL)  # ours: never left running when the test fails
+        assert not outlived
     finally:
         sidecar.kill()
         sidecar.wait()

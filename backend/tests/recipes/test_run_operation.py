@@ -11,7 +11,9 @@ from typing import Any
 
 import pytest
 
+from app.mirror.apart import SqlChildren
 from app.mirror.run_apart import RunSql
+from app.recipes.usecases import stage6
 from app.recipes.usecases.run import RunLimits
 from tests.api.support import body, create_app
 from tests.mcp.support import Agent, error_of
@@ -232,8 +234,6 @@ def test_a_run_writes_nothing_and_logs_no_text_or_figure(rig: Rig, tmp_path: Pat
 
 def test_a_changed_parameter_of_a_stored_dashboard_starts_no_child(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """The gate's answer is kept with the cached check (S2512's Neighbours (2))."""
-    from app.recipes.usecases import stage6
-
     calls: list[int] = []
     real = stage6.prepare_apart
 
@@ -316,3 +316,23 @@ def test_a_file_with_such_a_number_is_a_mistake_and_stops_no_other_dashboard(rig
     (rig.folder / "huge.json").write_text(text, encoding="utf-8")
     rig.write(ONE)
     assert [one["status"] for one in rig.run("board")["widgets"]] == ["ok", "ok"]
+
+
+def test_every_check_stops_when_its_workspace_closes(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run's check of a document, the store's of a file, and `validate`'s: each asks its own workspace's open."""
+    given: list[SqlChildren] = []
+    real = stage6.prepare_apart
+
+    def spy(statements: Any, children: SqlChildren) -> Any:
+        given.append(children)
+        return real(statements, children)
+
+    monkeypatch.setattr(stage6, "prepare_apart", spy)
+    rig.run(ONE)
+    rig.write(ONE)
+    rig.run("board")
+    assert rig.post("dashboards.validate", {"document": ONE}).status_code == 200
+    assert [one.stopped() for one in given] == [False] * 3
+    rig.container.containers.clear()
+    assert [one.stopped() for one in given] == [True] * 3
+    assert not rig.container.sql_children.stopped()  # the app's own go on

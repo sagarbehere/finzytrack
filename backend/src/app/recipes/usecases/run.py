@@ -355,8 +355,7 @@ class _Steps:
             case NoAnswer(why="failed"):
                 issues.append(issue(Code.SQL_REFUSED, at, what=FAILED))
                 return None
-            case NoAnswer() | QueryRefused(reason="timed_out"):
-                self.tick()  # stopped, or at the run's end
+            case NoAnswer() | QueryRefused(reason="timed_out"):  # or stopped, which the next `tick` says
                 if left < self.limits.query_s:
                     raise RunDeadline
                 issues.append(issue(Code.RUN_TIMEOUT, at, seconds=int(self.limits.query_s)))
