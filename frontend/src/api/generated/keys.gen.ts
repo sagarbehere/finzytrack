@@ -122,6 +122,9 @@ export const operations = {
   '/api/w/{ws}/ops/dashboards.validate': {
     post: { scope: 'config', writes: 'none' },
   },
+  '/api/w/{ws}/ops/import.add_blank': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/import.drafts.list': {
     get: { scope: 'ledger', writes: 'none' },
   },

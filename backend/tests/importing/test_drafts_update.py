@@ -215,8 +215,6 @@ SHAPES: list[Any] = [
     {"edits": [{"draft_id": "D0", "set": {}}]},
     {"edits": [{"draft_id": "D0", "set": {"account": None}}]},
     {"edits": [{"draft_id": "D0", "set": ONE}, {"draft_id": "D0", "set": {"payee": "x"}}]},  # U4
-    {"edits": [{"draft_id": "D0", "set": {"date": "2026-03-05"}}]},
-    {"edits": [{"draft_id": "D0", "set": {"amount": "1.00"}}]},
     {"edits": [{"draft_id": "D0", "set": {"anchor": {"account": FOOD}}}]},
     {"edits": [{"draft_id": "D0", "set": {"decision": "keep"}}]},
     {"edits": [{"draft_id": "D0", "set": {"status": {"needs": []}}}]},

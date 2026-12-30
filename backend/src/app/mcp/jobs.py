@@ -92,6 +92,7 @@ JOBS: Final = (
     GuideJob("import.rows", "bring in the lines you read yourself from a PDF, a screenshot or pasted text"),
     GuideJob("import.lines", "see the lines of an import in progress, a page at a time"),
     GuideJob("import.edit", "give the lines of an import in progress their categories, payees, narrations and tags"),
+    GuideJob("import.add_line", "add one line by hand to an import, such as a cash entry or a row that was not read"),
     GuideJob("import.decide", "keep or leave out one flagged line of an import"),
     GuideJob("import.totals", "see what each file of an import adds up to and how many lines are still to decide"),
     GuideJob("import.list", "see the imports in progress"),

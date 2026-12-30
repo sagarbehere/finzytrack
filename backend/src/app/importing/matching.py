@@ -16,16 +16,21 @@ the rules are `app.domain.match`'s.
   transaction's `source_account` names another account that one of its legs is on: then they are that leg's, and the
   posting is a transfer's other leg, never found by that leg's id. A `source_account` that names no leg of the
   transaction (an account renamed since) leaves them this posting's (S1510 fix round 2, DR-4).
-- **An earlier line** (`earlier_line`): a draft of an earlier source of the same account and currency, kept only as
+- **A line by hand** (S1526) has the `h:` element too, its ordinal counting the lines by hand of one account and
+  currency in the order added (`hand_keys`): it says the same thing as a file's line of the same facts would.
+- **An earlier line** (`earlier_line`): a draft of an earlier source of the same account and currency, or a line by hand
+  whose date, amount, account and currency are all stated (`matchable`), kept only as
   what the matcher and the answer read of it (its id, date, anchor amount, payee, keys, and its status as text),
   never the draft. Every parse lists the candidates of all the import's lines of that account again: an earlier line
   whose list changes (a later file brings it a candidate) is given its new `status` by an edit in the same call
   (`restatus`).
-- **The files' numbers**: each file's place in the session (the order it was added; the operation's): a line never
+- **The files' numbers**: each file's place in the session (the order it was added; the operation's), from 1; the lines
+  by hand together are file 0, whatever files come (S1526): a line never
   lists a line of its own file, and the matcher breaks ties between equal candidates by these numbers. Whether a line
   is flagged, its count and its evidence do not depend on that order.
 - **The windows**: each line is listed with its own file's `match_window_days` (the source's meta holds it;
-  a source staged before S1510 fix round 6 has none and takes the rule key's default), never a later file's (RT3-2).
+  a source staged before S1510 fix round 6 has none, and a line by hand no file: both take the rule key's default),
+  never a later file's (RT3-2).
 - **The draft's status** (`status_fields`, `restatus`): `keys`, and `status.match` `{strongest, total, total_exact,
   kinds, candidates: [{against, target?, draft_id?, date, payee, amount, account, evidence, shared_id, id_source,
   id_repeated, same_amount, days_apart, payee_likeness}]}` (owner, 2026-12-27: "Show, don't pair (Rec.)"); a line
@@ -55,16 +60,19 @@ from app.domain.match import (
 )
 from app.domain.match import line_keys as domain_line_keys
 from app.importing.core.buckets import Line
-from app.importing.core.session import canonical, match_digest
+from app.importing.core.session import canonical, listed, match_digest
 from app.mirror.listing import MatchRow
 
 __all__ = [
     "Earlier",
     "Target",
+    "as_matched",
     "candidates",
     "earlier_line",
+    "hand_keys",
     "line_items",
     "line_keys",
+    "matchable",
     "restatus",
     "stated_keys",
     "status_fields",
@@ -106,6 +114,11 @@ def stated_keys(lines: Sequence[Line], currency: str, before: Sequence[Item]) ->
         *(KeyRow(x.date, x.amount, currency, _payee(_text(x.payee), _text(x.narration))) for x in lines),
     ]
     return domain_line_keys(rows)[len(before) :]
+
+
+def hand_keys(lines: Sequence[Item]) -> list[tuple[str, ...]]:
+    """The elements of the lines by hand of one account and currency, in the order added (the module's docstring)."""
+    return domain_line_keys(KeyRow(x.day, x.amount, x.currency, x.payee) for x in lines)
 
 
 def _mark(*facts: Any) -> int:
@@ -179,6 +192,24 @@ def candidates(rows: Iterable[MatchRow], anchor: str, currency: str) -> list[tup
         )
         out.append((row, cand))
     return out
+
+
+def matchable(draft: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The account and currency a draft is matched in, or None while its date or one of its own posting's parts is not
+    stated, or once it was removed."""
+    own: Mapping[str, Any] = draft["anchor"]
+    if not listed(draft) or None in (draft["date"], own["account"], own["amount"], own["currency"]):
+        return None
+    return own["account"], own["currency"]
+
+
+def as_matched(draft: Mapping[str, Any]) -> tuple[object, ...] | None:
+    """All that the matcher reads of a line by hand, its keys aside, which follow from it; None while it reads none. An
+    edit that leaves it alone changes no line's candidates."""
+    pair = matchable(draft)
+    if pair is None:
+        return None
+    return (*pair, draft["date"], Decimal(draft["anchor"]["amount"]), _payee(draft["payee"], draft["narration"]))
 
 
 @dataclass(frozen=True, slots=True)

@@ -25,7 +25,7 @@ import pytest
 from app.importing import operations
 from app.importing.core.session import filters_of, shown_status
 from app.platform.sessions import SessionStore, StoppedRead, Unreadable
-from tests.importing.drafts_support import FOOD, Import, add, decide
+from tests.importing.drafts_support import FOOD, Import, add, bare, decide
 from tests.importing.ofx_files import trn
 from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx, write
 from tests.importing.session_support import SessionRig, uid
@@ -144,7 +144,8 @@ def test_each_filter_lists_and_counts_what_a_brute_force_list_does(rig: SessionR
             mine = [x["draft_id"] for x in want if x["source_id"] == source]
             assert paged(imp, 2, needs=needs, source_id=source) == mine
         assert counts["needs"][needs] == len(want)
-    assert set(counts["needs"]) == set(FILTERS)
+    assert set(counts["needs"]) == {*FILTERS, "details"}
+    assert counts["needs"]["details"] == 0  # a file states them all; the lines by hand: `test_add_blank`
     assert counts["counts"]["to_decide"] == counts["needs"]["review"]  # the footer and the chip, one rule
     assert counts["counts"]["left_out"] == counts["needs"]["left_out"]
     assert counts["kinds_unknown"] == 0
@@ -233,7 +234,7 @@ def test_kinds_an_earlier_build_did_not_keep_are_not_known_never_none(
 @pytest.mark.parametrize(("kind", "evidence"), [(k, e) for k, some in KINDS.items() for e in sorted(some)])
 def test_a_line_whose_kinds_were_not_kept_is_under_those_it_lists(kind: str, evidence: str) -> None:
     status = {"needs": ["review"], "match": {"candidates": [{"evidence": evidence}]}}
-    assert filters_of({"draft_id": "d", "other": [{"account": FOOD}], "status": status}) == {"review", kind}
+    assert filters_of(bare(FOOD, status)) == {"review", kind}
 
 
 @pytest.mark.parametrize("account", [None, FOOD])
@@ -242,7 +243,7 @@ def test_a_line_whose_kinds_were_not_kept_is_under_those_it_lists(kind: str, evi
 def test_a_flag_a_writer_forgot_clears_nothing(account: str | None, match: Any, stored: list[str]) -> None:
     """RT-L3: with a candidate and no decision, `review`; with a posting without an account, `category`. Must not pass:
     a line the Save gate would let through because no `needs` was written."""
-    draft = {"draft_id": "d", "other": [{"account": account}], "status": {"needs": stored, "match": match}}
+    draft = bare(account, {"needs": stored, "match": match})
     want = {n for n, on in (("category", account is None), ("review", match is not None)) if on} | set(stored)
     assert filters_of(draft) - {"transfer_half"} == want
     assert set(shown_status(draft)["needs"]) == want  # what the line says and what it is listed under

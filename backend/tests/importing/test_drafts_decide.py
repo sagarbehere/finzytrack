@@ -32,7 +32,7 @@ from app.platform import sessions
 from app.platform.callers import Caller, caller_json
 from app.platform.sessions import Answered, SessionStore, Unknown, View
 from tests.api.support import body
-from tests.importing.drafts_support import FOOD, UPDATE, Import, add, decide
+from tests.importing.drafts_support import FOOD, UPDATE, Import, add, bare, decide
 from tests.importing.ofx_files import card, trn, v1
 from tests.importing.parse_file_support import ACCOUNTS, LEDGER, META, ofx, write
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
@@ -213,12 +213,7 @@ def _match(*payees: str) -> dict[str, Any]:
 
 
 def _line(match: Any, needs: tuple[str, ...] = ("category", "review")) -> dict[str, Any]:
-    return {
-        "draft_id": "d",
-        "source_id": "s",
-        "other": [{"account": None}],
-        "status": {"needs": [*needs], "match": match},
-    }
+    return bare(None, {"needs": [*needs], "match": match})
 
 
 def _decided(draft: dict[str, Any], decision: str) -> dict[str, Any]:

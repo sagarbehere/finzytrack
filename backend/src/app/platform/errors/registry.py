@@ -145,6 +145,7 @@ class ErrorCode(StrEnum):
     SESSION_STALE = "SESSION_STALE"
     IMPORT_LINE_UNKNOWN = "IMPORT_LINE_UNKNOWN"
     SEVERAL_CATEGORIES = "SEVERAL_CATEGORIES"
+    DRAFT_FIELD_READ_ONLY = "DRAFT_FIELD_READ_ONLY"
     SIGN_CONTRADICTS_BALANCE = "SIGN_CONTRADICTS_BALANCE"
     SOURCE_COMPLETE = "SOURCE_COMPLETE"
     DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
@@ -386,6 +387,14 @@ class ImportLinesDetails:
 
     draft_ids: tuple[str, ...]
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftFieldReadOnlyDetails:
+    """A line read from a statement, and what the call asked of it that only a line added by hand takes (S1526)."""
+
+    draft_id: str
+    field: Literal["date", "anchor_account", "amount", "currency", "remove"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -651,11 +660,12 @@ class CurrencyNeededDetails:
 
 @dataclass(frozen=True, slots=True)
 class CurrencyUnknownDetails:
-    """A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
-    lists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
-    rule or the file). The code itself is not here: it may be any text."""
+    """A currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
+    lists (S1520; owner, 2026-12-30): the account (null when the code is of a line or posting without one, or of a
+    posting beside a line's own; S1526), and where the code was stated (the call, the parsing rule or the file). The
+    code itself is not here: it may be any text."""
 
-    account: str
+    account: str | None
     stated_in: Literal["request", "rule", "file"]
 
 
@@ -1921,8 +1931,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorClass.INVALID,
             retryable=False,
             message=(
-                "Your ledger does not have the statement's currency code, and it is not one of the ISO 4217 codes "
-                "Finzytrack knows."
+                "Your ledger does not have this currency code, and it is not one of the ISO 4217 codes Finzytrack "
+                "knows."
             ),
             data_safe=True,  # nothing was read into an import
             next_step=(
@@ -2025,8 +2035,21 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="Some of these lines are split over several categories, so nothing was changed.",
             data_safe=True,  # nothing was changed
-            next_step="Send the change again without these lines.",
+            next_step="Send the change again without these lines, or name the posting of each with postings.",
             details=ImportLinesDetails,
+        ),
+        # S1526 (S1515, item 1): what a statement says of a line is never edited; the way out is said
+        ErrorSpec(
+            ErrorCode.DRAFT_FIELD_READ_ONLY,
+            ErrorClass.INVALID,
+            retryable=False,
+            message=(
+                "This line was read from a statement, so its date, account, amount and currency stay as they were "
+                "read, and it cannot be removed. Nothing was changed."
+            ),
+            data_safe=True,  # nothing was changed
+            next_step="If the line is wrong, leave it out and add one by hand.",
+            details=DraftFieldReadOnlyDetails,
         ),
         # S1518 (T13, JA-9; owner, 2026-12-29: "Ask what the statement says (recommended)"): judged by what is stated,
         # never by the account's type. No save answers these two, so neither states an outcome (S1052)

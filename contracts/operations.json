@@ -10026,48 +10026,29 @@
       "description": "The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's.\nUse for: learn the steps of a job that takes several tools."
     },
     {
-      "name": "import.drafts.list",
-      "mcp_name": "import_drafts_list",
+      "name": "import.add_blank",
+      "mcp_name": "import_add_blank",
       "version": 1,
-      "kind": "query",
+      "kind": "stage",
       "scope": "ledger",
-      "method": "GET",
-      "path": "/api/w/{ws}/ops/import.drafts.list",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.add_blank",
       "agents": true,
       "hints": {
-        "read_only": true,
-        "destructive": false,
+        "read_only": false,
+        "destructive": true,
         "idempotent": true
       },
       "input": {
         "additionalProperties": false,
         "properties": {
-          "cursor": {
-            "anyOf": [
-              {
-                "maxLength": 4096,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Cursor"
-          },
-          "limit": {
-            "default": 100,
-            "maximum": 1000,
-            "minimum": 1,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "session_id": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-            "title": "Session Id",
+            "title": "Request Id",
             "type": "string"
           },
-          "source_id": {
+          "session_id": {
             "anyOf": [
               {
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -10078,20 +10059,29 @@
               }
             ],
             "default": null,
-            "description": "One source's drafts; leave it out for every source.",
-            "title": "Source Id"
+            "description": "Your open import to add the line to; leave it out to start a new import.",
+            "title": "Session Id"
           },
-          "needs": {
+          "expected_revision": {
             "anyOf": [
               {
-                "enum": [
-                  "review",
-                  "category",
-                  "same_bank_id",
-                  "transfer_half",
-                  "possible_duplicate",
-                  "left_out"
-                ],
+                "maximum": 1000000000000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With session_id: the import's session_revision as you last read it. Another one adds nothing.",
+            "title": "Expected Revision"
+          },
+          "anchor_account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -10099,34 +10089,85 @@
               }
             ],
             "default": null,
-            "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided; one whose kinds are not known is under those its listed candidates show, and `kinds_unknown` of `import.drafts.totals` counts such lines) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. A row that could not be read is no line and is under no filter: `unread_rows` of `import.drafts.totals` counts them.",
-            "title": "Needs"
+            "description": "The line's own Assets or Liabilities account, not its category.",
+            "title": "Anchor Account"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "YYYY-MM-DD. Left out, the line has none yet.",
+            "title": "Date"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 24,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Such as EUR. Needed with an account whose open does not list exactly one currency.",
+            "title": "Currency"
           }
         },
         "required": [
-          "session_id"
+          "request_id"
         ],
-        "title": "ListDrafts",
+        "title": "AddBlank",
         "type": "object"
       },
       "output": {
         "$defs": {
           "AnchorPosting": {
+            "description": "The line's own posting. A part is null only on a line added by hand, while nobody has stated it.",
             "properties": {
               "account": {
-                "title": "Account",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
               },
               "amount": {
-                "title": "Amount",
-                "type": "string",
-                "x-ft-type": "Money"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
               },
               "currency": {
-                "title": "Currency",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
               }
             },
             "required": [
@@ -10145,17 +10186,50 @@
                 "type": "string"
               },
               "source_id": {
-                "title": "Source Id",
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a line added by hand, which is in no file.",
+                "title": "Source Id"
               },
               "row": {
-                "title": "Row",
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Row"
+              },
+              "read_by": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReadBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The AI that added the line by hand; null for the user's own and for a file's line, whose source says it."
               },
               "date": {
-                "title": "Date",
-                "type": "string",
-                "x-ft-type": "CivilDate"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
               },
               "payee": {
                 "title": "Payee",
@@ -10238,6 +10312,7 @@
               "draft_id",
               "source_id",
               "row",
+              "read_by",
               "date",
               "payee",
               "narration",
@@ -10314,13 +10389,9 @@
           "DraftStatus": {
             "properties": {
               "needs": {
-                "description": "What is still open; nothing for a line left out.",
+                "description": "What is still open: `details` (a date, account, amount or currency of one of its postings is not stated), `category`, `review`. Nothing for a line left out.",
                 "items": {
-                  "enum": [
-                    "category",
-                    "review"
-                  ],
-                  "type": "string"
+                  "$ref": "#/$defs/Need"
                 },
                 "title": "Needs",
                 "type": "array"
@@ -10540,7 +10611,16 @@
             "title": "MatchTarget",
             "type": "object"
           },
+          "Need": {
+            "enum": [
+              "details",
+              "category",
+              "review"
+            ],
+            "type": "string"
+          },
           "OtherPosting": {
+            "description": "A posting beside the line's own; an amount or currency nobody stated is null, and never worked out.",
             "properties": {
               "account": {
                 "anyOf": [
@@ -10555,14 +10635,28 @@
                 "title": "Account"
               },
               "amount": {
-                "title": "Amount",
-                "type": "string",
-                "x-ft-type": "Money"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
               },
               "currency": {
-                "title": "Currency",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
               }
             },
             "required": [
@@ -10571,6 +10665,736 @@
               "currency"
             ],
             "title": "OtherPosting",
+            "type": "object"
+          },
+          "ReadBy": {
+            "description": "The AI that read a statement's lines itself: an outside AI app, by its name, or the AI Assistant.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ai_app",
+                  "ai_assistant"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Name"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "title": "ReadBy",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "draft": {
+            "$ref": "#/$defs/Draft"
+          }
+        },
+        "required": [
+          "session_id",
+          "session_revision",
+          "draft"
+        ],
+        "title": "LineAdded",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "ANCHOR_NOT_OPEN",
+        "ANCHOR_WRONG_CURRENCY",
+        "ANCHOR_WRONG_KIND",
+        "CURRENCY_NEEDED",
+        "CURRENCY_UNKNOWN",
+        "IMPORT_SESSIONS_FULL",
+        "IMPORT_TOO_LARGE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "SESSION_HELD",
+        "SESSION_STALE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Add one line by hand to an import of your own in Finzytrack: a cash entry, or a row that could not be read. It starts empty but for the account, date and currency you state; give the rest with import_drafts_update, both sides' amounts included. Nothing is filled in for you. For a statement's lines use import_stage_rows. Your ledger is not changed.\nUse for: add one line by hand to an import, such as a cash entry or a row that was not read.\nNot for: bring in the lines you read yourself from a PDF, a screenshot or pasted text (use import_stage_rows)."
+    },
+    {
+      "name": "import.drafts.list",
+      "mcp_name": "import_drafts_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.drafts.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "One source's drafts; leave it out for every source.",
+            "title": "Source Id"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "enum": [
+                  "review",
+                  "category",
+                  "details",
+                  "same_bank_id",
+                  "transfer_half",
+                  "possible_duplicate",
+                  "left_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `details` (a date, account, amount or currency not stated yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided; one whose kinds are not known is under those its listed candidates show, and `kinds_unknown` of `import.drafts.totals` counts such lines) or `left_out`. A line left out is under none of `review`, `category` and `details`. `total` counts them. A row that could not be read is no line and is under no filter: `unread_rows` of `import.drafts.totals` counts them.",
+            "title": "Needs"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "ListDrafts",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AnchorPosting": {
+            "description": "The line's own posting. A part is null only on a line added by hand, while nobody has stated it.",
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "AnchorPosting",
+            "type": "object"
+          },
+          "Draft": {
+            "description": "One line of an import (A-import B.2 \"The Draft\"; `app.importing.reading.draft_of`).",
+            "properties": {
+              "draft_id": {
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "source_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a line added by hand, which is in no file.",
+                "title": "Source Id"
+              },
+              "row": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Row"
+              },
+              "read_by": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReadBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The AI that added the line by hand; null for the user's own and for a file's line, whose source says it."
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "reference": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reference"
+              },
+              "anchor": {
+                "$ref": "#/$defs/AnchorPosting"
+              },
+              "other": {
+                "items": {
+                  "$ref": "#/$defs/OtherPosting"
+                },
+                "title": "Other",
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "keys": {
+                "description": "The import key elements the line is saved with (I5, I7).",
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Keys",
+                "type": "array"
+              },
+              "status": {
+                "$ref": "#/$defs/DraftStatus"
+              }
+            },
+            "required": [
+              "draft_id",
+              "source_id",
+              "row",
+              "read_by",
+              "date",
+              "payee",
+              "narration",
+              "memo",
+              "reference",
+              "anchor",
+              "other",
+              "tags",
+              "links",
+              "flag",
+              "keys",
+              "status"
+            ],
+            "title": "Draft",
+            "type": "object"
+          },
+          "DraftMatch": {
+            "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
+            "properties": {
+              "strongest": {
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Strongest",
+                "type": "string"
+              },
+              "total": {
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.",
+                "title": "Total",
+                "type": "integer"
+              },
+              "total_exact": {
+                "description": "False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.",
+                "title": "Total Exact",
+                "type": "boolean"
+              },
+              "kinds": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/MatchKind"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kinds of match among all the candidates, those not listed too: `same_bank_id` (evidence `identical`), `transfer_half` (`transfer`), `possible_duplicate` (any other). Null when they are not known, for a line read by an earlier version of Finzytrack: then it can have a kind that no listed candidate shows.",
+                "title": "Kinds"
+              },
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/MatchEntry"
+                },
+                "title": "Candidates",
+                "type": "array"
+              }
+            },
+            "required": [
+              "strongest",
+              "total",
+              "total_exact",
+              "kinds",
+              "candidates"
+            ],
+            "title": "DraftMatch",
+            "type": "object"
+          },
+          "DraftStatus": {
+            "properties": {
+              "needs": {
+                "description": "What is still open: `details` (a date, account, amount or currency of one of its postings is not stated), `category`, `review`. Nothing for a line left out.",
+                "items": {
+                  "$ref": "#/$defs/Need"
+                },
+                "title": "Needs",
+                "type": "array"
+              },
+              "match": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "keep",
+                      "leave_out"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.",
+                "title": "Decision"
+              },
+              "reopened": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "keep",
+                      "leave_out"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.",
+                "title": "Reopened"
+              }
+            },
+            "required": [
+              "needs",
+              "match",
+              "decision",
+              "reopened"
+            ],
+            "title": "DraftStatus",
+            "type": "object"
+          },
+          "MatchEntry": {
+            "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
+            "properties": {
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MatchTarget"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Draft Id"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "evidence": {
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Evidence",
+                "type": "string"
+              },
+              "shared_id": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "key",
+                      "legacy",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+                "title": "Shared Id"
+              },
+              "id_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "bank",
+                      "content",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+                "title": "Id Source"
+              },
+              "id_repeated": {
+                "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+                "title": "Id Repeated",
+                "type": "boolean"
+              },
+              "same_amount": {
+                "title": "Same Amount",
+                "type": "boolean"
+              },
+              "days_apart": {
+                "title": "Days Apart",
+                "type": "integer"
+              },
+              "payee_likeness": {
+                "title": "Payee Likeness",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "against",
+              "target",
+              "draft_id",
+              "date",
+              "payee",
+              "amount",
+              "account",
+              "evidence",
+              "shared_id",
+              "id_source",
+              "id_repeated",
+              "same_amount",
+              "days_apart",
+              "payee_likeness"
+            ],
+            "title": "MatchEntry",
+            "type": "object"
+          },
+          "MatchKind": {
+            "enum": [
+              "same_bank_id",
+              "transfer_half",
+              "possible_duplicate"
+            ],
+            "type": "string"
+          },
+          "MatchTarget": {
+            "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "MatchTarget",
+            "type": "object"
+          },
+          "Need": {
+            "enum": [
+              "details",
+              "category",
+              "review"
+            ],
+            "type": "string"
+          },
+          "OtherPosting": {
+            "description": "A posting beside the line's own; an amount or currency nobody stated is null, and never worked out.",
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "OtherPosting",
+            "type": "object"
+          },
+          "ReadBy": {
+            "description": "The AI that read a statement's lines itself: an outside AI app, by its name, or the AI Assistant.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ai_app",
+                  "ai_assistant"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Name"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "title": "ReadBy",
             "type": "object"
           }
         },
@@ -10686,6 +11510,10 @@
                 "title": "Category",
                 "type": "integer"
               },
+              "details": {
+                "title": "Details",
+                "type": "integer"
+              },
               "same_bank_id": {
                 "title": "Same Bank Id",
                 "type": "integer"
@@ -10706,12 +11534,44 @@
             "required": [
               "review",
               "category",
+              "details",
               "same_bank_id",
               "transfer_half",
               "possible_duplicate",
               "left_out"
             ],
             "title": "FilterCounts",
+            "type": "object"
+          },
+          "HandTotals": {
+            "description": "The lines added by hand on one account in one currency: they are in no file's figures.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "all_lines": {
+                "$ref": "#/$defs/SourceAmounts",
+                "description": "Every one of them, those left out included."
+              },
+              "to_save": {
+                "$ref": "#/$defs/SourceAmounts",
+                "description": "Those counted in `to_save` only."
+              }
+            },
+            "required": [
+              "account",
+              "currency",
+              "all_lines",
+              "to_save"
+            ],
+            "title": "HandTotals",
             "type": "object"
           },
           "LineCounts": {
@@ -10727,6 +11587,7 @@
                 "type": "integer"
               },
               "to_save": {
+                "description": "Every other line. One counted under `details` or `category` of `needs` still lacks something.",
                 "title": "To Save",
                 "type": "integer"
               }
@@ -10871,6 +11732,19 @@
             },
             "title": "Sources",
             "type": "array"
+          },
+          "by_hand": {
+            "description": "The lines added by hand, by account and currency.",
+            "items": {
+              "$ref": "#/$defs/HandTotals"
+            },
+            "title": "By Hand",
+            "type": "array"
+          },
+          "by_hand_not_summed": {
+            "description": "How many lines added by hand are in no sum, as their account, amount or currency is not stated.",
+            "title": "By Hand Not Summed",
+            "type": "integer"
           }
         },
         "required": [
@@ -10879,7 +11753,9 @@
           "needs",
           "kinds_unknown",
           "kept",
-          "sources"
+          "sources",
+          "by_hand",
+          "by_hand_not_summed"
         ],
         "title": "DraftsTotals",
         "type": "object"
@@ -10945,7 +11821,7 @@
               "set": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/DraftSet"
+                    "$ref": "#/$defs/LineSet"
                   },
                   {
                     "type": "null"
@@ -10956,12 +11832,17 @@
               "clear": {
                 "anyOf": [
                   {
-                    "description": "Take the category away: the line needs one again.",
+                    "description": "Take these away: account is the category; the others of a line added by hand.",
                     "items": {
-                      "const": "account",
+                      "enum": [
+                        "account",
+                        "date",
+                        "amount",
+                        "anchor_account",
+                        "currency"
+                      ],
                       "type": "string"
                     },
-                    "maxItems": 1,
                     "minItems": 1,
                     "type": "array"
                   },
@@ -11000,6 +11881,37 @@
                 ],
                 "default": null,
                 "description": "Links to add and to remove, the others kept."
+              },
+              "postings": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/PostingEdit"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Split the line over several postings, or put it together again. No amount is worked out for you: state each one. Not with a category in set or clear.",
+                "title": "Postings"
+              },
+              "remove": {
+                "anyOf": [
+                  {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Remove a line added by hand, for good. A statement's line is left out instead (decide).",
+                "title": "Remove"
               }
             },
             "required": [
@@ -11192,6 +12104,162 @@
             "title": "DraftSet",
             "type": "object"
           },
+          "LineSet": {
+            "additionalProperties": false,
+            "description": "As `DraftSet`, and a line by hand's own date, account, amount and currency.",
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The category: an account your ledger has.",
+                "title": "Account"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Narration"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "*",
+                      "!"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Flag"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The line's whole set of tags.",
+                "title": "Tags"
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The line's whole set of links.",
+                "title": "Links"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Of a line added by hand only: YYYY-MM-DD.",
+                "title": "Date"
+              },
+              "anchor_account": {
+                "anyOf": [
+                  {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Of a line added by hand only: its own Assets or Liabilities account, not its category.",
+                "title": "Anchor Account"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Of a line added by hand only: a plain number, such as -12.50. A minus is money out of its account. No other posting follows it: give theirs in postings.",
+                "title": "Amount"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "maxLength": 24,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Of a line added by hand only, such as EUR.",
+                "title": "Currency"
+              }
+            },
+            "title": "LineSet",
+            "type": "object"
+          },
           "NameEdit": {
             "additionalProperties": false,
             "properties": {
@@ -11213,6 +12281,154 @@
               }
             },
             "title": "NameEdit",
+            "type": "object"
+          },
+          "PostingEdit": {
+            "additionalProperties": false,
+            "description": "One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`).",
+            "properties": {
+              "index": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The posting to change: its place in `other` as you last read it, from 1. The line's own posting is not in `other` and cannot be named.",
+                "title": "Index"
+              },
+              "set": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PostingFields"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "clear": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "enum": [
+                        "account",
+                        "amount",
+                        "currency"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Parts to take away.",
+                "title": "Clear"
+              },
+              "remove": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The posting to remove, by its place as `index`.",
+                "title": "Remove"
+              },
+              "add": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PostingFields"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "A posting to add."
+              },
+              "at": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "With add: before the posting at this place, as `index`. Else it goes last.",
+                "title": "At"
+              }
+            },
+            "title": "PostingEdit",
+            "type": "object"
+          },
+          "PostingFields": {
+            "additionalProperties": false,
+            "description": "A posting beside the line's own; a part left out or null is not stated.",
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "An account your ledger has.",
+                "title": "Account"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "A plain number, such as 12.50 or -12.50. It is never worked out from the others.",
+                "title": "Amount"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "maxLength": 24,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Such as EUR. It is never taken from the line.",
+                "title": "Currency"
+              }
+            },
+            "title": "PostingFields",
             "type": "object"
           }
         },
@@ -11296,11 +12512,7 @@
               },
               "needs": {
                 "items": {
-                  "enum": [
-                    "category",
-                    "review"
-                  ],
-                  "type": "string"
+                  "$ref": "#/$defs/Need"
                 },
                 "title": "Needs",
                 "type": "array"
@@ -11312,6 +12524,14 @@
             ],
             "title": "ChangedLine",
             "type": "object"
+          },
+          "Need": {
+            "enum": [
+              "details",
+              "category",
+              "review"
+            ],
+            "type": "string"
           }
         },
         "properties": {
@@ -11336,7 +12556,7 @@
                 "type": "null"
               }
             ],
-            "description": "What each line still needs after `edits` or `decide`, in the import's order; null for a `scope`.",
+            "description": "What each line still needs after `edits` or `decide`, in the import's order, but those it removed; null for a `scope`.",
             "title": "Lines"
           }
         },
@@ -11350,6 +12570,11 @@
       },
       "errors": [
         "ACCOUNT_UNKNOWN",
+        "ANCHOR_NOT_OPEN",
+        "ANCHOR_WRONG_CURRENCY",
+        "ANCHOR_WRONG_KIND",
+        "CURRENCY_UNKNOWN",
+        "DRAFT_FIELD_READ_ONLY",
         "IMPORT_LINE_UNKNOWN",
         "IMPORT_TOO_LARGE",
         "INTERNAL",
@@ -11364,7 +12589,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Change the lines of your open import in Finzytrack: categories, texts, flags, tags and links (edits or scope), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A line's date, amount and statement account stay as read. Your ledger is not changed.\nUse for: give the lines of an import in progress their categories, payees, narrations and tags; keep or leave out one flagged line of an import.\nNot for: change an existing transaction's date, payee, narration, tags, links or postings (use transactions_propose_edit)."
+      "description": "Change the lines of your open import in Finzytrack: categories, texts, flags, tags, links (edits or scope), split a line (edits), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A statement line's date and amount stay as read. Your ledger is not changed.\nUse for: give the lines of an import in progress their categories, payees, narrations and tags; keep or leave out one flagged line of an import.\nNot for: change an existing transaction's date, payee, narration, tags, links or postings (use transactions_propose_edit)."
     },
     {
       "name": "import.parse_file",
@@ -11495,21 +12720,43 @@
       "output": {
         "$defs": {
           "AnchorPosting": {
+            "description": "The line's own posting. A part is null only on a line added by hand, while nobody has stated it.",
             "properties": {
               "account": {
-                "title": "Account",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
               },
               "amount": {
-                "title": "Amount",
-                "type": "string",
-                "x-ft-type": "Money"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
               },
               "currency": {
-                "title": "Currency",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
               }
             },
             "required": [
@@ -11636,17 +12883,50 @@
                 "type": "string"
               },
               "source_id": {
-                "title": "Source Id",
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a line added by hand, which is in no file.",
+                "title": "Source Id"
               },
               "row": {
-                "title": "Row",
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Row"
+              },
+              "read_by": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReadBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The AI that added the line by hand; null for the user's own and for a file's line, whose source says it."
               },
               "date": {
-                "title": "Date",
-                "type": "string",
-                "x-ft-type": "CivilDate"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
               },
               "payee": {
                 "title": "Payee",
@@ -11729,6 +13009,7 @@
               "draft_id",
               "source_id",
               "row",
+              "read_by",
               "date",
               "payee",
               "narration",
@@ -11805,13 +13086,9 @@
           "DraftStatus": {
             "properties": {
               "needs": {
-                "description": "What is still open; nothing for a line left out.",
+                "description": "What is still open: `details` (a date, account, amount or currency of one of its postings is not stated), `category`, `review`. Nothing for a line left out.",
                 "items": {
-                  "enum": [
-                    "category",
-                    "review"
-                  ],
-                  "type": "string"
+                  "$ref": "#/$defs/Need"
                 },
                 "title": "Needs",
                 "type": "array"
@@ -12031,6 +13308,14 @@
             "title": "MatchTarget",
             "type": "object"
           },
+          "Need": {
+            "enum": [
+              "details",
+              "category",
+              "review"
+            ],
+            "type": "string"
+          },
           "NotCheckedRow": {
             "properties": {
               "row": {
@@ -12091,6 +13376,7 @@
             "type": "object"
           },
           "OtherPosting": {
+            "description": "A posting beside the line's own; an amount or currency nobody stated is null, and never worked out.",
             "properties": {
               "account": {
                 "anyOf": [
@@ -12105,14 +13391,28 @@
                 "title": "Account"
               },
               "amount": {
-                "title": "Amount",
-                "type": "string",
-                "x-ft-type": "Money"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
               },
               "currency": {
-                "title": "Currency",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
               }
             },
             "required": [
@@ -12885,6 +14185,7 @@
             "type": "integer"
           },
           "drafts": {
+            "description": "Its lines, those added by hand included.",
             "title": "Drafts",
             "type": "integer"
           },
@@ -12995,6 +14296,7 @@
                 "type": "integer"
               },
               "drafts": {
+                "description": "Its lines, those added by hand included.",
                 "title": "Drafts",
                 "type": "integer"
               },
@@ -13383,21 +14685,43 @@
       "output": {
         "$defs": {
           "AnchorPosting": {
+            "description": "The line's own posting. A part is null only on a line added by hand, while nobody has stated it.",
             "properties": {
               "account": {
-                "title": "Account",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
               },
               "amount": {
-                "title": "Amount",
-                "type": "string",
-                "x-ft-type": "Money"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
               },
               "currency": {
-                "title": "Currency",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
               }
             },
             "required": [
@@ -13524,17 +14848,50 @@
                 "type": "string"
               },
               "source_id": {
-                "title": "Source Id",
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a line added by hand, which is in no file.",
+                "title": "Source Id"
               },
               "row": {
-                "title": "Row",
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Row"
+              },
+              "read_by": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReadBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The AI that added the line by hand; null for the user's own and for a file's line, whose source says it."
               },
               "date": {
-                "title": "Date",
-                "type": "string",
-                "x-ft-type": "CivilDate"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
               },
               "payee": {
                 "title": "Payee",
@@ -13617,6 +14974,7 @@
               "draft_id",
               "source_id",
               "row",
+              "read_by",
               "date",
               "payee",
               "narration",
@@ -13693,13 +15051,9 @@
           "DraftStatus": {
             "properties": {
               "needs": {
-                "description": "What is still open; nothing for a line left out.",
+                "description": "What is still open: `details` (a date, account, amount or currency of one of its postings is not stated), `category`, `review`. Nothing for a line left out.",
                 "items": {
-                  "enum": [
-                    "category",
-                    "review"
-                  ],
-                  "type": "string"
+                  "$ref": "#/$defs/Need"
                 },
                 "title": "Needs",
                 "type": "array"
@@ -13919,6 +15273,14 @@
             "title": "MatchTarget",
             "type": "object"
           },
+          "Need": {
+            "enum": [
+              "details",
+              "category",
+              "review"
+            ],
+            "type": "string"
+          },
           "NotCheckedRow": {
             "properties": {
               "row": {
@@ -13979,6 +15341,7 @@
             "type": "object"
           },
           "OtherPosting": {
+            "description": "A posting beside the line's own; an amount or currency nobody stated is null, and never worked out.",
             "properties": {
               "account": {
                 "anyOf": [
@@ -13993,14 +15356,28 @@
                 "title": "Account"
               },
               "amount": {
-                "title": "Amount",
-                "type": "string",
-                "x-ft-type": "Money"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
               },
               "currency": {
-                "title": "Currency",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency"
               }
             },
             "required": [
