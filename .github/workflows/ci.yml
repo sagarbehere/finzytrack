@@ -298,7 +298,8 @@ jobs:
     # S1524: twelve, as `importing` with query took 41.9 of its 60 minutes on lane/import at e3b3eb2c (40.6 of tests).
     # S1522 since made its tests cheaper: that run's times per file, cut by what S1522 measured on the
     # five files it names, give importing with query about 14 and importing-operations (most of the files whose tests call the
-    # operations through an app) about 14. Estimates, not yet runs.
+    # operations through an app) about 14. The run at 5f738d3e: 13.7 and 28.2 (stage_rows 10.8 alone).
+    # S1525 moved drafts_decide (4.2) and parse_file (2.6) to importing: about 20.5 and 21.4 by that run.
     # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
     # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one
     # shard, and that a file named is a test file). Each runner adds setup before its tests (checkout, uv sync, the
@@ -319,9 +320,9 @@ jobs:
           - shard: api
             paths: tests/api tests/importing/test_parse_match.py tests/importing/test_parse_tabular.py --ignore=tests/api/test_callers.py
           - shard: importing
-            paths: tests/importing tests/query --ignore=tests/importing/test_parse_match.py --ignore=tests/importing/test_parse_tabular.py --ignore=tests/importing/test_stage_rows.py --ignore=tests/importing/test_parse_file.py --ignore=tests/importing/test_drafts_update.py --ignore=tests/importing/test_import_currency.py --ignore=tests/importing/test_session_operations.py --ignore=tests/importing/test_drafts_decide.py --ignore=tests/importing/test_drafts_totals.py --ignore=tests/importing/test_drafts_needs.py --ignore=tests/importing/test_caller_rename.py --ignore=tests/importing/test_one_app_per_test.py
+            paths: tests/importing tests/query --ignore=tests/importing/test_parse_match.py --ignore=tests/importing/test_parse_tabular.py --ignore=tests/importing/test_stage_rows.py --ignore=tests/importing/test_drafts_update.py --ignore=tests/importing/test_import_currency.py --ignore=tests/importing/test_session_operations.py --ignore=tests/importing/test_drafts_totals.py --ignore=tests/importing/test_drafts_needs.py --ignore=tests/importing/test_caller_rename.py --ignore=tests/importing/test_one_app_per_test.py
           - shard: importing-operations
-            paths: tests/importing/test_stage_rows.py tests/importing/test_parse_file.py tests/importing/test_drafts_update.py tests/importing/test_import_currency.py tests/importing/test_session_operations.py tests/importing/test_drafts_decide.py tests/importing/test_drafts_totals.py tests/importing/test_drafts_needs.py tests/importing/test_caller_rename.py tests/importing/test_one_app_per_test.py
+            paths: tests/importing/test_stage_rows.py tests/importing/test_drafts_update.py tests/importing/test_import_currency.py tests/importing/test_session_operations.py tests/importing/test_drafts_totals.py tests/importing/test_drafts_needs.py tests/importing/test_caller_rename.py tests/importing/test_one_app_per_test.py
           - shard: platform
             paths: tests/platform tests/ai tests/agents
           - shard: mcp-recipes

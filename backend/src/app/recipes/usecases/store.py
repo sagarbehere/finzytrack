@@ -50,7 +50,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, Literal, Protocol, cast
 
-from app.mirror.prepare_apart import SqlChildren
+from app.mirror.apart import SqlChildren
 from app.recipes.catalog.registry import catalog
 from app.recipes.core.canonical import canonical
 from app.recipes.core.dashboard_links import Target, target_of
@@ -289,7 +289,7 @@ def facts_of(name: str, data: bytes, title: str = "title") -> Facts | Unreadable
         return "not_utf8"
     try:
         value: object = json.loads(text, parse_float=Decimal)  # never money: ids, titles, parameters (INV-06)
-    except (ValueError, RecursionError):
+    except (ValueError, ArithmeticError, RecursionError):  # an exponent past what a Decimal holds (S2514 RT2-M1)
         value = None
     found = _field(value, "id")
     shape = canonical(data)

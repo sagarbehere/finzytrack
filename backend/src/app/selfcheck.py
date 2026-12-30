@@ -17,9 +17,10 @@ of the sidecar build (`shell/sidecar/build_sidecar.py`). It prints one JSON repo
   (`view_failure_detail`: the exit code, the end of its stderr and stdout, its argv and working folder, and the
   variables of its environment that steer Python, the loader or an AppImage, a value whose name looks secret hidden),
   with the home folder written `~`.
-- the main side's own SQL-check child (`app.mirror.prepare_apart`, S2504 round 2, V2-F3): two statements prepared in
-  it, one that passes and one refused; anything else is `error` `sql child: <what it answered>`, so both judges, which
-  fail on any `error`, fail a build whose child cannot start or answer.
+- the main side's own SQL children (S2504 round 2, V2-F3; S2514): two statements prepared in a check's
+  (`app.mirror.prepare_apart`), one that passes and one refused, and one asked of a run's (`app.mirror.run_apart`) on a
+  mirror that is not there, which it says; anything else is `error` `sql child: <what they answered>`, so both judges,
+  which fail on any `error`, fail a build whose children cannot start or answer.
 It never raises on a broken engine: a failure is a fact in the report, so the judges can name it.
 """
 
@@ -31,13 +32,17 @@ import re
 import site
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from importlib.util import find_spec
 from pathlib import Path
 
+from app.mirror.apart import SqlChildren
+from app.mirror.files import MirrorUnavailable
 from app.mirror.prepare_apart import prepare_apart
 from app.mirror.query import UserSql
+from app.mirror.run_apart import RunSql
 from app.mirror.schema_only import Passed, Refused
 from app.platform.adapters.engine_client import (
     EngineClient,
@@ -222,11 +227,17 @@ def report(python: Path, engine_site: Path) -> dict[str, object]:
 
 
 def sql_child_error() -> str | None:
-    """None when this interpreter's SQL-check child prepares the probe as it should (a SELECT passes, `PRAGMA x` is
-    refused), else what it answered."""
+    """None when this interpreter's SQL children answer the probe as they should (a check's: a SELECT passes, `PRAGMA x`
+    is refused; a run's: there is no such mirror), else what they answered."""
     probe = UserSql("SELECT account FROM r_postings")
     got = prepare_apart([(probe, ()), (UserSql("PRAGMA x"), ())])
-    return None if got == [Passed(probe, ()), Refused("PRAGMA")] else f"sql child: {got!r}"
+    nowhere = str(Path(sys.prefix).resolve() / "no-such-mirror.db")
+    with RunSql(nowhere, SqlChildren(), time.monotonic) as run:
+        until = time.monotonic() + VIEW_HANG_SECONDS
+        ran = run.query(Passed(probe, ()), {}, rows=1, room=1024, timeout_s=VIEW_HANG_SECONDS, until=until)
+    good = got == [Passed(probe, ()), Refused("PRAGMA")]
+    good = good and isinstance(ran, MirrorUnavailable) and ran.reason == "cannot_open"
+    return None if good else f"sql child: {got!r}, {ran!r}"
 
 
 def report_packaged() -> dict[str, object]:

@@ -9,8 +9,8 @@
   that prepares it without running it is `SchemaOnly.prepare` (S2504: the checker's stage 6, on the build's
   schema-only database, under the runner's own `confine`);
 - every SQLite connection is opened at a reviewed site (`CONNECT_SITES`): the checked read-only open of the mirror
-  (`files.open_mirror`, used by the reader and the runner), the runner's empty in-memory resolver and the checker's
-  in-memory schema-only database. The opener is
+  (`files.open_mirror`, used by the reader and the runner), the runner's empty in-memory resolver and `printf`, and the
+  checker's in-memory schema-only database. The opener is
   `sqlite3.connect` or `sqlite3.Connection` under any import spelling, called or bound to another name (a name in an
   annotation opens nothing);
 - every other entry point of a connection (a function, collation or authorizer registered, a limit or extension
@@ -55,6 +55,10 @@ SQL_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.query", "Resolver._ask"): (
         "a quoted name prepared on an empty in-memory connection, to ask SQLite whether it resolves (never the mirror)"
     ),
+    ("app.mirror.query", "Printf.__call__"): (
+        "SQLite's own `printf` asked on an empty in-memory connection, every argument bound (S2514; never the mirror)"
+    ),
+    ("app.mirror.query", "Printf._too_long"): "the same call once more, to ask whether its answer was too long",
     ("app.mirror.query", "confine"): "`PRAGMA hard_heap_limit` with an int of the configured limits",
     ("app.mirror.schema_only", "SchemaOnly.prepare"): (
         "a recipe's SQL (`sql: UserSql`) prepared on the in-memory schema-only database under the runner's own"
@@ -70,6 +74,7 @@ SQL_SITES: dict[tuple[str, str], str] = {
 CONNECT_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.files", "open_mirror"): "the checked read-only open of a pinned generation, `query_only` set",
     ("app.mirror.query", "Resolver._ask"): "an empty in-memory database: no file",
+    ("app.mirror.query", "Printf.__init__"): "an empty in-memory database: no file",
     ("app.mirror.schema_only", "_open"): "the schema-only database: in memory, built from the build's DDL, no file",
 }
 
@@ -77,6 +82,14 @@ ENTRY_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.query", "confine"): "the confinement itself: the limits and the authorizer of `confine`",
     ("app.mirror.query", "Resolver._ask"): "the resolver's recording authorizer, on its empty in-memory connection",
     ("app.mirror.query", "QueryRunner.run_user_sql"): "the time limit's progress handler (L1-10)",
+    ("app.mirror.query", "Printf.__init__"): "the length limit of its empty in-memory connection",
+    (
+        "app.mirror.query",
+        "Printf._too_long",
+    ): "its length limit lifted for one more call, after which the statement ends",
+    ("app.mirror.query", "register_printf"): (
+        "`printf` and `format` that raise where SQLite's give NULL for a text that is too long, before the confinement"
+    ),
     ("app.mirror.schema_only", "_open"): "the helpers' stubs, never called (`HELPERS`), before the confinement",
     ("app.mirror.schema_only", "SchemaOnly.prepare"): (
         "each statement's own guard, the runner's `Guard` with a resolver of its own, replacing the last one"

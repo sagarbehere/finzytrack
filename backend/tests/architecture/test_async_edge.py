@@ -167,6 +167,12 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.ops_routes:_endpoint.endpoint", "Response"): (
         "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop, BL-0126)"
     ),
+    # S2517: the watch for a client that leaves, beside the call of an operation that declares `stops_when_left`
+    ("app.api.ops_routes:_endpoint.endpoint", "partial"): "binds the call's arguments (memory)",
+    ("app.api.ops_routes:watch_client", "asyncio.Event"): MEMORY,
+    ("app.api.ops_routes:watch_client", "asyncio.create_task"): "schedules the watch, which only awaits `receive`",
+    ("app.api.ops_routes:watch_client", "task.cancel"): MEMORY,
+    ("app.api.ops_routes:watch_client.watch", "gone.set"): MEMORY,
     ("app.ops.dispatcher:Dispatcher.call", "self.registry.get"): "a scan of the registry's tuple (memory)",
     ("app.ops.dispatcher:Dispatcher.call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
     ("app.ops.dispatcher:Dispatcher.call", "partial"): "builds a callable for the worker thread (memory)",
@@ -255,6 +261,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.main:ApiServer.shutdown", "asyncio.ensure_future"): "schedules a task",
     ("app.main:ApiServer.shutdown", "super().shutdown"): "makes uvicorn's shutdown coroutine (awaited as a task)",
     ("app.main:ApiServer.shutdown", "ending.done"): "a task's state",
+    ("app.main:ApiServer.shutdown", "self._stopping"): "`SqlChildren.close` (app.main): one flag set (memory)",
     # S0205 verifier V1: the focus checks' join, on the loop by design; the check itself runs on the worker pool
     ("app.workspaces.containers:CheckJoin.check", "pending.task.done"): "a future's state",
     ("app.workspaces.containers:CheckJoin.check", "asyncio.ensure_future"): "schedules a task",

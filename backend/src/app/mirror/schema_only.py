@@ -10,7 +10,8 @@ millisecond, so nothing is kept for the process (INV-10, INV-11). So the checker
 
 **On it, in B.5's order**: the helpers `dsum(x)` and `price_asof(base, quote, date)` (ADR-0016, B.5) registered by
 name and argument count as stubs that are never called (`HELPERS`; the real ones, BC7, register from the same list,
-BL-2509); one empty in-memory schema attached as `steps`; `query_only`; then the QueryRunner's own `confine` (the
+BL-2509); `printf` and `format` with as many values as a run gives them (`query.register_printf`), so a longer call is
+a mistake here; one empty in-memory schema attached as `steps`; `query_only`; then the QueryRunner's own `confine` (the
 authorizer allowlist over the database's own objects, `SQLITE_LIMIT_ATTACHED` = 0, the value and column limits,
 `temp_store = MEMORY` under SQLite's hard heap limit).
 
@@ -62,7 +63,7 @@ from types import TracebackType
 from typing import Final, Literal, Self
 
 from app.mirror.ddl_gen import DDL
-from app.mirror.query import Guard, QueryLimits, Resolver, UserSql, confine
+from app.mirror.query import Guard, QueryLimits, Resolver, UserSql, confine, printf_values, register_printf
 
 __all__ = ["HELPERS", "Mistake", "Passed", "Prepared", "Refused", "SchemaOnly", "Unchecked", "Why", "starts_a_select"]
 
@@ -135,7 +136,7 @@ class _Aggregate:
 
 
 def _scalar(*_: object) -> None:
-    """`price_asof`'s stub: never called."""
+    """The stub of `price_asof` and of a run's `printf`: never called."""
     return
 
 
@@ -166,6 +167,7 @@ def _open() -> sqlite3.Connection:
                 con.create_aggregate(name, arity, _Aggregate)
             else:
                 con.create_function(name, arity, _scalar)
+        register_printf(con, _scalar)
         con.execute(ATTACH_STEPS)
         con.execute(QUERY_ONLY)
         built = True
@@ -253,6 +255,8 @@ def _error(error: sqlite3.Error, guard: Guard, resolver: Resolver, inputs: Colle
         if _second_statement(error):
             return Refused("a second statement")
         return Refused(NO_NAME) if _no_name(error) else Mistake(str(error))
+    if (why := printf_values(error)) is not None:
+        return Mistake(why)
     if (name := _missing_table(error)) is not None:
         return _missing(name, inputs)
     return Mistake(str(error))

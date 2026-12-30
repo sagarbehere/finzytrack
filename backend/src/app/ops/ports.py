@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.mirror.prepare_apart import SqlChildren
+from app.mirror.apart import SqlChildren
 from app.platform.agent_keys import KeyEntry, KeysState, May, Outcome
 
 __all__ = ["AgentKeysPort", "AgentSwitchPort", "AppPorts", "DesktopConfigPort"]
@@ -66,8 +66,8 @@ class DesktopConfigPort(Protocol):
 
 
 class AppPorts(Protocol):
-    """What an app operation may reach (the module's docstring); `sql_children`, a recipe check's SQL children, any
-    operation (S2504 round 2, RT2-L2)."""
+    """What an app operation may reach (the module's docstring); `sql_children`, the processes a recipe's SQL is
+    checked and run in, any operation (S2504 round 2, RT2-L2; S2514)."""
 
     @property
     def sql_children(self) -> SqlChildren: ...

@@ -7,7 +7,8 @@ each unknown one with its near-miss) and its `inputs` are as many as it reads. E
 a parameter names a generator, of the kind its place takes (a value in `default`, a list in `options`), with its
 arguments read by its model. Every `optionsFrom` names a source. Every link to a page takes that page's query keys (the
 `transactions` page the Transactions URL's names, `dashboard` its `tab`), and only a `transactions` link's `account`
-takes `{"$kind": …}` (S2502 V1; a key the page lacks is already its own issue). A chart's first series, when it states
+takes `{"$kind": …}` (S2502 V1; a key the page lacks is already its own issue). Each type in an `sql` or `bql` step's
+`columns` is one of the run's (`app.recipes.core.frames.column_type`, S2514). A chart's first series, when it states
 a series type ECharts has, is the type its `chartType` draws (B.1: "the first series may not contradict `chartType`";
 `app.recipes.format.options.series_type`; S2503, BC5); later series and a first series with no `type` are not judged.
 The visualizations' own keys, chart types and formats are the models' (stage 2), theme colours stage 3's
@@ -27,6 +28,7 @@ from pydantic import BaseModel
 
 from app.recipes.catalog.args import page_query
 from app.recipes.catalog.registry import Catalog
+from app.recipes.core.frames import TYPE_WORDS, column_type
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.links import links
 from app.recipes.core.nearmiss import near_miss
@@ -69,6 +71,11 @@ class _Stage4:
             name = step.get("fn")
             if step.get("kind") == "fn" and isinstance(name, str):
                 self.function(name, step, (*at, i))
+            columns = step.get("columns")
+            if step.get("kind") in ("sql", "bql") and isinstance(columns, dict):
+                for key, said in cast("dict[str, object]", columns).items():
+                    if isinstance(said, str) and column_type(said) is None:
+                        self.add(issue(Code.BAD_VALUE, (*at, i, "columns", key), rule=TYPE_WORDS))
 
     def function(self, name: str, step: dict[str, object], at: Parts) -> None:
         entry = self.cat.entry("functions", name)

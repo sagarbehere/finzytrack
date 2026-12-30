@@ -25,7 +25,7 @@ from app.recipes.core.issues import Parts
 from app.recipes.core.tokens import TOKEN, inner, param_name
 from app.recipes.core.walk import texts
 
-__all__ = ["NOT_BUILT", "order", "param_deps"]
+__all__ = ["NOT_BUILT", "input_places", "not_built", "order", "param_deps", "reads", "shared_steps", "step_at"]
 
 NOT_BUILT: Final = (
     ("step_kinds", "ledger"),  # BC12a
@@ -60,6 +60,14 @@ def _list(value: Json) -> list[Obj]:
     return cast("list[Obj]", value) if isinstance(value, list) else []
 
 
+def not_built(step: Obj) -> str | None:
+    """The name in `step` a run does not do yet (`NOT_BUILT`), or None."""
+    kind, fn = step.get("kind"), step.get("fn")
+    if ("step_kinds", kind) in NOT_BUILT:
+        return cast("str", kind)
+    return cast("str", fn) if kind == "fn" and ("functions", fn) in NOT_BUILT else None
+
+
 def _steps_of(doc: Obj, widget: int | None) -> dict[str, Parts]:
     """The places of the shared steps, or of a card's own, by id."""
     at: Parts = ("steps",) if widget is None else ("widgets", widget, "steps")
@@ -67,12 +75,24 @@ def _steps_of(doc: Obj, widget: int | None) -> dict[str, Parts]:
     return {cast("str", step["id"]): (*at, i) for i, step in enumerate(_list(holder.get("steps")))}
 
 
-def _step(doc: Obj, place: Parts) -> Obj:
+def shared_steps(doc: Obj) -> dict[str, Parts]:
+    """The places of the dashboard's shared steps, by id."""
+    return _steps_of(doc, None)
+
+
+def input_places(doc: Obj, shared: Mapping[str, Parts], place: Parts) -> list[Parts]:
+    """The steps the step at `place` names in its `inputs`: a card's own before a shared one."""
+    scope = shared if len(place) == 2 else {**shared, **_steps_of(doc, cast("int", place[1]))}
+    return [scope[name] for name in cast("list[str]", step_at(doc, place).get("inputs") or []) if name in scope]
+
+
+def step_at(doc: Obj, place: Parts) -> Obj:
+    """The step at `place`."""
     holder = doc if len(place) == 2 else _list(doc["widgets"])[cast("int", place[1])]
     return _list(holder["steps"])[cast("int", place[-1])]
 
 
-def _reads(doc: Obj, shared: Mapping[str, Parts], widget: int) -> list[Parts]:
+def reads(doc: Obj, shared: Mapping[str, Parts], widget: int) -> list[Parts]:
     """The steps the card's output reads, itself last, each once and after its inputs."""
     card = _list(doc["widgets"])[widget]
     own = _steps_of(doc, widget)
@@ -91,7 +111,7 @@ def _reads(doc: Obj, shared: Mapping[str, Parts], widget: int) -> list[Parts]:
         seen.add(place)
         stack.append((place, True))
         scope = shared if len(place) == 2 else {**shared, **own}
-        for name in reversed(cast("list[str]", _step(doc, place).get("inputs") or [])):
+        for name in reversed(cast("list[str]", step_at(doc, place).get("inputs") or [])):
             if name in scope:
                 stack.append((scope[name], False))
     return done
@@ -104,7 +124,7 @@ def order(doc: Obj, widgets: frozenset[str] | None = None) -> list[Parts]:
     out: dict[Parts, None] = {}
     for i, card in enumerate(_list(doc.get("widgets"))):
         if widgets is None or card.get("id") in widgets:
-            out.update(dict.fromkeys(_reads(doc, shared, i)))
+            out.update(dict.fromkeys(reads(doc, shared, i)))
     return list(out)
 
 
@@ -150,9 +170,9 @@ def param_deps(doc: Obj, asked: Mapping[Parts, tuple[str, ...] | None]) -> dict[
         own_names: set[str] = set(_with_period(frozenset(_tokens(texts_of_card)), period))
         shared_names: set[str] = set()
         known = True
-        for place in _reads(doc, shared, i):
+        for place in reads(doc, shared, i):
             if place not in names:  # a shared step is read once, whatever the cards that name it
-                names[place] = _step_names(_step(doc, place), asked.get(place))
+                names[place] = _step_names(step_at(doc, place), asked.get(place))
             found = names[place]
             if found is None:
                 known = False

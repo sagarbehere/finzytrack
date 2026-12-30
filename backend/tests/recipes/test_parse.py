@@ -25,7 +25,7 @@ from app.recipes.core.issues import Code, issue
 from app.recipes.core.references import references
 from app.recipes.format.apart import Apart
 from app.recipes.format.options import ChartOptions
-from app.recipes.operations import ValidateOutput, _issue  # pyright: ignore[reportPrivateUsage]
+from app.recipes.operations import ValidateOutput, issue_out
 from app.recipes.usecases import check, shape
 from app.recipes.usecases.check import (
     DEPTH_RULE,
@@ -49,7 +49,7 @@ MAX_ECHO = 120
 
 def sent_bytes(checked: Checked) -> int:
     """The bytes of the answer's `issues` as the HTTP answer writes them (the operation's own model)."""
-    out = ValidateOutput(issues=[_issue(o) for o in checked.issues], issues_total=checked.total, document=None)
+    out = ValidateOutput(issues=[issue_out(o) for o in checked.issues], issues_total=checked.total, document=None)
     whole = out.model_dump_json().encode()
     return len(whole) - len(ValidateOutput(issues=[], issues_total=checked.total, document=None).model_dump_json()) + 2
 

@@ -25,7 +25,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
-from app.recipes.core.limits import MAX_ENTRIES
+from app.recipes.core.limits import MAX_ENTRIES, MAX_OPTIONS
 from app.recipes.core.tokens import TOKEN, TOKEN_PATTERN
 
 __all__ = ["function_args", "generator_args", "page_query"]
@@ -175,7 +175,7 @@ class OffsetArgs(_Gen, frozen=True):
 
 
 class YearRangeArgs(_Gen, frozen=True):
-    count: Annotated[int, Field(ge=1)] | None = None
+    count: Annotated[int, Field(ge=1, le=MAX_OPTIONS)] | None = None
     startYear: int | None = None
 
 
