@@ -50,6 +50,16 @@ A line of 20,000 spaces inside an INI value now costs 2 s, as it did in any othe
 
 - The shapes missed by the base too are in BL-3011, by the owner's answer.
 
+- Round 2, fresh, head 5aeacaf7: **PASS WITH FINDINGS** (0 High, 1 Medium, 2 Low). F1 closed, F2 closed for its ends. 22,000 random files against the base: no hit and no finding lost; 5,933 unmarked lines each reported; 34 mutants.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Medium | c | `Cookie: <long name>=<value>` is missed, by the base too: the name is taken for the value. BL-3011 (4), by the owner's answer; GATES.md states it |
+| V2-2 | Low | c | Seven surviving mutants, none loses a secret: dropped, they only add false alarms or are V2-1 |
+| V2-3 | Low | d | Broken line wrapping in two comments: fixed |
+
+- Also in BL-3011 now: the tool's own `pragma: allowlist` comments, a value before `.` and a word, names ending in `sha256`. The removed `skipIf`s are meant ("Decisions").
+
 ## Decisions, fix round 1
 - `proven_scan.py`'s `results` holds every (line, value) its detectors gave, not the tool's one hit a value. `SameAsOnePass` now asks for each of the tool's hits with its line. (agent)
 
@@ -57,8 +67,13 @@ A line of 20,000 spaces inside an INI value now costs 2 s, as it did in any othe
 - Self-mutation: 43 mutants, the verifier's among them, after the unmutated code passed: 42 killed; the survivor (a quote may end a value) flags more, not less.
 - The tracked files of this lane, lane/import and lane/dashboards: no finding but the four journals changed here.
 
+- The history: every distinct line any commit on any branch here added that has a `=`, `:` or quote (520,384 lines; the four of over 50,000 characters broken at their commas), each file of them scanned as prose. 5,930 hits, all looked at by kind: package and content hashes, legacy recipe hashes, commit IDs, and made-up passwords and names in tests and code. No secret. Not covered by this: values split over lines, which the tool's own YAML and INI readings see.
+
 ## Golden changes
 - `scripts/tests/test_privacy_scan.py`, two CSP tests: they counted exactly one finding; the INI reading, now always looked at, escapes the quotes of the same secret on the same line and gives it a second time. What they prove (the line stays flagged) is unchanged.
 
 ## Retro
-- Build 45 min. Cheaper gate: the mutant script now runs the unmutated code first; without it a test that failed anyway passed for a kill.
+- Build 45 min, fix 35 min, 2 verifier rounds, findings 0H/3M/5L. Process checks: privacy scan 0 catch / 1 false positive (this journal's prose, flagged by the base too); check_invariants 1 catch / 0 false positive (`skipIf` in a listed file). Cheaper gate: the mutant script now runs the unmutated code first; without it a test that failed anyway passed for a kill.
+
+## Landing
+- Verified head 5aeacaf7. After it only comments, documents and the backlog changed; `VALUE` and the scan behave as verified.

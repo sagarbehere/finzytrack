@@ -457,8 +457,7 @@ def _label(key) -> str:
 # each with a hang limit of its own; the one 300 s limit over everything a push adds refused a large push for its size.
 # A file's load is its characters and LINE_LOAD for each line, since the tool's time grows with both (S3004's journal:
 # and S3005's: about 7 CPU seconds per million of load over this repository's files, at most 18 in any
-# shape of ordinary lines). A batch holds at
-# most BATCH_FILES files (so its command line stays far below Windows' 32,767 characters) and BATCH_LOAD of load; a
+# shape of ordinary lines). A batch holds at most BATCH_FILES files (so its command line stays far below Windows' 32,767 characters) and BATCH_LOAD of load; a
 # larger file is a batch of its own. A scan of at most BATCH_FILES files and ONE_RUN_LOAD is one batch. The limit,
 # LIMIT_BASE_S and LIMIT_LOAD_S per million of load, is over ten times what files of ordinary lines need. Two things
 # reach it: a stuck batch, and a line of some hundred thousand spaces, or of over ten thousand long values, on which the tool's own patterns take

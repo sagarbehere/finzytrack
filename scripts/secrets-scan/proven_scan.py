@@ -16,14 +16,15 @@ hit that our rules excuse ended its work on the file. Here the detectors get all
      tool's entropy rules see quoted values only, and its INI reader gives up on a file for one line of prose. A package's
      hash (`sha512-...`, `sha256:...`) is not taken.
 The tool keeps one hit for a value in a file, on the first line it found it; here `results` has every line of it, so a
-mark or pin on one line never hides the value on another. So hits are only added to the tool's own. Stated limit: an unquoted value with neither sign before it, or a shorter one,
-is found only by the rules that need no quotes.
+mark or pin on one line never hides the value on another. So hits are only added to the tool's own.
+Stated limits: an unquoted value not right after one of the signs, or a shorter one, is found only by the rules that
+need no quotes; so is the value of a name of 16 characters or more that itself follows a sign (BL-3011).
 
 How: the places in `detect_secrets.core.scan` where a file is opened, its lines are taken and its detectors run are
-wrapped, and
-`SecretsCollection.scan_files` returns each file's digest beside its secrets, through the pool's own result, so it
-holds however the pool starts its processes (this module's top level runs again in a spawned one). If an update of the
-tool stops using these places, files are missing from `read` (or a name is gone: exit 1), and the scan is refused.
+wrapped, and `SecretsCollection.scan_files` returns each file's digest beside its secrets, through the pool's own
+result, so it holds however the pool starts its processes (this module's top level runs again in a spawned one). If an
+update of the tool stops using these places, files are missing from `read` (or a name is gone: exit 1), and the scan is
+refused.
 
 One more thing `scan_files` does here: each pool process gets the command line's filters. In 1.5.0 a pool process
 switches `is_non_text_file` on again (`Settings.configure_filters` restores the default filters), so with two or more
