@@ -45,3 +45,11 @@ None.
   - ruff, pyright on three platforms and `lint-imports` for backend and engine; deptry; the check scripts; every generated file.
 - Not run: the shell's checks (the push gate runs them) and Playwright (CI runs it).
 - New regexes: none. Checks added: none. Population: none claimed.
+
+## Verifier
+- Round 1 (Light), head 978b7daa: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). The merge done again with `git merge-tree`; tests by ID (merge 17,564, exactly the expected set); no semantic conflict found; 306 test files, each in one Windows shard.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | BL-3004 named system time as the cause; it is user CPU time on both sides, measured once each. The row is corrected. |
+| V2 | Low | d | `editlog_same` read 4.82 on `next` too. The test now measures a pair over the bound again, up to three pairs in turn, and holds the least of each side to the same bound of 5. Its must-not-pass, run by hand with the bound at 1.5: three pairs measured, and it fails. |
