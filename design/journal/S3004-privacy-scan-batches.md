@@ -13,3 +13,54 @@
 - Expected doc impact: GATES.md (the privacy scan; the hang detector paragraph); the module docstring.
 - Neighbours: (1) ways in: `--staged`, `--all`, `--range`, paths, `--message`, `--tag-message`, all through `alongside_detect_secrets`; (2) shared: the hook's check timer stops a check by its process group (SIGTERM, 5 s, SIGKILL), and batches in groups of their own are not in it, so the scan must end them on SIGTERM; the heavy gate's watchdog may pause the scan, and a pause is not a batch's time; the own-rules scan runs beside the batches, and its error must end them; (3) silent: a passing scan prints nothing new.
 - Open questions: none.
+
+## Decisions
+- **Nothing in detect-secrets reads across files**, so batches cannot change a hit (read in 1.5.0's source): `SecretsCollection.scan_files` already hands each file to one of a pool's processes, in no fixed order, and merges the hits by file name; every plugin and filter gets a file's name, one line and its neighbours; the only state kept between files is caches of settings and compiled patterns. The file-name filters see the same generated names as before (`blob00000.txt`, numbered over the whole scan). (agent)
+- **What a batch is bounded by.** Time grows with characters and with lines: an empty line costs about 70 µs, a character about 4. So a file's load is its characters plus 15 a line. Measured with one process on this machine (16 cores, load 11 to 20), in CPU seconds per million of load: the repository's own files about 5 (backlog.md, JSON, Python, TypeScript, HTML), empty lines 4.4, long one-line files 1 to 5, short `k: v` YAML lines at most 9. It is linear for each shape tried (50,000 to 200,000 characters). Starting the tool costs 0.2 s. A batch is at most 200 files and 1 million of load, about 5 s of work, of which starts take 4%; its names take under 6,000 characters of command line (Windows allows 32,767). A first version with 4 million was dropped: a push of 3 to 6 MB made so few batches that they balanced badly (14 s against 7 s). A larger file is a batch of its own. A text's two names may be in two batches. (agent)
+- **The limit:** 300 s plus 120 s per million of load. For the slowest shape that is over 13 times the CPU time it needs, for this repository's files over 24 times, and the 300 s on top cover a loaded machine and uv making its environment. A full batch may take 7 minutes, a 50 MB text 105 minutes or more. A stuck batch is therefore reported after 5 to 7 minutes (13 for a scan of one run). (agent)
+- **A pause is not a batch's time:** the wait loop adds at most 5 s a step, so a scan the heavy gate's watchdog stopped (with its batches), or a sleep, does not use up a limit. (agent)
+- **How many at once** (orchestrator A's ask 2): `FT_HEAVY_WORKERS`, the heavy gate's count for its slot. The pre-push hook takes its slot after the scans of the pushed commits, so they run without it: there, and in any run outside the gate, the count is what a slot would give, `heavy_gate.workers`, a third of the cores (5 of 16 here, 4 of 14 on the Mac). In CI (`CI=true`) nothing else runs and the machine is small (a third of 4 cores is 1), so every core. Each batch of several runs with `--cores 1`; before, one push started a process per core. (agent)
+- **A scan of at most 200 files and 4 million of load is one run, the same command as before**, with detect-secrets sharing the files among all cores: most commits, almost every commit and tag message. So the pre-commit path costs what it did. (agent)
+- **Stops.** Each batch is a process group of its own, so a stuck one is ended whole (uv, detect-secrets, its pool). The check timer and a terminal reach only the scan's group, so the scan now turns SIGTERM, SIGINT and SIGHUP into an exit (128 + the signal) that ends the batches first, well inside the timer's 5 s. The batches are started and watched in one thread that no signal interrupts; `--message` and `--tag-message` now go through that thread too. Stated limit: a SIGKILL of the scan alone leaves its running batches to their own end (minutes at most, reading only temporary copies) and its temporary folder. (agent)
+- **Also refused now**, each a traceback with exit 1 before: output that is JSON of another shape, and a temporary folder that cannot be written. A name of another batch is an unknown file. (agent)
+- **Seen while measuring:** one scan of the large range was refused at batch 442 of 1,084, `exit 120` with no message. Python exits so when it cannot write its output (reproduced with `/dev/full`), and the shared RAM disk that holds temporary files had filled up under other runs. The refusal is right; a batch that fails silently now says what does that. The batches also need far less of that disk: the files of the batches running (a few MB), not every file twice (770 MB for this range). (agent)
+- **The error text** names the batch, its number of files, the first text in it and the cause; never the command line, which held every name (155,000 characters on the refused push). (agent)
+- **`test_privacy_scan.py`:** its three tests that replaced `subprocess.run` now put a script named `uv` on PATH, since the scan starts processes itself; what they check is unchanged. They stay in that file, which INV-23 lists. `test_privacy_batches.py` is not in INV-23's list, which only the owner changes; the meta-tests run it at every full and docs push. (agent)
+
+## Measurements
+On the mini PC (16 cores), through the heavy gate, `FT_HEAVY_WORKERS=5`. "One pass" is the base commit's call, written out again without its time limit.
+
+| Scan | One pass (16 processes) | Batches (5 at once) |
+|---|---|---|
+| The refused range, `8c38ff14..436a4fde` (4,580 texts, 386 MB), detect-secrets alone | 386 s (4,445 CPU s; load 7 to 23), over the old limit of 300 s | 600 s (2,773 CPU s; load 9 to 11) |
+| The same range, the whole check with our own rules | refused | 602 s, 0 findings |
+| All tracked files (2,949 texts, 49 MB), the whole check | not measured | 101 s (421 CPU s; load 9) |
+| One staged file; 5; 20; 60 (0.8 MB) | 0.18; 0.37; 0.54; 1.07 s | 0.19; 0.36; 0.55; 1.09 s |
+| backlog.md and a journal (1 MB) | 3.1 s | 3.1 s |
+
+The batches use less CPU time and about a third of the processes, so a large push takes longer than one pass did on a machine with nothing else to run: the price of leaving the other agents their cores (orchestrator A's ask 2). The whole-tree pass in the hook is not `--size-dependent`: its limit is 8 times its usual time in the clone, and this change makes it about 3 times slower (16 processes to 5), so its first runs stay under that limit.
+
+**Equality** (whole sets of (text, line, value hash, name it was scanned under)):
+- `SameAsOnePass` (in the suite): a corpus planted at run time, every detector's line in each of 34 file types, one detector a file, the same value in two files, marks, pins, CRLF, unparsable YAML, empty files; four batch shapes. Every detector fires but the public IP one, whose hits detect-secrets' own `is_not_alphanumeric_string` filter always drops.
+- The refused range at the shipped batch size: equal, 2,780 hits in 135 texts. An earlier run with batches of 4 million was equal too.
+- Four smaller real ranges with hits (`f3e816b7`, `cff6e700`, `38ed35a4`, `9a18fc87`, two or three commits each; 26 to 78 texts, 12 to 88 hits) and one of 126 texts without, each in four batch shapes (one file a batch; 17 files or 300,000; 1 million; 4 million): 20 of 20 equal.
+
+## Other fixed limits on work that grows with its input (listed, not changed)
+- `.claude/hooks/stop_checks.py`: `BACKSTOP_S` 1,500 s for the whole Stop hook, whatever changed (it must stay below the harness's 1,800 s); `GIT_TIMEOUT_S` 120 s for one git call over the whole tree (`git add -A` into a temporary index, `git status`). It also gives every changed file's path to the privacy scan and the staged-file guard on one command line, which the system bounds (about 2 MB on Linux, 1 MB on macOS).
+- `.claude/hooks/fmt_lint_file.py`: 60 s to format and lint one file, however large.
+- `scripts/gate_timer.py`: 8 times the usual time for every check not marked `--size-dependent`; "privacy scan (all tracked files)" and the whole-tree guard are not marked, and a merge that brings much grows them at once.
+- `scripts/check_write_corpus.py`: every corpus file's path on one `git check-attr` command line (152 files in `corpora/` today).
+- `scripts/check_staged.py`: no time limit; its statement and OFX sniffs read only the first 800,000 bytes of a file (a cap on what is read, not on time).
+- `scripts/check_cargo_age.py`: 30 s a request, one request an entry: not input-sized. `heavy_gate.py` (10 s for `ps`, 30 s for its monitor) and `gate_timer.py` (30 s for one git call): not input-sized.
+- No limit in `check_deferrals.py`, `git_range.py`, `check_push.py`, `check_invariants.py`, `check_workflows.py`, `check_generated.py`, `check_capabilities.py`, `run_meta_tests.py`, `pyright_platforms.py`.
+
+## Hand-off (PROCESS.md §3.4; ADR-0057)
+- Tests first: on the base commit's scanner 21 of the first 24 tests of `test_privacy_batches.py` failed (no batches, limits or stops there).
+- Checks that refuse, each with its must-not-pass test (`test_privacy_batches.py`): one batch of many hangs, returns garbage, nothing, JSON of another shape or a row without its hash, exits non-zero, is killed, dies leaving a process, or names an unknown file or another batch's → `OneBatchFails.test_each_failure_refuses_the_scan_and_names_the_batch_and_the_cause`, and exit 2 through `main` → `test_the_command_exits_2` (orchestrator A's ask 1); the first or the last batch → `test_a_failure_in_the_first_or_the_last_batch_counts_too`; the tool or a later batch cannot start, the disk is full → `test_a_tool_that_cannot_start`, `test_a_later_batch_that_cannot_start`, `test_a_disk_that_cannot_hold_a_batch`. Each also proves that no process and no temporary file is left.
+- Nothing dropped, doubled or swapped → `EveryTextOnce`, `Batches`. The number at once → `HowMany` (ask 2). Stops → `Stopped`. A pause → `Limits`.
+- Self-mutation: 42 loosening mutants of the batch code (each refusal, the limit, the group kill, the bounds, the stop paths, the tool's arguments, the worker count). 40 killed at first; the two survivors (a finished batch's files kept until the end; the message modes starting the tool in the thread that gets signals) each got a test and are killed.
+- New regexes: none. Population: none.
+- INV-23's "Enforced by" list does not name `test_privacy_batches.py`; adding it is the owner's.
+
+## Retro
+- Build about 130 min, most of it waiting for a heavy slot; findings: the verifier's, after its round. Cheaper gate: none, the refused push was the first of that size. Process checks: privacy scan 0 catch / 2 false positive (planted test lines, split at run time).
