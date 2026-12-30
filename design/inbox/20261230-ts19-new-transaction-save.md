@@ -1,0 +1,43 @@
+# Transactions page (TS19): how a new transaction is kept and saved, and how the page learns that edits cannot be saved yet
+- Asked: 2026-12-30 by the implementer of S1067 (A-transactions TS19, Draft acts)
+- blocks: S1067 (TS19) as one slice; with the split in Q4, only its second half (TS19b). TS20, TS21 and Import's I10 wait on TS19.
+- Rubric item: PROCESS.md §3.1 (the window save and the kept draft needed two or more fix rounds each: S0264 four, S0263 two, S1012 three, S1013 two, S1059 four, S1066 three), and 1 for Q1 (which mutator writes a saved new transaction). Q2 touches J-D2, your "Keep it on disk"; Q3 is BL-1164's missing fact.
+- ADRs checked: ADR-0014 (promotion: `txn.add` is promoted, `txn.batch` is not), ADR-0038 (direct save), ADR-0073, ADR-0076. None settles these points. The design's own lines are R2-T20 and Δ6 (the agent's addition "a draft of exactly one new transaction is saved through `transactions.add`"), R2-D18, R2-D11 and J-D2 in A-transactions.
+
+## Context (plain language, a concrete example first)
+Today no ledger can save edits or deletes made on the Transactions page: the writer for them (`txn.batch`) waits for your one-line promotion, and test copies only arrive with Workspaces (M3). Adding **one** new transaction already works on a real ledger, because its writer (`txn.add`) is promoted. So in TS19, the only save on the page that really writes is a single new transaction. Example: you press ⌥N, type "Corner Bakery", pick `Expenses:Food`, type 38.00, pick `Assets:Bank:Checking`, press ⌘S. The toast says "Saved 1 transaction."
+
+Three questions follow from that.
+
+**Q1. Which path does that one new transaction take to the ledger?** The design says the window sends it through `transactions.add` instead of the normal draft save. But that path bypasses the protection built in TS18: there, the server marks the draft as "being saved" and later works out from its own records whether the save happened (the "settle" you chose on 2026-12-30). If the window sends the transaction past the draft, the server cannot know that the draft step has been saved. If the app stops between the save and the window removing the step, the next start still shows the new transaction as unsaved. A second ⌘S then writes it to the ledger **twice**.
+
+**Q2. Where does a new transaction live while you are still typing it?** ⌥N inserts an empty row with two lines and no accounts. The kept draft on disk accepts a new transaction only once every line has an account (the server refuses a line without one). Until then, the row could only be in the window's memory. J-D2 promised that the draft is kept even when you leave the page, and its own example is going to the Accounts page to open an account. That is exactly when a new row has no account yet.
+
+**Q3. How does the page know that edits cannot be saved here yet (R2-D11, BL-1164)?** The design wants the bottom bar to say from the first edit: "Edits to existing transactions cannot be saved to this ledger yet. Adding one new transaction works." That needs two facts no operation states today: whether this workspace is a test copy, and which writers are promoted. Without them, the page would have to guess. So until those facts exist, the user finds out only at ⌘S ("Not saved." with the reason).
+
+## Options
+
+### Q1. The path of a single new transaction (cheapest first)
+1. **No single-add save before `txn.batch` is promoted** (**Cheapest**; simplify by removing the mechanism). A new transaction is saved like every other edit. On a real ledger it says "Not saved." until your promotion of `txn.batch`. Cost: none. You lose adding from this page until then. Adding still works for AI apps and through `transactions.add` itself.
+2. **The window calls `transactions.add`, and removes the step from the kept draft first** (what the design says, made safe against double writes). A crash between the removal and the save can lose the typed transaction, which may or may not have been saved. The next start says "Unsaved changes in … were lost.", and Activity shows whether it was saved. It is never written twice. Cost: a second save path in the window, beside TS18's, with its own outcomes and tests. This is the family that needed the most fix rounds.
+3. **The server picks the writer** (**Cleanest**, **Recommended**). The window saves every draft the same way (TS18's path, unchanged). When the server finds that the draft holds exactly one new transaction that `txn.add` can take (flag `*` or `!`, no metadata, cost or price, at least two lines, at most one amount left out), it plans it with the promoted `txn.add`. Both writers build the transaction with the same engine builder (S1021), so the bytes in the ledger are the same. Everything else plans with `txn.batch`. I checked this in the code: the draft's "being saved" state and the settle work by plan id, whatever the writer, so TS18's protection covers the add unchanged. Cost: about half a day of server work inside this slice's Full review, with a test that both writers write the same bytes, and mutants on the "fits `txn.add`" rule.
+
+### Q2. A new transaction that is not complete yet (cheapest first)
+1. **In the window only until every line has an account** (**Cheapest**). After that it is one step in the kept draft. Each later edit of it is one more step, and ⌘Z takes back the last one. Cost: none now. The incomplete row is lost if you leave the page or close the window, for example to open an account on the Accounts page. The next start says "Unsaved changes … were lost.".
+2. **The kept draft holds incomplete new transactions** (**Cleanest**, **Recommended**). A new transaction's line may have no account yet in the draft. Save refuses it with one line ("Line 2 needs an account."), and the cell keeps focus. It is kept from the first keystroke, as J-D2 promises. Cost: about half a day on the server's draft step model (Full, the kept draft's family). No released version reads these drafts yet (v0.4 is unreleased), so no old draft needs to be migrated.
+
+### Q3. The "cannot be saved yet" warning (R2-D11, BL-1164; cheapest first)
+1. **No warning until test copies exist (M3)** (**Cheapest**). ⌘S says "Not saved." with the reason, as today. You may make 20 edits before you learn that none can be saved.
+2. **One small read that states the facts** (**Cleanest**, **Recommended**). The read answers `{test_copy, promoted}`, from the same state the save's guard uses (the workspace's test-copy mark, `PROMOTED`). The page asks once per workspace and shows R2-D11's line from the first edit that needs it. Today it always answers "not a test copy", and that is true. Cost: about a quarter of a day, read only.
+
+### Q4. Splitting TS19 (scope, for the orchestrator and you)
+TS19 has grown: its row, plus BL-1164, BL-1165, BL-1157 (the "closed" mark in the Account cell, moved to TS19) and the Date cell's editor (BL-1155, which ⌥N's Date cell needs). That is more than the two-day slice limit. Proposed split:
+- **TS19a, no open question:** cell editing turned on for the page, Delete with Keep and ⌥K, add and remove a line, Show changes (`ChangedCell`), the ⌘Z hint, the deleted count in the toast (Δ10), draft rows hidden by the filters (R2-D8; the server states which draft rows the filters select, no guess from loaded rows), sent rows read-only and the page checks (BL-1165), and the closed mark (BL-1157). Every save goes through TS18's path, unchanged.
+- **TS19b, after these answers:** ⌥N with the filtered account and its currency (R2-D18), the new-row model (Q2), the single add (Q1), the "not shown by these filters" toast, the warning (Q3) and the Date cell editor (BL-1155).
+
+## Recommendation
+**Q1 option 3, Q2 option 2, Q3 option 2, and the split.** On Q1, option 3 keeps one save path in the window and reuses the protection you approved this morning. It writes the same bytes as `transactions.add`, and it costs less review risk than option 2's second path. Option 1 is a fair choice if adding from the page can wait for your `txn.batch` promotion. On Q2, option 2 keeps J-D2's promise in the case J-D2 itself names (opening an account), for half a day. On Q3, option 2 replaces a guess with a fact for a quarter day.
+
+Review history of the mechanisms touched: the window save (`useProposal`) S0263 two rounds and S0264 four; the kept draft S1012 three review rounds (1 High) and S1013 three (3 Highs, policy A); the draft model S1059 four rounds (3 Highs); the settle S1066 four rounds (0 High). The server-side writer choice (Q1 option 3) and the incomplete add (Q2 option 2) are new.
+
+## Answer (owner, verbatim, with date)
