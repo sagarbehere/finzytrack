@@ -28,11 +28,13 @@ from __future__ import annotations
 import uuid
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any, Final, Literal
 
 from app.domain.money import negated, plain
+from app.domain.text import UntrustedText
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
 from app.importing.core.statement import Statement
 
@@ -148,12 +150,13 @@ class Bucket:
 
 class SourceRows:
     """A source's outcomes taken one at a time, in row order (S1509 security red team RT-2: no list of every outcome):
-    the lines (each a draft), the rows the statement check reads (`kept`: the lines and the balance-only rows, in the
-    file's order) and the two buckets (`Bucket`). **A run of consecutive rows of one kind is one entry**, `{row,
-    through, why}` (`through` its last row, null for a run of one): a run of not-transaction rows of one `why`, or of
-    rejected rows of one column, `why` and message; **a bucket lists at most `MAX_ENTRIES`** and counts every row by its
-    reason (owner, BL-1528), so INV-14's count stays exact: `rows = lines + the rows each bucket counts`. Raises
-    `ValueError` when the rows are not 1, 2, 3, ... in order (a row dropped or counted twice). `before`: the facts of
+    the lines (each a draft), the rows the statement check reads (`kept`: the lines, the balance-only rows and where
+    rows could not be read, one of each run without its text, in the file's order) and the two buckets (`Bucket`). **A
+    run of consecutive rows of one kind is one entry**, `{row, through, why}` (`through` its last row, null for a run of
+    one): a run of not-transaction rows of one `why`, or of rejected rows of one column, `why` and message; **a bucket
+    lists at most `MAX_ENTRIES`** and counts every row by its reason (owner, BL-1528), so INV-14's count stays exact:
+    `rows = lines + the rows each bucket counts`. Raises `ValueError` when the rows are not 1, 2, 3, ... in order (a row
+    dropped or counted twice). `before`: the facts of
     the source these rows are appended to, whose row numbers and buckets go on (`lines` and `kept`: the new ones)."""
 
     def __init__(self, before: Mapping[str, Any] | None = None) -> None:
@@ -197,6 +200,8 @@ class SourceRows:
                     self.kept.append(outcome)  # an opening or closing balance line: the statement check reads it
                 self.not_transactions.add(outcome.row, {"why": str(outcome.why)})
             case Rejected():
+                if not (self.kept and isinstance(self.kept[-1], Rejected)):  # its place is what the check needs
+                    self.kept.append(replace(outcome, raw_line=UntrustedText("")))
                 self.rejected.add(
                     outcome.row, {"column": outcome.column, "why": outcome.why, "message": outcome.message}
                 )

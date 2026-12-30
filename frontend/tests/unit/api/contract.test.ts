@@ -129,6 +129,7 @@ describe('[S0046] the generated API types', () => {
       | 'ANCHOR_NOT_OPEN'
       | 'ANCHOR_WRONG_CURRENCY'
       | 'CURRENCY_NEEDED' // S1509 (BL-1500): Import's CSV, XLS and XLSX by rule
+      | 'CURRENCY_UNKNOWN' // S1520: import.parse_file and import.stage_rows (A-import B.2)
       | 'RULE_NONE_FITS'
       | 'RULE_SEVERAL_FIT'
       | 'RULE_UNKNOWN'

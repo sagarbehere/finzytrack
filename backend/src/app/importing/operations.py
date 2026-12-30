@@ -19,7 +19,12 @@ and `import.sessions.discard`, over the one session store (`app.platform.session
   (`check_balance_column`, the rule's sign as its flip) or `none`; the stop check runs before each rule's header lines
   and every 1,024 rows (`MIRROR_UNAVAILABLE {busy}`). **The anchor check** (CAP-IMP-ANCHOR-CHECK): a declared
   account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`; F8), open on every
-  line's date, its `open` and `close` days included as Beancount allows (`ANCHOR_NOT_OPEN`). The mirror is read at one
+  line's date, its `open` and `close` days included as Beancount allows (`ANCHOR_NOT_OPEN`). **The currency**, whoever
+  states it (the call, the rule, an OFX file), is one of those the account's `open` lists (`ANCHOR_WRONG_CURRENCY`);
+  when it lists none, exactly a code the ledger has (its commodities, its operating currencies) or a country's money in
+  ISO 4217, current or historic (`app.domain.cash_codes`; `CURRENCY_UNKNOWN`, which never quotes it; S1520; owner,
+  2026-12-30: "Only codes already in your books or on the official ISO currency list"). Codes are never trimmed or
+  folded, and one that only a staged import has is not in the books. The mirror is read at one
   generation for the whole call. **The source** (`app.importing.reading`): its facts (the file's name, never its path,
   INV-23), where the account's lines end in the ledger (`ledger_ends`, D3), every row in a bucket (INV-14) and its
   statement check (`app.importing.core.statement.check_ofx`: the closing at the end of the day before DTASOF only when
@@ -106,6 +111,7 @@ from typing import Any, BinaryIO, Final, Literal, cast
 from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
+from app.domain.cash_codes import CASH
 from app.domain.errors import Issue
 from app.domain.match import WIDE_WINDOW_DAYS, WINDOW_DAYS, Listing, Thresholds, find
 from app.domain.match import Stopped as MatchStopped
@@ -168,6 +174,7 @@ from app.platform.errors import (
     AnchorWrongKindDetails,
     ColumnsNotConfirmedDetails,
     CurrencyNeededDetails,
+    CurrencyUnknownDetails,
     ErrorCode,
     FileUnreadableDetails,
     ImportLinesDetails,
@@ -451,7 +458,13 @@ class StatementBreak(BaseModel, frozen=True):
 
 class NotCheckedRow(BaseModel, frozen=True):
     row: int
-    why: Literal["opening", "after_last_balance"]
+    why: Literal["opening", "after_last_balance", "unread_row"] = Field(
+        description=(
+            "opening: the opening balance is worked out from this row. after_last_balance: no balance follows it. "
+            "unread_row: a row that could not be read stands beside this row's day or the day before it, so nothing "
+            "shows whether this row is right."
+        )
+    )
 
 
 class StatementCounts(BaseModel, frozen=True):
@@ -732,11 +745,17 @@ def _anchor_facts(reader: Reader, account: str) -> listing.AnchorFacts:
     return facts
 
 
-def _check_anchor(reader: Reader, account: str, currency: str, lines: list[Line]) -> None:
-    """CAP-IMP-ANCHOR-CHECK (the module's docstring)."""
+def _check_anchor(
+    reader: Reader, account: str, currency: str, lines: list[Line], *, stated_in: Literal["request", "rule", "file"]
+) -> None:
+    """CAP-IMP-ANCHOR-CHECK (the module's docstring), the one home of which currency an import takes; `stated_in`: where
+    `currency` comes from (the account's own one currency is never refused)."""
     facts = _anchor_facts(reader, account)
-    if facts.currencies and currency not in facts.currencies:  # an `open` that lists none takes any (Beancount's)
-        raise error(ErrorCode.ANCHOR_WRONG_CURRENCY, AnchorWrongCurrencyDetails(account, currency))
+    if facts.currencies:
+        if currency not in facts.currencies:
+            raise error(ErrorCode.ANCHOR_WRONG_CURRENCY, AnchorWrongCurrencyDetails(account, currency))
+    elif currency not in CASH and not _mirror(reader.knows_currency(currency)):
+        raise error(ErrorCode.CURRENCY_UNKNOWN, CurrencyUnknownDetails(account, stated_in))
     if not lines:
         return
     first, last = min(x.date for x in lines), max(x.date for x in lines)
@@ -817,7 +836,7 @@ def _read_ofx(reader: Reader, inp: ParseFile, statements: Sequence[OfxStatement]
     statement = statements[0]
     anchor, anchor_from = _anchor(reader, statement, inp.anchor_account)
     lines = [o for o in statement.outcomes if isinstance(o, Line)]
-    _check_anchor(reader, anchor, statement.currency, lines)
+    _check_anchor(reader, anchor, statement.currency, lines, stated_in="file")
     rows = source_rows(statement.outcomes)
     return _Read("", "", "ofx", None, anchor, anchor_from, statement.currency, rows, _statement(statement))
 
@@ -856,7 +875,7 @@ def _read_tabular(ctx: OpContext, reader: Reader, inp: ParseFile, at: _Open, rul
             ErrorCode.COLUMNS_NOT_CONFIRMED,
             ColumnsNotConfirmedDetails(rule.name, read.proposal, read.title_row, titles),
         )
-    _check_anchor(reader, anchor, currency, read.lines)
+    _check_anchor(reader, anchor, currency, read.lines, stated_in="rule" if inp.currency is None else "request")
     statement = (
         check_balance_column(read.kept, flip=rule.sign is Sign.FLIP)
         if rule.columns.balance is not None
@@ -1184,7 +1203,7 @@ def _stage_rows(ctx: OpContext, inp: StageRows) -> RowsStaged:
     outcomes = read_rows(inp.rows, rows.rows + 1, order=inp.date_order, currency=inp.currency, flip=inp.sign == "flip")
     for outcome in outcomes:
         rows.add(outcome)
-    _check_anchor(reader, inp.anchor_account, inp.currency, rows.lines)
+    _check_anchor(reader, inp.anchor_account, inp.currency, rows.lines, stated_in="request")
     read = _Read(
         name=None,
         sha256=None,
@@ -1555,6 +1574,7 @@ PARSE_FILE: Final[Op[Any, Any]] = Op(
         ErrorCode.ANCHOR_WRONG_CURRENCY,
         ErrorCode.ACCOUNT_UNKNOWN,
         ErrorCode.CURRENCY_NEEDED,
+        ErrorCode.CURRENCY_UNKNOWN,
         ErrorCode.RULE_NONE_FITS,
         ErrorCode.RULE_SEVERAL_FIT,
         ErrorCode.RULE_UNKNOWN,
@@ -1593,6 +1613,7 @@ STAGE_ROWS: Final[Op[Any, Any]] = Op(
         ErrorCode.ANCHOR_WRONG_KIND,
         ErrorCode.ANCHOR_NOT_OPEN,
         ErrorCode.ANCHOR_WRONG_CURRENCY,
+        ErrorCode.CURRENCY_UNKNOWN,
         ErrorCode.ACCOUNT_UNKNOWN,
         ErrorCode.SESSION_UNKNOWN,
         ErrorCode.SESSION_STALE,

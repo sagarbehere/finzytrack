@@ -20,7 +20,10 @@ from typing import Any, BinaryIO
 
 import pytest
 
+from app.domain.text import UntrustedText
 from app.importing import statement_files
+from app.importing.core.buckets import NotTransaction, NotTransactionWhy, Rejected
+from app.importing.reading import source_rows
 from app.importing.rules.model import TabularRule
 from app.importing.statement_files import FileKind
 from app.platform.callers import Caller
@@ -386,6 +389,39 @@ def test_a_file_without_a_balance_column_has_no_statement_check(rig: SessionRig,
         "statement"
     ]
     assert (statement["kind"], statement["closing"], statement["lines_sum"]) == ("none", None, "2384.50")
+
+
+@pytest.mark.parametrize("purchase", ["20.00", "-20.00"], ids=["right signs", "reversed signs"])
+def test_a_file_with_an_unread_row_has_no_verdict_on_the_lines_beside_it(
+    rig: SessionRig, tmp_path: Path, purchase: str
+) -> None:
+    # S1520 (BL-1563): a card's file, its balances as printed; the payment of 40.00 cannot be read
+    rig.rule(
+        "bank.yaml",
+        "name: Card\nskip_lines_start: 1\ncolumn_count: 4\ncolumns: {date: 1, payee: 2, amount: 3, balance: 4}\n"
+        "default_account: Assets:Bank:Checking\ndefault_currency: EUR\nmatch: {file_name: 'bank_*.csv'}\n",
+    )
+    text = (
+        "Date,Payee,Amount,Balance\n2026-03-02,SHOP,30.00,100.00\n2026-03-03,PAYMENT,4O.OO,60.00\n"
+        f"2026-03-04,GROCER,{purchase},80.00\n"
+    )
+    source = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, text)}})["source"]
+    statement = source["statement"]
+    assert [r["row"] for r in source["buckets"]["rejected"]] == [3]
+    assert (statement["checked_rows"], statement["breaks"], statement["sign_reversed"]) == (0, [], False)
+    assert statement["not_checked"] == [{"row": 2, "why": "unread_row"}, {"row": 4, "why": "unread_row"}]
+    assert statement["counts"]["not_checked"] == {"unread_row": 2}
+    assert (statement["opening"], statement["closing"]) == (None, "80.00")
+
+
+def test_a_run_of_unread_rows_is_kept_as_one_place_without_its_text() -> None:
+    # S1509 RT-2's bound: a file of a million unread rows is never held, nor its texts
+    bad = [Rejected(n, 3, "amount_not_a_number", "The amount is not a number.", UntrustedText("4O.OO")) for n in (1, 2)]
+    note = NotTransaction(3, NotTransactionWhy.BLANK)
+    again = Rejected(4, 1, "date_missing", "There is no date.", UntrustedText("x"))
+    (kept,) = source_rows([*bad, note, again]).kept
+    assert isinstance(kept, Rejected)
+    assert (kept.row, kept.raw_line.text) == (1, "")
 
 
 # --- refused, stopped, repeated -------------------------------------------------------------------------------------

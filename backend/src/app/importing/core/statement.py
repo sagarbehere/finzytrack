@@ -37,14 +37,24 @@ account's balance after that row.
   and so are a day's rows after its last stated balance (above).
 - **A balance cell that is not an amount** is a break at its row with the reason (`Break.reason`), never a reason to
   reject the line; its cell is then carried as an empty one.
+- **A row that could not be read** (`Rejected`; S1520, BL-1563): its amount and its date are not known, only its place
+  in the file, so a sum it can belong to proves and contradicts nothing (`check_stated`'s rule for unread rows, here by
+  day). It can be a line of the day before it, of the day after it, or of one between them, and stand anywhere in that
+  day. So a day with an unread row among its lines or beside them is not compared; nor is a day whose balance before is
+  not known, because an unread row stands between the two, or beside the day before it, whose last line it can be. The
+  check goes on from the end of the first day that no unread row stands beside: the balance its own lines run to
+  (`_own_end`), when they show one. A balance-only row states a balance of its own, so the check goes on from it at
+  once. The lines not compared are `NotChecked(row, UNREAD_ROW)`, and no break and no `sign_reversed` rests on them.
 - **The opening** is the stated opening when the file gives one: a balance-only row (`NotTransaction` `no_amount` with
   its balance) before the first line; the first line is then checked against it (and a second balance-only row before
   the first line against the first, as any checkpoint). Otherwise it is worked out: the first
   stated balance - its own row's amount (and the amounts of the rows before it with empty cells), and those rows are
-  reported "not checked (the opening is worked out from it)" (`NotChecked(row, OPENING)`). A balance-only row after
-  the first line is a checkpoint like any stated balance (its amount is none).
+  reported "not checked (the opening is worked out from it)" (`NotChecked(row, OPENING)`). With an unread row before
+  or beside those rows' days there is none (None): its amount would be missing from it. A balance-only row after the
+  first line is a checkpoint like any stated balance (its amount is none).
 - **The closing** is the last stated balance, `as_of` the date of its row (a balance-only row has no date: the date of
-  the last line before it). **Rows after the last stated balance are not checked** (`AFTER_LAST_BALANCE`; S0282's red
+  the last line before it); None when an unread row stands beside its day and the day's lines do not show which balance
+  is the last. **Rows after the last stated balance are not checked** (`AFTER_LAST_BALANCE`; S0282's red
   team RT-F6): no balance follows them.
 - **The sign** (D2): the check runs in the file's own sign (each line's `statement_amount`, the balances as written
   times the rule's `balance_sign`, which the reader applied), so it holds whatever the rule's `sign`; the opening,
@@ -114,6 +124,7 @@ from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, 
 __all__ = [
     "AFTER_LAST_BALANCE",
     "OPENING",
+    "UNREAD_ROW",
     "Break",
     "Contradiction",
     "NotChecked",
@@ -131,12 +142,14 @@ __all__ = [
 type Source = Literal["balance_column", "ofx", "agent", "none"]
 type Contradiction = Literal["opening", "closing", "rows"]
 """What contradicts the declared sign (`check_stated`)."""
-type NotCheckedWhy = Literal["opening", "after_last_balance"]
+type NotCheckedWhy = Literal["opening", "after_last_balance", "unread_row"]
 
 OPENING: Final[NotCheckedWhy] = "opening"
 """The opening is worked out from this row, so the row itself is not checked."""
 AFTER_LAST_BALANCE: Final[NotCheckedWhy] = "after_last_balance"
 """No stated balance follows this row."""
+UNREAD_ROW: Final[NotCheckedWhy] = "unread_row"
+"""A row that could not be read may have changed the balance this row is checked with (the module's docstring)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,18 +387,23 @@ class _Point:
 type _Item = Line | _Point
 
 
-def _in_order(outcomes: Sequence[RowOutcome]) -> list[_Item]:
-    """The lines and the balance-only rows, oldest first (the file's order, reversed when its dates descend)."""
+def _in_order(outcomes: Sequence[RowOutcome]) -> tuple[list[_Item], frozenset[int]]:
+    """The lines and the balance-only rows, oldest first (the file's order, reversed when its dates descend), and where
+    rows that could not be read stand among them: n for one between the items n - 1 and n."""
     items: list[_Item] = []
+    unread: set[int] = set()
     for o in outcomes:
         if isinstance(o, Line):
             items.append(o)
         elif isinstance(o, NotTransaction) and o.why is NotTransactionWhy.NO_AMOUNT and o.balance is not None:
             items.append(_Point(o.row, o.balance))
+        elif isinstance(o, Rejected):
+            unread.add(len(items))
     lines = [i for i in items if isinstance(i, Line)]
     if lines and lines[0].date > lines[-1].date:
         items.reverse()
-    return items
+        unread = {len(items) - n for n in unread}
+    return items, frozenset(unread)
 
 
 def _stated(item: _Item) -> Decimal | None:
@@ -412,7 +430,7 @@ def _groups(items: list[_Item]) -> Iterator[list[_Item]]:
 @_exact
 def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> Statement:
     """A source whose rule maps a Balance column (the module's docstring); `flip`: the rule's `sign` flips amounts."""
-    items = _in_order(outcomes)
+    items, unread = _in_order(outcomes)
     lines = [i for i in items if isinstance(i, Line)]
     lines_sum = exact_sum(x.statement_amount for x in lines)
     reasons = [(i, x) for i, x in enumerate(items) if isinstance(x, Line) and isinstance(x.balance, Unreadable)]
@@ -421,22 +439,34 @@ def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> State
     # each break keyed by its place in check order (an unreadable cell before its group's own break)
     found: list[tuple[int, int, Break]] = [(i, 0, Break(x.row, None, None, None, None, _reason(x))) for i, x in reasons]
     not_checked: list[NotChecked] = []
-    opening, running, start = _opening(items, not_checked)
+    opening, running, start = _opening(items, unread, not_checked)
     pending: list[_Item] = []
     checked = 0
     last_date = next((x.date for x in reversed(items[:start]) if isinstance(x, Line)), None)
     closing, as_of = running, last_date  # the opening's own row, until a later stated balance
     twice = True
     position = start - 1
+    gap = False  # an unread row stands between the balance before (`running`) and this group's last line
     for group in _groups(items[start:]):
-        position += len(group)
+        first, position = position + 1, position + len(group)
         last_date = next((x.date for x in reversed(group) if isinstance(x, Line)), last_date)
-        if all(_stated(item) is None for item in group) or running is None:
+        beside = _beside(unread, group, first)
+        gap = gap or beside
+        if all(_stated(item) is None for item in group):
             pending.extend(group)
             continue
         # the rows after the day's last stated balance are carried to the next day (RF-1): they are not in it
         cut = 1 + max(i for i, x in enumerate(group) if _stated(x) is not None)
         day, after = group[:cut], group[cut:]
+        if gap or running is None:
+            closing = _own_end(day)
+            as_of = None if closing is None else last_date
+            running = None if beside and isinstance(group[0], Line) else closing
+            pending.extend(day if running is not None else group)
+            not_checked.extend(NotChecked(x.row, UNREAD_ROW) for x in pending if isinstance(x, Line))
+            pending = list(after) if running is not None else []
+            gap = False
+            continue
         # the carried rows (earlier days with empty cells) come before this day: the day starts after them
         before = running + exact_sum(x.statement_amount for x in pending if isinstance(x, Line))
         rows = [(x.statement_amount if isinstance(x, Line) else Decimal(0), _stated(x)) for x in day]
@@ -498,13 +528,45 @@ def _reason(line: Line) -> Unreadable | None:
     return line.balance if isinstance(line.balance, Unreadable) else None
 
 
-def _opening(items: list[_Item], not_checked: list[NotChecked]) -> tuple[Decimal | None, Decimal | None, int]:
+def _beside(unread: frozenset[int], group: Sequence[_Item], first: int) -> bool:
+    """Whether a row that could not be read stands before `group` (its first item the item `first`), or among or after
+    a day's lines: it can be one of them. A balance-only row is no day: one after it does not change what it states."""
+    after = 1 + len(group) if isinstance(group[0], Line) else 1
+    return any(n in unread for n in range(first, first + after))
+
+
+def _own_end(day: Sequence[_Item]) -> Decimal | None:
+    """The balance `day` (its last item states one) ends on, shown by its own rows with no balance before it: they run
+    from one balance in one chain. None when they do not, or run in a circle, whose end could be any of its balances."""
+    edges = _edges([(x.statement_amount if isinstance(x, Line) else Decimal(0), _stated(x)) for x in day])
+    surplus: Counter[Decimal] = Counter()
+    for amount, balance in edges:
+        surplus[balance - amount] += 1
+        surplus[balance] -= 1
+    starts = [x for x, n in surplus.items() if n == 1] or (list(surplus) if len(surplus) == 1 else [])
+    if not starts or not _chains(starts[0], edges):
+        return None
+    return starts[0] + exact_sum(a for a, _ in edges)
+
+
+def _opening(
+    items: list[_Item], unread: frozenset[int], not_checked: list[NotChecked]
+) -> tuple[Decimal | None, Decimal | None, int]:
     """The opening, the balance the check starts from and the item it starts at (the module's docstring, "The
-    opening")."""
+    opening"); with an unread row that can stand among the rows it is worked out from, none, and the check starts at
+    the first item with no balance before it."""
     for i, item in enumerate(items):
         balance = _stated(item)
         if balance is None:
             continue
+        end = i + 1  # the end of the day the balance stands in
+        while isinstance(item, Line) and end < len(items):
+            other = items[end]
+            if not isinstance(other, Line) or other.date != item.date:
+                break
+            end += 1
+        if any(n in unread for n in range(end + 1 if isinstance(item, Line) else end)):
+            return None, None, 0
         worked: list[Line] = [x for x in items[: i + 1] if isinstance(x, Line)]
         not_checked.extend(NotChecked(x.row, OPENING) for x in worked)
         return balance - exact_sum(x.statement_amount for x in worked), balance, i + 1

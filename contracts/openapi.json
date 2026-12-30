@@ -8091,6 +8091,104 @@
         "title": "CurrencyNeededError",
         "type": "object"
       },
+      "CurrencyUnknownDetails": {
+        "description": "A statement's currency on an account whose `open` lists none is a code neither the ledger has nor ISO 4217 lists\nas a country's money (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing\nrule or the file). The code itself is not here: it may be any text.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "stated_in": {
+            "enum": [
+              "request",
+              "rule",
+              "file"
+            ],
+            "title": "Stated In",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "stated_in"
+        ],
+        "title": "CurrencyUnknownDetails",
+        "type": "object"
+      },
+      "CurrencyUnknownError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CURRENCY_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/CurrencyUnknownDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "CurrencyUnknownError",
+        "type": "object"
+      },
       "CurrentData": {
         "description": "The open workspace: its key (`null`: none is open), and whether a switch is under way.",
         "properties": {
@@ -11823,6 +11921,7 @@
                 "COLUMNS_NOT_CONFIRMED": "#/components/schemas/ColumnsNotConfirmedError",
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "CURRENCY_NEEDED": "#/components/schemas/CurrencyNeededError",
+                "CURRENCY_UNKNOWN": "#/components/schemas/CurrencyUnknownError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
                 "DASHBOARD_UNKNOWN": "#/components/schemas/DashboardUnknownError",
@@ -12167,6 +12266,9 @@
               },
               {
                 "$ref": "#/components/schemas/CurrencyNeededError"
+              },
+              {
+                "$ref": "#/components/schemas/CurrencyUnknownError"
               },
               {
                 "$ref": "#/components/schemas/RuleNoneFitsError"
@@ -16668,9 +16770,11 @@
             "type": "integer"
           },
           "why": {
+            "description": "opening: the opening balance is worked out from this row. after_last_balance: no balance follows it. unread_row: a row that could not be read stands beside this row's day or the day before it, so nothing shows whether this row is right.",
             "enum": [
               "opening",
-              "after_last_balance"
+              "after_last_balance",
+              "unread_row"
             ],
             "title": "Why",
             "type": "string"

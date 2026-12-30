@@ -2220,6 +2220,21 @@ class AnchorFacts:
     currencies: tuple[str, ...] = ()
 
 
+def knows_currency(con: sqlite3.Connection, code: str) -> bool:
+    """Whether the ledger has the code `code`, compared exactly: a commodity of the mirror's `commodities` table (one
+    row per code declared, or used in a posting, a price or a balance check) or one of its operating currencies (S1520).
+    A code Beancount read from a ledger file is always well formed; one a plugin made, or an operating currency (an
+    option Beancount takes as any text), is what the ledger says, whatever its form."""
+    require_table(con, "m_commodities")
+    if code in _operating_currencies(con):
+        return True
+    try:
+        code.encode()
+    except UnicodeEncodeError:  # a lone surrogate (a rule file can hold one): no ledger has it, and SQLite takes none
+        return False
+    return bool(_run(con, "SELECT 1 FROM m_commodities WHERE code = ? LIMIT 1", (code,)))
+
+
 OFX_BANK_ID: Final = "ofx-bank-id"
 """The `open`'s key holding a set of OFX account ids, separated by single spaces (ADR-0026 amendment of 2026-12-11)."""
 

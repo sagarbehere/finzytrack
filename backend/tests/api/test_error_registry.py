@@ -218,6 +218,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "ANCHOR_WRONG_CURRENCY": ErrorClass.INVALID,  # S1500 fix round 2 (RF-4): the account's open lists others
         # S1509 (BL-1500): CSV, XLS and XLSX by rule; each refuses the call before anything is staged
         "CURRENCY_NEEDED": ErrorClass.INVALID,
+        "CURRENCY_UNKNOWN": ErrorClass.INVALID,  # S1520: the account lists none, and no list has the code
         "RULE_NONE_FITS": ErrorClass.INVALID,
         "RULE_SEVERAL_FIT": ErrorClass.INVALID,
         "RULE_UNKNOWN": ErrorClass.INVALID,

@@ -135,6 +135,7 @@ class ErrorCode(StrEnum):
     ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
     ANCHOR_WRONG_CURRENCY = "ANCHOR_WRONG_CURRENCY"
     CURRENCY_NEEDED = "CURRENCY_NEEDED"
+    CURRENCY_UNKNOWN = "CURRENCY_UNKNOWN"
     RULE_NONE_FITS = "RULE_NONE_FITS"
     RULE_SEVERAL_FIT = "RULE_SEVERAL_FIT"
     RULE_UNKNOWN = "RULE_UNKNOWN"
@@ -615,6 +616,16 @@ class CurrencyNeededDetails:
     """No currency was given, the rule states none and the account's `open` lists not exactly one (S1509)."""
 
     account: str
+
+
+@dataclass(frozen=True, slots=True)
+class CurrencyUnknownDetails:
+    """A statement's currency on an account whose `open` lists none is a code neither the ledger has nor ISO 4217 lists
+    as a country's money (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
+    rule or the file). The code itself is not here: it may be any text."""
+
+    account: str
+    stated_in: Literal["request", "rule", "file"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1822,6 +1833,24 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was read into an import
             next_step="Name the statement's currency, or add default_currency to the parsing rule, and read it again.",
             details=CurrencyNeededDetails,
+        ),
+        # S1520 (BL-1564; owner, 2026-12-30): the account's `open` lists no currency, so the books or ISO 4217 decide
+        ErrorSpec(
+            ErrorCode.CURRENCY_UNKNOWN,
+            ErrorClass.INVALID,
+            retryable=False,
+            message=(
+                "Your ledger does not have the statement's currency code, and ISO 4217 does not list it as a country's "
+                "money."
+            ),
+            data_safe=True,  # nothing was read into an import
+            next_step=(
+                "Check the code: it is compared exactly, so euros are EUR, never eur. A code of your own, such as "
+                "reward points, must be in your ledger first: add a commodity line for it, or list it on this "
+                "account's open."
+            ),
+            details=CurrencyUnknownDetails,
+            see="commodities_list",
         ),
         # S1509 (A-import Flow 1 step 2, IC1): no parsing rule fits the file
         ErrorSpec(

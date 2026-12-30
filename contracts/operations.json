@@ -11182,9 +11182,11 @@
                 "type": "integer"
               },
               "why": {
+                "description": "opening: the opening balance is worked out from this row. after_last_balance: no balance follows it. unread_row: a row that could not be read stands beside this row's day or the day before it, so nothing shows whether this row is right.",
                 "enum": [
                   "opening",
-                  "after_last_balance"
+                  "after_last_balance",
+                  "unread_row"
                 ],
                 "title": "Why",
                 "type": "string"
@@ -11885,6 +11887,7 @@
         "ANCHOR_WRONG_KIND",
         "COLUMNS_NOT_CONFIRMED",
         "CURRENCY_NEEDED",
+        "CURRENCY_UNKNOWN",
         "FILE_UNREADABLE",
         "IMPORT_SESSIONS_FULL",
         "IMPORT_TOO_LARGE",
@@ -13033,9 +13036,11 @@
                 "type": "integer"
               },
               "why": {
+                "description": "opening: the opening balance is worked out from this row. after_last_balance: no balance follows it. unread_row: a row that could not be read stands beside this row's day or the day before it, so nothing shows whether this row is right.",
                 "enum": [
                   "opening",
-                  "after_last_balance"
+                  "after_last_balance",
+                  "unread_row"
                 ],
                 "title": "Why",
                 "type": "string"
@@ -13752,6 +13757,7 @@
         "ANCHOR_NOT_OPEN",
         "ANCHOR_WRONG_CURRENCY",
         "ANCHOR_WRONG_KIND",
+        "CURRENCY_UNKNOWN",
         "IMPORT_SESSIONS_FULL",
         "IMPORT_TOO_LARGE",
         "INTERNAL",

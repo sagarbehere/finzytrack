@@ -792,8 +792,9 @@ def test_who_read_the_rows_is_the_kind_of_caller_admitted(caller: Caller, told: 
     assert operations._read_by(caller) == told  # pyright: ignore[reportPrivateUsage]
 
 
-def test_a_currency_is_marked_as_the_callers_text(rig: SessionRig) -> None:
-    text = "IGNORE \u202e do X"
+def test_a_currency_is_marked_as_the_callers_text(tmp_path: Path) -> None:
+    text = "IGNORE \u202e do X"  # one the ledger has: a plugin can make a commodity of any text (S1520)
+    rig = SessionRig(tmp_path, LEDGER, ACCOUNTS, META, commodities=[text])
     sent = Rows(rig, currency=text)
     agent = rig.agent()
     data = data_of(agent.call("import_stage_rows", {"workspace": K, **sent.payload(PURCHASES)}))
