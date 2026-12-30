@@ -953,6 +953,20 @@ def test_no_opening_is_worked_out_from_a_day_an_unread_row_ends() -> None:
     assert (s.opening, s.checked_rows, [n.why for n in s.not_checked]) == (None, 0, [UNREAD_ROW, UNREAD_ROW])
 
 
+@pytest.mark.parametrize("sign", [1, -1], ids=["right signs", "reversed signs"])
+def test_a_day_that_chains_both_ways_round_shows_no_end(sign: int) -> None:
+    # 100 to 120 to 140 by +20 and +20; turned round, the same balances run from 160 to 140 to 120. The 5th's -10.00
+    # (130.00 after it) turned round would "agree" from 120.00
+    rows: list[RowOutcome] = [
+        unread(1),
+        line(2, "2026-03-03", str(sign), "100.00"),
+        line(3, "2026-03-04", str(sign * 20), "120.00"),
+        line(4, "2026-03-04", str(sign * 20), "140.00"),
+        line(5, "2026-03-05", str(sign * -10), "130.00"),
+    ]
+    assert told(rows) == (0, 0, False)
+
+
 def test_a_day_whose_lines_do_not_hang_together_shows_no_end() -> None:
     # 90 to 100, and apart from it 50 to 60 to 50: the day is misread, so what follows it starts from nothing known
     rows: list[RowOutcome] = [
@@ -1029,6 +1043,9 @@ def test_no_verdict_depends_on_what_an_unread_row_held(data: st.DataObject) -> N
 
 def test_a_day_of_many_lines_beside_an_unread_row_costs_what_its_lines_do() -> None:
     rows: list[RowOutcome] = [unread(1), line(2, "2026-03-03", "1", "1")]
-    rows += [line(n, "2026-03-04", "1", str(n - 1)) for n in range(3, 20_003)]
-    s = check_balance_column([*rows, line(20_003, "2026-03-05", "1", "20002")], flip=False)
-    assert (s.closing, s.checked_rows, s.breaks) == (D("20002"), 1, ())  # a walk per line would not end in minutes
+    balance = 1
+    for n in range(3, 20_003):  # by 1 and 2 in turn, so the day chains one way round only
+        balance += 1 + n % 2
+        rows.append(line(n, "2026-03-04", str(1 + n % 2), str(balance)))
+    s = check_balance_column([*rows, line(20_003, "2026-03-05", "1", str(balance + 1))], flip=False)
+    assert (s.closing, s.checked_rows, s.breaks) == (D(balance + 1), 1, ())  # a walk per line would not end in minutes

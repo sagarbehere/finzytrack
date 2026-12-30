@@ -43,8 +43,9 @@ account's balance after that row.
   day. So a day with an unread row among its lines or beside them is not compared; nor is a day whose balance before is
   not known, because an unread row stands between the two, or beside the day before it, whose last line it can be. The
   check goes on from the end of the first day that no unread row stands beside: the balance its own lines run to
-  (`_own_end`), when they show one. A balance-only row states a balance of its own, so the check goes on from it at
-  once. The lines not compared are `NotChecked(row, UNREAD_ROW)`, and no break and no `sign_reversed` rests on them.
+  (`_own_end`), when they show one and show no other with every sign turned round. A balance-only row states a balance
+  of its own, so the check goes on from it at once. The lines not compared are `NotChecked(row, UNREAD_ROW)`, and no
+  break and no `sign_reversed` rests on them.
 - **The opening** is the stated opening when the file gives one: a balance-only row (`NotTransaction` `no_amount` with
   its balance) before the first line; the first line is then checked against it (and a second balance-only row before
   the first line against the first, as any checkpoint). Otherwise it is worked out: the first
@@ -537,8 +538,16 @@ def _beside(unread: frozenset[int], group: Sequence[_Item], first: int) -> bool:
 
 def _own_end(day: Sequence[_Item]) -> Decimal | None:
     """The balance `day` (its last item states one) ends on, shown by its own rows with no balance before it: they run
-    from one balance in one chain. None when they do not, or run in a circle, whose end could be any of its balances."""
+    from one balance in one chain. None when they do not, or when they also run to another one with every amount the
+    other way round (+20.00 and +20.00, 120.00 and 140.00): nothing before the day says which way is right."""
     edges = _edges([(x.statement_amount if isinstance(x, Line) else Decimal(0), _stated(x)) for x in day])
+    ends = {_chain_end(edges), _chain_end([(-a, s) for a, s in edges])} - {None}
+    return ends.pop() if len(ends) == 1 else None
+
+
+def _chain_end(edges: Sequence[tuple[Decimal, Decimal]]) -> Decimal | None:
+    """The balance `edges` (`_edges`) end on when they run in one chain from one balance; None when they do not, or run
+    in a circle, whose end could be any of its balances."""
     surplus: Counter[Decimal] = Counter()
     for amount, balance in edges:
         surplus[balance - amount] += 1
