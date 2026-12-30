@@ -126,7 +126,13 @@ export function balanceSection(name: string, f: AccountBalance | null, facts: De
       out.push({ label: out.length === 0 ? label : '', value: parts.join(' · ') })
     }
   }
-  if (out.length === 0) out.push({ label, value: 'Nothing in this period', tone: 'muted' })
+  // read, and nothing in it (S2007 fix round 1, V1: never said of a figure not read, which the panel says itself)
+  if (out.length === 0)
+    out.push({
+      label,
+      value: f === null ? 'Nothing to show' : period ? 'Nothing in this period' : 'Nothing held',
+      tone: 'muted',
+    })
   const includes: string[] = []
   const own = f === null ? [] : ownOf(f)
   if (own.length > 0)
@@ -175,8 +181,15 @@ interface ReconEntry {
   readonly difference: boolean
 }
 
+/** Where a read stands: answered, still reading, or failed (S2007 fix round 1, V1, V2). */
+export type ReadState = 'read' | 'reading' | 'failed'
+
 export interface ReconSection {
   readonly heading: string
+  /** The marks not read: "Reading the reconciliation status…" or "Could not read the reconciliation status."
+   * (with Try again); null once read (V2: never "Never reconciled" from marks that were not read). */
+  readonly status: string | null
+  readonly failed: boolean
   readonly entries: readonly ReconEntry[]
   /** A past period's "As at the end of 2026-06-30." (Finance meaning 7). */
   readonly past: readonly string[]
@@ -261,13 +274,24 @@ export function reconSection(
   account: AccountItem | undefined,
   mark: AccountMark | undefined,
   facts: DetailsFacts,
+  state: ReadState = 'read',
 ): ReconSection | null {
   if (account === undefined || !account.reconciled_kind) return null
   const past = pastWords(facts)
+  if (state !== 'read')
+    return {
+      heading: 'Reconciliation',
+      status: state === 'failed' ? 'Could not read the reconciliation status.' : 'Reading the reconciliation status…',
+      failed: state === 'failed',
+      entries: [],
+      past: [],
+    }
   if (mark === undefined) {
     if (account.bank_ids.length === 0) return null
     return {
       heading: 'Reconciliation',
+      status: null,
+      failed: false,
       entries: [{ state: 'unreconciled', title: 'Never reconciled', rows: [], notes: [], difference: false }],
       past,
     }
@@ -292,7 +316,7 @@ export function reconSection(
     const t = e.title
     return { ...e, title: `${c.commodity}: ${t.charAt(0).toLowerCase()}${t.slice(1)}` }
   })
-  return { heading: `Reconciliation${once(commodities)}`, entries, past }
+  return { heading: `Reconciliation${once(commodities)}`, status: null, failed: false, entries, past }
 }
 
 // --- Balance checks --------------------------------------------------------------------------------------------------

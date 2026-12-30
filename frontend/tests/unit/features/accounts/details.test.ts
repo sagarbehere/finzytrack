@@ -213,6 +213,18 @@ describe('the Balance section', () => {
   })
 })
 
+describe('an empty figure is worded by its basis (S2007 fix round 1, V1)', () => {
+  it('a balance holds nothing, a period total has nothing in the period, an unlisted account has nothing to show', () => {
+    expect(balanceSection('X', figure([]), FACTS).rows).toEqual([
+      { label: 'Balance', value: 'Nothing held', tone: 'muted' },
+    ])
+    expect(balanceSection('X', figure([], { basis: 'period' }), FACTS).rows).toEqual([
+      { label: 'Total', value: 'Nothing in this period', tone: 'muted' },
+    ])
+    expect(balanceSection('X', null, FACTS).rows[0]?.value).toBe('Nothing to show')
+  })
+})
+
 describe('the count line (MR2-10, MR3-9: what Show Transactions lists)', () => {
   it('counts transactions with their first and last dates', () => {
     expect(spanLine({ total: 298, first: d('2019-01-02'), last: d('2026-11-29') }, null, d('2026-12-11'))).toBe(
@@ -362,6 +374,16 @@ describe('the Reconciliation section (UX-D14, UX-D8, MR4-3)', () => {
     expect(
       reconSection(item('Income:Pay', { reconciled_kind: false }), markOf('reconciled', [cm('EUR')]), FACTS),
     ).toBeNull()
+  })
+
+  it('must not pass: marks not read say so, never Never reconciled (S2007 fix round 1, V2)', () => {
+    const failed = reconSection(CHECKING, undefined, FACTS, 'failed')
+    expect(failed).toMatchObject({ status: 'Could not read the reconciliation status.', failed: true, entries: [] })
+    const reading = reconSection(item('Assets:Cash'), undefined, FACTS, 'reading')
+    expect(reading).toMatchObject({ status: 'Reading the reconciliation status…', failed: false, entries: [] })
+    expect(JSON.stringify([failed, reading])).not.toContain('Never reconciled')
+    // read: an account with a check is worded as before
+    expect(reconSection(CHECKING, undefined, FACTS, 'read')?.entries[0]?.title).toBe('Never reconciled')
   })
 
   it('ends a past period with its date', () => {

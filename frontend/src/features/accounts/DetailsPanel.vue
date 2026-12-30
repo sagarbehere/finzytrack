@@ -8,7 +8,7 @@
 // for their reads (B.10 UI1c's row, S2007 Decisions).
 // Keys (INV-33): Esc in the panel gives focus back to the row; ⌥O closes it.
 import { Pencil, X } from '@lucide/vue'
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, useId, useTemplateRef, watch } from 'vue'
 
 import type { AccountBalance, AccountItem, AccountMark } from '../../api/schemas'
 import type { CivilDate } from '../../domain/brands'
@@ -28,6 +28,7 @@ import {
   showAllWords,
   spanLine,
   type DetailsFacts,
+  type ReadState,
 } from './details'
 import { useAccountDetail, useSpan, useVocabulary } from './reads'
 
@@ -36,10 +37,14 @@ const props = defineProps<{
   name: string
   item: AccountItem | undefined
   figure: AccountBalance | null
+  /** Where the figures' read stands (S2007 fix round 1, V1): only a read figure is worded. */
+  figuresState: ReadState
   mark: AccountMark | undefined
+  /** Where the marks' read stands (V2). */
+  marksState: ReadState
   facts: DetailsFacts
   /** Show Transactions' filters for the row, as the operation's input, and their dates (the count's words). */
-  span: { input: Record<string, unknown>; from: CivilDate | null; to: CivilDate }
+  span: { input: Record<string, unknown>; from: CivilDate | null; to: CivilDate } | null
 }>()
 const emit = defineEmits<{
   close: []
@@ -47,11 +52,13 @@ const emit = defineEmits<{
   showClosed: []
   showTransactions: []
   showActivity: []
+  retryFigures: []
+  retryMarks: []
 }>()
 
 const detail = useAccountDetail(props.ws, () => props.name)
 const vocabulary = useVocabulary(props.ws, () => detail.data.value?.open != null)
-const counted = useSpan(props.ws, () => props.span.input)
+const counted = useSpan(props.ws, () => props.span?.input ?? null)
 
 /** The answer for the account on show: a newer account's read never shows the older one's answer. */
 const d = computed(() => {
@@ -62,9 +69,10 @@ const header = computed(() => (d.value === null ? null : headerLine(d.value)))
 const balance = computed(() => balanceSection(props.name, props.figure, props.facts))
 const spanWords = computed(() => {
   const s = counted.span.value
-  return s === null ? null : spanLine(s, props.span.from, props.span.to)
+  const scope = props.span
+  return s === null || scope === null ? null : spanLine(s, scope.from, scope.to)
 })
-const recon = computed(() => reconSection(props.item, props.mark, props.facts))
+const recon = computed(() => reconSection(props.item, props.mark, props.facts, props.marksState))
 const checks = computed(() => (d.value === null ? null : checkLines(d.value.checks.items, props.facts)))
 const details = computed(() => (d.value === null ? null : detailsSection(d.value, vocabulary.data.value ?? null)))
 const reconciledKind = computed(() => props.item?.reconciled_kind === true)
@@ -94,6 +102,13 @@ function onKey(e: KeyboardEvent): void {
   }
 }
 
+// Show closed accounts removes its own button (the closed money becomes rows): focus stays in the panel (V4)
+const root = useTemplateRef<HTMLElement>('root')
+function showClosed(): void {
+  root.value?.focus()
+  emit('showClosed')
+}
+
 const titleId = useId()
 const NOT_YET = 'Not available yet.'
 </script>
@@ -101,8 +116,10 @@ const NOT_YET = 'Not available yet.'
 <template>
   <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- the keys of the controls inside it -->
   <section
+    ref="root"
+    tabindex="-1"
     :aria-labelledby="titleId"
-    class="bg-card shadow-card flex max-h-full min-h-0 w-full flex-col overflow-y-auto rounded-xl text-sm lg:w-[28rem] lg:shrink-0"
+    class="bg-card shadow-card flex max-h-full min-h-0 w-full flex-col overflow-y-auto rounded-xl text-sm lg:w-[28rem] lg:shrink-0 focus-visible:outline-2"
     @keydown="onKey"
   >
     <div class="flex items-start justify-between gap-2 border-b px-5 pt-4 pb-3">
@@ -118,14 +135,27 @@ const NOT_YET = 'Not available yet.'
     <!-- Balance (MR2-7, MR2-10, MR3-9, D10) -->
     <div class="border-b px-5 py-4">
       <h3 class="text-muted-foreground mb-2 text-xs font-semibold tracking-wide uppercase">{{ balance.heading }}</h3>
-      <dl class="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-1">
+      <p v-if="props.figuresState === 'reading'" class="text-muted-foreground">Reading the balances…</p>
+      <p v-else-if="props.figuresState === 'failed'" role="status" class="flex items-center gap-3">
+        Could not read the balances.
+        <Button variant="outline" size="sm" @click="emit('retryFigures')">Try again</Button>
+      </p>
+      <dl v-else class="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-1">
         <template v-for="(r, i) in balance.rows" :key="i">
           <dt class="text-muted-foreground">{{ r.label }}</dt>
           <dd class="tabular-nums" :class="r.tone === 'muted' ? 'text-muted-foreground' : ''">{{ r.value }}</dd>
         </template>
       </dl>
-      <p v-for="(line, i) in balance.includes" :key="i" class="mt-1">{{ line }}</p>
-      <Button v-if="balance.closed" variant="link" size="sm" class="h-auto px-0" @click="emit('showClosed')">
+      <template v-if="props.figuresState === 'read'">
+        <p v-for="(line, i) in balance.includes" :key="i" class="mt-1">{{ line }}</p>
+      </template>
+      <Button
+        v-if="props.figuresState === 'read' && balance.closed"
+        variant="link"
+        size="sm"
+        class="h-auto px-0"
+        @click="showClosed"
+      >
         Show closed accounts
       </Button>
       <p v-if="spanWords !== null" class="text-muted-foreground mt-1">{{ spanWords }}</p>
@@ -137,6 +167,10 @@ const NOT_YET = 'Not available yet.'
     <!-- Reconciliation (UX-D14, UX-D8, MR3-7, MR4-3) -->
     <div v-if="recon !== null" class="border-b px-5 py-4">
       <h3 class="text-muted-foreground mb-2 text-xs font-semibold tracking-wide uppercase">{{ recon.heading }}</h3>
+      <p v-if="recon.status !== null" :role="recon.failed ? 'status' : undefined" class="flex items-center gap-3">
+        <span :class="recon.failed ? '' : 'text-muted-foreground'">{{ recon.status }}</span>
+        <Button v-if="recon.failed" variant="outline" size="sm" @click="emit('retryMarks')">Try again</Button>
+      </p>
       <div
         v-for="(e, i) in recon.entries"
         :key="i"
@@ -276,8 +310,8 @@ const NOT_YET = 'Not available yet.'
         <dl v-if="d.documents.items.length > 0" class="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1">
           <template v-for="(doc, i) in shown(d.documents.items, all.documents)" :key="i">
             <dt class="text-muted-foreground tabular-nums">{{ doc.date }}</dt>
-            <dd class="break-all">
-              {{ documentWords(doc).name }}
+            <dd>
+              <span class="break-all">{{ documentWords(doc).name }}</span>
               <span v-if="documentWords(doc).source !== null" class="text-muted-foreground">
                 · {{ documentWords(doc).source }}
               </span>

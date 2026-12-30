@@ -30,9 +30,8 @@
 //   the items built so far: Show Transactions (Enter) and Show Activity (⌥H: Activity with the account and its
 //   sub-accounts). ⌥E opens "+3 more"'s list. One row popup is open at a time (`view.ts`). The row's accessible name
 //   adds the marker's title and lines.
-// - **S2007 (A-accounts UI1c):** ⌥O and the ⋯ menu's Details open the details panel (`DetailsPanel.vue`, `panel.ts`).
 // Not here: the ⋯ menu's Reconcile…, Edit…, Rename or move…, Close…, Merge into… and Delete… (their slices: RC,
-// UI2a-UI2d); ◐ Reconciling (RC2a, BL-0601); New account and ⌥N (UI2a).
+// UI2a-UI2d); ◐ Reconciling (RC2a, BL-0601); New account and ⌥N (UI2a). S2007: ⌥O's details panel is `panel.ts`.
 import { Info } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { computed, nextTick, provide, ref, useId, useTemplateRef, watch } from 'vue'
@@ -240,15 +239,16 @@ const keys: readonly PageKey<AccountRow>[] = [
   }),
 ]
 
-// --- The details panel (S2007, `panel.ts`) ---------------------------------------------------------------------------
 const dp = useDetailsPanel({
   input,
   figures: figureData,
+  reads: { figures, marks },
   accounts,
   tree,
   showClosed,
   today,
-  focusRow,
+  focusRow: (name) => table.value?.activateBlock(name),
+  focusTree: () => (table.value?.activeCell() ?? heading.value)?.focus(),
   onOpen,
   showActivity,
 })
@@ -436,12 +436,14 @@ const target = computed(() => layer?.value ?? null)
         </QueryState>
       </div>
       <DetailsPanel
-        v-if="dp.name !== null && dp.span !== null"
+        v-if="dp.name !== null"
         :ws="ws"
         :name="dp.name"
         :item="dp.item"
         :figure="dp.figure"
-        :mark="marks.data.value?.get(dp.name)"
+        :figures-state="dp.figuresState"
+        :mark="dp.mark"
+        :marks-state="dp.marksState"
         :facts="dp.facts"
         :span="dp.span"
         @close="dp.close"
@@ -449,6 +451,8 @@ const target = computed(() => layer?.value ?? null)
         @show-closed="turnOnClosed"
         @show-transactions="dp.transactions"
         @show-activity="dp.activity"
+        @retry-figures="() => void figures.refetch()"
+        @retry-marks="() => void marks.refetch()"
       />
     </div>
   </div>

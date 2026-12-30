@@ -4,10 +4,13 @@
 // - ⌥O or the ⋯ menu's Details opens it on the row; ⌥O again or its × closes it, focus back to the row.
 // - It follows the row keyboard focus or a press moves to (a `focusin` in the tree, the row named by its Account
 //   cell's `data-account`), after `SETTLE_MS`, only while it is open.
-// - Esc in it gives focus back to its row; it stays open.
-import { computed, onBeforeUnmount, reactive, ref, type ComputedRef, type Ref } from 'vue'
+// - Esc in it gives focus back to its row; it stays open. Focus never falls to the page's body (S2007 fix round 1, V4):
+//   when its row is no longer drawn (a collapse, a search), focus goes to the tree's active row, else the page heading.
+// - What the page's reads are doing is said, never read as "nothing" (fix round 1, V1, V2): the figures and the marks
+//   each `read`, `reading` or `failed`; the count is read only once the figure says which scope it counts (V3).
+import { computed, nextTick, onBeforeUnmount, reactive, ref, type ComputedRef, type Ref } from 'vue'
 
-import type { AccountBalance, AccountItem } from '../../api/schemas'
+import type { AccountBalance, AccountItem, AccountMark } from '../../api/schemas'
 import { SETTLE_MS } from '../../components/app/filters/useFilters'
 import type { CivilDate } from '../../domain/brands'
 import { filterInput } from '../../domain/filters'
@@ -23,11 +26,19 @@ interface PanelInputs {
     readonly precision: ReadonlyMap<string, number>
     readonly operating: readonly string[]
   } | null>
+  /** The figures' and the marks' queries: their errors (a first read that failed) and the marks' data. */
+  readonly reads: {
+    readonly figures: { readonly error: Ref<unknown> }
+    readonly marks: { readonly data: Ref<ReadonlyMap<string, AccountMark> | undefined>; readonly error: Ref<unknown> }
+  }
   readonly accounts: { readonly data: Ref<readonly AccountItem[] | undefined> }
   readonly tree: ComputedRef<{ readonly inTree: ReadonlySet<string> }>
   readonly showClosed: ComputedRef<boolean>
   readonly today: ComputedRef<CivilDate>
-  focusRow(name: string): void
+  /** Focus the account's row; false when it is not drawn. */
+  focusRow(name: string): Promise<boolean> | undefined
+  /** Focus the tree's active row, else the page's heading. */
+  focusTree(): void
   onOpen(r: Pick<AccountRow, 'name' | 'basis'>): void
   showActivity(r: Pick<AccountRow, 'name'>): void
 }
@@ -38,14 +49,18 @@ export function useDetailsPanel(p: PanelInputs) {
   function openPanel(name: string): void {
     panel.value = name
   }
+  async function toRow(name: string): Promise<void> {
+    await nextTick()
+    if ((await p.focusRow(name)) !== true) p.focusTree()
+  }
   function closePanel(): void {
     const name = panel.value
     panel.value = null
-    if (name !== null) p.focusRow(name)
+    if (name !== null) void toRow(name)
   }
   /** Esc in the panel: focus back to the row it shows (it stays open). */
   function backToRow(): void {
-    if (panel.value !== null) p.focusRow(panel.value)
+    if (panel.value !== null) void toRow(panel.value)
   }
 
   let follow: ReturnType<typeof setTimeout> | null = null
@@ -76,11 +91,20 @@ export function useDetailsPanel(p: PanelInputs) {
     showClosed: p.showClosed.value,
     inTree: p.tree.value.inTree,
   }))
+  type ReadState = 'read' | 'reading' | 'failed'
+  const figuresState = computed((): ReadState =>
+    p.figures.value !== null ? 'read' : p.reads.figures.error.value != null ? 'failed' : 'reading',
+  )
+  const marksState = computed((): ReadState =>
+    p.reads.marks.data.value !== undefined ? 'read' : p.reads.marks.error.value != null ? 'failed' : 'reading',
+  )
+  const mark = computed(() => (panel.value === null ? undefined : p.reads.marks.data.value?.get(panel.value)))
   const panelFigure = computed(() => (panel.value === null ? null : (p.figures.value?.items.get(panel.value) ?? null)))
   /** Show Transactions' filters for the panel's account, as the operation's input, and their dates (S2007 I1). */
   const panelSpan = computed(() => {
     const name = panel.value
-    if (name === null) return null
+    // the count's scope is the figure's (a balance's rows, or a period's): unread, it is not counted (V3)
+    if (name === null || figuresState.value !== 'read') return null
     const link = drillOf({ name, basis: panelFigure.value?.basis ?? null }, p.input.value)
     const period = link.filters.period
     const range = period !== undefined && 'range' in period ? period.range : null
@@ -113,6 +137,9 @@ export function useDetailsPanel(p: PanelInputs) {
     item,
     facts: detailsFacts,
     figure: panelFigure,
+    figuresState,
+    marksState,
+    mark,
     span: panelSpan,
     transactions: panelTransactions,
     activity: panelActivity,
