@@ -783,6 +783,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/investments.layouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How the ledger keeps an institution's investment accounts, or those of every broker or fund house: one account for everything (account), securities with cash apart (account_and_cash), one for all its folios (institution), one per holding (holding), in several ways (mixed), or not clear from the ledger (unclear); none: no such accounts. Lists the accounts it was read from, and the plugin lines that limit how accounts are kept. */
+        get: operations["investments_layouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/ledger.errors": {
         parameters: {
             query?: never;
@@ -5573,6 +5590,11 @@ export interface components {
             data: components["schemas"]["Holdings"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Layouts] */
+        Envelope_Layouts_: {
+            data: components["schemas"]["Layouts"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[LedgerErrorsData] */
         Envelope_LedgerErrorsData_: {
             data: components["schemas"]["LedgerErrorsData"];
@@ -6295,6 +6317,21 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             })[];
         };
+        /**
+         * InstitutionLayout
+         * @description How one institution's accounts are kept: `kind` is null when only some of its accounts carry a folio.
+         */
+        InstitutionLayout: {
+            /** Accounts */
+            accounts: components["schemas"]["LayoutAccount"][];
+            /** Institution */
+            institution: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            kind: components["schemas"]["Kind"] | null;
+            layout: components["schemas"]["Layout"];
+            why: components["schemas"]["Why"];
+        };
         /** InternalError */
         InternalError: {
             /**
@@ -6452,6 +6489,8 @@ export interface components {
         };
         KeyId: string;
         KeyName: string;
+        /** @enum {string} */
+        Kind: "broker" | "fund_house";
         /**
          * LastPad
          * @description The account's newest `pad`: its date and the account it padded from.
@@ -6465,6 +6504,44 @@ export interface components {
             source: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+        };
+        /** @enum {string} */
+        Layout: "account" | "account_and_cash" | "institution" | "holding" | "unclear" | "mixed" | "none";
+        /**
+         * LayoutAccount
+         * @description One account the layout was read from: its folios, the securities it has held on any date (not its cash
+         *     position, nor I Bonds), and whether it is a cash-only account.
+         */
+        LayoutAccount: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Cash Only */
+            cash_only: boolean;
+            /** Folios */
+            folios: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Securities */
+            securities: string[];
+        };
+        /**
+         * Layouts
+         * @description The layout asked for, the reason, each institution it was read from in name order, and the ledger's `plugin`
+         *     lines that check how accounts are kept (the module's docstring).
+         */
+        Layouts: {
+            /** As Of */
+            as_of: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Institutions */
+            institutions: components["schemas"]["InstitutionLayout"][];
+            layout: components["schemas"]["Layout"];
+            /** Plugins */
+            plugins: components["schemas"]["LedgerPlugin"][];
+            why: components["schemas"]["Why"];
         };
         /** LedgerChangingError */
         LedgerChangingError: {
@@ -6609,6 +6686,18 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * LedgerPlugin
+         * @description One of the ledger's `plugin` lines, its configuration as written (null: none).
+         */
+        LedgerPlugin: {
+            /** Config */
+            config: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Name */
+            name: string;
         };
         /**
          * LedgerUnavailableDetails
@@ -11087,6 +11176,8 @@ export interface components {
             /** Fields */
             fields: components["schemas"]["FieldItem"][];
         };
+        /** @enum {string} */
+        Why: "folios_in_one_account" | "folio_on_several_accounts" | "account_per_folio" | "several_and_single" | "securities_beside_cash" | "several_securities" | "one_security_each" | "one_security_with_cash" | "not_enough" | "folio_on_some" | "exchanged" | "no_accounts" | "all_one_way" | "several_ways" | "none_counted";
         /**
          * WorkspaceEntry
          * @description A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`
@@ -13071,6 +13162,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Holdings_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    investments_layouts: {
+        parameters: {
+            query: {
+                /** @description Read the accounts and their cash at the end of this day (YYYY-MM-DD). */
+                as_of: string;
+                /** @description One institution: its name as the ledger writes it. */
+                institution?: string | null;
+                /** @description Every institution of a kind instead: fund_house (its accounts carry a folio) or broker. */
+                kind?: ("broker" | "fund_house") | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Layouts_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

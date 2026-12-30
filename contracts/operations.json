@@ -12170,6 +12170,263 @@
       "description": "What you hold at the end of a day, grouped by the institution each account is held at (its institution metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by kind: each section's cash per currency, its holdings with their exact units, and its deposits. No values, costs or gains.\nUse for: see what you hold at the end of a day, grouped by where each account is held or by kind, with exact units.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
+      "name": "investments.layouts",
+      "mcp_name": "investments_layouts",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/investments.layouts",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The day, and one institution or one kind of them.",
+        "properties": {
+          "as_of": {
+            "description": "Read the accounts and their cash at the end of this day (YYYY-MM-DD).",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "As Of",
+            "type": "string"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "One institution: its name as the ledger writes it.",
+            "title": "Institution"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "broker",
+                  "fund_house"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Every institution of a kind instead: fund_house (its accounts carry a folio) or broker.",
+            "title": "Kind"
+          }
+        },
+        "required": [
+          "as_of"
+        ],
+        "title": "LayoutsInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "InstitutionLayout": {
+            "description": "How one institution's accounts are kept: `kind` is null when only some of its accounts carry a folio.",
+            "properties": {
+              "institution": {
+                "title": "Institution",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Kind"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "layout": {
+                "$ref": "#/$defs/Layout"
+              },
+              "why": {
+                "$ref": "#/$defs/Why"
+              },
+              "accounts": {
+                "items": {
+                  "$ref": "#/$defs/LayoutAccount"
+                },
+                "title": "Accounts",
+                "type": "array"
+              }
+            },
+            "required": [
+              "institution",
+              "kind",
+              "layout",
+              "why",
+              "accounts"
+            ],
+            "title": "InstitutionLayout",
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "broker",
+              "fund_house"
+            ],
+            "type": "string"
+          },
+          "Layout": {
+            "enum": [
+              "account",
+              "account_and_cash",
+              "institution",
+              "holding",
+              "unclear",
+              "mixed",
+              "none"
+            ],
+            "type": "string"
+          },
+          "LayoutAccount": {
+            "description": "One account the layout was read from: its folios, the securities it has held on any date (not its cash\nposition, nor I Bonds), and whether it is a cash-only account.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "folios": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Folios",
+                "type": "array"
+              },
+              "securities": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Securities",
+                "type": "array"
+              },
+              "cash_only": {
+                "title": "Cash Only",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "account",
+              "folios",
+              "securities",
+              "cash_only"
+            ],
+            "title": "LayoutAccount",
+            "type": "object"
+          },
+          "LedgerPlugin": {
+            "description": "One of the ledger's `plugin` lines, its configuration as written (null: none).",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "config": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Config"
+              }
+            },
+            "required": [
+              "name",
+              "config"
+            ],
+            "title": "LedgerPlugin",
+            "type": "object"
+          },
+          "Why": {
+            "enum": [
+              "folios_in_one_account",
+              "folio_on_several_accounts",
+              "account_per_folio",
+              "several_and_single",
+              "securities_beside_cash",
+              "several_securities",
+              "one_security_each",
+              "one_security_with_cash",
+              "not_enough",
+              "folio_on_some",
+              "exchanged",
+              "no_accounts",
+              "all_one_way",
+              "several_ways",
+              "none_counted"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The layout asked for, the reason, each institution it was read from in name order, and the ledger's `plugin`\nlines that check how accounts are kept (the module's docstring).",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "layout": {
+            "$ref": "#/$defs/Layout"
+          },
+          "why": {
+            "$ref": "#/$defs/Why"
+          },
+          "institutions": {
+            "items": {
+              "$ref": "#/$defs/InstitutionLayout"
+            },
+            "title": "Institutions",
+            "type": "array"
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/$defs/LedgerPlugin"
+            },
+            "title": "Plugins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "layout",
+          "why",
+          "institutions",
+          "plugins"
+        ],
+        "title": "Layouts",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "How the ledger keeps an institution's investment accounts, or those of every broker or fund house: one account for everything (account), securities with cash apart (account_and_cash), one for all its folios (institution), one per holding (holding), in several ways (mixed), or not clear from the ledger (unclear); none: no such accounts. Lists the accounts it was read from, and the plugin lines that limit how accounts are kept.\nUse for: find out how the ledger keeps a broker's or fund house's accounts: one for everything, cash apart, or one per folio or holding."
+    },
+    {
       "name": "ledger.errors",
       "mcp_name": "ledger_errors",
       "version": 1,

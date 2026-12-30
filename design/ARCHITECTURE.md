@@ -382,7 +382,8 @@ backend/src/app/
                  cores and Import's matcher), Bring in holdings, Correct cost and Add history, the CAS
                  reader's child process, booking-method previews and lot picker data; its reads shape
                  the `domain/` modules' figures and compute none of their own (ADR-0077). Built
-                 (S3001): `investments/operations.py`, `investments.holdings` and `investments.get`
+                 (S3001): `investments/operations.py`, `investments.holdings` and `investments.get`; (S3003)
+                 `investments/layouts.py`, `investments.layouts` (its rule: `domain/investments/layouts.py`)
   prices/        SLICE. Price-source registry (pure request builders + parsers), cadence and staleness,
                  price writes through the contract (sidecar as member file); the lookup and rate rule
                  are `domain/prices` (planned, I-investments B.2a; the slice's home of `prices.*` is

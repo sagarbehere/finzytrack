@@ -60,6 +60,9 @@ __all__ = [
     "Holdings",
     "HoldingsInput",
     "Section",
+    "account_facts",
+    "marks_of",
+    "metadata",
 ]
 
 KIND_ORDER: Final = (
@@ -84,7 +87,8 @@ def _spellings(key: str) -> tuple[str, ...]:
     return next(k.spellings for k in account_keys.KEYS if k.key == key)
 
 
-def _meta(entries: Iterable[MetaEntry]) -> tuple[tuple[str, str | None], ...]:
+def metadata(entries: Iterable[MetaEntry]) -> tuple[tuple[str, str | None], ...]:
+    """A row's metadata as `meta_value` reads it."""
     return tuple((e.key.text, None if e.value is None else e.value.text) for e in entries)
 
 
@@ -191,8 +195,9 @@ class Holdings(BaseModel, frozen=True):
 # -- investments.holdings ----------------------------------------------------------------------------------------------
 
 
-def _facts(a: AssetsAccount) -> AccountFacts:
-    return AccountFacts(a.name, a.open_date, a.currencies, _meta(a.meta), a.held)
+def account_facts(a: AssetsAccount) -> AccountFacts:
+    """The mirror's account as the domain's rules take it."""
+    return AccountFacts(a.name, a.open_date, a.currencies, metadata(a.meta), a.held)
 
 
 def _chosen(day: dt.date, include_sold: bool) -> Any:
@@ -202,12 +207,15 @@ def _chosen(day: dt.date, include_sold: bool) -> Any:
     return choose
 
 
-def _marks(facts: HoldingsFacts) -> dict[str, bool]:
+def marks_of(facts: HoldingsFacts) -> dict[str, bool]:
+    """The mirror's `is_currency` mark of every code it has a row for."""
     return {code: c.is_currency for code, c in facts.commodities.items()}
 
 
 def _investments(facts: HoldingsFacts, day: dt.date, include_sold: bool) -> dict[str, Investment]:
-    found = investment_accounts((_facts(a) for a in facts.accounts), day, _marks(facts), facts.operating, facts.parent)
+    found = investment_accounts(
+        (account_facts(a) for a in facts.accounts), day, marks_of(facts), facts.operating, facts.parent
+    )
     closed = {a.name for a in facts.accounts if a.close_date is not None and a.close_date <= day}
     return {n: i for n, i in found.items() if include_sold or n not in closed}
 
@@ -219,7 +227,7 @@ class _Rows:
         self.invest = _investments(facts, day, include_sold)
         self.accounts = {a.name: a for a in facts.accounts}
         self.commodities = facts.commodities
-        marks, operating = _marks(facts), facts.operating
+        marks, operating = marks_of(facts), facts.operating
         self.cash: dict[tuple[str | None, str], tuple[Decimal, list[str]]] = {}
         self.holdings: list[tuple[str | None, HoldingRow]] = []
         self.deposits: list[tuple[str | None, DepositRow]] = []
@@ -250,7 +258,7 @@ class _Rows:
 
     def _deposit(self, name: str, held: Sequence[tuple[str, Decimal]], where: str | None) -> DepositRow:
         a = self.accounts[name]
-        meta = _meta(a.meta)
+        meta = metadata(a.meta)
         kind = _folded(meta_value(meta, ("account-type",)))
         return DepositRow(
             account=name,
@@ -266,8 +274,8 @@ class _Rows:
     def _holding(self, name: str, code: str, n: Decimal, where: str | None) -> HoldingRow:
         a = self.accounts[name]
         c = self.commodities.get(code)
-        cmeta = () if c is None else _meta(c.meta)
-        folios = meta_value(_meta(a.meta), _spellings("folio"))
+        cmeta = () if c is None else metadata(c.meta)
+        folios = meta_value(metadata(a.meta), _spellings("folio"))
         return HoldingRow(
             account=name,
             commodity=code,
@@ -472,9 +480,9 @@ def get_holding(ctx: OpContext, inp: GetHolding) -> HoldingDetails:
     if isinstance(prices, MirrorUnavailable):
         raise unavailable(prices)
     row: CommodityFacts | None = facts.commodities.get(code)
-    meta = () if row is None else _meta(row.meta)
+    meta = () if row is None else metadata(row.meta)
     institutions = investment_accounts(
-        (_facts(a) for a in facts.accounts), day, _marks(facts), facts.operating, facts.parent
+        (account_facts(a) for a in facts.accounts), day, marks_of(facts), facts.operating, facts.parent
     )
     units = units_held(postings)
     return HoldingDetails(

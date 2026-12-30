@@ -68,6 +68,11 @@ JOBS: Final = (
         "investments.holding",
         "see one holding in detail: which accounts hold it, its purchase lots with their cost, and its latest prices",
     ),
+    GuideJob(
+        "investments.layouts",
+        "find out how the ledger keeps a broker's or fund house's accounts: one for everything, cash apart, or one per"
+        " folio or holding",
+    ),
     GuideJob("reconcile.status", "find out up to which day each account is reconciled, and which balance checks fail"),
     GuideJob("reconcile.check", "record a balance check: what a statement says an account held at the end of a day"),
     GuideJob(

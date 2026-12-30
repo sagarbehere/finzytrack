@@ -4444,8 +4444,8 @@ legacy_entry = "—"
 demo = "no"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/domain/investments/layouts.py", "backend/src/app/investments/layouts.py"]
+tests = ["backend/tests/domain/test_layouts.py", "backend/tests/investments/test_layouts.py", "backend/tests/investments/test_layouts_real_engine.py"]
 
 [[capability]]
 id = "CAP-INV-INSTITUTION"

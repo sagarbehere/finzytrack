@@ -41,10 +41,12 @@ from app.domain.securities import is_security
 
 __all__ = [
     "BANK_ID_KEYS",
+    "BANK_TYPES",
     "DEPOSIT_TYPES",
     "AccountFacts",
     "Investment",
     "Role",
+    "folded",
     "investment_accounts",
     "meta_value",
     "units_held",
@@ -56,7 +58,8 @@ BANK_ID_KEYS: Final = ("account_number", "ofx-bank-id")
 """The `open` keys that name a bank account (ADR-0026; `app.mirror.listing.BANK_ID_KEYS`, the same two)."""
 DEPOSIT_TYPES: Final = ("cd", "bond")
 """The `account-type` values of a deposit (I-investments §1; ADR-0026)."""
-_BANK_TYPES: Final = ("checking", "savings")
+BANK_TYPES: Final = ("checking", "savings")
+"""The `account-type` values of a bank's own account (I-investments §1)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +87,8 @@ def meta_value(meta: Iterable[tuple[str, str | None]], spellings: Sequence[str])
     return next((v for k, v in meta if k in spellings and v is not None), None)
 
 
-def _folded(value: str | None) -> str | None:
+def folded(value: str | None) -> str | None:
+    """A metadata value as `app.domain.account_keys` compares it: spaces around it trimmed, case folded."""
     return None if value is None else value.strip().casefold()
 
 
@@ -107,7 +111,7 @@ def investment_accounts(
             continue
         where = institution_of(a.name, facts, parent)
         codes = (*(a.currencies or ()), *a.held)
-        kind = _folded(meta_value(a.meta, ("account-type",)))
+        kind = folded(meta_value(a.meta, ("account-type",)))
         if any(is_security(c, marks, operating) for c in codes):
             out[a.name] = Investment("security", where)
         elif kind in DEPOSIT_TYPES:
@@ -115,7 +119,7 @@ def investment_accounts(
         elif (
             where is not None
             and (a.currencies or a.held)
-            and kind not in _BANK_TYPES
+            and kind not in BANK_TYPES
             and meta_value(a.meta, BANK_ID_KEYS) is None
         ):
             maybe_cash.append((a.name, where))

@@ -2639,3 +2639,73 @@ def last_prices(con: sqlite3.Connection, commodity: str, day: dt.date, limit: in
         PriceRow(_day(d), _text(code), _amount(number), _text(currency))
         for d, code, number, currency in _run(con, _LAST_PRICES, (commodity, day.isoformat(), limit))
     )
+
+
+# -- How accounts are kept (S3003; I-investments D3, B.2's `investments.layouts`, B.3's "The loaded plugins") ----------
+
+
+@dataclass(frozen=True, slots=True)
+class PluginLine:
+    """One of the ledger's `plugin` lines: the module it names and its configuration (None: none written)."""
+
+    name: str
+    config: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class LayoutRows:
+    """What `investments.layouts` reads, of one generation: the facts of `holdings_facts`, the postings on or before
+    the day of the accounts asked (`unit_postings`), the exchanges in the accounts asked (`exchanges`), and the
+    ledger's plugin lines (`plugin_lines`)."""
+
+    facts: HoldingsFacts
+    postings: tuple[AtCost, ...]
+    exchanges: tuple[tuple[str, str, str], ...]
+    plugins: tuple[PluginLine, ...]
+
+
+_EXCHANGES: Final = (
+    "WITH p AS MATERIALIZED (SELECT transaction_ordinal AS t, account, currency, substr(amount, 1, 1) = '-' AS taken"
+    " FROM m_postings WHERE currency IS NOT NULL AND account IN (SELECT value FROM json_each(?)))"
+    " SELECT DISTINCT o.account, o.currency, i.currency FROM p o JOIN p i"
+    " ON i.t = o.t AND i.account = o.account AND i.currency <> o.currency"
+    " WHERE o.taken = 1 AND i.taken = 0 ORDER BY 1, 2, 3"
+)
+
+
+def exchanges(con: sqlite3.Connection, accounts: Sequence[str]) -> tuple[tuple[str, str, str], ...]:
+    """S3003: each (account, commodity out, commodity in) that one transaction, on any date, took out of one of
+    `accounts` and put into it. Only the shape: whether it was a merger, a switch or a trade the ledger does not say."""
+    require_table(con, "m_postings")
+    rows = _run(con, _EXCHANGES, (json.dumps(list(dict.fromkeys(accounts)), ensure_ascii=False),))
+    return tuple((_text(account), _text(out), _text(into)) for account, out, into in rows)
+
+
+_PLUGINS: Final = "SELECT value_json FROM m_ledger_options WHERE key = 'plugin'"
+
+
+def plugin_lines(con: sqlite3.Connection) -> tuple[PluginLine, ...]:
+    """S3003: the ledger's `plugin` lines in their order, as Beancount keeps them in its option `plugin` (the build
+    writes `[["beancount.plugins.nounused", null]]`). They are the root file's, the only ones Beancount runs; one that
+    could not be imported is here too, its failure a load error. Beancount always has the option, so no row, or a value
+    of another form, is no mirror of the build's, never "no plugin"."""
+    require_table(con, "m_ledger_options")
+    rows = _run(con, _PLUGINS, ())
+    try:
+        ((text,),) = rows
+        value: object = json.loads(_text(text), parse_float=Decimal)
+    except ValueError:  # not one row, or not JSON (TODO(BL-0590): JSON nested too deeply raises RecursionError)
+        value = None
+    lines = [_plugin_line(line) for line in cast("list[object]", value)] if isinstance(value, list) else [None]
+    if None in lines:
+        msg = f"ledger_options' plugin is not a list of names and configurations ({len(rows)} rows)"
+        raise NotAMirrorError(msg)
+    return tuple(line for line in lines if line is not None)
+
+
+def _plugin_line(value: object) -> PluginLine | None:
+    match value:
+        case [str(name), str() | None as config]:
+            return PluginLine(name, config)
+        case _:
+            return None

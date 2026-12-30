@@ -393,6 +393,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "import.sessions.list",
         "investments.get",  # S3001
         "investments.holdings",  # S3001
+        "investments.layouts",  # S3003
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",

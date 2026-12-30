@@ -71,6 +71,11 @@ export const queryLimits = {
     group_by: {},
     include_sold: {},
   },
+  '/api/w/{ws}/ops/investments.layouts': {
+    as_of: {"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    institution: {"maxLength":1000},
+    kind: {},
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     limit: {"minimum":1,"maximum":1000},
   },
