@@ -708,12 +708,13 @@ class EveryFileRead(unittest.TestCase):
                "runpy.run_path(sys.argv[0], run_name='__main__')"
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in files.items():
-                (Path(tmp) / name).write_text(text)
+                (Path(tmp) / name).write_text(text, encoding="latin-1")  # so a letter past ASCII is no UTF-8
             if "blocked.txt" in files:
                 (Path(tmp) / "blocked.txt").chmod(0)
             return subprocess.run(["uv", "run", "--project", str(SCRIPTS / "secrets-scan"), "--locked", "--quiet", "python",
                                    "-c", code, script, "--cores", "2", "scan", *args, "--", *files, "gone.txt"],
-                                  cwd=tmp, capture_output=True, text=True, check=False)
+                                  cwd=tmp, capture_output=True, text=True, check=False,
+                                  env={**os.environ, "PYTHONUTF8": "1"})
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root opens every file")
     def test_the_proof_holds_however_a_pool_starts_its_processes(self) -> None:
@@ -738,6 +739,16 @@ class EveryFileRead(unittest.TestCase):
         r = self.run_as("from detect_secrets.core import scan\ndel scan._get_lines_from_file", "--no-verify",
                         files={"a.py": self.SECRET})
         self.assertNotEqual(r.returncode, 0)
+
+    def test_a_file_whose_text_the_tool_does_not_get_whole_is_not_read(self) -> None:
+        # It opens both; the first cannot be decoded, the second fails on the way (1.5.0 swallows either).
+        r = self.run_as("", "--no-verify", files={"a.py": "x\n", "latin.py": "caf\u00e9\n"})
+        self.assertEqual((r.returncode, set(json.loads(r.stdout)["read"])), (0, {"a.py"}), r.stderr)
+        fails = ("from detect_secrets.core import scan\nold = scan._get_lines_from_file\ndef lines(name):\n"
+                 "    yield from old(name)\n    if name == 'b.py':\n        raise OSError('read error')\n"
+                 "scan._get_lines_from_file = lines")
+        r = self.run_as(fails, "--no-verify", files={"a.py": "x\n", "b.py": "x\n"})
+        self.assertEqual((r.returncode, set(json.loads(r.stdout)["read"])), (0, {"a.py"}), r.stderr)
 
     def test_it_refuses_to_run_with_verification_on(self) -> None:
         # Texts without any token: nothing could be sent even if it ran.
