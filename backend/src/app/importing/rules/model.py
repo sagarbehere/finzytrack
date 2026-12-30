@@ -18,7 +18,8 @@ The keys, as v0.3 read them (defaults in brackets):
 - `columns` (required): 1-based column numbers: `date` (required), either `amount` or both `amount_debit` and
   `amount_credit`, and optional `payee`, `narration`, `memo`; no two of the number columns (date, the amounts,
   balance) share a column;
-- `default_account`, `default_currency`: optional text, checked against the ledger later (anchor checks, slice I4b);
+- `default_account`, `default_currency`: optional text, checked against the ledger later (anchor checks, slice I4b;
+  the currency exactly as the rule writes it, S1520);
   a rule without a currency has none (v0.3 assumed USD; F7). A statement is read with `for_statement(rule,
   currency)`: the rule with the statement's currency (the caller's, the anchor account's, when the rule states none;
   S1503), so the spreadsheet's money floor (`open_spreadsheet`) and the reader's minor-unit check (`read_rows`) take
@@ -345,7 +346,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
             decimal_mark=decimal_mark,
             columns=columns,
             default_account=_optional_text(data, "default_account"),
-            default_currency=_optional_text(data, "default_currency"),
+            default_currency=_optional_text(data, "default_currency", as_written=True),
             sign=sign,
             balance_sign=balance_sign,
             column_count=_column_count(data, columns),
@@ -523,13 +524,14 @@ def _text(data: Mapping[str, object], key: str, default: str) -> str:
     return value
 
 
-def _optional_text(data: Mapping[str, object], key: str) -> str | None:
+def _optional_text(data: Mapping[str, object], key: str, *, as_written: bool = False) -> str | None:
+    """The key's text without the spaces around it, or, `as_written`, with them."""
     value = data.get(key)
     if value is None:
         return None
     if not isinstance(value, str) or not value.strip():
         raise _Invalid(key, f"{key} must be text.")
-    return value.strip()
+    return value if as_written else value.strip()
 
 
 def _count(data: Mapping[str, object], key: str) -> int:

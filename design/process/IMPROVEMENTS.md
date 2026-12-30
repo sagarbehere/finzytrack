@@ -1362,3 +1362,13 @@ Format:
 - PROCESS.md section: §7 (docs that cannot drift; the retired-terms check).
 - Why: an `ALLOW` line per citation costs each design commit a gate edit and a verifier look, for no catch so far.
 - Status: superseded by IMP-0133 (the owner chose (b), 2026-12-17, on `next`; S1009); marked at lane/import's merge of `next` (S1504, BL-1011).
+
+## IMP-0150: the broad review counts slices, not lane merges (owner, 2026-12-30)
+- Trigger: two orchestrators on two machines (2026-12-29) and the owner's "merge lanes into next often (small merges)" made lane merges a daily event (S1062, S1064, S1069 within two days), so "every fourth weekly lane merge" (IMP-0136) no longer measured about a month of work; S1069 merged two lanes at once, leaving the count ambiguous; a review on `next` could not see unmerged lane work, and the rule named no runner.
+- What changed: process (replaces IMP-0136's cadence; the review itself is unchanged). PROCESS.md §4 item 4: a broad review every 60 slices landed on any branch (each counted once, at its own lands commit) or at a milestone exit, whichever first; orchestrator A runs it on `next` right after a lane merge and checks the count at each lane merge; a lane's findings go to that lane's backlog. The first runs right after S1069.
+- PROCESS.md section: §4 item 4.
+- Why: G2's review covered about 180 slices and returned 80 findings and about 50 agent days of fixes, enough to need a pause; at about 5 landings a day, 60 slices is about 12 days, about 25-30 findings and 15-17 agent days, small enough to absorb beside the lanes.
+- Expected effect: reviews at a steady size whatever the merge habits or the number of machines. Metric: findings and fix agent days per review (steady or falling).
+- Status: new. Note: PROCESS.md is 20,197 bytes after this change, read against its "Under 20 KB" as 20 KiB.
+- Owner approval: "Yes, option 2" (a volume trigger), "Suggest a good value for N ... The first such review should be right after S1069 lands" (2026-12-30, in session); "Yes" to the exact text of §4 item 4 above with N = 60 (2026-12-30, in session).
+

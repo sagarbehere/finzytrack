@@ -42,10 +42,15 @@ from tests.mirror.support import make_mirror
 pytestmark = [pytest.mark.inv("INV-09"), pytest.mark.inv("INV-10")]
 
 BACKEND = Path(__file__).resolve().parents[2]
-SLOW_PREPARE = "WITH a0 AS NOT MATERIALIZED (SELECT 1 x)" + "".join(
-    f", a{i} AS NOT MATERIALIZED (SELECT q.x FROM a{i - 1} q, a{i - 1} r)" for i in range(1, 24)
+SLOW_PREPARE = (
+    "WITH a0 AS NOT MATERIALIZED (SELECT 1 x)"
+    + "".join(f", a{i} AS NOT MATERIALIZED (SELECT q.x FROM a{i - 1} q, a{i - 1} r)" for i in range(1, 20))
+    + " SELECT x FROM a19"
 )
-"""A chain of CTEs SQLite inlines exponentially: with a large heap, minutes of preparing."""
+"""A chain of CTEs SQLite inlines exponentially: within a 1 GiB heap, seconds of preparing (S1069: 13.5 s on a fast
+Mac, then a `Mistake`). Four more links fill the heap instead, in under a second there."""
+ENDS_AT_ONCE = 5.0
+"""How long a child may take to end once its sidecar is killed: it ends in mid-statement, never after it."""
 LARGE = PrepareBudget(statement_s=600, check_s=600, heap_bytes=1 << 30)
 
 
@@ -75,7 +80,7 @@ def test_a_child_is_ended_when_the_workspace_closes_or_the_app_quits(
     def work() -> object:
         if what == "running":
             return run_one(mirror, ONE_STEP, view)
-        return prepare_apart([(UserSql(f"{SLOW_PREPARE} SELECT x FROM a23"), ())] * 3, view, LARGE)
+        return prepare_apart([(UserSql(SLOW_PREPARE), ())] * 3, view, LARGE)
 
     thread, got = in_thread(work)
     assert wait_until(lambda: len(started) == 1)
@@ -193,7 +198,7 @@ else:
 @pytest.mark.parametrize("what", ["running", "preparing"])
 def test_no_child_outlives_a_sidecar_that_was_killed(mirror: Path, what: str) -> None:
     """The sidecar runs nothing of its own when it is killed: the child's input ends, and it ends in mid-statement."""
-    sql = ONE_STEP if what == "running" else f"{SLOW_PREPARE} SELECT x FROM a23"
+    sql = ONE_STEP if what == "running" else SLOW_PREPARE
     sidecar = subprocess.Popen(  # noqa: S603 (this interpreter and a fixed script)
         [sys.executable, "-c", SIDECAR, what, str(mirror), sql], stdout=subprocess.PIPE, cwd=BACKEND
     )
@@ -206,7 +211,9 @@ def test_no_child_outlives_a_sidecar_that_was_killed(mirror: Path, what: str) ->
         assert not ended()
         sidecar.kill()
         sidecar.wait()
-        outlived = not wait_until(ended)
+        # S1069 verifier V1: well below SLOW_PREPARE's own 13.5 s (S1069, a fast Mac), so a child that finished its
+        # statement before it ended is red, not only one that never ends
+        outlived = not wait_until(ended, ENDS_AT_ONCE)
         if outlived and sys.platform != "win32":
             os.kill(child, signal.SIGKILL)  # ours: never left running when the test fails
         assert not outlived

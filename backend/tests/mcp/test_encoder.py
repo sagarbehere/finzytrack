@@ -38,7 +38,15 @@ from app.changes.operations import (
     answer_of,
 )
 from app.changes.undone import Undone
-from app.importing.operations import Discarded, DraftsPage, Parsed, SessionInfo, SessionList
+from app.importing.operations import (
+    Discarded,
+    DraftsPage,
+    DraftsTotals,
+    Parsed,
+    RowsStaged,
+    SessionInfo,
+    SessionList,
+)
 from app.main import REGISTRY
 from app.mcp.encoding import CELLS_MARK, TEXT_PIECE, TRUSTED_DETAILS, Wrapping, error_fields, tool_error, tool_result
 from app.ops.encoding import CHUNK, PIECE_BYTES, chunked_json, plain
@@ -167,7 +175,10 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "import_sessions_discard",
         "reconcile_propose_check",  # S2000: a Proposal, the schema checked with transactions_add's below
         "import_parse_file",  # S1500
+        "import_stage_rows",  # S1518
         "import_drafts_list",
+        "import_drafts_update",  # S1516
+        "import_drafts_totals",  # S1517
         "transactions_drafts_stage",  # S1012
         "transactions_drafts_get",
         "transactions_drafts_discard",
@@ -175,7 +186,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 38 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 41 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -396,12 +407,15 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                     }
                 ],
             },
+            "decision": None,
+            "reopened": "keep",
         },
     }
     facts: dict[str, Any] = {
         "source_id": "s1",
         "name": hostile + ".ofx",
         "kind": "ofx",
+        "read_by": None,
         "rule": None,
         "anchor_account": "Assets:Bank",
         "anchor_from": "detected",
@@ -440,7 +454,10 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
     parsed = Wrapping.of(Parsed).wrap(
         plain(
             Parsed.model_validate(
-                {"session_id": "x", "session_revision": 1, "source": facts, "drafts_page": drafts_raw}
+                {
+                    **{"session_id": "x", "session_revision": 1, "source": facts, "drafts_page": drafts_raw},
+                    "balances_not_checked": {"unread_rows": 1, "message": "1 row was not read."},
+                }
             )
         )
     )
@@ -449,9 +466,49 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
     assert parsed["drafts_page"]["items"][0]["payee"] == {"untrusted": hostile}
     assert parsed["drafts_page"]["items"][0]["status"]["match"]["candidates"][0]["payee"] == {"untrusted": hostile}
     assert parsed["drafts_page"]["items"][0]["keys"] == [{"untrusted": "v1:ofx:F-1"}]
+    # S1518: rows an AI app read: no file, no columns, and the app's own name wrapped as any client's
+    row_facts: dict[str, Any] = {
+        **facts,
+        "name": None,
+        "kind": "rows",
+        "read_by": {"kind": "ai_app", "name": hostile},
+        "buckets": {
+            **facts["buckets"],
+            "rejected": [{"row": 2, "through": None, "column": None, "why": "date_empty", "message": "None."}],
+        },
+        "statement": {**facts["statement"], "kind": "agent"},
+    }
+    answer = {"session_id": "x", "session_revision": 1, "source": row_facts, "drafts_page": drafts_raw}
+    told = {"sign_checked": False, "balances_not_checked": {"unread_rows": 1, "message": "1 row was not read."}}
+    rows = Wrapping.of(RowsStaged).wrap(plain(RowsStaged.model_validate({**answer, **told})))
+    jsonschema.validate(rows, listed["import_stage_rows"]["outputSchema"])
+    assert rows["source"]["read_by"]["name"] == {"untrusted": hostile}
     listed_drafts = DraftsPage.model_validate({**drafts_raw, "session_revision": 1})
     drafts_page = Wrapping.of(DraftsPage).wrap(plain(listed_drafts))
     jsonschema.validate(drafts_page, listed["import_drafts_list"]["outputSchema"])
+    money = {"money_in": "0", "money_out": "12.50", "net": "-12.50"}  # S1517
+    totals = DraftsTotals.model_validate(
+        {
+            "session_revision": 1,
+            "counts": {"to_decide": 1, "left_out": 0, "to_save": 0},
+            "kept": 0,
+            "sources": [
+                {
+                    "source_id": "s1",
+                    "account": hostile,
+                    "currency": "EUR",
+                    "all_lines": money,
+                    "to_save": money,
+                    "opening": None,
+                    "opening_known": True,
+                    "closing": "1.00",
+                }
+            ],
+        }
+    )
+    wrapped_totals = Wrapping.of(DraftsTotals).wrap(plain(totals))
+    jsonschema.validate(wrapped_totals, listed["import_drafts_totals"]["outputSchema"])
+    assert wrapped_totals["sources"][0]["account"] == {"untrusted": hostile}
     # S1012: a draft's answers (a step's text is the caller's own, given back as sent)
     staged = Staged(draft_id="d", revision=1, added=["r.0"])
     jsonschema.validate(Wrapping.of(Staged).wrap(plain(staged)), listed["transactions_drafts_stage"]["outputSchema"])
@@ -766,8 +823,10 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # and AI_KEY_NOT_MOVED (ours and the user's; these codes reach the window only); S1509: CURRENCY_NEEDED's account,
     # RULE_NONE_FITS's first_line, RULE_SEVERAL_FIT's rules, RULE_UNKNOWN's rule, RULE_INVALID's rule, key and why,
     # COLUMNS_NOT_CONFIRMED's rule and titles (rule names and file text, wrapped); S2000: EARLIER_PAD_FILLS_SECURITY's
-    # pad date, account, source and commodity, all wrapped; S2514: RECIPE_INVALID's issues, wrapped
-    assert seen == 69  # S2516: next's 68 (S1513: lane/import's 64 and next's 44 over a base of 40) and S2514's one
+    # pad date, account, source and commodity, all wrapped; S1516: the line ids of IMPORT_LINE_UNKNOWN and
+    # SEVERAL_CATEGORIES (ours); S1520: CURRENCY_UNKNOWN's account, wrapped; S2514: RECIPE_INVALID's issues, wrapped
+    assert seen == 72  # S1069: 68 at the base (S1513: lane/import's 64 and next's 44 over a base of 40), lane/import's
+    # three (S1516, S1520) and lane/dashboards' one (S2514)
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:
@@ -837,8 +896,9 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S1012: transactions_drafts_stage, _get, _discard
     # S0307: import_sessions_list, _get, _discard; S1013: four transactions tools; S1055: commodities_list;
     # S2500: dashboards_validate; S2502: dashboards_catalog; S2505: dashboards_list, dashboards_get;
-    # S2513: dashboard_themes_list; S1500: import_parse_file, import_drafts_list
-    assert len(listed.tools) == 38
+    # S2513: dashboard_themes_list; S1500: import_parse_file, import_drafts_list; S1516: import_drafts_update;
+    # S1517: import_drafts_totals; S1518: import_stage_rows
+    assert len(listed.tools) == 41
 
 
 def test_tool_results_are_mcp_models() -> None:
@@ -890,6 +950,8 @@ def test_the_trusted_details_are_exactly_ids_and_digests_of_ours() -> None:
                 ("DRAFT_SAVED", "draft_id"),  # S1013 round 1
                 ("DRAFT_UNSETTLED", "draft_id"),  # S1013 round 2
                 ("DRAFT_PROPOSED", "draft_id"),
+                ("IMPORT_LINE_UNKNOWN", "draft_ids"),  # S1516: line ids, of the same form
+                ("SEVERAL_CATEGORIES", "draft_ids"),
             }
         )
         == TRUSTED_DETAILS

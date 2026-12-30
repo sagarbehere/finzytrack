@@ -388,10 +388,13 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "dashboards.validate",  # S2500
         "guide.get",  # S0333
         "import.drafts.list",  # S1500
+        "import.drafts.totals",  # S1517
+        "import.drafts.update",  # S1516
         "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
+        "import.stage_rows",  # S1518
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",

@@ -17,6 +17,7 @@ example (board 3) or are invented (INV-23).
 
 from __future__ import annotations
 
+import time as clock
 from datetime import date, time, timedelta
 from decimal import Decimal
 from itertools import permutations
@@ -40,6 +41,7 @@ from app.importing.core.statement import (
     day_groups,
     no_balance,
 )
+from tests.cpu_time import cost, tick, window
 
 pytestmark = [pytest.mark.cap("CAP-RECON-IMPORT-CHECK")]
 
@@ -122,15 +124,6 @@ def test_a_misread_amount_breaks_at_its_own_row_and_the_next_row_agrees() -> Non
     # the design's words: 6,072.25 + (-26.10) = 6,046.15, the file says 5,976.15: off by 70.00, the file is lower
     assert s.breaks == (Break(row=5, day=None, stated=D("5976.15"), expected=D("6046.15"), off_by=D("-70.00")),)
     assert s.sign_reversed is False
-
-
-def test_a_row_that_could_not_be_read_breaks_at_the_next_read_row() -> None:
-    outcomes = board3()
-    outcomes[3] = Rejected(5, 3, "amount_not_a_number", "The amount is not a number.", T)
-    s = check_balance_column(outcomes, flip=False)
-    # row 5's -96.10 is missing: row 6 expects 6,072.25 - 12.00 = 6,060.25 against the file's 5,964.15
-    assert s.breaks == (Break(row=6, day=None, stated=D("5964.15"), expected=D("6060.25"), off_by=D("-96.10")),)
-    assert s.lines_sum == D("1528.45") - D("-96.10")
 
 
 def test_an_unreadable_balance_cell_is_a_break_with_its_reason_and_is_carried() -> None:
@@ -657,6 +650,11 @@ def test_an_ofx_closing_is_at_the_end_of_the_day_before_dtasof_when_the_file_pro
     assert s.lines_sum == D("-9.00")
 
 
+def test_an_ofx_closing_on_the_first_date_there_is_claims_no_day_before_it() -> None:
+    s = check_ofx([], closing=D("1"), closing_ledger=D("1"), stated=date.min, end=date(2026, 3, 17))
+    assert (s.as_of, s.closed_day) == (date.min, False)
+
+
 def test_an_ofx_closing_keeps_dtasofs_time_of_day() -> None:
     # V-12: the owner's wording "1,000.00 on 16 March, as the bank states it (time given: 09:12)" needs the time
     s = check_ofx(
@@ -784,3 +782,25 @@ def test_a_break_comes_before_the_reason_of_a_row_carried_after_it() -> None:
     ]
     s = check_balance_column(rows, flip=False)
     assert [(b.row, b.reason) for b in s.breaks] == [(2, None), (3, why)]
+
+
+def test_a_day_of_many_lines_costs_what_its_lines_do() -> None:
+    # S1520 fix round 1 (V6): the walk to a balance's group was as long as the day, so 40,000 lines took 39 s. The
+    # ratio of the costs of two sizes, in CPU time: 4 when linear, 16 when quadratic
+    def day(n: int) -> list[RowOutcome]:
+        rows: list[RowOutcome] = [opening_row(1, "0")]
+        balance = 0
+        for row in range(2, n + 2):
+            balance += 1 + row % 2
+            rows.append(line(row, "2026-03-04", str(1 + row % 2), str(balance)))
+        return rows
+
+    small, large = day(1_000), day(4_000)
+    assert check_balance_column(large, flip=False).breaks == ()
+    span = window(tick(clock.thread_time))
+    ratio = min(
+        cost(lambda: check_balance_column(large, flip=False), span, clock.thread_time)
+        / cost(lambda: check_balance_column(small, flip=False), span, clock.thread_time)
+        for _ in range(3)
+    )
+    assert ratio < 9

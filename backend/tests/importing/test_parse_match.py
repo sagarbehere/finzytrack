@@ -188,7 +188,7 @@ def test_each_line_lists_its_ledger_candidates_before_it_is_staged(rig: SessionR
     assert legacy["status"]["match"]["candidates"][0]["shared_id"] == "legacy"
 
     for quiet in ("F-3", "F-6", "F-7"):  # no candidate, another account's posting, the legacy content hash
-        assert drafts[quiet]["status"] == {"needs": ["category"], "match": None}
+        assert drafts[quiet]["status"] == {"needs": ["category"], "match": None, "decision": None, "reopened": None}
 
 
 def test_a_legacy_key_of_another_account_marks_its_transfers_other_leg(rig: SessionRig, tmp_path: Path) -> None:
@@ -264,7 +264,7 @@ def test_another_accounts_file_in_the_same_import_is_not_matched_against(rig: Se
             "file": {"path": write(tmp_path, v1(bank(LINES[2], acct="SAV-1")), "s.ofx")},
         },
     )
-    assert by_ref(second)["F-3"]["status"] == {"needs": ["category"], "match": None}
+    assert by_ref(second)["F-3"]["status"] == {"needs": ["category"], "match": None, "decision": None, "reopened": None}
 
 
 def test_a_repeat_keeps_its_first_matches(rig: SessionRig, tmp_path: Path) -> None:
@@ -837,6 +837,8 @@ def test_the_ledger_is_read_only_around_each_lines_date(rig: SessionRig) -> None
     ]
     assert windows([date(2026, 3, 1), date(2026, 5, 1)]) == [("2026-01-30", "2026-05-31")]  # touching: one
     assert windows([date(2026, 3, 1), date(2026, 5, 3)]) == [("2026-01-30", "2026-03-31"), ("2026-04-03", "2026-06-02")]
+    assert windows([date.min, date(1, 1, 20)]) == [("0001-01-01", "0001-02-19")]  # S1518: no line lies beyond
+    assert windows([date.max, date(9999, 12, 5), date(9999, 12, 1)]) == [("9999-11-01", "9999-12-31")]
     con = sqlite3.connect(rig.folder / GEN1)
     try:
         got = listing.match_candidates(con, CHK, "EUR", [("2026-02-02", "2026-03-03"), ("2026-03-09", "2026-04-08")])

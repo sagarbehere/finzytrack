@@ -117,6 +117,13 @@ def append_then_fold(store: SessionStore) -> tuple[str, str]:
     return session_id, source_id
 
 
+def as_format(written: int, folder: Path) -> None:
+    """The session's files as S1515's build (3) or S1516's (4) wrote them: as this build's, under their number."""
+    value = json.loads((folder / SESSION).read_bytes())
+    value["format"] = written
+    (folder / SESSION).write_bytes(json.dumps(value).encode())
+
+
 def as_format_2(folder: Path, *, line_only: bool = False) -> None:
     """The session's files as S1035's build wrote them: one drafts file a source, named by `gen`, with its counts beside
     it, and `u` (the edits' bytes) in a line. `line_only`: a crash left the snapshot behind its last line."""

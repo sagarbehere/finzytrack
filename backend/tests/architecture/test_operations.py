@@ -137,10 +137,13 @@ OPERATIONS = [
     "dashboards.validate",  # S2500
     "guide.get",
     "import.drafts.list",  # S1500
+    "import.drafts.totals",  # S1517
+    "import.drafts.update",  # S1516
     "import.parse_file",
     "import.sessions.discard",
     "import.sessions.get",
     "import.sessions.list",
+    "import.stage_rows",  # S1518
     "ledger.errors",
     "metadata.vocabulary",
     "query.schema",
@@ -214,10 +217,13 @@ def test_the_lists_are_the_registrys() -> None:
         "dashboards.validate",  # S2500
         "guide.get",
         "import.drafts.list",  # S1500
+        "import.drafts.totals",  # S1517
+        "import.drafts.update",  # S1516
         "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
+        "import.stage_rows",  # S1518
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",
@@ -297,10 +303,13 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "dashboards.validate",  # S2500
         "guide.get",
         "import.drafts.list",  # S1500
+        "import.drafts.totals",  # S1517
+        "import.drafts.update",  # S1516
         "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
+        "import.stage_rows",  # S1518
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",
