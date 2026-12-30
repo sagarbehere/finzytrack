@@ -1,0 +1,120 @@
+// The Accounts page's details panel state (S2007, A-accounts UI1c; Part A §1 "The details panel", board 2): which
+// account it shows (null: closed), following the focused row after the filters' pause, and what it is given from the
+// page's reads (the figure, the facts its words need, Show Transactions' filters for its count, `words.ts` `drillOf`).
+// - ⌥O or the ⋯ menu's Details opens it on the row; ⌥O again or its × closes it, focus back to the row.
+// - It follows the row keyboard focus or a press moves to (a `focusin` in the tree, the row named by its Account
+//   cell's `data-account`), after `SETTLE_MS`, only while it is open.
+// - Esc in it gives focus back to its row; it stays open.
+import { computed, onBeforeUnmount, reactive, ref, type ComputedRef, type Ref } from 'vue'
+
+import type { AccountBalance, AccountItem } from '../../api/schemas'
+import { SETTLE_MS } from '../../components/app/filters/useFilters'
+import type { CivilDate } from '../../domain/brands'
+import { filterInput } from '../../domain/filters'
+import { TRANSACTION_FILTERS, type TxnFilters } from '../../domain/transactionFilters'
+import type { DetailsFacts } from './details'
+import type { AccountRow } from './tree'
+import { drillOf, type BalancesInput } from './words'
+
+interface PanelInputs {
+  readonly input: ComputedRef<BalancesInput>
+  readonly figures: ComputedRef<{
+    readonly items: ReadonlyMap<string, AccountBalance>
+    readonly precision: ReadonlyMap<string, number>
+    readonly operating: readonly string[]
+  } | null>
+  readonly accounts: { readonly data: Ref<readonly AccountItem[] | undefined> }
+  readonly tree: ComputedRef<{ readonly inTree: ReadonlySet<string> }>
+  readonly showClosed: ComputedRef<boolean>
+  readonly today: ComputedRef<CivilDate>
+  focusRow(name: string): void
+  onOpen(r: Pick<AccountRow, 'name' | 'basis'>): void
+  showActivity(r: Pick<AccountRow, 'name'>): void
+}
+
+export function useDetailsPanel(p: PanelInputs) {
+  /** The account the panel shows, or null while it is closed. */
+  const panel: Ref<string | null> = ref(null)
+  function openPanel(name: string): void {
+    panel.value = name
+  }
+  function closePanel(): void {
+    const name = panel.value
+    panel.value = null
+    if (name !== null) p.focusRow(name)
+  }
+  /** Esc in the panel: focus back to the row it shows (it stays open). */
+  function backToRow(): void {
+    if (panel.value !== null) p.focusRow(panel.value)
+  }
+
+  let follow: ReturnType<typeof setTimeout> | null = null
+  function onTreeFocus(e: FocusEvent): void {
+    if (panel.value === null || !(e.target instanceof Element)) return
+    const name = e.target.closest('tbody')?.querySelector('[data-account]')?.getAttribute('data-account') ?? null
+    if (name === null) return
+    if (follow !== null) clearTimeout(follow)
+    follow = setTimeout(() => {
+      follow = null
+      if (panel.value !== null) panel.value = name
+    }, SETTLE_MS)
+  }
+  onBeforeUnmount(() => {
+    if (follow !== null) clearTimeout(follow)
+  })
+
+  const accountByName = computed(
+    () => new Map((p.accounts.data.value ?? []).map((a): [string, AccountItem] => [a.name, a])),
+  )
+  const detailsFacts = computed((): DetailsFacts => ({
+    accounts: accountByName.value,
+    precision: p.figures.value?.precision ?? new Map<string, number>(),
+    operating: p.figures.value?.operating ?? [],
+    asOf: p.input.value.as_of,
+    periodFrom: p.input.value.period_from,
+    today: p.today.value,
+    showClosed: p.showClosed.value,
+    inTree: p.tree.value.inTree,
+  }))
+  const panelFigure = computed(() => (panel.value === null ? null : (p.figures.value?.items.get(panel.value) ?? null)))
+  /** Show Transactions' filters for the panel's account, as the operation's input, and their dates (S2007 I1). */
+  const panelSpan = computed(() => {
+    const name = panel.value
+    if (name === null) return null
+    const link = drillOf({ name, basis: panelFigure.value?.basis ?? null }, p.input.value)
+    const period = link.filters.period
+    const range = period !== undefined && 'range' in period ? period.range : null
+    return {
+      input: filterInput(TRANSACTION_FILTERS, link.filters as TxnFilters, { today: p.today.value }),
+      from: range?.from ?? null,
+      to: p.input.value.as_of,
+    }
+  })
+  function panelTransactions(): void {
+    if (panel.value !== null) p.onOpen({ name: panel.value, basis: panelFigure.value?.basis ?? null })
+  }
+  function panelActivity(): void {
+    if (panel.value !== null) p.showActivity({ name: panel.value })
+  }
+  /** ⌥O: close the panel when it is open, else open it on the row. */
+  function toggle(name: string | null): void {
+    if (panel.value !== null) panel.value = null
+    else if (name !== null) openPanel(name)
+  }
+  const item = computed(() => (panel.value === null ? undefined : accountByName.value.get(panel.value)))
+  // one reactive object: the page's template reads its fields unwrapped
+  return reactive({
+    name: panel,
+    open: openPanel,
+    toggle,
+    close: closePanel,
+    back: backToRow,
+    onTreeFocus,
+    item,
+    facts: detailsFacts,
+    figure: panelFigure,
+    span: panelSpan,
+    transactions: panelTransactions,
+    activity: panelActivity,
+  })
+}

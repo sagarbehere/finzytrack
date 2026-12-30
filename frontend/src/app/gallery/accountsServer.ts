@@ -14,6 +14,9 @@
 // India:Savings and the card are reconciled through 2026-11-30, Brokerage's USD and VOO agree and VTI and
 // ZEN-MULTIASSET-G have no check; FD has bank ids and no check (no mark: the page's ○). Board 1's ◐ Reconciling on
 // Savings waits for the reconcile sessions (BL-0601), so Savings reads ✓ here. `failMarks(n)` fails the next n reads.
+// S2007 (A-accounts UI1c): the details panel's reads, `accounts.get`, `metadata.vocabulary` and `transactions.list`'s
+// `limit 1` count (`accountsDetails.ts`); `failDetail(n)` fails the next n `accounts.get` reads.
+import { detailAnswer, spanAnswer, VOCABULARY } from './accountsDetails'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface Fig {
@@ -280,7 +283,14 @@ function zeroAt(units: string): string {
 }
 
 interface AccountsRead {
-  readonly path: 'accounts.list' | 'accounts.balances' | 'workspace.version' | 'reconcile.status'
+  readonly path:
+    | 'accounts.list'
+    | 'accounts.balances'
+    | 'workspace.version'
+    | 'reconcile.status'
+    | 'accounts.get'
+    | 'metadata.vocabulary'
+    | 'transactions.list'
   readonly query: Readonly<Record<string, string>>
 }
 
@@ -302,6 +312,7 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
   let failBalances = 0
   let failList = 0
   let failMarks = 0
+  let failDetail = 0
   const meta = () => ({
     request_id: 'invented-request',
     workspace_id: HARNESS_WORKSPACE,
@@ -369,17 +380,37 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
   async function respond(input: Request): Promise<Response> {
     const url = new URL(input.url)
     const query = Object.fromEntries(url.searchParams.entries())
-    const path = url.pathname.endsWith('/accounts.balances')
-      ? 'accounts.balances'
-      : url.pathname.endsWith('/workspace.version')
-        ? 'workspace.version'
-        : url.pathname.endsWith('/reconcile.status')
-          ? 'reconcile.status'
-          : 'accounts.list'
+    const named = (['accounts.get', 'metadata.vocabulary', 'transactions.list'] as const).find((n) =>
+      url.pathname.endsWith(`/${n}`),
+    )
+    const path =
+      named !== undefined
+        ? named
+        : url.pathname.endsWith('/accounts.balances')
+          ? 'accounts.balances'
+          : url.pathname.endsWith('/workspace.version')
+            ? 'workspace.version'
+            : url.pathname.endsWith('/reconcile.status')
+              ? 'reconcile.status'
+              : 'accounts.list'
     reads.push({ path, query })
     await wait(options.delay ?? 0, input.signal)
     if (path === 'workspace.version')
       return json(200, { data: { ledger_version: meta().ledger_version }, meta: meta() })
+    if (path === 'metadata.vocabulary') return json(200, { data: VOCABULARY, meta: meta() })
+    if (path === 'transactions.list') return json(200, { data: spanAnswer(query), meta: meta() })
+    if (path === 'accounts.get') {
+      if (failDetail > 0) {
+        failDetail -= 1
+        return unavailable()
+      }
+      const f = all.find((x) => x.name === query['account'])
+      if (f === undefined) return unavailable()
+      return json(200, {
+        data: detailAnswer(f.name, f.kind, f.spec.declared ?? true, f.spec.closed ?? null),
+        meta: meta(),
+      })
+    }
     if (path === 'reconcile.status') {
       await wait(options.marksDelay ?? 0, input.signal)
       if (failMarks > 0) {
@@ -437,6 +468,9 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
     },
     failMarks(n: number): void {
       failMarks = n
+    },
+    failDetail(n: number): void {
+      failDetail = n
     },
     /** The last `reconcile.status` input the page sent. */
     lastMarks(): Readonly<Record<string, string>> | null {

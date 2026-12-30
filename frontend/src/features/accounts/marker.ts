@@ -71,16 +71,17 @@ function amount(units: Money, commodity: string, facts: MarkerFacts, signed = fa
   return `${formatAmount(units, groupingFor(commodity), { minDecimals: digits, signed })} ${commodity}`
 }
 
-/** What the ledger needs to agree: the opposite of the server's `off_by` (the ledger less the check), as written. */
-function needs(offBy: Money, commodity: string, facts: MarkerFacts): string {
+/** What the ledger needs to agree: the opposite of the server's `off_by` (the ledger less the check), as written; the
+ * code left out where a heading names the one currency (S2007, the details panel). */
+export function needs(offBy: Money, commodity: string, facts: Pick<MarkerFacts, 'precision'>, withCode = true): string {
   const sign = signOf(offBy)
   const digits = facts.precision.get(commodity) ?? 0
   const magnitude = formatAmount(offBy, groupingFor(commodity), { minDecimals: digits, magnitude: true })
-  return `${sign < 0 ? '+' : MINUS}${magnitude} ${commodity}`
+  return `${sign < 0 ? '+' : MINUS}${magnitude}${withCode ? ` ${commodity}` : ''}`
 }
 
 /** "Assets:Broker:Old (closed)", "Assets:Typo (not opened: see ledger errors)". */
-function accountWords(name: string, facts: MarkerFacts): string {
+export function accountWords(name: string, facts: Pick<MarkerFacts, 'accounts'>): string {
   const a = facts.accounts.get(name)
   if (a === undefined || !a.declared) return `${name} (not opened: see ledger errors)`
   return a.close_date === null ? name : `${name} (closed)`
@@ -149,7 +150,7 @@ function commodityLine(account: string, c: CommodityMark, facts: MarkerFacts, pr
 }
 
 /** A past period's last line: "As at the end of 2026-06-30." (Finance meaning 7); none for today. */
-function pastWords(facts: MarkerFacts): string[] {
+export function pastWords(facts: Pick<MarkerFacts, 'asOf' | 'today'>): string[] {
   return facts.asOf !== facts.today ? [`As at the end of ${facts.asOf}.`] : []
 }
 

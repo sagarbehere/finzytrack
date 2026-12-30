@@ -33,7 +33,8 @@ const kindAfter = (r: AccountRow): string | null => (r.root && r.kind !== null &
 
 function accountCell(r: AccountRow): VNode {
   const kind = kindAfter(r)
-  return h('span', { class: 'ft-account inline-flex min-w-0 items-center gap-2' }, [
+  // `data-account`: the row the details panel follows (S2007)
+  return h('span', { class: 'ft-account inline-flex min-w-0 items-center gap-2', 'data-account': r.name }, [
     h(
       'span',
       { class: ['truncate', r.root ? 'font-semibold' : '', r.declared || r.root ? '' : 'text-muted-foreground'] },
