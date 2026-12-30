@@ -29,7 +29,8 @@ caller's: the window's is its kept draft (J-D2), an agent's the one it stages in
 - **`transactions.drafts.settle`** (stage, the window's only; S1066, TS18; owner, 2026-12-30: "Settle from this run's
   proof (Rec.)"): what became of the window's proposed draft, by the same proof (`_settle`): saved, the draft ends with
   the steps its plan held; never saved, it takes stages again and its plan is let go; a save running now `DRAFT_HELD`;
-  one this run cannot tell about `DRAFT_UNSETTLED` (the steps stay locked); an open draft `none`, unchanged.
+  one this run cannot tell about `DRAFT_UNSETTLED` (the steps stay locked); an open draft `none`, nothing written
+  (S1066 round 1, V9).
 
 **One owner** (shared-layer §2.8): a draft is read, staged into and discarded only by the caller that made it
 (`Caller.same`: kind, key, conversation; never the name, S1006); any other caller's id is `DRAFT_UNKNOWN`, as one
@@ -423,7 +424,8 @@ def _settle(ctx: OpContext, inp: SettleDraft) -> DraftSettled:
     which also lets an unclaimed plan go, so it is never applied after). Saved: the draft ends with the steps its plan
     held (a proposed draft took no stage after its plan, so that is all of them). Never saved: it takes stages again.
     A save running now is `DRAFT_HELD`, one this run cannot tell about `DRAFT_UNSETTLED`, both changing nothing. An
-    open draft is answered `none` and not changed. A repeat answers as its first call, asking the plan store nothing
+    open draft is answered `none` and nothing is written (round 1, V9: a page open never moves the revision). A
+    repeat answers as its first call, asking the plan store nothing
     (a plan proposed since then is never let go by a retried call)."""
     ctx.read()
     store = _store(ctx)
@@ -435,6 +437,11 @@ def _settle(ctx: OpContext, inp: SettleDraft) -> DraftSettled:
             raise error(ErrorCode.DRAFT_HELD, DraftDetails(inp.draft_id))
         if save == "unknown":
             raise error(ErrorCode.DRAFT_UNSETTLED, DraftDetails(inp.draft_id))
+        if save is None and not repeat:  # not proposed: nothing to settle, nothing written (V9: "none" is unchanged)
+            seen = store.view(owner, inp.draft_id)
+            if isinstance(seen, View) and seen.owner.same(owner) and seen.state == "open":
+                return DraftSettled(last_save="none", revision=seen.revision)
+            # ended (a repeat of the call that ended it is the store's to answer) or never this caller's
         event, last = ("settled", "none") if save is None else dict(SETTLE_EVENTS)[save]
         call = Call(event, partial(_settled, last), plan_id=None, body=request_digest(inp))
         out = store.stage(owner, inp.draft_id, inp.request_id, call)

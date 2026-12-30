@@ -37,6 +37,10 @@ export const hasUnsavedChanges = computed(() => entries.value.some(counts))
  * the next start (`app/shell/unsavedFlag.ts`). By key, so a page sets and clears its own. */
 const unkept = shallowRef<ReadonlySet<string>>(new Set())
 export const hasUnkeptEdits = computed(() => unkept.value.size > 0)
+/** Whether the workspace `key` has edits it could not keep yet (the flag names the workspace shown; round 1, V3). */
+export function hasUnkeptIn(key: string | null): boolean {
+  return key !== null && unkept.value.has(key)
+}
 export function setUnkeptEdits(key: string, on: boolean): void {
   if (unkept.value.has(key) === on) return
   const next = new Set(unkept.value)

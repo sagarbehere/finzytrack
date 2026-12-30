@@ -632,7 +632,9 @@ def test_a_settle_this_run_cannot_tell_about_keeps_the_draft_locked(rig: Propose
 
 def test_a_settle_of_an_open_draft_changes_no_step_and_asks_no_plan(rig: ProposeRig) -> None:
     draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
-    assert rig.ok(SETTLE, {"request_id": uid(), "draft_id": draft_id}) == {"last_save": "none", "revision": 2}
+    files = files_of(rig)
+    assert rig.ok(SETTLE, {"request_id": uid(), "draft_id": draft_id}) == {"last_save": "none", "revision": 1}
+    assert files_of(rig) == files  # round 1, V9: nothing written, the revision unchanged (no DRAFT_STALE elsewhere)
     assert rig.applies.released == []
     assert rig.get("transactions.drafts.get")["data"]["draft"]["steps"]["total"] == 1
 

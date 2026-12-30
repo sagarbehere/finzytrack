@@ -22,7 +22,7 @@
 // outlive the page (leaving never asks, J-D2). Memory: the steps and the calls not yet answered (INV-10).
 import { shallowRef, type ShallowRef } from 'vue'
 
-import { AppError } from '../../../api/errors'
+import { AppError, isServerCode } from '../../../api/errors'
 import { newRequestId } from '../../../api/requestId'
 import type {
   DiscardDraft,
@@ -46,9 +46,15 @@ export interface KeptIO {
 }
 
 export const LOCKED = 'This row is being saved.'
-export const NOT_KEPT = 'An edit is not kept on this computer yet. Finzytrack tries again with your next change.'
+export const NOT_KEPT =
+  'A change to your draft is not kept on this computer yet. Finzytrack tries again with your next change.'
+export const READ_FAILED = 'Could not read your kept draft. Finzytrack tries again.'
+export const CHECK_FAILED =
+  'Finzytrack could not check your last save. Check Activity, then discard the draft and make the changes again.'
+export const SETTLED_ELSEWHERE =
+  'Your draft was settled in another window, so Finzytrack cannot tell here whether the steps it sent were saved. ' +
+  'Check Activity.'
 export const UNREADABLE = 'Your kept draft cannot be read by this version of Finzytrack. Discard it to start again.'
-const ENDED_ELSEWHERE = 'Your draft was saved or discarded in another window. Check Activity.'
 const NOTHING_TO_SAVE = 'The draft has no changes to save.'
 
 type KeptPhase = 'loading' | 'checking' | 'ready' | 'unsettled' | 'unreadable'
@@ -62,6 +68,8 @@ export interface KeptState {
   readonly sent: ReadonlySet<string>
   /** The steps made here and not yet staged, in order. */
   readonly unstaged: readonly string[]
+  /** Calls not yet answered (steps made and Undos), each a change the disk does not hold yet. */
+  readonly unkept: number
   readonly problem: string | null
 }
 
@@ -83,6 +91,8 @@ export interface KeptDraft {
   beginSave(): Promise<{ readonly draft_id: string; readonly expected_revision: number }>
   /** What became of the plan, from the server (the module's comment). */
   settle(): Promise<void>
+  /** A page opened, or a save's flow ended while its page was gone: settle when steps are locked (round 1, V1). */
+  ensureSettled(): void
   /** Discard… : the draft ended on the server and here; its answer's `last_save`. */
   discard(): Promise<DraftDiscarded['last_save']>
   /** Discard… while a save's outcome is unknown (R2-T6): only the steps not sent leave; how many. */
@@ -90,7 +100,7 @@ export interface KeptDraft {
   stop(): void
 }
 
-class SaveRefused extends Error {}
+export class SaveRefused extends Error {}
 
 const EMPTY: KeptState = {
   phase: 'ready',
@@ -99,6 +109,7 @@ const EMPTY: KeptState = {
   draft: { steps: [], bases: new Map() },
   sent: new Set(),
   unstaged: [],
+  unkept: 0,
   problem: null,
 }
 
@@ -111,11 +122,18 @@ const codeOf = (e: unknown): string | null => (e instanceof AppError ? e.code : 
 
 export function createKeptDraft(
   io: KeptIO,
-  options: { readonly retryMs?: number; readonly newId?: () => string; readonly key?: string } = {},
+  options: {
+    readonly retryMs?: number
+    readonly newId?: () => string
+    /** The workspace: the lost-edits flag is per workspace (round 1, V3, RT-B). */
+    readonly key?: string
+  } = {},
 ): KeptDraft {
   const retryMs = options.retryMs ?? 1000
   const newId = options.newId ?? newRequestId
   const flagKey = options.key ?? 'transactions'
+  const MAX_WAIT_MS = 30_000
+  let tries = 0
   const state = shallowRef<KeptState>(EMPTY)
   let calls: Call[] = []
   let inFlight: Call | null = null
@@ -127,8 +145,8 @@ export function createKeptDraft(
 
   const set = (patch: Partial<KeptState>): void => {
     const unstaged = calls.flatMap((c) => (c.kind === 'append' ? [c.step.id] : []))
-    state.value = { ...state.value, ...patch, unstaged }
-    setUnkeptEdits(flagKey, unstaged.length > 0)
+    state.value = { ...state.value, ...patch, unstaged, unkept: calls.length }
+    setUnkeptEdits(flagKey, calls.length > 0) // an Undo not kept counts too (round 1, RT-A)
   }
   const locked = (): boolean => state.value.sent.size > 0 || state.value.phase !== 'ready'
 
@@ -154,7 +172,7 @@ export function createKeptDraft(
       try {
         await send(call)
         calls = calls.slice(1)
-        set({ problem: null })
+        set(state.value.problem === NOT_KEPT ? { problem: null } : {})
       } catch (e) {
         const code = codeOf(e)
         if (code === 'DRAFT_STALE' || code === 'DRAFT_UNKNOWN') {
@@ -231,9 +249,14 @@ export function createKeptDraft(
     try {
       got = await read()
     } catch {
-      set({ phase: 'ready', problem: NOT_KEPT })
+      // round 1 (V4, RT-E): never "no draft": still loading (no step is made, nothing created), asked again later
+      set({ problem: READ_FAILED })
+      clearTimeout(timer)
+      if (!stopped) timer = setTimeout(() => void load(), backoff())
       return
     }
+    tries = 0
+    if (state.value.problem === READ_FAILED) set({ problem: null })
     if (got === null) return
     const sent = new Set(got.steps.map((s) => s.id))
     set({
@@ -246,12 +269,18 @@ export function createKeptDraft(
     if (sent.size > 0) await settle()
   }
 
-  function later(): void {
+  /** The next wait after an answer that was not the server's: doubling from `retryMs`, at most 30 s. */
+  function backoff(): number {
+    tries += 1
+    return Math.min(retryMs * 2 ** (tries - 1), MAX_WAIT_MS)
+  }
+
+  function later(ms = retryMs): void {
     clearTimeout(timer)
     if (stopped) return
     timer = setTimeout(() => {
       void settle()
-    }, retryMs)
+    }, ms)
   }
 
   async function ask(): Promise<void> {
@@ -277,15 +306,33 @@ export function createKeptDraft(
           sent: new Set(state.value.draft.steps.filter((s) => !isUnstaged(s.id)).map((s) => s.id)),
         })
       } else if (code === 'DRAFT_UNKNOWN') {
+        // round 1 (RT-D): another window ended the draft; what became of the sent steps is not this window's to tell.
+        // They leave this window, said so; the steps made meanwhile were never in the plan: kept, staged anew.
         settleRid = null
-        set({ phase: 'unsettled', draftId: null, revision: null, problem: ENDED_ELSEWHERE })
+        set({
+          draft: without(state.value.draft, state.value.sent),
+          draftId: null,
+          revision: null,
+          sent: new Set(),
+          phase: 'ready',
+          problem: SETTLED_ELSEWHERE,
+        })
+        await flush()
+      } else if (code === 'DRAFT_UNREADABLE') {
+        settleRid = null
+        set({ phase: 'unreadable', problem: UNREADABLE })
+      } else if (e instanceof AppError && isServerCode(e.code) && !e.retryable) {
+        // round 1 (V6, RT-H): refused for good (a reused request id, an internal error): say so, keep the steps locked
+        settleRid = null
+        set({ phase: 'unsettled', problem: CHECK_FAILED })
       } else {
         set({ phase: 'checking' }) // no answer about the plan: the same call again later (a repeat is answered once)
-        later()
+        later(backoff())
       }
       return
     }
     settleRid = null
+    tries = 0
     if (answer.last_save === 'saved') {
       set({
         draft: without(state.value.draft, state.value.sent),
@@ -312,6 +359,10 @@ export function createKeptDraft(
     load,
     flush,
     settle,
+    ensureSettled() {
+      const phase = state.value.phase
+      if (state.value.sent.size > 0 && (phase === 'ready' || phase === 'checking')) void settle()
+    },
     make(build) {
       if (state.value.phase === 'loading' || state.value.phase === 'unreadable') return state.value.problem ?? LOCKED
       const id = `${newId()}.0`

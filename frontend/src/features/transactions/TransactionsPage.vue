@@ -127,7 +127,6 @@ const bar = useTemplateRef<{ focusText(): void }>('bar')
 const table = useTemplateRef<{
   activeCell(): HTMLElement | null
   activateBlock(id: string): Promise<boolean>
-  activeBlockId(): string | null
   selectAll(): void
   clearSelection(): void
   copy(): Promise<void>
@@ -237,11 +236,7 @@ const HELP_KEYS = keysText(KEYS.shell.help, port.apple)
 
 // --- Saving the kept draft (S1066, TS18) ----------------------------------------------------------------------------
 const pageRoot = useTemplateRef<HTMLElement>('pageRoot')
-const draftSave = useDraftSave(ws, {
-  focused: () => table.value?.activeBlockId() ?? null,
-  refocus: (key) => void table.value?.activateBlock(key),
-  root: pageRoot,
-})
+const draftSave = useDraftSave(ws, { root: pageRoot })
 /** R2-T8, R2-D1: ⌘S and ⌘↵ in an open cell keep its edit, then save. */
 const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
 </script>
@@ -336,6 +331,7 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
           :row-menu="rowMenu"
           :row-label="(r: TxnRow) => rowLabelOf(r.item)"
           :on-save="draftSave.save"
+          :remap-focus="draftSave.remap"
           :save-actions="CELL_SAVE"
           @selection-change="(s) => (selection = s)"
         >

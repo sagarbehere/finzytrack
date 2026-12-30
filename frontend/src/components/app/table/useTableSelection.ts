@@ -70,7 +70,7 @@ export function useTableSelection<B, L>(
       setSelection(clear(selection.value))
     },
     keepLoaded(loaded) {
-      const { selection: next, dropped } = keepLoaded(selection.value, loaded)
+      const { selection: next, dropped } = keepLoaded(selection.value, loaded, props.remapFocus)
       if (dropped === 0) return
       const empty = !next.all && next.ids.size === 0
       setSelection(next)

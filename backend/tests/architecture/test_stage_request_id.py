@@ -20,6 +20,9 @@ from typing import Any
 import pytest
 
 from app.main import REGISTRY
+from app.platform.callers import Caller
+from app.platform.sessions import Answered
+from app.platform.sessions import Step as SessionCall
 from tests.api.support import body, client, create_app
 from tests.changes.list_operation_support import CLAUDE, ListRig, cid, listed
 from tests.importing.session_support import WINDOW, SessionRig, uid
@@ -106,10 +109,23 @@ def _draft_discard(tmp: Path) -> Case:
     return Case(_post(rig.container, "transactions.drafts.discard"), {"draft_id": draft_id}, lambda: None, rig.files)
 
 
+class _FreePlans:
+    """This run's plan store as the settle asks it: the draft's plan was let go unconfirmed (proved never saved)."""
+
+    def release_plan(self, _key: str, _plan_id: str) -> str:
+        return "free"
+
+
 def _draft_settle(tmp: Path) -> Case:
     rig = DraftRig(tmp)
-    # a fresh settle of the open draft answers the next revision; the repeat answers the first's (S1066)
+    # a proposed draft whose plan this run proves never saved (S1066): the first settle opens it again; a fresh settle
+    # of the open draft answers `none`, the repeat the first's `not_saved` (an open draft's settle writes nothing,
+    # round 1 V9, so only a proposed one makes this case)
     draft_id = rig.staged(append=[step()])["draft_id"]
+    call = SessionCall("proposed", lambda v: {"revision": v.revision}, plan_id="plan-s", body="propose:plan-s")
+    assert isinstance(rig.store.stage(Caller("window"), draft_id, uid(), call, 1), Answered)
+    ws = rig.container.containers[K]
+    object.__setattr__(ws, "applies", _FreePlans())
     return Case(_post(rig.container, "transactions.drafts.settle"), {"draft_id": draft_id}, lambda: None, rig.files)
 
 

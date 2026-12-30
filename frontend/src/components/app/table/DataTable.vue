@@ -164,11 +164,6 @@ defineExpose({
   selection: selection.selection,
   activeCell: focus.activeCell,
   activateBlock: focus.activateBlock,
-  /** S1066 (R2-D7): the id of the block the table's cursor is on, or null; a save remaps it. */
-  activeBlockId: (): string | null => {
-    const i = cursor.activeIndex.value
-    return i === null ? null : (props.blocks[i]?.id ?? null)
-  },
   selectAll: selection.selectAll,
   clearSelection: selection.clearSelection,
   copy: keys.copy,

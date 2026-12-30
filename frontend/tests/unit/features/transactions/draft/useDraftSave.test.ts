@@ -1,0 +1,208 @@
+// [CAP-TXN-SAVE] [INV-22] S1066 fix round 1 (A-transactions TS18; the verifier's R4, R6, R7, the red team's RT-g, RT-h):
+// the page's save over the kept store, with `useProposal` stood in for. The settle outlives the page (V1, RT-C): a
+// page left during a save and opened again asks the server about the locked steps; Discard… says "Your ledger has not
+// been changed." only of a draft no plan was made of (V5, RT-F); a refusal of the window's own is said in its words and
+// never reaches the error path as "quit and open again" (V2); a held discard is a message, never a rejection.
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, shallowRef, type ShallowRef } from 'vue'
+
+import { AppError } from '../../../../../src/api/errors'
+
+interface Flow {
+  source: { propose(): Promise<unknown> }
+  state: ShallowRef<{ tag: string }>
+  calling: ShallowRef<boolean>
+}
+const H = vi.hoisted(() => ({
+  calls: [] as { op: string; body: unknown }[],
+  rev: 1,
+  flows: [] as unknown[],
+  settle: [] as (string | { last_save: string })[],
+  discardCode: null as string | null,
+  noDraft: false,
+  asked: [] as { body?: string }[],
+  toasts: [] as string[],
+}))
+
+function refusal(code: string): AppError {
+  return new AppError({
+    code: code as never,
+    errorClass: 'conflict',
+    message: code,
+    dataSafe: true,
+    nextStep: '',
+    issues: [],
+    retryable: false,
+    retryAfterMs: null,
+    details: null,
+    correlationId: null,
+    status: 409,
+    outcome: null,
+  })
+}
+const STEP = {
+  id: '00000000-0000-4000-8000-000000000001.0',
+  label: 'Narration · 1 txn',
+  reached_off_screen: false,
+  scope: { kind: 'targets', targets: [{ id: 'a', content_hash: 'h', key_digest: 'k' }] },
+  action: { kind: 'set', field: 'narration', value: 'x' },
+}
+
+vi.mock('../../../../../src/api/client', () => ({
+  useApi: () => ({
+    get: (path: string) => {
+      H.calls.push({ op: 'get', body: path })
+      if (H.noDraft) return Promise.resolve({ data: { draft: null, damaged: [] } })
+      return Promise.resolve({
+        data: {
+          draft: { draft_id: 'd1', revision: H.rev, steps: { items: [STEP], next_cursor: null, total: 1 } },
+          damaged: [],
+        },
+      })
+    },
+    post: (path: string, _p: unknown, body: unknown) => {
+      const op = path.split('/').pop() ?? ''
+      H.calls.push({ op, body })
+      if (op.endsWith('settle')) {
+        const a = H.settle.shift() ?? { last_save: 'none' }
+        if (typeof a === 'string') return Promise.reject(refusal(a))
+        return Promise.resolve({ data: { last_save: a.last_save, revision: a.last_save === 'saved' ? null : H.rev } })
+      }
+      if (op.endsWith('discard'))
+        return H.discardCode === null
+          ? Promise.resolve({ data: { last_save: 'unknown' } })
+          : Promise.reject(refusal(H.discardCode))
+      if (op.endsWith('propose_changes')) return new Promise(() => undefined)
+      return Promise.reject(new Error(`unexpected ${op}`))
+    },
+  }),
+}))
+vi.mock('../../../../../src/components/app/pageKeys', () => ({ usePageKeys: () => undefined }))
+vi.mock('../../../../../src/components/app/table/tablePort', () => ({ useTablePort: () => ({ apple: true }) }))
+vi.mock('../../../../../src/components/app/timeZone', () => ({ useTimeZone: () => () => 'UTC' }))
+vi.mock('../../../../../src/components/app/useToasts', () => ({
+  TOAST_DURATION_MS: 5000,
+  showToast: (t: { title: string }) => H.toasts.push(t.title),
+}))
+vi.mock('../../../../../src/components/app/useConfirm', () => ({
+  useConfirm: () => (o: { body?: string }) => {
+    H.asked.push(o)
+    return Promise.resolve(true)
+  },
+}))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: () => undefined }) }))
+vi.mock('../../../../../src/features/changes', async () => {
+  const vue = await import('vue')
+  return {
+    useProposal: (_ws: string, source: unknown) => {
+      const calling = vue.shallowRef(false)
+      const f = {
+        source,
+        state: vue.shallowRef({ tag: 'idle' }),
+        held: vue.shallowRef(false),
+        calling,
+        save: () => undefined,
+        review: () => undefined,
+        discard: () => undefined,
+      }
+      H.flows.push(f)
+      return { ...f, calling: vue.computed(() => calling.value) }
+    },
+  }
+})
+
+type Save = Awaited<
+  ReturnType<typeof import('../../../../../src/features/transactions/draft/useDraftSave').useDraftSave>
+>
+async function page(ws: string) {
+  const { useDraftSave } = await import('../../../../../src/features/transactions/draft/useDraftSave')
+  const out: { ds: Save | null } = { ds: null }
+  const P = defineComponent({
+    setup() {
+      out.ds = useDraftSave(ws, { root: shallowRef(null) })
+      return () => h('div')
+    },
+  })
+  const w = mount(P)
+  await flushPromises()
+  return { w, ds: () => out.ds as Save, flow: () => H.flows.at(-1) as Flow, P }
+}
+const settles = () => H.calls.filter((c) => c.op.endsWith('settle')).length
+
+beforeEach(() => {
+  H.settle = []
+  H.discardCode = null
+  H.noDraft = false
+  H.toasts = []
+})
+
+describe('[CAP-TXN-SAVE] the settle outlives the page (round 1, V1, RT-C)', () => {
+  it('a page left while its save ran, opened again: the locked steps are asked about at once', async () => {
+    const a = await page('ws-remount')
+    expect(a.ds().state.value.sent.size).toBe(0) // read back and settled: unlocked
+    a.flow().state.value = { tag: 'proposing' } // the flow's own state while its propose runs
+    a.flow().calling.value = true
+    void a
+      .flow()
+      .source.propose()
+      .catch(() => undefined)
+    await flushPromises()
+    expect(a.ds().state.value.sent.size).toBe(1)
+    a.w.unmount()
+    const before = settles()
+    H.settle = [{ last_save: 'saved' }]
+    const b = await page('ws-remount')
+    expect(settles() - before).toBe(1)
+    expect(b.ds().state.value.sent.size).toBe(0)
+    expect(b.ds().state.value.draft.steps).toEqual([]) // saved: the steps left, never "nothing is saved yet"
+  })
+})
+
+describe('[CAP-TXN-SAVE] Discard… words per state (round 1, V5, RT-F)', () => {
+  it('this run cannot tell: the question never says the ledger was not changed', async () => {
+    H.settle = ['DRAFT_UNSETTLED']
+    const a = await page('ws-unsettled')
+    expect(a.ds().state.value.phase).toBe('unsettled')
+    await a.ds().discard()
+    expect(H.asked.at(-1)?.body).not.toContain('Your ledger has not been changed')
+    expect(H.asked.at(-1)?.body).toContain('cannot tell')
+  })
+
+  it('a draft no plan was made of: "Your ledger has not been changed."', async () => {
+    const a = await page('ws-open')
+    await a.ds().discard()
+    expect(H.asked.at(-1)?.body).toContain('Your ledger has not been changed.')
+  })
+
+  it('a discard refused while a save runs is a message, never an unhandled rejection', async () => {
+    H.discardCode = 'DRAFT_HELD'
+    const a = await page('ws-held-discard')
+    await expect(a.ds().discard()).resolves.toBeUndefined()
+    expect(H.toasts).toContain('A save is running. Wait for it to finish.')
+  })
+})
+
+describe('[CAP-TXN-SAVE] a refusal of the window’s own (round 1, V2)', () => {
+  it('a propose of an empty draft says its own words and reaches the error path as a cancelled request', async () => {
+    H.noDraft = true
+    const a = await page('ws-empty')
+    const err = await a
+      .flow()
+      .source.propose()
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+    expect(err).toBeInstanceOf(AppError)
+    expect((err as AppError).code).toBe('CLIENT_ABORTED')
+    expect(H.toasts).toContain('The draft has no changes to save.')
+  })
+
+  it('⌘S with nothing to save says so and saves nothing', async () => {
+    H.noDraft = true
+    const a = await page('ws-empty-2')
+    a.ds().save()
+    expect(H.toasts).toContain('Nothing to save.')
+  })
+})

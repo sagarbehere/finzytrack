@@ -92,8 +92,8 @@ describe('[CAP-TXN-SAVE] after a save', () => {
 
   it.each([
     [{ tag: 'idle', held: false, calling: false }, true],
-    [{ tag: 'notSaved', held: false, calling: false }, true],
-    [{ tag: 'stale', held: false, calling: false }, true],
+    [{ tag: 'notSaved', held: false, calling: false }, false], // RT-I: its Save again still uses the plan
+    [{ tag: 'stale', held: false, calling: false }, false],
     [{ tag: 'idle', held: true, calling: false }, false],
     [{ tag: 'unknown', held: true, calling: false }, false],
     [{ tag: 'proposing', held: false, calling: true }, false],

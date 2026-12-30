@@ -109,17 +109,32 @@ export function clear(s: Selection): Selection {
  * loaded may be gone or merely past the held pages: keeping it would undercount, letting it go would select again a
  * row the person took out, so the whole selection is cleared (`dropped` 1). Stated limit: a selected block the pages
  * had let go (past their bound) is let go too, since no read says whether it still matches. */
-export function keepLoaded(s: Selection, loaded: readonly string[]): { selection: Selection; dropped: number } {
+export function keepLoaded(
+  s: Selection,
+  loaded: readonly string[],
+  remap: ((oldId: string) => string | null) | null = null,
+): { selection: Selection; dropped: number } {
   const here = new Set(loaded)
-  if (s.all) {
-    const gone = [...s.except].some((id) => !here.has(id))
-    return gone ? { selection: emptySelection(s.readKey), dropped: 1 } : { selection: s, dropped: 0 }
+  // S1066 round 1 (RT-K): a block a save rewrote follows its new id (the page's remap, the server's pairs only)
+  const follow = (id: string): string | null => {
+    if (here.has(id)) return id
+    const to = remap?.(id) ?? null
+    return to !== null && here.has(to) ? to : null
   }
-  const kept = (ids: ReadonlySet<string>) => new Set([...ids].filter((id) => here.has(id)))
+  if (s.all) {
+    const except = [...s.except].map(follow)
+    if (except.some((id) => id === null)) return { selection: emptySelection(s.readKey), dropped: 1 }
+    const moved = except.some((id, i) => id !== [...s.except][i])
+    return moved
+      ? { selection: { ...s, except: new Set(except as string[]) }, dropped: 0 }
+      : { selection: s, dropped: 0 }
+  }
+  const kept = (ids: ReadonlySet<string>) => new Set([...ids].map(follow).filter((id): id is string => id !== null))
   const ids = kept(s.ids)
   const dropped = s.ids.size - ids.size
-  if (dropped === 0) return { selection: s, dropped }
-  const anchor = s.anchor !== null && here.has(s.anchor) ? s.anchor : null
+  const moved = [...s.ids].some((id) => !here.has(id))
+  if (!moved) return { selection: s, dropped }
+  const anchor = s.anchor === null ? null : follow(s.anchor)
   return { selection: { ...s, ids, anchor, base: anchor === null ? ids : kept(s.base) }, dropped }
 }
 

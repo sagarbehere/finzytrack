@@ -11,6 +11,7 @@
 import { computed, useId } from 'vue'
 
 import { Button } from '../ui/button'
+import { rovingIndex } from './roving'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 
 export interface SaveBarStep {
@@ -70,6 +71,18 @@ const reasons = computed(() => [
   ...new Set([props.saveDisabled, props.reviewDisabled, props.discardDisabled].filter((r) => r !== null)),
 ])
 const describedBy = (reason: string | null) => (reason === null ? undefined : reasonId)
+/** ↑ ↓ (and Home, End) move between the steps' Undo buttons (INV-33; round 1, V8): roving focus, one copy. */
+function moveInSteps(e: KeyboardEvent): void {
+  const list = e.currentTarget instanceof HTMLElement ? e.currentTarget : null
+  const items = [...(list?.querySelectorAll<HTMLElement>('button') ?? [])]
+  const at = items.findIndex((el) => el === document.activeElement)
+  // eslint-disable-next-line ft/keys-through-registry -- native: a list moves on ↑ ↓ Home End (as AddFilter's)
+  const to = rovingIndex(at, e.key, items.length)
+  const next = to === null ? undefined : items[to]
+  if (next === undefined) return
+  e.preventDefault()
+  next.focus()
+}
 function act(reason: string | null, run: () => void): void {
   if (reason === null) run()
 }
@@ -89,7 +102,8 @@ function act(reason: string | null, run: () => void): void {
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" aria-label="Steps" class="w-96 p-1">
-          <ol class="flex flex-col">
+          <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- delegated: ↑/↓ between the Undo buttons inside -->
+          <ol class="flex flex-col" @keydown="moveInSteps">
             <li v-for="s in props.steps" :key="s.id" class="flex items-center gap-2 px-2 py-1">
               <span class="flex-1">{{ s.label }}</span>
               <Button

@@ -14,7 +14,10 @@ import { addNew, type Draft, type Made } from '../../../../../src/features/trans
 import {
   createKeptDraft,
   LOCKED,
+  CHECK_FAILED,
   NOT_KEPT,
+  READ_FAILED,
+  SETTLED_ELSEWHERE,
   UNREADABLE,
   type KeptIO,
 } from '../../../../../src/features/transactions/draft/keptStore'
@@ -354,5 +357,141 @@ describe('[CAP-TXN-SAVE] read back on open (J-D2: the held outcome read first)',
     expect(k.dropUnsent()).toBe(1)
     expect(k.state.value.draft.steps.map((s) => s.label)).toEqual(['one'])
     expect(f.calls.some((c) => c.op === 'discard')).toBe(false)
+  })
+})
+
+describe('[CAP-TXN-SAVE] [INV-22] fix round 1 (S1066): the verifier’s and the red team’s cases', () => {
+  it('RT-B: the lost-edits flag is per workspace; one store clearing never clears another’s', async () => {
+    const one = fake(() => ({ last_save: 'not_saved' }))
+    const two = fake()
+    const a = createKeptDraft(one.io, { key: 'ws-a' })
+    const b = createKeptDraft(two.io, { key: 'ws-b' })
+    stops.push(
+      () => {
+        a.stop()
+      },
+      () => {
+        b.stop()
+      },
+    )
+    a.make(add('one'))
+    await a.beginSave()
+    a.make(add('waits'))
+    b.make(add('other'))
+    await b.flush()
+    expect(hasUnkeptEdits.value).toBe(true)
+  })
+
+  it('RT-A: an Undo whose remove is not kept yet keeps the flag up and says so', async () => {
+    const f = fake()
+    const k = kept(f)
+    k.make(add('one'))
+    await k.flush()
+    f.failStages(true)
+    const [s] = k.state.value.draft.steps
+    k.undoStep(s?.id ?? '')
+    await k.flush()
+    expect(k.state.value.unkept).toBe(1)
+    expect(k.state.value.problem).toBe(NOT_KEPT)
+    expect(hasUnkeptEdits.value).toBe(true)
+  })
+
+  it('M1: a settle whose answer was lost is asked again with the same request id', async () => {
+    vi.useFakeTimers()
+    const answers: ({ last_save: string } | string)[] = ['lost', { last_save: 'saved' }]
+    const f = fake(() => answers.shift() ?? { last_save: 'none' })
+    const k = kept(f, 1000)
+    k.make(add('one'))
+    await k.beginSave()
+    await k.settle()
+    await vi.advanceTimersByTimeAsync(1000)
+    const ids = f.calls.filter((c) => c.op === 'settle').map((c) => c.body['request_id'])
+    expect(ids).toHaveLength(2)
+    expect(ids[1]).toBe(ids[0])
+    expect(k.state.value.draft.steps).toEqual([])
+  })
+
+  it('M5: a stage refused DRAFT_PROPOSED keeps its step and asks the server what became of the plan', async () => {
+    const f = fake(() => ({ last_save: 'not_saved' }))
+    const k = kept(f)
+    k.make(add('one'))
+    await k.flush()
+    const io = f.io as { stage: KeptIO['stage'] }
+    const real = io.stage
+    io.stage = () => Promise.reject(refusal('DRAFT_PROPOSED'))
+    k.make(add('two'))
+    await k.flush()
+    expect(f.calls.some((c) => c.op === 'settle')).toBe(true) // asked at once, by the store itself
+    expect(k.state.value.problem).not.toBe(NOT_KEPT)
+    io.stage = real
+    await k.settle()
+    await k.flush()
+    expect(k.state.value.draft.steps.map((s) => s.label)).toEqual(['one', 'two'])
+    expect(k.state.value.unstaged).toEqual([])
+  })
+
+  it('M6, RT-D: the draft ended in another window: the sent steps leave said so, never "saved"; a step made meanwhile starts a new draft', async () => {
+    const f = fake(() => 'DRAFT_UNKNOWN')
+    const k = kept(f)
+    k.make(add('sent'))
+    await k.beginSave()
+    k.make(add('meanwhile'))
+    await k.settle()
+    expect(k.state.value.problem).toBe(SETTLED_ELSEWHERE)
+    expect(k.state.value.draft.steps.map((s) => s.label)).toEqual(['meanwhile'])
+    expect(f.stages().at(-1)?.body).not.toHaveProperty('draft_id')
+    expect(k.state.value.unstaged).toEqual([])
+  })
+
+  it('RT-E, V4: a read that fails on open is asked again, and nothing is made meanwhile', async () => {
+    vi.useFakeTimers()
+    const f = fake()
+    let failing = true
+    const io = f.io as { get: KeptIO['get'] }
+    const real = io.get
+    io.get = (c) => (failing ? Promise.reject(new TypeError('lost')) : real(c))
+    const k = kept(f, 1000)
+    await k.load()
+    expect(k.state.value.phase).toBe('loading')
+    expect(k.state.value.problem).toBe(READ_FAILED)
+    expect(k.make(add('one'))).toBe(READ_FAILED)
+    expect(f.stages()).toHaveLength(0)
+    failing = false
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(k.state.value.phase).toBe('ready')
+    expect(k.state.value.problem).toBeNull()
+  })
+
+  it.each([
+    ['DRAFT_UNREADABLE', 'unreadable', UNREADABLE],
+    ['REQUEST_ID_REUSED', 'unsettled', CHECK_FAILED],
+    ['INTERNAL', 'unsettled', CHECK_FAILED],
+  ])('V6, RT-H: a settle refused for good (%s) stops asking and says so', async (code, phase, words) => {
+    vi.useFakeTimers()
+    const f = fake(() => code)
+    const k = kept(f, 1000)
+    k.make(add('one'))
+    await k.beginSave()
+    await k.settle()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(f.calls.filter((c) => c.op === 'settle')).toHaveLength(1)
+    expect(k.state.value.phase).toBe(phase)
+    expect(k.state.value.problem).toBe(words)
+    expect(k.state.value.sent.size).toBe(1)
+  })
+
+  it('V1: ensureSettled asks only while steps are locked', async () => {
+    const f = fake(() => ({ last_save: 'not_saved' }))
+    const k = kept(f)
+    k.make(add('one'))
+    await k.flush()
+    k.ensureSettled()
+    await k.flush()
+    expect(f.calls.some((c) => c.op === 'settle')).toBe(false)
+    await k.beginSave()
+    k.ensureSettled()
+    await k.settle()
+    expect(f.calls.filter((c) => c.op === 'settle')).toHaveLength(1)
+    expect(k.state.value.sent.size).toBe(0)
   })
 })

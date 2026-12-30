@@ -6,9 +6,9 @@
 // takes the page keep it. At the next start the shell reads it once, before any page mounts: a valid flag shows one
 // notice in the band, and the key is removed whatever it held. A refused storage
 // keeps nothing and shows nothing (the behaviour before BL-0097, a stated limit), and never throws into the page.
-import { watch } from 'vue'
+import { watch, type Ref } from 'vue'
 
-import { hasUnkeptEdits, hasUnsavedChanges } from '../../components/app/useUnsavedGuard'
+import { hasUnkeptIn, hasUnsavedChanges } from '../../components/app/useUnsavedGuard'
 import type { Notices } from '../notices'
 import type { Storage } from '../../platform/storage'
 
@@ -37,7 +37,13 @@ function guarded(f: () => void): void {
 }
 
 /** At the shell's start: say what the last run lost, then keep the flag while there are unsaved edits. */
-export function useUnsavedFlag(storage: Storage, notices: Notices, workspace: () => string | null): void {
+export function useUnsavedFlag(
+  storage: Storage,
+  notices: Notices,
+  workspace: () => string | null,
+  /** The shown workspace's key: its kept-but-not-yet-kept edits count (S1066; round 1, V3). */
+  workspaceKey: Readonly<Ref<string | null>> | null = null,
+): void {
   let flag: unknown
   guarded(() => {
     flag = storage.read('unsaved')
@@ -51,7 +57,7 @@ export function useUnsavedFlag(storage: Storage, notices: Notices, workspace: ()
   // Written and removed only while a workspace is shown: edits dropped when a switch's or a quit's screen takes the
   // page were not discarded by the user, so their flag stays for the next start (S0202 verifier V4).
   watch(
-    () => [hasUnsavedChanges.value || hasUnkeptEdits.value, workspace()] as const,
+    () => [hasUnsavedChanges.value || hasUnkeptIn(workspaceKey?.value ?? null), workspace()] as const,
     ([dirty, name], [wasDirty]) => {
       if (name === null) return
       guarded(() => {

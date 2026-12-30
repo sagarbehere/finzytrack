@@ -103,7 +103,14 @@ test('[INV-33] [CAP-TXN-SAVE] a kept draft read back: the bar, the dot, kept on 
     await expect(dialog).toHaveCount(0)
   }
   await expect(bar).toContainText('1 step')
-  await expect(bar.getByRole('button', { name: /^Discard/ })).not.toHaveAttribute('aria-disabled', 'true')
+  // unlocked (the settle proved the plan never saved): no check under way, and the step's Undo is offered again
+  await expect(bar).not.toContainText('Checking the last save')
+  await bar.getByRole('button', { name: /^1 step$/ }).focus()
+  await page.keyboard.press('Enter')
+  const undo = page.getByRole('button', { name: /^Undo Narration/ })
+  await expect(undo).toBeVisible()
+  await expect(undo).not.toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
   // the refusal is the only error the flow meets (the apply's 403, UNPROMOTED_MUTATOR_ON_REAL_LEDGER)
   expect(problems.filter((p) => !p.includes('/ops/changes.apply') && !p.includes('403'))).toEqual([])
   problems.length = 0
