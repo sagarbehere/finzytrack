@@ -102,4 +102,4 @@ agreement reviewer).
 - The gates at the final head are reported in the hand-off to the orchestrator.
 
 ## Retro
-- Build about 90 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: two lanes merged together cost one gate run instead of two; it works when both merged the same `next` (here both at 20d9d93e). Process checks: none fired
+- Build about 90 min, fix 0 min, 0 verifier rounds, findings 0H/0M/0L. Cheaper gate: two lanes merged together cost one gate run instead of two; it works when both merged the same `next` (here both at 20d9d93e). Process checks: privacy scan 0 catch / 1 false positive (two CI run ids read as account numbers in this journal; the ids taken out)
