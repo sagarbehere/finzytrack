@@ -37,10 +37,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from decimal import Decimal
 from typing import Any, Final, Literal, cast
 
-from app.domain.match import MatchKind, amount_text, kind_of
+from app.domain.match import MatchKind, kind_of
 from app.platform.staged import Chart, Row
 
 __all__ = [
@@ -108,18 +107,14 @@ def match_digest(match: Any) -> str:
     """A line's `status.match` as it is compared: the SHA-256 of its canonical JSON, without `kinds`. They follow from
     the candidates, which its `mark` stands for, so they say nothing more, and a build that keeps them opens no
     decision made without them (S1523). The other way round is a stated limit: S1522's build and those before it
-    compare with them, so they read a decision made here on a line with a candidate as opened again. A candidate's
-    amount is compared by its value: a line by hand's can be written another way, -3 or -3.00 (S1526 fix round 1)."""
+    compare with them, so they read a decision made here on a line with a candidate as opened again. Without
+    the candidates' amounts too: they are in the `mark`, a line by hand's by its value, which can be written another
+    way, -3 or -3.00 (S1526 fix round 1)."""
     if isinstance(match, dict):
         match = {k: v for k, v in cast("dict[str, Any]", match).items() if k != "kinds"}
-        match["candidates"] = [_by_value(c) for c in match.get("candidates") or ()]
+        listed_: list[dict[str, Any]] = match.get("candidates") or []
+        match["candidates"] = [{k: v for k, v in c.items() if k != "amount"} for c in listed_]
     return hashlib.sha256(canonical(match).encode()).hexdigest()
-
-
-def _by_value(candidate: dict[str, Any]) -> dict[str, Any]:
-    if "amount" not in candidate:
-        return candidate
-    return {**candidate, "amount": amount_text(Decimal(candidate["amount"]))}  # exact: the amount as written (`plain`)
 
 
 def kinds_known(match: Mapping[str, Any] | None) -> bool:

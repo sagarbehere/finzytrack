@@ -802,6 +802,23 @@ def test_an_amount_written_another_way_opens_no_decision_beyond_the_five_listed(
 
 
 @pytest.mark.cap("CAP-IMP-DEDUPE")
+def test_a_line_that_moves_to_an_unlisted_entrys_day_opens_its_decision(tmp_path: Path) -> None:
+    """FR-1: the five listed are a day away before and after; the sixth was three days away and is one. A file that
+    brings the line nothing opens nothing."""
+    entries = [*saved(*[""] * 5, day="2026-03-05"), *saved("", day="2026-03-07")]
+    hand = ByHand(SessionRig(tmp_path, [*LEDGER, *entries], ACCOUNTS, META), tmp_path)
+    line = hand.cash("2026-03-04", "-3.00")
+    hand.ok(decide={"draft_id": line, "decision": "keep"})
+    add(hand, "b.ofx", ofx(trn("-77.00", "ALONE", "20260304", "Y-1")))
+    before = hand.line(line)
+    assert (before["status"]["match"]["total"], decision(before)) == (6, ("keep", None))
+    hand.edit(line, set={"date": "2026-03-06"})
+    after = hand.line(line)
+    assert after["status"]["match"] == before["status"]["match"]
+    assert decision(after) == (None, "keep")
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
 def test_a_payee_that_changes_nothing_said_of_the_candidates_opens_nothing(tmp_path: Path) -> None:
     """All of them are listed, so what is said of each is compared as it is."""
     hand = ByHand(SessionRig(tmp_path, [*LEDGER, *saved(*[""] * 5)], ACCOUNTS, META), tmp_path)

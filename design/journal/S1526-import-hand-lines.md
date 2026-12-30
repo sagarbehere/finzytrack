@@ -118,17 +118,22 @@ Built: `import.add_blank`; in `import.drafts.update`'s `edits`, a line by hand's
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
-| FR-1 | Medium | a | A decision stood when an edit changed the line's match past the five candidates listed. Fixed: a line by hand's mark has its date, amount and payee, and its own date and payee count where not all are listed (`test_a_line_that_becomes_an_unlisted_entrys_equal_opens_its_decision`, `test_an_unlisted_line_by_hand_that_changes_opens_the_others_decision`). |
-| FR-2 | Low | a | `{"remove": true}` removed posting 1. Fixed: the three places are strict integers (`test_an_edit_of_another_shape_is_refused`). |
-| FR-3 | Low | d | -3 written as -3.00 opened a decision at a later, unrelated edit. Fixed: amounts are compared by value (`test_a_decision_stands_while_nothing_of_its_match_changes`, `test_an_amount_written_another_way_opens_no_decision_beyond_the_five_listed`). |
+| FR-1 | Medium | a | A decision stood when an edit changed the line's match past the five candidates listed. Fixed: a line by hand's mark has its date, amount and payee, and its own date and payee count where not all are listed (`test_a_line_that_becomes_an_unlisted_entrys_equal_opens_its_decision`, `test_an_unlisted_line_by_hand_that_changes_opens_the_others_decision`, `test_a_line_that_moves_to_an_unlisted_entrys_day_opens_its_decision`). |
+| FR-2 | Low | a | `{"remove": true}` removed posting 1. Fixed: the three places are strict integers (`test_a_posting_to_remove_is_named_by_a_whole_number`, `test_an_edit_of_another_shape_is_refused`). |
+| FR-3 | Low | d | -3 written as -3.00 opened a decision at a later, unrelated edit. Fixed: a line by hand's amount counts by its value (`test_a_decision_stands_while_nothing_of_its_match_changes`, `test_an_amount_written_another_way_opens_no_decision_beyond_the_five_listed`). |
 
 ## Decisions, fix round 1
 - **A line's own date and payee count only when it has more candidates than are listed** (agent; FR-1). With all of them listed, what is said of each stands in the list and is compared as it is, so a payee that changes nothing opens nothing. With more, the unlisted ones are counted and never read, so the decision opens when the line's own date or payee changes, though none of them may read otherwise: the safe direction, stated. Rejected: counting the same payees over the whole crowd in the matcher, which is exact for `same_details` but not for the days apart, and a new part of the matcher.
 - **A file's line keeps its mark** (agent): it is matched as it was read, so its id is enough, and no decision on a file's line is opened by this change but through the next item.
-- **Amounts are compared by value in the digest of every list** (agent; FR-3), not only for lines by hand, which the list does not tell apart. A decision an earlier build made on a line with a candidate is therefore opened once (stated). The amount shown on another line stays as it was written before, until its candidates are listed again: equal, and written another way.
+- **A list of candidates is compared without its amounts** (agent; FR-3): the mark holds each one's, a line by hand's by value, so they say nothing more (a mutant showed it). A decision an earlier build made on a line with a candidate is therefore opened once (stated). The amount shown on another line stays as it was written before, until its candidates are listed again: equal, and written another way.
 - **A call passes the size bound when every edit in it is a removal** (agent; F2), by the store's own rule for calls that take away: 1 MiB in all.
 - **`ACCOUNT_UNKNOWN` gets no place** (agent; V-1): its details name the accounts.
 - **Inferences added:** none.
 
 ## Hand-off, fix round 1
-- **Seen failing on `c3d56acd`:** 18 cases, for the reasons they name. V-4's test passes there: the reviewer's mutant stands for it.
+- **Seen failing on `c3d56acd`:** 18 cases, for the reasons they name. V-4's test passes there: the reviewer's mutant stands for it. Two tests came later, for mutants: a line that moves to an unlisted entry's day, and a posting to remove on a split line.
+- **Checks and their must-not-pass tests:** the three tables above.
+- **Mutants:** 26 on the changed lines, the reviewers' two among them. 21 killed at first. Of the 5 survivors four got a test (the line's own date; its own facts when a file is added; `remove: true` where another posting would stay; edits a crash left behind a fold, read in the one pass) and are killed; the fifth, the amounts in the compared list, showed code that did nothing: now removed, and the mutant that puts them back is killed.
+- **Tests changed because the behaviour did:** none.
+- **Contracts:** the words of four codes and of the tool; no shape.
+- **New regexes:** none. **Population:** none claimed.

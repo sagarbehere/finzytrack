@@ -123,9 +123,6 @@ SHAPES: list[Any] = [
     [{"index": 1, "set": {"amount": "1.00"}}, {"index": 1, "set": {"account": FOOD}}],
     [{"index": 1, "set": {"amount": "1.00"}}, {"remove": 1}],
     [{"remove": 1}, {"remove": 1}],
-    [{"remove": True}],  # never the posting 1 (FR-2)
-    [{"remove": "1"}],
-    [{"remove": 1.0}],
     *([{"index": n, "set": {"amount": "1.00"}}] for n in (True, "1", 1.0)),
     *([{"add": {}, "at": n}] for n in (True, "1", 1.0)),
     [{"index": 1, "set": {"amount": "1,00"}}],
@@ -154,6 +151,13 @@ def test_the_category_is_given_one_way(imp: Import) -> None:
 def told(r: Any) -> list[tuple[str, str]]:
     assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED"), r.text
     return [(i["path"], i["message"]) for i in body(r)["error"]["issues"]]
+
+
+def test_a_posting_to_remove_is_named_by_a_whole_number(imp: Import) -> None:
+    """FR-2, on a line that would keep others: `true` is never the posting 1."""
+    split(imp)
+    for place in (True, "1", 1.0):
+        assert imp.refused(edits=[{"draft_id": imp.ids[0], "postings": [{"remove": place}]}])[0] == "VALIDATION_FAILED"
 
 
 MISFITS: list[tuple[list[Any], str]] = [

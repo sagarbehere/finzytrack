@@ -226,6 +226,7 @@ def test_folded_lines_a_crash_left_are_never_folded_twice(tmp_path: Path, monkey
         folds.add(seen(store, session_id).folded_through)
     assert len(folds) >= 3
     assert store.page(WINDOW, session_id, source_id, 0, 1)[0]["n"] == 40
+    assert store.drafts(WINDOW, session_id, [source_id], lambda d: d.get("n"), never, hand=True) == [40, None]
 
 
 def test_an_error_while_the_fold_is_weighed_never_fails_the_applied_call(
