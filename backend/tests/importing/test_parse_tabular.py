@@ -20,10 +20,7 @@ from typing import Any, BinaryIO
 
 import pytest
 
-from app.domain.text import UntrustedText
 from app.importing import statement_files
-from app.importing.core.buckets import NotTransaction, NotTransactionWhy, Rejected
-from app.importing.reading import source_rows
 from app.importing.rules.model import TabularRule
 from app.importing.statement_files import FileKind
 from app.platform.callers import Caller
@@ -391,37 +388,134 @@ def test_a_file_without_a_balance_column_has_no_statement_check(rig: SessionRig,
     assert (statement["kind"], statement["closing"], statement["lines_sum"]) == ("none", None, "2384.50")
 
 
-@pytest.mark.parametrize("purchase", ["20.00", "-20.00"], ids=["right signs", "reversed signs"])
-def test_a_file_with_an_unread_row_has_no_verdict_on_the_lines_beside_it(
-    rig: SessionRig, tmp_path: Path, purchase: str
+# --- unread rows and the Balance column (S1520, BL-1563): no sum, no verdict ------------------------------------------
+
+BALANCED = (
+    "name: Card\nskip_lines_start: 1\nskip_lines_end: 0\ncolumn_count: 4\n"
+    "columns: {date: 1, payee: 2, amount: 3, balance: 4}\ndefault_account: Assets:Bank:Checking\n"
+    "default_currency: EUR\nmatch: {file_name: 'bank_*.csv'}\n"
+)
+
+
+def parsed_rows(rig: SessionRig, tmp: Path, *rows: str, rule: str = BALANCED, into: str | None = None) -> Any:
+    """The answer for a file of `rows` (date, payee, amount, balance; March 2026), in the import `into`."""
+    rig.rule("bank.yaml", rule)
+    path = write(tmp, "Date,Payee,Amount,Balance\n" + "".join(f"{r}\n" for r in rows), f"bank_{uid()}.csv")
+    more = {} if into is None else {"session_id": into}
+    return rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": path}, **more})
+
+
+UNREAD_FILES = {
+    "a purchase after an unread payment, right signs": (
+        *("2026-03-02,SHOP,30.00,100.00", "2026-03-03,PAID,4O.OO,60.00", "2026-03-04,GROCER,20.00,80.00"),
+    ),
+    "the same, reversed signs": (
+        *("2026-03-02,SHOP,-30.00,100.00", "2026-03-03,PAID,4O.OO,60.00", "2026-03-04,GROCER,-20.00,80.00"),
+    ),
+    # the reviewers' files (fix round 1): V1, V1 with the end only reversed signs give, RT-M1 both ways, V2, RT-L1
+    "one day, money swept out": (
+        *("2026-03-31,SALARY,500.00,500.00", "2026-03-31,SWEEP,-3OO.00,200.00", "2026-03-31,RENT,-200.00,0.00"),
+    ),
+    "one day, two equal steps": (
+        *("2026-03-02,A,-20.00,80.00", "2026-03-02,B,-1O.OO,70.00", "2026-03-02,C,-10.00,60.00"),
+    ),
+    "days oldest first, each newest first, right signs": (
+        *("2026-03-02,A,20.00,140.00", "2026-03-02,B,20.00,120.00", "2026-03-03,C,-15.00,125.00"),
+        *("2026-03-04,D,4O.OO,120.00", "2026-03-05,E,7.00,127.00"),
+    ),
+    "days oldest first, each newest first, reversed signs": (
+        *("2026-03-02,A,-20.00,140.00", "2026-03-02,B,-20.00,120.00", "2026-03-03,C,15.00,125.00"),
+        *("2026-03-04,D,4O.OO,120.00", "2026-03-05,E,-7.00,127.00"),
+    ),
+    "newest first with one date read, both balances printed": (
+        *("2026-03-03,CLOSING,,70.00", "2026-03-03,A,-1O.OO,70.00", "2026-03-02,B,-20.00,80.00"),
+        "2026-03-02,OPENING,,100.00",
+    ),
+    "only a line of nothing agrees": (
+        *("2026-03-02,A,5.00,100.00", "2026-03-03,WAIVED,0.00,100.00", "2026-03-04,B,-10.00,90.00"),
+        *("2026-03-05,C,x9,85.00", "2026-03-06,D,1.00,86.00"),
+    ),
+    "some balance cells are empty": ("2026-03-02,A,5.00,", "2026-03-03,B,1.O,", "2026-03-04,C,1.00,107.00"),
+    "only a printed balance": ("2026-03-01,OPENING,,100.00", "2026-03-02,A,5.00,", "2026-03-03,B,1.O,"),
+}
+
+
+def test_a_file_with_an_unread_row_has_no_verdict_and_says_so(rig: SessionRig, tmp_path: Path) -> None:
+    told = {
+        "unread_rows": 1,
+        "message": (
+            "The balances could not be checked, because 1 row was not read. "
+            "source.buckets.rejected lists them with why."
+        ),
+    }
+    nothing: tuple[Any, ...] = (None, None, None, None, 0, [], [], False)
+    into = None
+    for name, rows in UNREAD_FILES.items():
+        data = parsed_rows(rig, tmp_path, *rows, into=into)
+        into = data["session_id"]
+        s = data["source"]["statement"]
+        keys = ("opening", "closing", "as_of", "closing_ledger_sign", "checked_rows", "breaks", "not_checked")
+        assert (*(s[k] for k in keys), s["sign_reversed"]) == nothing, name
+        assert (s["kind"], data["balances_not_checked"]) == ("balance_column", told), name
+    read = "2026-03-02,SHOP,30.00,100.00"
+    two = parsed_rows(rig, tmp_path, "2026-03-01,X,1.O,70.00", read, "2026-03-03,X,1.O,99.00", into=into)
+    assert two["balances_not_checked"]["unread_rows"] == 2
+    assert "2 rows were not read" in two["balances_not_checked"]["message"]
+    assert two["source"]["statement"]["lines_sum"] == "30.00"
+    totals = rig.get("import.drafts.totals", session_id=into)["data"]["sources"]
+    assert {(x["opening"], x["closing"]) for x in totals} == {(None, None)}  # neither is given there either
+
+
+def test_an_ai_app_is_told_that_a_files_balances_were_not_checked(rig: SessionRig, tmp_path: Path) -> None:
+    rig.rule("bank.yaml", BALANCED)
+    rows = "\n".join(["Date,Payee,Amount,Balance", *UNREAD_FILES["one day, money swept out"], ""])
+    assert data_of(agent_parse(rig, write(tmp_path, rows)))["balances_not_checked"]["unread_rows"] == 1
+
+
+READ = ("2026-03-02,A,-5.00,95.00", "2026-03-03,B,-5.00,90.00", "2026-03-04,C,20.00,110.00")
+
+
+def test_rows_the_file_shows_to_be_no_transaction_cost_the_check_nothing(rig: SessionRig, tmp_path: Path) -> None:
+    # no digit at all, or as wide as the rule says with no date and no digit in the amount; and the rule's own footer
+    first, second, third = READ
+    data = parsed_rows(
+        rig,
+        tmp_path,
+        *(first, ",ref 123456,,", ",,,", second, ",UPI 98/76,,", "Continued", third, "* no signature needed"),
+        "Total 20.00 on page 1 of 1",
+        rule=BALANCED.replace("skip_lines_end: 0", "skip_lines_end: 2"),  # the empty record after the last break too
+    )
+    s = data["source"]["statement"]
+    assert data["balances_not_checked"] is None
+    assert (s["opening"], s["closing"], s["checked_rows"], s["breaks"]) == ("100.00", "110.00", 2, [])
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "Pending,SHOP,-3.00,",  # money, and a date nobody can read
+        ",SHOP,-3.00,",  # a bank that prints a day's date once
+        "Total,,20.00,110.00",  # shaped as the row above
+        "Page 1 of 2",  # as narrow as a line that lost its separators
+        "2026-03-05,FEE WAIVED,,",  # a date and no amount
+        ",,EUR 1 = USD 1.08,",  # a digit in the amount cell
+    ],
+)
+def test_a_listed_row_that_may_be_a_transaction_leaves_the_balances_unchecked(
+    rig: SessionRig, tmp_path: Path, row: str
 ) -> None:
-    # S1520 (BL-1563): a card's file, its balances as printed; the payment of 40.00 cannot be read
-    rig.rule(
-        "bank.yaml",
-        "name: Card\nskip_lines_start: 1\ncolumn_count: 4\ncolumns: {date: 1, payee: 2, amount: 3, balance: 4}\n"
-        "default_account: Assets:Bank:Checking\ndefault_currency: EUR\nmatch: {file_name: 'bank_*.csv'}\n",
-    )
-    text = (
-        "Date,Payee,Amount,Balance\n2026-03-02,SHOP,30.00,100.00\n2026-03-03,PAYMENT,4O.OO,60.00\n"
-        f"2026-03-04,GROCER,{purchase},80.00\n"
-    )
-    source = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, text)}})["source"]
-    statement = source["statement"]
-    assert [r["row"] for r in source["buckets"]["rejected"]] == [3]
-    assert (statement["checked_rows"], statement["breaks"], statement["sign_reversed"]) == (0, [], False)
-    assert statement["not_checked"] == [{"row": 2, "why": "unread_row"}, {"row": 4, "why": "unread_row"}]
-    assert statement["counts"]["not_checked"] == {"unread_row": 2}
-    assert (statement["opening"], statement["closing"]) == (None, "80.00")
+    data = parsed_rows(rig, tmp_path, *READ, row)
+    assert data["balances_not_checked"]["unread_rows"] == 1
+    assert (data["source"]["statement"]["checked_rows"], data["source"]["statement"]["closing"]) == (0, None)
 
 
-def test_a_run_of_unread_rows_is_kept_as_one_place_without_its_text() -> None:
-    # S1509 RT-2's bound: a file of a million unread rows is never held, nor its texts
-    bad = [Rejected(n, 3, "amount_not_a_number", "The amount is not a number.", UntrustedText("4O.OO")) for n in (1, 2)]
-    note = NotTransaction(3, NotTransactionWhy.BLANK)
-    again = Rejected(4, 1, "date_missing", "There is no date.", UntrustedText("x"))
-    (kept,) = source_rows([*bad, note, again]).kept
-    assert isinstance(kept, Rejected)
-    assert (kept.row, kept.raw_line.text) == (1, "")
+def test_a_file_with_no_balance_to_check_says_nothing_of_one(rig: SessionRig, tmp_path: Path) -> None:
+    unread = "2026-03-03,X,1.O,"
+    data = parsed_rows(rig, tmp_path, "2026-03-02,A,-5.00,", unread)  # its Balance cells are empty
+    assert (data["source"]["statement"]["kind"], data["balances_not_checked"]) == ("none", None)
+    no_column = BALANCED.replace(", balance: 4", "")
+    data = parsed_rows(rig, tmp_path, "2026-03-02,A,-5.00,95.00", unread, rule=no_column, into=data["session_id"])
+    assert (data["source"]["statement"]["kind"], data["balances_not_checked"]) == ("none", None)
 
 
 # --- refused, stopped, repeated -------------------------------------------------------------------------------------

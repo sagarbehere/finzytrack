@@ -16,7 +16,8 @@ and `import.sessions.discard`, over the one session store (`app.platform.session
   account is the one given, else the rule's `default_account` (`ANCHOR_NEEDED`); its currency the one given
   (`currency`), else the rule's, else the account's one `open` currency (`CURRENCY_NEEDED`), read with
   `for_statement`; its rows taken as read (`reading.SourceRows`), its statement check the Balance column's
-  (`check_balance_column`, the rule's sign as its flip) or `none`; the stop check runs before each rule's header lines
+  (`check_balance_column`, the rule's sign as its flip; `not_compared` while a row is unread, which
+  `balances_not_checked` then says) or `none`; the stop check runs before each rule's header lines
   and every 1,024 rows (`MIRROR_UNAVAILABLE {busy}`). **The anchor check** (CAP-IMP-ANCHOR-CHECK): a declared
   account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`; F8), open on every
   line's date, its `open` and `close` days included as Beancount allows (`ANCHOR_NOT_OPEN`). **The currency**, whoever
@@ -128,6 +129,7 @@ from app.importing.core.statement import (
     check_ofx,
     check_stated,
     no_balance,
+    not_compared,
     proves_sign,
 )
 from app.importing.core.tabular import ColumnsNotConfirmed
@@ -460,13 +462,7 @@ class StatementBreak(BaseModel, frozen=True):
 
 class NotCheckedRow(BaseModel, frozen=True):
     row: int
-    why: Literal["opening", "after_last_balance", "unread_row"] = Field(
-        description=(
-            "opening: the opening balance is worked out from this row. after_last_balance: no balance follows it. "
-            "unread_row: a row that could not be read stands beside this row's day or the day before it, so nothing "
-            "shows whether this row is right."
-        )
-    )
+    why: Literal["opening", "after_last_balance"]
 
 
 class StatementCounts(BaseModel, frozen=True):
@@ -647,18 +643,25 @@ class Draft(BaseModel, frozen=True):
     status: DraftStatus
 
 
+class BalancesNotChecked(BaseModel, frozen=True):
+    """Why the statement's balances were not compared with its rows (S1518 fix round 1, V1; for a file's Balance
+    column, S1520)."""
+
+    unread_rows: int = Field(description="How many rows of the statement could not be read, over all its batches.")
+    message: str
+
+
 class Parsed(BaseModel, frozen=True):
     session_id: str
     session_revision: int
     source: SourceFacts
     drafts_page: Page[Draft]
-
-
-class BalancesNotChecked(BaseModel, frozen=True):
-    """Why the statement's two balances were not compared with its rows (S1518 fix round 1, V1)."""
-
-    unread_rows: int = Field(description="How many rows of the statement could not be read, over all its batches.")
-    message: str
+    balances_not_checked: BalancesNotChecked | None = Field(
+        description=(
+            "Set when the statement gives balances and they could not be checked, because some rows were not read: "
+            "tell the user. Null otherwise."
+        )
+    )
 
 
 class RowsStaged(Parsed, frozen=True):
@@ -668,12 +671,6 @@ class RowsStaged(Parsed, frozen=True):
         description=(
             "True only when both balances are given and the rows lead from one to the other with the sign you gave. "
             "False: nothing shows that the plus and minus are right, so tell the user to check them."
-        )
-    )
-    balances_not_checked: BalancesNotChecked | None = Field(
-        description=(
-            "Set when both balances were given and could not be checked because some rows were not read: tell the "
-            "user. Null otherwise."
         )
     )
 
@@ -878,11 +875,12 @@ def _read_tabular(ctx: OpContext, reader: Reader, inp: ParseFile, at: _Open, rul
             ColumnsNotConfirmedDetails(rule.name, read.proposal, read.title_row, titles),
         )
     _check_anchor(reader, anchor, currency, read.lines, stated_in="rule" if inp.currency is None else "request")
-    statement = (
-        check_balance_column(read.kept, flip=rule.sign is Sign.FLIP)
-        if rule.columns.balance is not None
-        else no_balance(read.kept)
-    )
+    if rule.columns.balance is None:
+        statement = no_balance(read.kept)
+    elif read.unread:
+        statement = not_compared(read.kept)
+    else:
+        statement = check_balance_column(read.kept, flip=rule.sign is Sign.FLIP)
     return _Read(
         "",
         "",
@@ -990,10 +988,14 @@ def _add(
             "prev_cursor": None,
             "total": held + len(lines),
         }
-        out = {"session_id": v.session_id, "session_revision": v.revision, "source": facts, "drafts_page": page}
-        if read.kind != "rows":
-            return out
-        return {**out, "sign_checked": proves_sign(read.statement), "balances_not_checked": _not_checked(read)}
+        out = {
+            "session_id": v.session_id,
+            "session_revision": v.revision,
+            "source": facts,
+            "drafts_page": page,
+            "balances_not_checked": _not_checked(read),
+        }
+        return out if read.kind != "rows" else {**out, "sign_checked": proves_sign(read.statement)}
 
     kept = {**meta, _WINDOW: read.thresholds.window_days, "facts": facts}
     if read.name is not None:
@@ -1151,11 +1153,17 @@ def _parsed(out: Outcome) -> Parsed:
 
 def _paged(out: Outcome) -> dict[str, Any]:
     """A stage's answer that holds a page of drafts, each as `drafts.list` answers it. An answer kept by a build before
-    S1518 has no `read_by`: it was always a file's, which no AI reads itself (fix round 1, V3)."""
+    S1518 has no `read_by`: it was always a file's, which no AI reads itself (fix round 1, V3). A file's kept before
+    S1520 has no `balances_not_checked`."""
     answer = _answered(out)
     page = answer["drafts_page"]
     source = {"read_by": None, **answer["source"]}
-    return {**answer, "source": source, "drafts_page": {**page, "items": [_draft(d) for d in page["items"]]}}
+    return {
+        "balances_not_checked": None,
+        **answer,
+        "source": source,
+        "drafts_page": {**page, "items": [_draft(d) for d in page["items"]]},
+    }
 
 
 def _answered(out: Outcome) -> Any:
@@ -1295,9 +1303,10 @@ def _stated(inp: StageRows, rows: SourceRows) -> Statement:
 
 
 def _not_checked(read: _Read) -> dict[str, Any] | None:
-    """`RowsStaged.balances_not_checked`."""
+    """`Parsed.balances_not_checked`: a Balance column's, or the two an AI app states (one alone is compared with
+    nothing); an OFX file's closing is never compared with its lines."""
     n, s = read.rows.unread, read.statement
-    if n == 0 or s.opening is None or s.closing is None:
+    if n == 0 or not (s.source == "balance_column" or (s.opening is not None and s.closing is not None)):
         return None
     rows = "1 row was" if n == 1 else f"{n} rows were"
     message = (
@@ -1474,7 +1483,12 @@ class SourceTotals(BaseModel, frozen=True):
         description="Every line of the file, those left out included, as its statement adds up."
     )
     to_save: SourceAmounts = Field(description="The lines counted in `to_save` only.")
-    opening: Money | None = Field(description="The statement's opening balance in the ledger's sign, when it has one.")
+    opening: Money | None = Field(
+        description=(
+            "The statement's opening balance in the ledger's sign. Null when it has none, or when rows of its file "
+            "could not be read, so its balances were not checked (`balances_not_checked` of `import.parse_file`)."
+        )
+    )
     opening_known: bool = Field(
         description=(
             "False when the statement has an opening balance and its sign is not known (a file read by an earlier "
@@ -1483,8 +1497,8 @@ class SourceTotals(BaseModel, frozen=True):
     )
     closing: Money | None = Field(
         description=(
-            "The statement's closing balance in the ledger's sign, when it states one. Whether the lines add up to it "
-            "is the statement check's to say (`import.parse_file`)."
+            "The statement's closing balance in the ledger's sign. Null as `opening` is. Whether the lines add up to "
+            "it is the statement check's to say (`import.parse_file`)."
         )
     )
 

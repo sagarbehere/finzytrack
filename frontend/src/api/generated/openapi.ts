@@ -2976,7 +2976,8 @@ export interface components {
         };
         /**
          * BalancesNotChecked
-         * @description Why the statement's two balances were not compared with its rows (S1518 fix round 1, V1).
+         * @description Why the statement's balances were not compared with its rows (S1518 fix round 1, V1; for a file's Balance
+         *     column, S1520).
          */
         BalancesNotChecked: {
             /** Message */
@@ -7482,10 +7483,9 @@ export interface components {
             row: number;
             /**
              * Why
-             * @description opening: the opening balance is worked out from this row. after_last_balance: no balance follows it. unread_row: a row that could not be read stands beside this row's day or the day before it, so nothing shows whether this row is right.
              * @enum {string}
              */
-            why: "opening" | "after_last_balance" | "unread_row";
+            why: "opening" | "after_last_balance";
         };
         /** @constant */
         NotReadyPhase: "WARMING";
@@ -7931,6 +7931,8 @@ export interface components {
         };
         /** Parsed */
         Parsed: {
+            /** @description Set when the statement gives balances and they could not be checked, because some rows were not read: tell the user. Null otherwise. */
+            balances_not_checked: components["schemas"]["BalancesNotChecked"] | null;
             drafts_page: components["schemas"]["Page_Draft_"];
             /** Session Id */
             session_id: string;
@@ -9250,7 +9252,7 @@ export interface components {
          * @description As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.
          */
         RowsStaged: {
-            /** @description Set when both balances were given and could not be checked because some rows were not read: tell the user. Null otherwise. */
+            /** @description Set when the statement gives balances and they could not be checked, because some rows were not read: tell the user. Null otherwise. */
             balances_not_checked: components["schemas"]["BalancesNotChecked"] | null;
             drafts_page: components["schemas"]["Page_Draft_"];
             /** Session Id */
@@ -10098,7 +10100,7 @@ export interface components {
             all_lines: components["schemas"]["SourceAmounts"];
             /**
              * Closing
-             * @description The statement's closing balance in the ledger's sign, when it states one. Whether the lines add up to it is the statement check's to say (`import.parse_file`).
+             * @description The statement's closing balance in the ledger's sign. Null as `opening` is. Whether the lines add up to it is the statement check's to say (`import.parse_file`).
              */
             closing: (string & {
                 readonly __ftBrand: 'Money';
@@ -10109,7 +10111,7 @@ export interface components {
             };
             /**
              * Opening
-             * @description The statement's opening balance in the ledger's sign, when it has one.
+             * @description The statement's opening balance in the ledger's sign. Null when it has none, or when rows of its file could not be read, so its balances were not checked (`balances_not_checked` of `import.parse_file`).
              */
             opening: (string & {
                 readonly __ftBrand: 'Money';

@@ -144,6 +144,19 @@ def test_the_refusal_says_what_to_do_and_never_the_code(tmp_path: Path) -> None:
     assert code not in json.dumps(told)
 
 
+def test_a_near_miss_is_told_what_is_wrong_with_it_whichever_refusal_it_meets(tmp_path: Path) -> None:
+    # V3, RT-L4: a stored rule's quoted `"EUR "`, once trimmed, now stops. "Add the currency to the open" is no cure
+    rig = rig_of(tmp_path, currencies={BANK: ["EUR"]})
+    listed = refused(rig, "import.parse_file", csv(rig, tmp_path, rules="EUR "))
+    unlisted = refused(rig, "import.stage_rows", Rows(rig, currency="EUR ").payload(ROWS))
+    assert (listed["code"], unlisted["code"]) == ("ANCHOR_WRONG_CURRENCY", "CURRENCY_UNKNOWN")
+    for told in (listed, unlisted):
+        assert "space" in told["next_step"]
+        assert "EUR " not in told["message"] + told["next_step"].replace("EUR, never eur", "")
+    # V7: the tool an AI app is sent to lists the commodities alone
+    assert "does not show a code that only" in unlisted["next_step"]
+
+
 # --- taken ------------------------------------------------------------------------------------------------------------
 
 

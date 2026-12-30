@@ -5,6 +5,7 @@ built: one code per place a ledger file can state one in, so a place whose shape
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,16 @@ pytestmark = [
     pytest.mark.cap("CAP-IMP-ANCHOR-CHECK"),
 ]
 
+PLUGIN = """\
+from beancount.core import data
+
+__plugins__ = ("odd",)
+
+
+def odd(entries, options):
+    values = ["BARE", 5, None, True, ["BARE"], ["10", "BARE"], [], {"BARE": "BARE"}]
+    return [*entries, data.Custom(data.new_metadata("odd", 0), entries[-1].date, "odd", values)], []
+"""
 LEDGER = """\
 option "operating_currency" "OPERATING"
 option "inferred_tolerance_default" "TOLERANCE:0.01"
@@ -55,13 +66,15 @@ NOT_STATED = (
 )
 
 
-def test_every_place_the_ledger_states_a_code_counts_and_nothing_near_one(tmp_path: Path) -> None:
+def knows(tmp_path: Path, ledger: str, codes: Sequence[str]) -> dict[str, object]:
+    """What `knows_currency` answers for each of `codes`, on the mirror the engine builds of `ledger`."""
     folder = tmp_path / "Books"
     (folder / ".finzytrack").mkdir(parents=True)
     (folder / ".finzytrack" / "workspace.json").write_text(
         f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}'
     )
-    (folder / "main.beancount").write_text(LEDGER, encoding="utf-8")
+    (folder / "main.beancount").write_text(ledger, encoding="utf-8")
+    (folder / "odd_customs.py").write_text(PLUGIN, encoding="utf-8")
     with running(folder, tmp_path) as user:
         key = user.current_workspace().key
         assert key is not None
@@ -69,6 +82,17 @@ def test_every_place_the_ledger_states_a_code_counts_and_nothing_near_one(tmp_pa
         assert workspace is not None
         read = workspace.pinned()
         assert isinstance(read, PinnedRead)
-        reader = read.reader
-        assert [c for c in STATED if reader.knows_currency(c) is not True] == []
-        assert [c for c in NOT_STATED if reader.knows_currency(c) is not False] == []
+        return {c: read.reader.knows_currency(c) for c in codes}
+
+
+def test_every_place_the_ledger_states_a_code_counts_and_nothing_near_one(tmp_path: Path) -> None:
+    told = knows(tmp_path, LEDGER, [*STATED, *NOT_STATED])
+    assert [c for c in STATED if told[c] is not True] == []
+    assert [c for c in NOT_STATED if told[c] is not False] == []
+
+
+def test_a_plugins_custom_values_of_any_shape_are_no_damage(tmp_path: Path) -> None:
+    # RT-L2: Beancount writes each value as a pair with its type; a plugin may put anything there
+    ledger = 'option "insert_pythonpath" "TRUE"\nplugin "odd_customs"\n' + LEDGER
+    told = knows(tmp_path, ledger, ["BARE", "CUSTOM", "NEITHER"])
+    assert told == {"BARE": False, "CUSTOM": True, "NEITHER": False}

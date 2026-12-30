@@ -1820,7 +1820,11 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="This account does not take the statement's currency.",
             data_safe=True,  # nothing was read into an import
-            next_step="Choose the account this statement is for, or add the currency to this account's open first.",
+            next_step=(
+                "Check the code where it is stated, the parsing rule's default_currency included: a space around it or "
+                "a small letter makes it another code. If it is right, choose the account this statement is for, or "
+                "add the currency to this account's open first."
+            ),
             details=AnchorWrongCurrencyDetails,
             see="accounts_list",
         ),
@@ -1845,9 +1849,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             ),
             data_safe=True,  # nothing was read into an import
             next_step=(
-                "Check the code: it is compared exactly, so euros are EUR, never eur. A code of your own, such as "
-                "reward points, must be in your ledger first: add a commodity line for it, or list it on an "
-                "account's open."
+                "Check the code where it is stated: it is compared exactly, so euros are EUR, never eur, with no space "
+                "around it. A code of your own, such as reward points, must be in your ledger first: add a commodity "
+                "line for it, or list it on an account's open. The list of your commodities does not show a code that "
+                "only an account's open, an option or a custom line names, though it is taken."
             ),
             details=CurrencyUnknownDetails,
             see="commodities_list",

@@ -17,7 +17,7 @@ example (board 3) or are invented (INV-23).
 
 from __future__ import annotations
 
-from dataclasses import replace
+import time as clock
 from datetime import date, time, timedelta
 from decimal import Decimal
 from itertools import permutations
@@ -33,7 +33,6 @@ from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, 
 from app.importing.core.statement import (
     AFTER_LAST_BALANCE,
     OPENING,
-    UNREAD_ROW,
     Break,
     NotChecked,
     check_balance_column,
@@ -42,6 +41,7 @@ from app.importing.core.statement import (
     day_groups,
     no_balance,
 )
+from tests.cpu_time import cost, tick, window
 
 pytestmark = [pytest.mark.cap("CAP-RECON-IMPORT-CHECK")]
 
@@ -784,268 +784,23 @@ def test_a_break_comes_before_the_reason_of_a_row_carried_after_it() -> None:
     assert [(b.row, b.reason) for b in s.breaks] == [(2, None), (3, why)]
 
 
-# --- unread rows (S1520, BL-1563): what a row nobody could read may have changed is compared with nothing -------------
-
-
-def unread(row: int) -> Rejected:
-    return Rejected(row, 3, "amount_not_a_number", "The amount is not a number.", T)
-
-
-def told(rows: list[RowOutcome]) -> tuple[int, int, bool]:
-    """How many lines agree or break, how many breaks there are, and whether the signs are told as reversed."""
-    s = check_balance_column(rows, flip=False)
-    return s.checked_rows, len(s.breaks), s.sign_reversed
-
-
-@pytest.mark.parametrize("purchase", ["20.00", "-20.00"], ids=["right signs", "reversed signs"])
-@pytest.mark.parametrize("newest_first", [False, True])
-def test_an_unread_row_before_a_day_proves_its_signs_neither_way(purchase: str, newest_first: bool) -> None:
-    # the backlog's example, a card as printed: 100.00 owed, a payment of 40.00 nobody could read, then a purchase of
-    # 20.00 with 80.00 owed. +20.00 is off by -40.00, exactly twice; -20.00 "agrees"
-    rows: list[RowOutcome] = [
-        line(1, "2026-03-02", "30.00", "100.00"),
-        unread(2),
-        line(3, "2026-03-04", purchase, "80.00"),
-    ]
-    if newest_first:
-        rows = [line(1, "2026-03-04", purchase, "80.00"), unread(2), line(3, "2026-03-02", "30.00", "100.00")]
-    assert told(rows) == (0, 0, False)
-    s = check_balance_column(rows, flip=False)
-    assert {n.why for n in s.not_checked} == {UNREAD_ROW}
-    assert sorted(n.row for n in s.not_checked) == [1, 3]
-    assert s.closing == D("80.00")  # the file states it
-
-
-@pytest.mark.parametrize("purchase", ["20.00", "-20.00"], ids=["right signs", "reversed signs"])
-def test_an_unread_row_after_a_day_can_be_that_days_line(purchase: str) -> None:
-    # the 4th lists its newest line first: the purchase of 20.00 (80.00 after it), then the unread payment of 40.00
-    rows: list[RowOutcome] = [opening_row(1, "100.00"), line(2, "2026-03-04", purchase, "80.00"), unread(3)]
-    assert told(rows) == (0, 0, False)
-
-
-@pytest.mark.parametrize("purchase", ["20.00", "-20.00"], ids=["right signs", "reversed signs"])
-def test_a_day_beside_an_unread_row_gives_the_next_day_no_balance_to_start_from(purchase: str) -> None:
-    # the 4th lists its newest line first: the unread payment of 40.00 (60.00 after it, unread too), then a purchase of
-    # 10.00 with 100.00 after it. The 5th starts from 60.00, which no read row states
-    rows: list[RowOutcome] = [
-        opening_row(1, "90.00"),
-        unread(2),
-        line(3, "2026-03-04", "10.00", "100.00"),
-        line(4, "2026-03-05", purchase, "80.00"),
-    ]
-    assert told(rows) == (0, 0, False)
-
-
-@pytest.mark.parametrize("purchase", ["20.00", "-20.00"], ids=["right signs", "reversed signs"])
-def test_an_unread_row_among_a_days_lines_leaves_the_day_unchecked(purchase: str) -> None:
-    rows: list[RowOutcome] = [
-        opening_row(1, "70.00"),
-        line(2, "2026-03-04", "30.00", "100.00"),
-        unread(3),
-        line(4, "2026-03-04", purchase, "80.00"),
-    ]
-    assert told(rows) == (0, 0, False)
-
-
-@pytest.mark.parametrize("purchase", ["20.00", "-20.00"], ids=["right signs", "reversed signs"])
-def test_an_unread_row_among_days_with_empty_balance_cells_reaches_the_next_balance(purchase: str) -> None:
-    rows: list[RowOutcome] = [
-        opening_row(1, "100.00"),
-        line(2, "2026-03-03", "0.00", None),
-        unread(3),
-        line(4, "2026-03-04", "0.00", None),
-        line(5, "2026-03-05", purchase, "80.00"),
-    ]
-    assert told(rows) == (0, 0, False)
-
-
-def test_the_check_goes_on_past_an_unread_row() -> None:
-    outcomes = board3()
-    outcomes[3] = unread(5)
-    s = check_balance_column(outcomes, flip=False)
-    # rows 4 and 6 stand beside it, and row 7 starts from row 6's day
-    assert s.not_checked == (NotChecked(2, OPENING), *(NotChecked(n, UNREAD_ROW) for n in (4, 6, 7)))
-    assert (s.breaks, s.checked_rows, s.opening, s.closing) == ((), 3, D("3732.95"), D("5261.40"))
-    assert s.lines_sum == D("1528.45") - D("-96.10")
-    outcomes[6] = line(8, "2026-03-11", "-36.75", "5650.40")  # -63.75 misread: still a break where it is
-    s = check_balance_column(outcomes, flip=False)
-    assert [(b.row, b.off_by) for b in s.breaks] == [(8, D("-27.00"))]
-
-
-def test_a_file_listed_newest_first_has_its_unread_row_in_the_same_place() -> None:
-    outcomes = board3()
-    outcomes[5] = unread(7)
-    turned = [replace(x, row=11 - x.row) for x in reversed(outcomes)]
-    s = check_balance_column(turned, flip=False)
-    assert [11 - n.row for n in s.not_checked if n.why == UNREAD_ROW] == [6, 8, 9]
-    assert (s.breaks, s.checked_rows, s.opening, s.closing) == ((), 3, D("3732.95"), D("5261.40"))
-
-
-def test_a_days_lines_after_its_last_balance_are_carried_or_listed_beside_an_unread_row() -> None:
-    rows: list[RowOutcome] = [
-        unread(1),
-        line(2, "2026-03-03", "1.00", "90.00"),
-        line(3, "2026-03-03", "2.00", None),
-        line(4, "2026-03-04", "10.00", "102.00"),
-        line(5, "2026-03-04", "5.00", None),
-        line(6, "2026-03-05", "7.00", "114.00"),
-    ]
-    s = check_balance_column(rows, flip=False)
-    # row 5 comes after the 4th's balance, whose end is known: it is checked with the 5th
-    assert s.not_checked == tuple(NotChecked(n, UNREAD_ROW) for n in (2, 3, 4))
-    assert (s.checked_rows, s.breaks) == (2, ())
-
-
-def test_a_balance_only_row_before_an_unread_row_is_still_checked() -> None:
-    rows: list[RowOutcome] = [
-        opening_row(1, "100.00"),
-        line(2, "2026-03-03", "20.00", None),
-        opening_row(3, "120.00"),
-        unread(4),
-        line(5, "2026-03-04", "1.00", "121.00"),
-    ]
-    s = check_balance_column(rows, flip=False)
-    assert (s.checked_rows, s.breaks, s.not_checked) == (1, (), (NotChecked(5, UNREAD_ROW),))
-
-
-def test_signs_reversed_past_an_unread_row_are_still_told() -> None:
-    rows: list[RowOutcome] = [
-        line(1, "2026-03-02", "30.00", "100.00"),
-        unread(2),
-        line(3, "2026-03-04", "5.00", "80.00"),
-        line(4, "2026-03-05", "5.00", "85.00"),
-        line(5, "2026-03-06", "-20.00", "105.00"),
-    ]
-    assert told(rows) == (1, 1, True)
-
-
-def test_a_balance_only_row_after_an_unread_row_starts_the_check_again() -> None:
-    # the balance it states is the file's own, so the day after it is checked; the balance itself is compared with none
-    rows: list[RowOutcome] = [
-        opening_row(1, "100.00"),
-        unread(2),
-        opening_row(3, "60.00"),
-        line(4, "2026-03-04", "20.00", "80.00"),
-    ]
-    assert told(rows) == (1, 0, False)
-    rows[3] = line(4, "2026-03-04", "25.00", "80.00")
-    assert told(rows) == (1, 1, False)
-
-
-def test_no_opening_is_worked_out_across_an_unread_row() -> None:
-    first = check_balance_column([unread(1), *board3()], flip=False)
-    assert (first.opening, first.opening_ledger_sign, first.closing) == (None, None, D("5261.40"))
-    assert first.not_checked == (NotChecked(2, UNREAD_ROW), NotChecked(3, UNREAD_ROW))
-    assert (first.checked_rows, first.breaks) == (6, ())
-    beside = check_balance_column([line(1, "2026-03-02", "-1.00", "99.00"), unread(2)], flip=False)
-    assert (beside.opening, beside.closing, beside.as_of) == (None, D("99.00"), date(2026, 3, 2))
-    stated = check_balance_column([opening_row(1, "100.00"), unread(2), *board3(first_row=3)], flip=False)
-    assert stated.opening == D("100.00")  # a balance the file states on a row of its own
-
-
-def test_no_opening_is_worked_out_from_a_day_an_unread_row_ends() -> None:
-    rows: list[RowOutcome] = [
-        line(1, "2026-03-02", "1.00", "101.00"),
-        line(2, "2026-03-02", "2.00", "103.00"),
-        unread(3),
-    ]
-    s = check_balance_column(rows, flip=False)
-    assert (s.opening, s.checked_rows, [n.why for n in s.not_checked]) == (None, 0, [UNREAD_ROW, UNREAD_ROW])
-
-
-@pytest.mark.parametrize("sign", [1, -1], ids=["right signs", "reversed signs"])
-def test_a_day_that_chains_both_ways_round_shows_no_end(sign: int) -> None:
-    # 100 to 120 to 140 by +20 and +20; turned round, the same balances run from 160 to 140 to 120. The 5th's -10.00
-    # (130.00 after it) turned round would "agree" from 120.00
-    rows: list[RowOutcome] = [
-        unread(1),
-        line(2, "2026-03-03", str(sign), "100.00"),
-        line(3, "2026-03-04", str(sign * 20), "120.00"),
-        line(4, "2026-03-04", str(sign * 20), "140.00"),
-        line(5, "2026-03-05", str(sign * -10), "130.00"),
-    ]
-    assert told(rows) == (0, 0, False)
-
-
-def test_a_day_whose_lines_do_not_hang_together_shows_no_end() -> None:
-    # 90 to 100, and apart from it 50 to 60 to 50: the day is misread, so what follows it starts from nothing known
-    rows: list[RowOutcome] = [
-        unread(1),
-        line(2, "2026-03-03", "1.00", "90.00"),
-        line(3, "2026-03-04", "10.00", "100.00"),
-        line(4, "2026-03-04", "10.00", "60.00"),
-        line(5, "2026-03-04", "-10.00", "50.00"),
-        line(6, "2026-03-05", "7.00", "107.00"),
-    ]
-    s = check_balance_column(rows, flip=False)
-    assert (s.checked_rows, [n.row for n in s.not_checked], s.closing) == (0, [2, 3, 4, 5, 6], D("107.00"))
-
-
-def test_the_closing_of_a_day_whose_end_cannot_be_told_is_not_given() -> None:
-    # the unread row parts the day's two chains (100.00 to 90.00, 50.00 to 45.00): either can be the day's end
-    rows: list[RowOutcome] = [
-        opening_row(1, "100.00"),
-        line(2, "2026-03-04", "-10.00", "90.00"),
-        unread(3),
-        line(4, "2026-03-04", "-5.00", "45.00"),
-    ]
-    s = check_balance_column(rows, flip=False)
-    assert (s.opening, s.closing, s.closing_ledger_sign, s.as_of) == (D("100.00"), None, None, None)
-
-
-def test_a_day_that_ends_where_it_began_gives_no_end_without_the_balance_before_it() -> None:
-    # +10 and -10: the day runs from 90 to 90 or from 100 to 100, and nothing read says which
-    rows: list[RowOutcome] = [
-        unread(1),
-        line(2, "2026-03-03", "1.00", "90.00"),
-        line(3, "2026-03-04", "10.00", "100.00"),
-        line(4, "2026-03-04", "-10.00", "90.00"),
-        line(5, "2026-03-05", "7.00", "107.00"),
-        line(6, "2026-03-06", "1.00", "108.00"),
-    ]
-    s = check_balance_column(rows, flip=False)
-    assert (s.checked_rows, s.breaks) == (1, ())
-    assert [n.row for n in s.not_checked] == [2, 3, 4, 5]
-
-
-@settings(max_examples=150, deadline=None)
-@given(st.data())
-def test_no_verdict_depends_on_what_an_unread_row_held(data: st.DataObject) -> None:
-    """The oracle, from the spec: a file's true lines (each day listed oldest or newest line first), some of them
-    unread. With the right signs nothing breaks; with every sign turned round, no line that is checked agrees."""
-    amounts = data.draw(st.lists(st.sampled_from([-40, -20, -10, 10, 20, 40]), min_size=1, max_size=6))
-    days = sorted(data.draw(st.lists(st.integers(1, 5), min_size=len(amounts), max_size=len(amounts))))
-    lost = data.draw(st.lists(st.booleans(), min_size=len(amounts), max_size=len(amounts)))
-    backwards = data.draw(st.booleans())  # the day's order in the file
-    running = 1000
-    true: list[tuple[int, int, int, bool]] = []  # its day, its amount, the balance after it, and whether it is unread
-    for day, amount, gone in zip(days, amounts, lost, strict=True):
-        running += amount
-        true.append((day, amount, running, gone))
-    listed = [
-        x for day in day_groups(true, lambda x: date(2026, 3, x[0])) for x in (reversed(day) if backwards else day)
-    ]
-
-    def read(sign: int) -> list[RowOutcome]:
-        rows: list[RowOutcome] = [opening_row(1, "1000")]
-        for n, (day, amount, balance, gone) in enumerate(listed, 2):
-            rows.append(unread(n) if gone else line(n, f"2026-03-0{day}", str(sign * amount), str(balance)))
+def test_a_day_of_many_lines_costs_what_its_lines_do() -> None:
+    # S1520 fix round 1 (V6): the walk to a balance's group was as long as the day, so 40,000 lines took 39 s. The
+    # ratio of the costs of two sizes, in CPU time: 4 when linear, 16 when quadratic
+    def day(n: int) -> list[RowOutcome]:
+        rows: list[RowOutcome] = [opening_row(1, "0")]
+        balance = 0
+        for row in range(2, n + 2):
+            balance += 1 + row % 2
+            rows.append(line(row, "2026-03-04", str(1 + row % 2), str(balance)))
         return rows
 
-    right = check_balance_column(read(1), flip=False)
-    assert (right.breaks, right.sign_reversed) == ((), False)
-    turned = check_balance_column(read(-1), flip=False)
-    if turned.checked_rows:
-        assert turned.breaks
-    for s in (right, turned):  # every line read is in one place: checked, or listed as not checked with its reason
-        assert s.checked_rows + len(s.not_checked) == sum(not gone for *_, gone in listed)
-
-
-def test_a_day_of_many_lines_beside_an_unread_row_costs_what_its_lines_do() -> None:
-    rows: list[RowOutcome] = [unread(1), line(2, "2026-03-03", "1", "1")]
-    balance = 1
-    for n in range(3, 20_003):  # by 1 and 2 in turn, so the day chains one way round only
-        balance += 1 + n % 2
-        rows.append(line(n, "2026-03-04", str(1 + n % 2), str(balance)))
-    s = check_balance_column([*rows, line(20_003, "2026-03-05", "1", str(balance + 1))], flip=False)
-    assert (s.closing, s.checked_rows, s.breaks) == (D(balance + 1), 1, ())  # a walk per line would not end in minutes
+    small, large = day(1_000), day(4_000)
+    assert check_balance_column(large, flip=False).breaks == ()
+    span = window(tick(clock.thread_time))
+    ratio = min(
+        cost(lambda: check_balance_column(large, flip=False), span, clock.thread_time)
+        / cost(lambda: check_balance_column(small, flip=False), span, clock.thread_time)
+        for _ in range(3)
+    )
+    assert ratio < 9

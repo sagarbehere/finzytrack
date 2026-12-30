@@ -10005,7 +10005,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "The statement's opening balance in the ledger's sign, when it has one.",
+                "description": "The statement's opening balance in the ledger's sign. Null when it has none, or when rows of its file could not be read, so its balances were not checked (`balances_not_checked` of `import.parse_file`).",
                 "title": "Opening"
               },
               "opening_known": {
@@ -10023,7 +10023,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "The statement's closing balance in the ledger's sign, when it states one. Whether the lines add up to it is the statement check's to say (`import.parse_file`).",
+                "description": "The statement's closing balance in the ledger's sign. Null as `opening` is. Whether the lines add up to it is the statement check's to say (`import.parse_file`).",
                 "title": "Closing"
               }
             },
@@ -10708,6 +10708,26 @@
             "title": "AnchorPosting",
             "type": "object"
           },
+          "BalancesNotChecked": {
+            "description": "Why the statement's balances were not compared with its rows (S1518 fix round 1, V1; for a file's Balance\ncolumn, S1520).",
+            "properties": {
+              "unread_rows": {
+                "description": "How many rows of the statement could not be read, over all its batches.",
+                "title": "Unread Rows",
+                "type": "integer"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "unread_rows",
+              "message"
+            ],
+            "title": "BalancesNotChecked",
+            "type": "object"
+          },
           "BucketCounts": {
             "description": "Every row of each bucket counted by its reason (`why`), listed or not.",
             "properties": {
@@ -11182,11 +11202,9 @@
                 "type": "integer"
               },
               "why": {
-                "description": "opening: the opening balance is worked out from this row. after_last_balance: no balance follows it. unread_row: a row that could not be read stands beside this row's day or the day before it, so nothing shows whether this row is right.",
                 "enum": [
                   "opening",
-                  "after_last_balance",
-                  "unread_row"
+                  "after_last_balance"
                 ],
                 "title": "Why",
                 "type": "string"
@@ -11868,13 +11886,25 @@
           },
           "drafts_page": {
             "$ref": "#/$defs/Page_Draft_"
+          },
+          "balances_not_checked": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BalancesNotChecked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the statement gives balances and they could not be checked, because some rows were not read: tell the user. Null otherwise."
           }
         },
         "required": [
           "session_id",
           "session_revision",
           "source",
-          "drafts_page"
+          "drafts_page",
+          "balances_not_checked"
         ],
         "title": "Parsed",
         "type": "object"
@@ -12543,7 +12573,7 @@
             "type": "object"
           },
           "BalancesNotChecked": {
-            "description": "Why the statement's two balances were not compared with its rows (S1518 fix round 1, V1).",
+            "description": "Why the statement's balances were not compared with its rows (S1518 fix round 1, V1; for a file's Balance\ncolumn, S1520).",
             "properties": {
               "unread_rows": {
                 "description": "How many rows of the statement could not be read, over all its batches.",
@@ -13036,11 +13066,9 @@
                 "type": "integer"
               },
               "why": {
-                "description": "opening: the opening balance is worked out from this row. after_last_balance: no balance follows it. unread_row: a row that could not be read stands beside this row's day or the day before it, so nothing shows whether this row is right.",
                 "enum": [
                   "opening",
-                  "after_last_balance",
-                  "unread_row"
+                  "after_last_balance"
                 ],
                 "title": "Why",
                 "type": "string"
@@ -13724,11 +13752,6 @@
           "drafts_page": {
             "$ref": "#/$defs/Page_Draft_"
           },
-          "sign_checked": {
-            "description": "True only when both balances are given and the rows lead from one to the other with the sign you gave. False: nothing shows that the plus and minus are right, so tell the user to check them.",
-            "title": "Sign Checked",
-            "type": "boolean"
-          },
           "balances_not_checked": {
             "anyOf": [
               {
@@ -13738,7 +13761,12 @@
                 "type": "null"
               }
             ],
-            "description": "Set when both balances were given and could not be checked because some rows were not read: tell the user. Null otherwise."
+            "description": "Set when the statement gives balances and they could not be checked, because some rows were not read: tell the user. Null otherwise."
+          },
+          "sign_checked": {
+            "description": "True only when both balances are given and the rows lead from one to the other with the sign you gave. False: nothing shows that the plus and minus are right, so tell the user to check them.",
+            "title": "Sign Checked",
+            "type": "boolean"
           }
         },
         "required": [
@@ -13746,8 +13774,8 @@
           "session_revision",
           "source",
           "drafts_page",
-          "sign_checked",
-          "balances_not_checked"
+          "balances_not_checked",
+          "sign_checked"
         ],
         "title": "RowsStaged",
         "type": "object"

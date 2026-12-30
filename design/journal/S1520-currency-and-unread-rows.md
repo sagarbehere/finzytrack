@@ -5,7 +5,7 @@ Two rows left by S1518: BL-1564 (its red team's RT-2) and BL-1563 (beside its ve
 
 - **Policy question** (PROCESS.md §3.1).
   1. *Setups:* an account whose `open` lists no currencies is common (Beancount asks for none). A file with a row that cannot be read is common too. A currency code neither the ledger nor ISO 4217 knows is rare, and the owner's policy refuses it.
-  2. *History:* the statement check had four fix rounds in S1500 (`S1500-import-parse-ofx-statement-check.md`), which is why this slice adds no reading of a day: it takes days out of the comparison. The anchor check had none of its own.
+  2. *History:* the statement check had four fix rounds in S1500 (`S1500-import-parse-ofx-statement-check.md`), which is why nothing is added to how a day is read (fix round 1; the first build did, and failed its review). The anchor check had none of its own.
   3. *What a rule could infer, and the stated fact it acts on instead:*
 
   | # | The guess | The stated fact acted on instead |
@@ -14,11 +14,10 @@ Two rows left by S1518: BL-1564 (its red team's RT-2) and BL-1563 (beside its ve
   | C2 | A text that looks like a code is one | Its look is never read. Known, or refused |
   | C3 | A code in the staged import, or in the session of another file, is in the books | Only the ledger's mirror is asked |
   | C4 | A refused code meant the account's or the ledger's main currency | Nothing is put in its place; the call is refused and says what to do |
-  | U1 | An unread row's amount is zero, so the next balance judges the lines beside it | Its amount is not known: a day it can touch is compared with nothing |
-  | U2 | An unread row belongs to the day after it, or to the day before it | Its date is not known. The file states only its place, so it can be a line of either day beside it, and neither is compared |
-  | U3 | The last balance read on a day beside an unread row is that day's end | The unread row may be the day's last. The balance before the next day is not known, so that day is not compared either; the check goes on from its end |
-  | U4 | The opening is the first stated balance less the lines read before it | Not when an unread row can stand among them: no opening is given. One the file states on a row of its own is kept |
-  | U5 | The order a day's own lines chain in, with no balance before it, is the true one | With every sign turned round the same balances can chain to another end (+20.00 and +20.00). Then the day shows no end, and the next day is not compared |
+  | U1 | An unread row's amount is zero, so the balances judge the lines that were read | Its amount is not known. While a row is unread no balance is compared with the lines: no break, no `sign_reversed`, nothing counted as checked |
+  | U2 | An unread row belongs to the day before it, or after it, or stands last or first in its day | Its date is not known, and a file does not say in which order it lists a day. So no part of the file is told as untouched by it |
+  | U3 | The last balance read is the closing, the first one gives the opening | The unread row may be the last or the first. Neither is given |
+  | U4 | A listed row is only a note (`Page 1 of 2`, a rate under a line) | Its look is not read. The reader's own buckets decide: what the file shows to be no transaction (no digit at all; no date and no digit in the amount; blank; the rule's header and footer) costs nothing, and every row it lists may be one |
 
   No inference is kept.
 - **Goal:** an import refuses at once a currency its save would refuse, and its Balance column's check never calls right signs reversed, or reversed ones right, because of a row nobody could read.
@@ -31,8 +30,8 @@ Two rows left by S1518: BL-1564 (its red team's RT-2) and BL-1563 (beside its ve
 - **Write path:** none: no ledger byte. A refused call stages nothing.
 - **Dependencies added:** none. **Boards:** none (no screen).
 - **Not here:** the save (I8), which must hold the same checks: noted in I8's row of A-import B.7.
-- **Acceptance tests:** `backend/tests/importing/test_import_currency.py` (every path that reaches the anchor check) and `backend/tests/importing/test_statement.py` ("unread rows"). *Must not pass:* `eur` or `EUR` with anything around or in it; a code only the staged import has; a refusal quoting the code; a refused call leaving a file; the row's example told as `sign_reversed` with the right signs, or as agreeing with the reversed ones; the same with the unread row after the day, or one day further on.
-- **Neighbours:** an `open` that lists currencies (unchanged); one that lists none with a historic code; a rule's own currency overridden by the call; a file listed newest first; two unread rows together; an unread row first, last, inside a day, beside a balance-only row, among days with empty balance cells; a million unread rows (memory).
+- **Acceptance tests:** `backend/tests/importing/test_import_currency.py` (every path that reaches the anchor check) and `backend/tests/importing/test_parse_tabular.py` ("unread rows and the Balance column"). *Must not pass:* `eur` or `EUR` with anything around or in it; a code only the staged import has; a refusal quoting the code; a refused call leaving a file; the row's example told as `sign_reversed` with the right signs, or as agreeing with the reversed ones; an opening or a closing an unread row may have changed; a file with an unread row whose answer does not say that its balances were not checked.
+- **Neighbours:** an `open` that lists currencies (unchanged); one that lists none with a historic code; a rule's own currency overridden by the call; a file listed newest first, or each day newest first; an unread row first, last, inside a day; notes and continuation lines between the lines; a Balance column with empty cells only; a file with no Balance column; `import.drafts.totals` of such a file; an answer kept by an earlier build.
 - **Expected doc impact:** A-import B.2 and B.7; `capabilities.toml`; contracts and the generated client; the backlog.
 - **Open questions:** none.
 
@@ -54,16 +53,12 @@ Two rows left by S1518: BL-1564 (its red team's RT-2) and BL-1563 (beside its ve
   `listing.knows_currency` is the one reader. `tests/mirror/test_ledger_codes_real_mirror.py` holds the table on a mirror the real engine builds. A closed account's `open` counts: the ledger still states it.
 - **A code the ledger has can be malformed, and is taken** (agent; run with the real Beancount 3.2.3). A directive of a ledger file cannot hold one: Beancount's lexer refuses `eur` and `EUR` with a zero-width space, and no row is made. But `option "operating_currency" "eur"` loads with no error (the two other options as well), and a plugin can add a commodity named `eur`. The books do state it then. Judging its form here would be the second grammar EP-23 forbids; the engine refuses it at the save. A stated limit.
 - **A rule's `default_currency` is no longer trimmed** (agent): the rule reader took the spaces off `"EUR "`, so the check saw another text than the rule states. The other texts of a rule are read as before. The white space around an OFX file's CURDEF belongs to the file's markup and is taken off by its reader, which takes three capitals only.
-- **Neither day beside an unread row is compared, nor the day after them** (agent; wider than the row, which named only the day after it). The row's own argument asks for it: a bank that lists a day's newest line first puts the unread line after the day it belongs to, and then the example's two false answers come back for the day before it (`test_an_unread_row_after_a_day_can_be_that_days_line`), or one day later, from a balance that is not the day's last (`test_a_day_beside_an_unread_row_gives_the_next_day_no_balance_to_start_from`). The file does not say in which order it lists a day. Cost: an unread row leaves two days unchecked, and the days after them until one shows its own end (most often one more); the rest of the file is checked as before.
-- **Not S1518's whole-source rule** (agent): there one sum covers every row, so one unknown row spoils it. A Balance column has a sum per day, so the same rule holds per day.
-- **The unread row reaches the check as its `Rejected`** (agent), as `check_ofx` takes it; no new type. A source keeps one per run of them, without its text, so a file of unread rows still costs nothing (S1509, RT-2).
-- **An opening is not worked out across an unread row; a closing is given only when its day shows its end** (agent). Both were figures of ours there, not the file's.
-- **The session format stays 5** (agent): `unread_row` is a word in a source's facts, no kind of edit.
+- **How unread rows are taken in the Balance column's check:** the first build took out the days beside them and went on after; replaced in fix round 1.
 - **I8** must hold the same checks: in its row of A-import B.7.
 - **Inferences added:** none.
 
 ## Hand-off
-Built: the currency rule in `operations._check_anchor` (the one function; `import.parse_file` for OFX and for CSV, XLS and XLSX, and `import.stage_rows`), `listing.knows_currency`, `CURRENCY_UNKNOWN`; unread rows in `core.statement.check_balance_column` (`_in_order`, `_beside`, `_own_end`, `_opening`) and `reading.SourceRows.kept`.
+Built: the currency rule in `operations._check_anchor` (the one function; `import.parse_file` for OFX and for CSV, XLS and XLSX, and `import.stage_rows`), `listing.knows_currency`, `CURRENCY_UNKNOWN`; the unread rows' days in `core.statement.check_balance_column` (removed in fix round 1).
 
 - **Seen failing on 094e6607's code:** of `test_import_currency.py`, every case that must refuse; of the new cases of `test_statement.py`, all 20 (its constant `UNREAD_ROW` defined in a copy of the file, since the module lacks it).
 - **Checks and their must-not-pass tests** (`tests/importing/test_import_currency.py` and `test_statement.py` unless named):
@@ -78,14 +73,63 @@ Built: the currency rule in `operations._check_anchor` (the one function; `impor
   | Every place the ledger states a code, and nothing near one (`points`, metadata, `*`) | `tests/mirror/test_ledger_codes_real_mirror.py`, `test_a_code_any_accounts_open_lists_is_in_the_books` |
   | The books of the call's own generation | `test_the_books_are_those_of_the_generation_the_call_reads` |
   | An `open` that lists currencies decides alone | `test_an_open_that_lists_currencies_decides_alone` |
-  | Both halves of BL-1563's example, either listing order (U1) | `test_an_unread_row_before_a_day_proves_its_signs_neither_way`; through `import.parse_file`: `test_parse_tabular.py`, `test_a_file_with_an_unread_row_has_no_verdict_on_the_lines_beside_it` |
-  | The day before it, a day around it, the day after (U2, U3) | `test_an_unread_row_after_a_day_can_be_that_days_line`, `test_an_unread_row_among_a_days_lines_leaves_the_day_unchecked`, `test_a_day_beside_an_unread_row_gives_the_next_day_no_balance_to_start_from`, `test_an_unread_row_among_days_with_empty_balance_cells_reaches_the_next_balance` |
-  | No worked-out opening, no guessed closing (U4) | `test_no_opening_is_worked_out_across_an_unread_row`, `test_the_closing_of_a_day_whose_end_cannot_be_told_is_not_given`, `test_a_day_that_chains_both_ways_round_shows_no_end` (U5), `test_a_day_whose_lines_do_not_hang_together_shows_no_end`, `test_a_day_that_ends_where_it_began_gives_no_end_without_the_balance_before_it` |
-  | Any true file with rows lost, both signs, both listing orders | `test_no_verdict_depends_on_what_an_unread_row_held` |
-  | The check still finds what it can | `test_the_check_goes_on_past_an_unread_row`, `test_signs_reversed_past_an_unread_row_are_still_told` |
-- **Mutants:** 43, on the currency rule and each of its three callers, the mirror's lookup, the rule's text, the kept rows and the unread rows' days. 35 killed at first. Seven survivors each got a test (a file listed newest first, a day's lines after its last balance, a balance-only row before an unread row, an opening's day of several lines, a day that does not hang together); one was equivalent, a second guard of what `_chains` refuses, and the guard is gone. A last run of 23 on the check as it stands, two of them on U5: all killed. The currency tests were then parted among the three ways a code is stated, to cost half: their 18 mutants again, all killed. On the rule as corrected before the review, 32: 30 killed at first, and the two survivors (an option's or a custom value's text that is no code) got `test_a_text_the_mirror_holds_for_something_else_is_no_code`.
-- **Found by reading it once more, after the first hand-off commit** (9b3a9bc4): U5. A day of equal amounts with no known balance before it gave its other end when its signs were reversed, and the next day could then agree. 150 random files did not meet it; 20,000 pass now.
-- **Tests changed because the behaviour did:** `test_a_row_that_could_not_be_read_breaks_at_the_next_read_row` is gone: that break was the unread row's own amount told as a fault of the next line (`test_the_check_goes_on_past_an_unread_row` has its file). `test_a_currency_is_marked_as_the_callers_text` gives its ledger the odd text, which is refused otherwise. The lists of codes and of an AI app's `see`, and the count of wrapped details.
-- **Contracts:** `CURRENCY_UNKNOWN` on the two operations; `unread_row` in a statement's `not_checked`, with a description. A statement's `opening` and `closing` could be null before.
+- **Mutants:** 43, on the currency rule and each of its three callers, the mirror's lookup, the rule's text, the kept rows and the unread rows' days. 35 killed at first; the survivors were all in the unread rows' days, since removed. The currency tests were then parted among the three ways a code is stated, to cost half: their 18 mutants again, all killed. On the rule as corrected before the review, 32: 30 killed at first, and the two survivors (an option's or a custom value's text that is no code) got `test_a_text_the_mirror_holds_for_something_else_is_no_code`.
+- **Tests changed because the behaviour did:** `test_a_row_that_could_not_be_read_breaks_at_the_next_read_row` is gone: that break was the unread row's own amount told as a fault of the next line. `test_a_currency_is_marked_as_the_callers_text` gives its ledger the odd text, which is refused otherwise. The lists of codes and of an AI app's `see`, and the count of wrapped details.
+- **Contracts:** `CURRENCY_UNKNOWN` on the two operations. The rest is fix round 1's.
 - **New regexes:** none. **Population:** the callers of `_check_anchor`, three, are every way a source is made (`_read_ofx`, `_read_tabular`, `_stage_rows`; each has a mutant).
 - **Stated limits:** a malformed code the books themselves state (above) is taken until the save. An import staged before this slice keeps the currency it has until I8's check. Found beside it and older: a rule whose `default_account` holds a lone surrogate answers `INTERNAL`; nothing is staged (BL-1565).
+
+## Verifier
+- Round 1, head a2412b2d: FAIL (1 High, 1 Medium, 5 Low). The currency rule held; the unread rows' days did not.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | High | b | A closing the file contradicts: a salary of 500.00, an unread sweep of 300.00 and a rent of 200.00 on one day gave a closing of 500.00, where the file ends on 0.00. Fixed by the rule: no closing while a row is unread (`test_a_file_with_an_unread_row_has_no_verdict_and_says_so`, both files). |
+| V2 | Medium | b | With one readable date a newest-first file's printed opening and closing were swapped. Fixed where a row is unread (the same test); on a file read whole it is older: BL-1566. |
+| V3 | Low | d | A stored rule's quoted `"EUR "` now stops, with advice that does not cure it. The exact comparison stays; both refusals now speak of a space or a small letter (`test_a_near_miss_is_told_what_is_wrong_with_it_whichever_refusal_it_meets`). |
+| V4 | Low | d | The words of `unread_row` were untrue for later lines. The word is gone. |
+| V5 | Low | c | A surviving mutant in `_own_end`. The function is gone. |
+| V6 | Low | e | `_chains` walked paths as long as the day (older): 40,000 lines took 39 s. Fixed, each walk halves its path (`test_a_day_of_many_lines_costs_what_its_lines_do`, a ratio of CPU times); the test of 9.9 s is gone. |
+| V7 | Low | d | `commodities_list`, where the refusal sends an AI app, does not show codes only an `open`, an option or a `custom` amount names. The refusal says so in one sentence (the test of V3). |
+
+## Red team
+- Run 1, head a2412b2d: PASS WITH FINDINGS (0 High, 1 Medium, 5 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-M1 | Medium | b | Days oldest first, each newest first: right signs told as reversed, reversed ones as agreeing, beside an unread row. Fixed by the rule (`test_a_file_with_an_unread_row_has_no_verdict_and_says_so`, both signs). Two equal lines on the first day do the like in a file read whole, and did before: BL-1566. |
+| RT-L1 | Low | b | A line of 0.00 counted as proof beside an unread row. Fixed by the rule (the same test). |
+| RT-L2 | Low | a | A plugin's `custom` value that is a bare text failed the currency's lookup, answered `MIRROR_UNAVAILABLE`. Only a value the mirror keeps as a pair is read (`test_a_plugins_custom_values_of_any_shape_are_no_damage`, on the engine's own mirror). |
+| RT-L3 | Low | e | V6. |
+| RT-L4 | Low | d | V3. |
+| RT-L5 | Low | d | `breaks: []` with nothing checked reads as agreement. `balances_not_checked` now says that nothing was compared, why, and how many rows (the test of RT-M1; to an AI app: `test_an_ai_app_is_told_that_a_files_balances_were_not_checked`). |
+
+## Decisions, fix round 1
+- **The machinery is removed, not mended** (the orchestrator's direction). It took the days beside an unread row out of the comparison and looked for a safe place to go on. Every such place rests on what a file does not say: in which order it lists a day, which day a row belongs to, which way a chain runs. The first hand-off, a second reading and two reviewers each found another hole. S1518 had met the same fact and answered it: no sum, no verdict.
+- **The rule:** while a row of the file is unread, the Balance column's check gives no break, no `sign_reversed`, no opening, no closing, an empty `not_checked` and `checked_rows` 0. `lines_sum` stays: it is the read lines' sum. `balances_not_checked {unread_rows, message}`, S1518's field, is now in both operations' answers. It is null when the file has no Balance column or none of its read rows states a balance, since there is nothing to check.
+- **What counts as unread: every row the reader lists, and only those.** The reader already asks the question at hand, on facts of the file and the rule: a row with no digit, one as wide as the rule says with no date and no digit in its amount, a blank one, and the rule's own header and footer lines are set aside and cost nothing (`test_rows_the_file_shows_to_be_no_transaction_cost_the_check_nothing`). A row it lists has the shape of some real transaction: `Pending,SHOP,-3.00,` moves money; `,SHOP,-3.00,` is how a bank prints a day's second line; `Total,,20.00,110.00` cannot be told from either; `Page 1 of 2` is as narrow as a line that lost its separators (`test_a_listed_row_that_may_be_a_transaction_leaves_the_balances_unchecked`).
+- **What it costs:** a file whose rule leaves one such note in the body (a page number on a line of its own, a rate under a line in the amount's column, a total the footer count misses) has no balance check at all, where 094e6607 had one. In the layouts the repo has (v0.3's rules for BofA and Axis, with their preambles and footers) no note is listed: the only listed row is a real one, a 31 February. The answer names the rows, and the cure is the rule's footer count or the row itself.
+- **A misread line is no longer placed** in a file that also has an unread row: the check that would name its row is off until every row is read. Also S1518's cost.
+- **`check_balance_column` is as at 094e6607**, but for `root()`: a file read whole answers as before. Compared on the verifier's generator (Hand-off, fix round 1).
+- **`import.drafts.totals`** answers null for both balances of such a file, and its words say why.
+- **Stored rules can stop** (V3): a rule whose `default_currency` is written `"EUR "` was trimmed until this slice and read its files; it now stops at the next one, with the place and the cure told. Kept: the owner chose exact comparison, and a trimmed text is another than the rule states. Unquoted YAML has no such space.
+- **Stated limits** (the reviewers' observations): a statement read under a wrong but valid code (`GBP` for `EUR`) on an account that lists none is taken, its duplicates in `EUR` are not found, and nothing says so: the code is stated, and nothing contradicts it. Withdrawn codes of countries (`DEM`) are taken, as part of ISO 4217.
+- **Inferences added:** none. U1 to U5 of the first build are replaced by U1 to U4 in the brief.
+
+## Hand-off, fix round 1
+Built: `core.statement.not_compared`, called by `operations._read_tabular` while a row is unread; `balances_not_checked` in both operations' answers; the days beside an unread row removed (`_beside`, `_own_end`, `_chain_end`, the kept unread rows, `unread_row`). Product code of the slice against 094e6607: 202 lines added and 33 removed at a2412b2d, 173 and 48 now; the check's own file, 84 and 13 then, 16 and 4 now.
+
+- **Seen failing on a2412b2d, before any code** (its own source): 12 cases, among them every file of the reviewers. Most of the others failed first on the missing field `balances_not_checked`, so the mutants stand for them. `test_a_day_of_many_lines_costs_what_its_lines_do` passed there by its margin on that run; without the fix it fails under the mutants below.
+- **A file read whole answers as at 094e6607:** the verifier's generator (300,000 random files with no unread row: any order inside a day, empty and unreadable balance cells, misread amounts, printed balances) gives one digest on both, bfe44b42f287b824.
+- **Checks and their must-not-pass tests** (`tests/importing/test_parse_tabular.py`):
+
+  | Check | Test |
+  |---|---|
+  | No verdict, no opening, no closing with an unread row, and the answer says so (U1 to U3; V1, V2, V4, RT-M1, RT-L1, RT-L5) | `test_a_file_with_an_unread_row_has_no_verdict_and_says_so` |
+  | What costs nothing, and what counts (U4) | `test_rows_the_file_shows_to_be_no_transaction_cost_the_check_nothing`, `test_a_listed_row_that_may_be_a_transaction_leaves_the_balances_unchecked` |
+  | Nothing said where there is nothing to check | `test_a_file_with_no_balance_to_check_says_nothing_of_one` |
+  | An answer kept by an earlier build | `test_stage_rows.py`, `test_a_repeat_of_a_file_read_before_its_answer_named_unchecked_balances_is_answered` |
+- **Mutants:** 15 on the changed lines. 13 killed at first; the two survivors (a read row with an empty balance cell; a balance only a printed row states) got two more files in the first test and are killed.
+- **Tests changed because the behaviour did:** the tests of the removed days are gone with them; `test_statement.py` is 094e6607's again, less the test named in the first hand-off and with the cost test.
+- **Contracts:** `balances_not_checked` on `import.parse_file` too; `unread_row` is gone; the words of the totals' `opening` and `closing`, and of the two currency refusals.
+- **New regexes:** none. **Population:** none claimed.

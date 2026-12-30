@@ -2228,7 +2228,8 @@ _STATED_CODES: Final = (
     " UNION ALL SELECT 1 FROM m_ledger_options o, json_each(o.value_json) k"
     " WHERE o.key IN ('inferred_tolerance_default', 'display_precision') AND k.key = ?1 AND ?1 <> '*'"
     " UNION ALL SELECT 1 FROM m_custom_directives d, json_each(d.values_json) v"
-    " WHERE json_extract(v.value, '$[1]') = ?2 AND json_extract(v.value, '$[0][1]') = ?1 LIMIT 1"
+    " WHERE CASE WHEN v.type = 'array' THEN"  # a plugin's value can be a bare text, which is no JSON of its own
+    " json_extract(v.value, '$[1]') = ?2 AND json_extract(v.value, '$[0][1]') = ?1 END LIMIT 1"
 )
 """Every place but the operating currencies where the mirror holds a code as a code (`knows_currency`)."""
 

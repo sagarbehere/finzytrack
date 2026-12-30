@@ -828,6 +828,24 @@ def test_a_repeat_of_a_file_an_earlier_build_read_is_answered(
     assert rig.ok("import.parse_file", call)["source"]["read_by"] is None
 
 
+def test_a_repeat_of_a_file_read_before_its_answer_named_unchecked_balances_is_answered(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1520: an answer kept before it has no `balances_not_checked`."""
+    call = {"request_id": uid(), "file": {"path": write(tmp_path, ofx(*LINES))}}
+    paged = operations._paged  # pyright: ignore[reportPrivateUsage]
+    kept: list[dict[str, Any]] = []
+
+    def without(out: Answered) -> dict[str, Any]:
+        out.answer.pop("balances_not_checked")
+        kept.append(out.answer)
+        return paged(out)
+
+    monkeypatch.setattr(operations, "_paged", without)
+    assert rig.ok("import.parse_file", call)["balances_not_checked"] is None
+    assert "balances_not_checked" not in kept[0]
+
+
 def test_the_tools_words_name_what_is_no_balance_and_a_debits_minus() -> None:
     schema = json.dumps(StageRows.model_json_schema())
     assert "An available balance or available credit is what you may still spend" in schema
