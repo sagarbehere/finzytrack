@@ -17,11 +17,14 @@ example (board 3) or are invented (INV-23).
 
 from __future__ import annotations
 
-import time as clock
+import sys
+from collections.abc import Callable
 from datetime import date, time, timedelta
 from decimal import Decimal
 from itertools import permutations
 from random import Random
+from types import FrameType
+from typing import Any
 
 import pytest
 from hypothesis import given, settings
@@ -29,6 +32,7 @@ from hypothesis import strategies as st
 
 from app.domain.parse import Unreadable
 from app.domain.text import UntrustedText
+from app.importing.core import statement
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
 from app.importing.core.statement import (
     AFTER_LAST_BALANCE,
@@ -41,7 +45,6 @@ from app.importing.core.statement import (
     day_groups,
     no_balance,
 )
-from tests.cpu_time import cost, tick, window
 
 pytestmark = [pytest.mark.cap("CAP-RECON-IMPORT-CHECK")]
 
@@ -784,9 +787,31 @@ def test_a_break_comes_before_the_reason_of_a_row_carried_after_it() -> None:
     assert [(b.row, b.reason) for b in s.breaks] == [(2, None), (3, why)]
 
 
+def steps(call: Callable[[], object]) -> int:
+    """The lines of Python that `call` runs in the statement module: the same number on every machine, however busy
+    (S1527; a ratio of CPU times read 11.4 for a linear pass on a loaded Windows runner). It does not see work done
+    inside one built-in call, such as a slice's copy."""
+    ran = 0
+
+    def trace(frame: FrameType, event: str, _arg: object) -> Any:
+        nonlocal ran
+        if frame.f_code.co_filename != statement.__file__:
+            return None
+        ran += event == "line"
+        return trace
+
+    before = sys.gettrace()
+    sys.settrace(trace)
+    try:
+        call()
+    finally:
+        sys.settrace(before)
+    return ran
+
+
 def test_a_day_of_many_lines_costs_what_its_lines_do() -> None:
     # S1520 fix round 1 (V6): the walk to a balance's group was as long as the day, so 40,000 lines took 39 s. The
-    # ratio of the costs of two sizes, in CPU time: 4 when linear, 16 when quadratic
+    # steps of two sizes: 4 times as many when linear, 16 when quadratic
     def day(n: int) -> list[RowOutcome]:
         rows: list[RowOutcome] = [opening_row(1, "0")]
         balance = 0
@@ -795,12 +820,8 @@ def test_a_day_of_many_lines_costs_what_its_lines_do() -> None:
             rows.append(line(row, "2026-03-04", str(1 + row % 2), str(balance)))
         return rows
 
-    small, large = day(1_000), day(4_000)
+    small, large = day(500), day(2_000)
     assert check_balance_column(large, flip=False).breaks == ()
-    span = window(tick(clock.thread_time))
-    ratio = min(
-        cost(lambda: check_balance_column(large, flip=False), span, clock.thread_time)
-        / cost(lambda: check_balance_column(small, flip=False), span, clock.thread_time)
-        for _ in range(3)
-    )
-    assert ratio < 9
+    few, many = (steps(lambda rows=rows: check_balance_column(rows, flip=False)) for rows in (small, large))
+    assert few > 500  # it counts the walk's own steps
+    assert many < 5 * few
