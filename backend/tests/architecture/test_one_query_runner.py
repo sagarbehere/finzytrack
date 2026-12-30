@@ -5,9 +5,12 @@
 
 - every SQL statement executed anywhere in `app` (`execute`, `executemany`, `executescript`, on any object) is a
   text constant of ours (a literal, or a module-level name bound to one, `LiteralString` by convention), except the
-  reviewed sites in `SQL_SITES`; the one site that runs SQL a user wrote is `QueryRunner.run_user_sql`;
+  reviewed sites in `SQL_SITES`; the one site that runs SQL a user wrote is `QueryRunner.run_user_sql`, and the one
+  that prepares it without running it is `SchemaOnly.prepare` (S2504: the checker's stage 6, on the build's
+  schema-only database, under the runner's own `confine`);
 - every SQLite connection is opened at a reviewed site (`CONNECT_SITES`): the checked read-only open of the mirror
-  (`files.open_mirror`, used by the reader and the runner) and the runner's empty in-memory resolver. The opener is
+  (`files.open_mirror`, used by the reader and the runner), the runner's empty in-memory resolver and the checker's
+  in-memory schema-only database. The opener is
   `sqlite3.connect` or `sqlite3.Connection` under any import spelling, called or bound to another name (a name in an
   annotation opens nothing);
 - every other entry point of a connection (a function, collation or authorizer registered, a limit or extension
@@ -49,10 +52,14 @@ SQL_SITES: dict[tuple[str, str], str] = {
         "app.mirror.query",
         "QueryRunner.run_user_sql",
     ): "THE user query: `sql: UserSql`, run on a confined connection (ADR-0016)",
-    ("app.mirror.query", "_Resolver._ask"): (
+    ("app.mirror.query", "Resolver._ask"): (
         "a quoted name prepared on an empty in-memory connection, to ask SQLite whether it resolves (never the mirror)"
     ),
     ("app.mirror.query", "confine"): "`PRAGMA hard_heap_limit` with an int of the configured limits",
+    ("app.mirror.schema_only", "SchemaOnly.prepare"): (
+        "a recipe's SQL (`sql: UserSql`) prepared on the in-memory schema-only database under the runner's own"
+        " `confine` as `EXPLAIN <sql>`: SQLite lists its program and never runs it (S2504, S2512, B.3 stage 6)"
+    ),
     ("app.mirror.listing", "_run"): (
         "the list reads' one execute (S0231): SQL assembled only from `listing`'s fixed fragments by the filters set,"
         " every value a bound parameter (shared-layer §5: bound parameters only)"
@@ -62,13 +69,18 @@ SQL_SITES: dict[tuple[str, str], str] = {
 
 CONNECT_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.files", "open_mirror"): "the checked read-only open of a pinned generation, `query_only` set",
-    ("app.mirror.query", "_Resolver._ask"): "an empty in-memory database: no file",
+    ("app.mirror.query", "Resolver._ask"): "an empty in-memory database: no file",
+    ("app.mirror.schema_only", "_open"): "the schema-only database: in memory, built from the build's DDL, no file",
 }
 
 ENTRY_SITES: dict[tuple[str, str], str] = {
     ("app.mirror.query", "confine"): "the confinement itself: the limits and the authorizer of `confine`",
-    ("app.mirror.query", "_Resolver._ask"): "the resolver's recording authorizer, on its empty in-memory connection",
+    ("app.mirror.query", "Resolver._ask"): "the resolver's recording authorizer, on its empty in-memory connection",
     ("app.mirror.query", "QueryRunner.run_user_sql"): "the time limit's progress handler (L1-10)",
+    ("app.mirror.schema_only", "_open"): "the helpers' stubs, never called (`HELPERS`), before the confinement",
+    ("app.mirror.schema_only", "SchemaOnly.prepare"): (
+        "each statement's own guard, the runner's `Guard` with a resolver of its own, replacing the last one"
+    ),
 }
 
 

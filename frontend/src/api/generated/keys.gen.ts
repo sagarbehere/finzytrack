@@ -56,6 +56,9 @@ export const operations = {
   '/api/ops/ai.provider.test': {
     post: { scope: 'app', writes: 'config' },
   },
+  '/api/ops/dashboards.catalog': {
+    get: { scope: 'app', writes: 'none' },
+  },
   '/api/ops/guide.get': {
     get: { scope: 'app', writes: 'none' },
   },
@@ -87,19 +90,34 @@ export const operations = {
     post: { scope: 'ledger', writes: 'ledger' },
   },
   '/api/w/{ws}/ops/changes.get': {
-    get: { scope: 'ledger', writes: 'none' },
+    get: { scope: 'trail', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.list': {
-    get: { scope: 'ledger', writes: 'none' },
+    get: { scope: 'trail', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.mark_reviewed': {
-    post: { scope: 'ledger', writes: 'none' },
+    post: { scope: 'ledger', writes: 'trail' },
   },
   '/api/w/{ws}/ops/changes.propose_undo': {
     post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
-    post: { scope: 'ledger', writes: 'none' },
+    post: { scope: 'ledger', writes: 'trail' },
+  },
+  '/api/w/{ws}/ops/commodities.list': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboard_themes.list': {
+    get: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboards.get': {
+    get: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboards.list': {
+    get: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/dashboards.validate': {
+    post: { scope: 'config', writes: 'none' },
   },
   '/api/w/{ws}/ops/import.drafts.list': {
     get: { scope: 'ledger', writes: 'none' },

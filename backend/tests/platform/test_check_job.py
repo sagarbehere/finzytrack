@@ -23,7 +23,7 @@ from app.platform.engine_jobs.scheduler import Done, Failed
 from app.platform.errors import ErrorCode
 from tests.host_paths import host
 from tests.platform.fake_job_engine import BLOCK, CRASH
-from tests.platform.test_rebuild_job import CLOCK, FP2, LV, NOT_PUBLISHED, TARGET, W1, Rig, loaded, moved
+from tests.platform.rebuild_job_support import CLOCK, FP2, LV, NOT_PUBLISHED, TARGET, W1, Rig, loaded, moved
 
 pytestmark = [pytest.mark.cap("CAP-DATA-EXTERNAL-EDIT")]
 

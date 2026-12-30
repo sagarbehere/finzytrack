@@ -36,10 +36,10 @@ from app.workspaces.switch import Broken, Cancelled, NeedsUser, NotOpened
 from app.workspaces.switch import Opened as SwitchOpened
 from app.workspaces.switch import Recovering as SwitchRecovering
 from tests.host_paths import host
+from tests.platform.engine_scheduler_support import DEADLINE, wait_until
 from tests.platform.fake_job_engine import BLOCK, CRASH
-from tests.platform.test_engine_scheduler import DEADLINE, wait_until
-from tests.platform.test_recover_all import JD1, JD2, acted, listed, listing, tried, unreadable
-from tests.workspaces.test_switch_flow import (
+from tests.platform.recover_all_support import JD1, JD2, acted, listed, listing, tried, unreadable
+from tests.workspaces.switch_flow_support import (
     CREATE,
     KA,
     KB,

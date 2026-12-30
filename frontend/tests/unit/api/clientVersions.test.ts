@@ -85,3 +85,33 @@ describe('[BL-0323] the API layer and the ledger version', () => {
     expect(s.urls).toHaveLength(2)
   })
 })
+
+// S1057 (BL-1043): a read of the change log (`x-ft-scope: trail`) pins a ledger read on the server, so its answer's
+// version is followed like a ledger read's. Must not pass: a trail read that tells the tracker nothing.
+describe('[BL-1043] a read of the change log is followed by its ledger version', () => {
+  it('a newer answer of changes.get invalidates the workspace, leaving that read out', async () => {
+    const invalidated: { ws: string; except: readonly unknown[] | null }[] = []
+    const tracker = createVersionTracker((ws, except) => {
+      invalidated.push({ ws, except })
+    })
+    tracker.setOpen(KEY)
+    invalidated.length = 0
+    let n = 3
+    const fetch = (() => {
+      const meta = { request_id: 'r', workspace_id: KEY, ledger_version: ver(n), config_version: null }
+      n += 1
+      return Promise.resolve(
+        new Response(JSON.stringify({ data: { change: null, code: null }, meta }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    }) as unknown as typeof globalThis.fetch
+    const api = createApi({ baseUrl: 'http://127.0.0.1:9', token: null, fetch, versions: tracker })
+    const q = readQuery(api, '/api/w/{ws}/ops/changes.get', { path: { ws: KEY }, query: { change_id: 'c' } })
+    expect(q.queryKey[2]).toBe('trail')
+    await q.queryFn({ signal: new AbortController().signal })
+    await q.queryFn({ signal: new AbortController().signal })
+    expect(invalidated).toEqual([{ ws: KEY, except: q.queryKey }])
+  })
+})

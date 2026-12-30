@@ -242,6 +242,9 @@ export function useTableFocus<B, L>(f: FocusInputs<B, L>): TableFocus {
     activeLine.value = column.scope === 'line' ? [...body.querySelectorAll(':scope > tr.ft-line')].indexOf(tr) : 0
   }
   function onFocusin(e: FocusEvent): void {
+    // S1058 fix round 2 (A14), the guard's other half (`useTablePointer.onClick`): while an editor stays open, focus
+    // that a press moves onto the grid does not move the active cell, so the edit's Enter still moves from its line
+    if (editing.value !== null) return
     const header = sortHeaderOf(e.target)
     focusedHeader.value = header
     if (header !== null) {

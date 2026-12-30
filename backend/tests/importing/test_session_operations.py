@@ -21,7 +21,7 @@ from app.platform.sessions import Answered
 from tests.api.support import AGENT_KEY_ID, body
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
 from tests.mcp.support import data_of, error_of
-from tests.mcp.test_tools import tools
+from tests.mcp.tools_support import tools
 from tests.platform.steps import Step
 
 pytestmark = [

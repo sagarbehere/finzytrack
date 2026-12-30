@@ -22,8 +22,8 @@ from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS, READ_INSTRUCTIONS
 from app.ops.dispatcher import level_allows
 from app.platform.agent_keys import Created
 from tests.api.support import create_app
+from tests.mcp.keys_gate_support import Rig, rig
 from tests.mcp.support import Agent, data_of, error_of
-from tests.mcp.test_keys_gate import Rig, rig
 
 pytestmark = [pytest.mark.cap("CAP-MCP-KEYS"), pytest.mark.inv("INV-22")]
 
@@ -37,6 +37,12 @@ QUERIES: frozenset[str] = frozenset(
         "accounts.list",
         "changes.get",
         "changes.list",
+        "commodities.list",  # S1055
+        "dashboard_themes.list",  # S2513
+        "dashboards.catalog",  # S2502
+        "dashboards.get",  # S2505
+        "dashboards.list",  # S2505
+        "dashboards.validate",  # S2500
         "guide.get",
         "import.drafts.list",  # S1500 (lane/import; placed at its merge of next, S1504)
         "import.drafts.totals",  # S1517

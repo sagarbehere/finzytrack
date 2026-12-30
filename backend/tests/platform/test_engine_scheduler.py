@@ -38,7 +38,6 @@ from app.platform.adapters.engine_client import EngineClient, EngineCommand, ven
 from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.clock import FrozenClock
 from app.platform.engine import (
-    AppFolderChangedError,
     EndReason,
     EngineEnd,
     EngineEvent,
@@ -99,6 +98,7 @@ from app.workspaces.open_record import (
     WorkspaceLoaded,
 )
 from app.workspaces.open_workspace import NoRegistry, OpenWorkspace
+from tests.platform.engine_scheduler_support import DEADLINE, DELAY, W1, Rig, outcome, wait_until
 from tests.platform.fake_job_engine import FakeEngine
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
@@ -106,10 +106,7 @@ pytestmark = pytest.mark.needs_process_control
 
 REPO = Path(__file__).resolve().parents[3]
 ENGINE_VENV = REPO / "engine" / ".venv"
-DEADLINE = 20.0
 ABSENCE = 0.5
-DELAY = 2.0  # §5.4's display delay; on the tests' clock, which moves only when a test moves it
-W1 = "ws-1"
 W2 = "ws-2"
 
 
@@ -123,119 +120,12 @@ def hang_guard() -> Iterator[None]:
         faulthandler.cancel_dump_traceback_later()
 
 
-class Log:
-    def __init__(self) -> None:
-        self.lines: list[tuple[Event, dict[str, object]]] = []
-        self._lock = threading.Lock()
-
-    def __call__(self, event: Event, /, **fields: object) -> None:
-        with self._lock:
-            self.lines.append((event, fields))
-
-    def of(self, event: Event) -> list[dict[str, object]]:
-        with self._lock:
-            return [f for e, f in self.lines if e == event]
-
-
-class LockWait:
-    """The sidecar's wait for the engine lock (§5.1): held until `free()`, or raising until `fix()`."""
-
-    def __init__(self) -> None:
-        self.calls = 0
-        self.failing = False
-        self.app_folder_changed = False  # S0102: the app folder is not the one of the start
-        self._open = threading.Event()
-        self._open.set()
-
-    def hold(self) -> None:
-        self._open.clear()
-
-    def free(self) -> None:
-        self._open.set()
-
-    def __call__(self) -> None:
-        self.calls += 1
-        if self.app_folder_changed:
-            raise AppFolderChangedError(2, "the app folder is missing", "/app")
-        if self.failing:
-            msg = "a file where locks/ belongs"
-            raise NotADirectoryError(msg)
-        assert self._open.wait(DEADLINE), "the lock wait was never freed"
-
-
-class Clock:
-    """The scheduler's monotonic clock in these tests: it moves only when a test moves it, and `EngineJobs.tick()`
-    makes the scheduler look at its timers then (owner's rule: wall time never decides a test; S0058 round 1)."""
-
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
-class Rig:
-    def __init__(
-        self,
-        *,
-        policy: QueuePolicy | None = None,
-        restart: RestartPolicy | None = None,
-        engine: FakeEngine | None = None,
-    ) -> None:
-        self.engine = engine or FakeEngine()
-        self.lock = LockWait()
-        self.log = Log()
-        self.clock = Clock()
-        self.jobs = EngineJobs(
-            self.engine,
-            wait_engine_lock=self.lock,
-            policy=policy or QueuePolicy(max_queued=8),
-            restart=restart or RestartPolicy(),
-            display_delay=DELAY,
-            monotonic=self.clock,
-            log=self.log,
-        )
-        self.engine.spawned = self.jobs.engine_spawned
-        self.engine.ended = self.jobs.engine_ended
-
-    def boot(self) -> None:
-        """The boot's own work (§9.2): the lock wait, the boot's recover-all (its first engine), the window's end;
-        then W1 opens."""
-        ticket = self.jobs.start()
-        assert isinstance(ticket, JobTicket)
-        assert outcome(ticket) == Done(None)
-        wait_until(lambda: not self.jobs.status().queue.exclusive)
-        self.jobs.workspace_opened(W1)
-
-    def close(self) -> None:
-        self.jobs.close()
-
-    def later(self, seconds: float) -> None:
-        """Time passes; the scheduler fires what is due before this returns."""
-        self.clock.now += seconds
-        self.jobs.tick()
-
-    def advice_after_the_delay(self) -> bool:
-        self.later(DELAY)
-        return self.jobs.status().queue.advice
-
-
 @pytest.fixture
 def rig() -> Iterator[Rig]:
     r = Rig()
     r.boot()
     yield r
     r.close()
-
-
-def wait_until(cond: Callable[[], bool], timeout: float = DEADLINE) -> None:
-    end = time.monotonic() + timeout
-    step = threading.Event()
-    while time.monotonic() < end:
-        if cond():
-            return
-        step.wait(0.01)
-    assert cond(), "the condition never held"
 
 
 def absent_for_a_while() -> None:
@@ -270,12 +160,6 @@ def submit(rig: Rig, spec: JobSpec, work: Work) -> JobTicket:
     ticket = rig.jobs.submit(spec, work)
     assert isinstance(ticket, JobTicket), ticket
     return ticket
-
-
-def outcome(ticket: JobTicket) -> Outcome:
-    out = ticket.wait(DEADLINE)
-    assert out is not None, f"job {ticket.id} was never answered"
-    return out
 
 
 def code_of(out: object) -> str:

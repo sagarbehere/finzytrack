@@ -3,11 +3,12 @@
 `route_scope_problems` holds every route of an app to its declaration (`app.api.scope.declare`):
 
 - every route is an API route (a mount or a plain route would bypass the envelope and the declarations);
-- it declares `x-ft-scope` (`app`, `config` or `ledger`) and `x-ft-writes` (`ledger`, `config` or `none`);
-- a path under `/api/w/{ws}/` is a workspace route: scope `config` or `ledger`, a `GatedRoute` (from
+- it declares `x-ft-scope` (`app`, `config`, `ledger` or `trail`) and `x-ft-writes` (`ledger`, `config`, `trail` or
+  `none`);
+- a path under `/api/w/{ws}/` is a workspace route: scope `config`, `ledger` or `trail`, a `GatedRoute` (from
   `workspace_router()`), so the gate runs before the body is read and before any dependency;
 - any other path is an app route: scope `app`, not under `/api/w/`, no `{ws}`, neither a `GatedRoute` nor depending on
-  `open_workspace`, never writing a ledger;
+  `open_workspace`, never writing a ledger or a change log;
 - a GET or HEAD writes nothing;
 - **a route that writes is a registry operation** (S1038, BL-1036, Θ2 P1; the G2 broad review's R-14 guard; the
   owner's OQ-1 B, 2026-12-18: "every durable action is a registry operation, marked window-only or AI-allowed"): a
@@ -170,20 +171,20 @@ def _problems(ctx: RouteContext) -> list[str]:
     scope, writes = extra.get("x-ft-scope"), extra.get("x-ft-writes")
     out: list[str] = []
     if not isinstance(scope, str) or scope not in SCOPES:  # a list would be unhashable (S1038 red team)
-        out.append(f"{where}: x-ft-scope must be app, config or ledger, not {scope!r}")
+        out.append(f"{where}: x-ft-scope must be app, config, ledger or trail, not {scope!r}")
     if not isinstance(writes, str) or writes not in WRITES:
-        out.append(f"{where}: x-ft-writes must be ledger, config or none, not {writes!r}")
+        out.append(f"{where}: x-ft-writes must be ledger, config, trail or none, not {writes!r}")
     workspace_path = path == PREFIX or path.startswith(PREFIX + "/")
     dependant: Dependant | None = ctx.dependant
     gate_first = isinstance(ctx.original_route, GatedRoute)
     gated = gate_first or (dependant is not None and _gated(dependant))
     if workspace_path:
         if scope == "app":
-            out.append(f"{where}: a workspace path must be declared config or ledger")
+            out.append(f"{where}: a workspace path must be declared config, ledger or trail")
         if not gate_first:
             out.append(f"{where}: a workspace route must be a GatedRoute (workspace_router()): the gate runs first")
     else:
-        if scope in ("config", "ledger"):
+        if scope in ("config", "ledger", "trail"):
             out.append(f"{where}: only a workspace path ({PREFIX}/…) may be declared {scope}")
         if path.startswith("/api/w/"):
             out.append(f"{where}: only workspace routes live under /api/w/")
@@ -193,6 +194,8 @@ def _problems(ctx: RouteContext) -> list[str]:
             out.append(f"{where}: an app route must not pass the workspace gate")
         if writes == "ledger":
             out.append(f"{where}: an app route cannot write a ledger")
+        if writes == "trail":
+            out.append(f"{where}: an app route cannot write the change log (it is a workspace's)")
     out.extend(
         f"{where}: {method} must not write (x-ft-writes {writes})"
         for method in sorted(methods & {"GET", "HEAD"})

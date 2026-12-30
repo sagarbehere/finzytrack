@@ -6,9 +6,12 @@
 // One instance per app (`createApi`, provided by `installApi`), never a module-level client (EP-04).
 // Writes (S0195): `post` for the app-scoped POST routes (the switch's open, Stay and Cancel; the quit's begin and Quit
 // anyway), each answering its state in the same envelope; a failure is the same one AppError. A press is sent once:
-// nothing here retries (ADR-0037, §6.4). Not yet here: the typed SSE reader (`sse.ts`, with the first stream).
+// nothing here retries (ADR-0037, §6.4). What a write changed is refreshed by its caller through the one `afterWrite`
+// (S1057, `api/afterWrite.ts`), once the caller knows the outcome. Not yet here: the typed SSE reader (`sse.ts`, with
+// the first stream).
 // S0206 (BL-0107): every 2xx answer's branded fields are checked (`decode.ts`), or the answer is CLIENT_DECODE.
-// S0206 (BL-0323): a GET of a `ledger`-scoped operation feeds its `meta.ledger_version` to the version tracker
+// S0206 (BL-0323): a GET of a `ledger`-scoped operation (or, since S1057, a `trail`-scoped one: the change log's reads
+// pin a ledger read too) feeds its `meta.ledger_version` to the version tracker
 // (`versions.ts`, given in the options): a newer one invalidates the workspace's other ledger queries; an older one
 // (a late answer, pinned before the ledger changed) is asked once more, and the server's floor (publish.md §3) makes
 // the second answer at least as new as what was seen; a second late answer is returned as it is (never a loop).
@@ -40,7 +43,7 @@ type ReadData<P extends ReadPath> = paths[P] extends {
   : never
 
 /** A path of the contract that answers POST. */
-type WritePath = {
+export type WritePath = {
   [P in keyof paths]: paths[P] extends { post: { parameters: unknown } } ? P : never
 }[keyof paths]
 type WriteParams<P extends WritePath> = paths[P] extends { post: { parameters: infer A } } ? A : never
@@ -99,12 +102,13 @@ export function createApi(options: ApiOptions): Api {
   const rawGet = client.GET.bind(client) as unknown as RawGet
   const rawPost = client.POST.bind(client) as unknown as RawPost
 
-  /** The workspace a GET of a ledger-scoped operation names, if it is one (only those carry a ledger version). */
+  /** The workspace a GET of a ledger- or change-log-scoped operation names, if it is one (only those carry a ledger
+   * version: a read of the change log pins a ledger read too, S1057). */
   function trackedWorkspace(path: string, params: unknown): string | null {
     const table: Readonly<Record<string, Readonly<Partial<Record<string, { scope: string }>>>>> = operations
     const scope = Object.hasOwn(table, path) ? table[path]?.['get']?.scope : undefined
     const ws = namedWorkspace(params)
-    return scope === 'ledger' && typeof ws === 'string' ? ws : null
+    return (scope === 'ledger' || scope === 'trail') && typeof ws === 'string' ? ws : null
   }
 
   async function get(path: string, params: unknown, signal?: AbortSignal, key?: QueryKey): Promise<Answer<unknown>> {

@@ -36,7 +36,7 @@ from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 from tests.importing.session_support import uid
 from tests.mcp.support import Agent
-from tests.mcp.test_tools import tools
+from tests.mcp.tools_support import tools
 from tests.transactions.support import K
 
 pytestmark = [pytest.mark.cap("CAP-WS-SECRETS"), pytest.mark.op("secrets.set"), pytest.mark.op("secrets.clear")]

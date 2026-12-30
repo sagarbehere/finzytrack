@@ -68,7 +68,7 @@ from app.workspaces.open_workspace import NoRegistry, OpenWorkspace
 from app.workspaces.registry import Refused as RegistryRefused
 from app.workspaces.registry import RegistryUnreadable, WorkspaceRegistry
 from tests.api.support import RecordingLog
-from tests.boot.test_boot_open import OPEN_REASONS
+from tests.boot.boot_open_support import OPEN_REASONS
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 

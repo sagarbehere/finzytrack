@@ -59,11 +59,11 @@ GIL for up to 160 ms between two of its steps (`measure_health.py --route-op mcp
 worker thread encode at a time, the others waiting off the GIL. The runs themselves (SQLite, which releases the GIL)
 stay concurrent.
 
-**Freshness** (S0248, §4.5): before an agent's ledger-scope query (`reads_ledger`), the server runs the focus check
-`workspace.version` through the same dispatcher (the caller policy, the gate, `CheckJoin`: a check in flight that has
-not started is joined), so the read sees every edit saved on disk before the call arrived; a refusal of the check is
-the call's answer, nothing read. Measured cost: shared-layer §4.5. `fresh=False` only in tests whose workspaces have
-no engine (`tests.api.support.create_app`).
+**Freshness** (S0248, §4.5): before an agent's ledger- or change-log-scope query (`reads_ledger`; S1057), the server
+runs the focus check `workspace.version` through the same dispatcher (the caller policy, the gate, `CheckJoin`: a check
+in flight that has not started is joined), so the read sees every edit saved on disk before the call arrived; a refusal
+of the check is the call's answer, nothing read. Measured cost: shared-layer §4.5. `fresh=False` only in tests whose
+workspaces have no engine (`tests.api.support.create_app`).
 
 **Silence** (INV-23): nothing an agent sends (its arguments, its SQL, its client name) and no token is logged here; a
 bug in a call is logged as the edge logs one (`api.internal_error`) and answered `INTERNAL`.
@@ -388,9 +388,10 @@ FRESHNESS_CHECK: Final = "workspace.version"
 
 
 def reads_ledger(op: Op[Any, Any]) -> bool:
-    """Whether an agent's call of `op` checks the ledger on disk first: a ledger-scope query, but the check itself (a
-    propose checks itself; an apply or a stage reads nothing the agent is shown first)."""
-    return op.kind == "query" and op.scope == "ledger" and op.name != FRESHNESS_CHECK
+    """Whether an agent's call of `op` checks the ledger on disk first: a ledger- or change-log-scope query (the log's
+    list shows the files changed outside Finzytrack; S1057), but the check itself (a propose checks itself; an apply or
+    a stage reads nothing the agent is shown first)."""
+    return op.kind == "query" and op.scope in ("ledger", "trail") and op.name != FRESHNESS_CHECK
 
 
 def _nothing(envelope: Envelope[Any]) -> bytes:

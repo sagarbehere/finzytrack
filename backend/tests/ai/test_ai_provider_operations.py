@@ -39,7 +39,7 @@ from app.workspaces.access import Unknown
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 from tests.importing.session_support import uid
 from tests.mcp.support import Agent
-from tests.mcp.test_tools import tools
+from tests.mcp.tools_support import tools
 from tests.platform.llm_fakes import Call, Provider, Reply
 
 NAMES = (

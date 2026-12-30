@@ -20,12 +20,10 @@ real ledger.
 from __future__ import annotations
 
 import dataclasses
-import hashlib
-import json
 import os
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -55,203 +53,30 @@ from app.workspaces import writes
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
     CopyMark,
-    Guard,
     Previewed,
     WorkspacePreviews,
-    WriteServices,
     WriteTarget,
     plan_problems,
     promotion_refusal,
     submit_confirm,
     submit_preview,
 )
-from tests.platform.fake_job_engine import FakeEngine, Gated
-from tests.platform.test_rebuild_job import loaded
-
-DEADLINE = 20.0
-W1 = "k1"
-T0 = datetime(2026, 11, 14, 10, 0, tzinfo=UTC)
-MUTATOR = "test.edits"
-SAVED: dict[str, object] = {
-    "outcome": "saved",
-    "reason": None,
-    "path": None,
-    "entry": None,
-    "detail": None,
-    "unchanged": False,
-    "changed": None,
-    "open_journal": False,
-    "cause": None,
-    "cause_path": None,
-    "published": False,
-}
-KEY_A, KEY_B = "a" * 64, "b" * 64
-
-
-class MovingClock:
-    def __init__(self) -> None:
-        self.at = T0
-
-    def now(self) -> datetime:
-        return self.at
-
-
-class Ids:
-    def __init__(self) -> None:
-        self.n = 0
-
-    def new_id(self) -> str:
-        self.n += 1
-        return f"plan-{self.n}"
-
-
-IDENTITY = ("0b3d5c1e-2f4a-4c6b-8d7e-9f0a1b2c3d4e", "apfs", 1_731_580_000_000_000_000)
-
-
-def mark(folder: Path) -> CopyMark:
-    """A test copy's mark as the copy job records it: the folder's real path and its identity (here a fixed one: the
-    engine is faked, so only the sidecar's handling of the value is tested)."""
-    return CopyMark(os.path.realpath(folder), *IDENTITY)
-
-
-def sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def fingerprint(root: str, files: dict[str, str]) -> str:
-    """The engine's encoding (`ledger_engine.kernel.ledger_set.encode`, v2) of a set of files at these hashes."""
-    value = {
-        "v": 2,
-        "root": root,
-        "files": [[p, ["sha256", h]] for p, h in files.items()],
-        "globs": [],
-        "documents": [],
-        "document_files": [],
-        "modules": [],
-    }
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-
-
-class Rig:
-    """A temp test copy with one ledger file, a booted scheduler over the fake engine, the services and a target."""
-
-    def __init__(self, tmp: Path) -> None:
-        self.folder = tmp / "copy"
-        self.folder.mkdir()
-        self.main = self.folder / "main.bean"
-        self.before = "2026-01-01 open Assets:Cash\n"
-        self.after = self.before + '2026-01-02 note Assets:Cash "s0117"\n'
-        self.main.write_text(self.before)
-        self.engine = FakeEngine(scripted={"preview": [], "save": [], "rebuild": []})
-        self.jobs = EngineJobs(self.engine, wait_engine_lock=lambda: None)
-        self.engine.spawned = self.jobs.engine_spawned
-        self.engine.ended = self.jobs.engine_ended
-        boot = self.jobs.start()
-        assert isinstance(boot, JobTicket)
-        assert boot.wait(DEADLINE) is not None
-        self.jobs.workspace_opened(W1)
-        self.clock = MovingClock()
-        self.plans = PlanStore(self.clock, PlanPolicy(ttl_seconds=15 * 60, max_plans=4))
-        self.generation = 3
-        self.services = WriteServices(
-            jobs=self.jobs,
-            plans=self.plans,
-            clock=self.clock,
-            ids=Ids(),
-            session="s1",
-            published_generation=lambda _t: self.generation,
-        )
-        self.target = WriteTarget(
-            workspace=W1,
-            root=str(self.main),
-            lineage="lin1",
-            app_local_data=tmp / "app",
-            app_cache=tmp / "cache",
-            copy=mark(self.folder),
-        )
-
-    def answer(self, new_errors: tuple[str, ...] = (), **kw: object) -> dict[str, object]:
-        path = str(self.main)
-        out: dict[str, object] = {
-            "outcome": "prepared",
-            "files": [
-                {
-                    "path": path,
-                    "pre": sha(self.before),
-                    "post": sha(self.after),
-                    "text": self.after,
-                    "pre_size": len(self.before.encode()),
-                    "splices": [],
-                }
-            ],
-            "fingerprint": fingerprint(path, {path: sha(self.before)}),
-            "new_errors": [
-                {
-                    "key": k,
-                    "type": "ValidationError",
-                    "message": "m",
-                    "path": path,
-                    "line": 2,
-                    "account": None,
-                    "date": None,
-                    "balance": None,
-                }
-                for k in new_errors
-            ],
-            "errors": len(new_errors),
-            "step": None,
-            "reason": None,
-            "path": None,
-            "detail": None,
-            "line": None,
-            "stale": None,
-            "net_effect": [],
-            "entries": None,
-            "later": [],
-            "pads": [],  # protocol v7 (S2000)
-        }
-        return {**out, **kw}
-
-    def preview(
-        self, answer: dict[str, object] | None = None, target: WriteTarget | None = None, guard: Guard | None = None
-    ) -> Previewed:
-        self.engine.scripted["preview"].append(answer if answer is not None else self.answer())
-        ticket = submit_preview(
-            self.services, target or self.target, self.generation, MUTATOR, {"edits": []}, guard=guard
-        )
-        assert isinstance(ticket, JobTicket), ticket
-        out = ticket.wait(DEADLINE)
-        assert isinstance(out, Done), out
-        assert isinstance(out.value, Previewed), out.value
-        return out.value
-
-    def confirm(
-        self,
-        p: Previewed,
-        *,
-        acks: frozenset[str] = frozenset(),
-        target: WriteTarget | None = None,
-        preview_hash: str | None = None,
-    ) -> Saved | NotDone | Failed:
-        out = submit_confirm(
-            self.services, target or self.target, p.plan_id, preview_hash or p.preview_hash, acknowledged=acks
-        )
-        if isinstance(out, NotDone | Failed):
-            return out
-        done = out.wait(DEADLINE)
-        assert done is not None
-        if isinstance(done, Failed):
-            return done
-        assert isinstance(done, Done), done
-        assert isinstance(done.value, Saved | NotDone), done.value
-        return done.value
-
-    def saves(self) -> int:
-        return [op for _, op in self.engine.calls].count("save")
-
-    def script_saved(self) -> None:
-        self.engine.scripted["save"].append(Gated(SAVED))
-        self.engine.scripted["rebuild"].append(loaded())
+from tests.workspaces.writes_support import (
+    DEADLINE,
+    IDENTITY,
+    KEY_A,
+    KEY_B,
+    MUTATOR,
+    SAVED,
+    T0,
+    W1,
+    Rig,
+    fingerprint,
+    mark,
+    sha,
+    threading_pause,
+    threading_wait,
+)
 
 
 @pytest.fixture
@@ -381,6 +206,75 @@ def test_a_list_the_changes_record_could_not_hold_is_neither_kept_nor_shown_nor_
     assert plan.preview_hash != stored.preview_hash
     monkeypatch.setattr(records, "MAX_RECORD_BYTES", size + records.APPLY_ROOM)
     assert rig.preview(answer).entries is not None
+
+
+def _refused_preview(rig: Rig, answer: dict[str, object]) -> object:
+    rig.engine.scripted["preview"].append(answer)
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []})
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    return out.value
+
+
+@pytest.mark.inv("INV-13")
+@pytest.mark.inv("INV-22")
+def test_s1060_a_change_whose_record_without_its_list_passes_the_budget_is_refused_at_the_preview(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6, D1): the list is dropped first (S0268); a record that
+    still passes `MAX_RECORD_BYTES` less `APPLY_ROOM` without it is refused here, `CHANGE_TOO_LARGE`, with no plan
+    kept, so no review ends in a refusal at Save. At the budget exactly, the plan is kept with no list. Must not pass:
+    a plan kept a byte over; one refused at the budget; a plan whose list alone made it too large refused."""
+    from app.workspaces import records
+
+    entry = {
+        "change": "removed",
+        "key_digest": "d" * 64,
+        "content_hash": "c" * 64,
+        "date": "2026-01-02",
+        "flag": "*",
+        "payee": "P",
+        "narration": "N",
+        "tags": [],
+        "links": [],
+        "postings": [{"account": "Assets:Cash", "amount": "1", "commodity": "USD"}],
+        "old": None,
+    }
+    answer = {**rig.answer(), "entries": [entry]}
+    kept = rig.preview(answer)
+    stored = rig.plans.find(W1, kept.plan_id)
+    assert isinstance(stored, WritePlan)
+    bare = records.measured(
+        dataclasses.replace(stored, binding=dataclasses.replace(stored.binding, entries=None)), "lin1"
+    )
+    held = len(rig.plans)
+
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", bare + records.APPLY_ROOM - 1)
+    out = _refused_preview(rig, answer)
+    assert isinstance(out, NotPrepared), out
+    assert out.error.code == ErrorCode.CHANGE_TOO_LARGE
+    assert len(rig.plans) == held  # no plan kept: nothing can be applied from it
+    assert rig.saves() == 0
+
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", bare + records.APPLY_ROOM)
+    at_the_budget = rig.preview(answer)
+    assert at_the_budget.entries is None  # the list dropped, the change kept
+    assert len(rig.plans) == held + 1
+
+
+def test_s1060_a_change_with_no_list_is_measured_too(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plan the engine gave no list (`entries` null) is measured as well: never kept unmeasured."""
+    from app.workspaces import records
+
+    kept = rig.preview()
+    stored = rig.plans.find(W1, kept.plan_id)
+    assert isinstance(stored, WritePlan)
+    assert stored.binding.entries is None
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", records.measured(stored, "lin1") + records.APPLY_ROOM - 1)
+    out = _refused_preview(rig, rig.answer())
+    assert isinstance(out, NotPrepared), out
+    assert out.error.code == ErrorCode.CHANGE_TOO_LARGE
 
 
 def test_new_errors_acknowledged_exactly_are_saved_anyway(rig: Rig) -> None:
@@ -913,20 +807,6 @@ def test_a_fault_inside_the_confirms_job_before_the_save_is_internal_and_saves_n
 
 
 # -- helpers ----------------------------------------------------------------------------------------------------------
-
-
-def threading_pause() -> None:
-    import threading
-
-    threading.Event().wait(0.01)
-
-
-def threading_wait(cond: Any) -> None:
-    for _ in range(int(DEADLINE / 0.01)):
-        if cond():
-            return
-        threading_pause()
-    assert cond()
 
 
 def test_a_file_the_save_creates_in_the_copy_is_judged_by_its_folder(tmp_path: Path) -> None:

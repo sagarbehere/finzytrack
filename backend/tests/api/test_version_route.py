@@ -37,12 +37,12 @@ from app.status.operations import VersionData
 from app.workspaces.access import NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
+from tests.api.ledger_errors_route_support import Everyone, Gate
 from tests.api.support import PORT, TOKEN, TOKEN_HEADER, FakeContainer, body, client, create_app
-from tests.api.test_ledger_errors_route import Everyone, Gate
 from tests.host_paths import host
 from tests.mirror.support import META, make_mirror, publish, unpublish
 from tests.platform.fake_job_engine import BLOCK, CRASH, FakeEngine
-from tests.platform.test_rebuild_job import CLOCK
+from tests.platform.rebuild_job_support import CLOCK
 
 pytestmark = [pytest.mark.cap("CAP-DATA-EXTERNAL-EDIT"), pytest.mark.inv("INV-28"), pytest.mark.op("workspace.version")]
 

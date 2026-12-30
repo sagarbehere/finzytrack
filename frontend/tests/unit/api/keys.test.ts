@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 import { afterAll, describe, expect, it } from 'vitest'
 
-import { keyFor, operationKeys, queryKey } from '../../../src/api/keys'
+import { keyFor, queryKey } from '../../../src/api/keys'
 
 const table = {
   '/health': { get: { scope: 'app' } },
@@ -145,6 +145,23 @@ describe('[L2-03] the generated tables', () => {
     expect(out.stdout).toContain("'/health': {\n    get: { scope: 'app', writes: 'none' },")
   })
 
+  // S1057 (BL-1043): the change log's scope, read and written
+  it('carry the trail scope and the trail write', () => {
+    const out = generate(
+      {
+        paths: {
+          '/api/w/{ws}/changes': { get: op('trail', 'none') },
+          '/api/w/{ws}/mark': { post: op('ledger', 'trail') },
+        },
+        components: { schemas: errorUnion },
+      },
+      'keys',
+    )
+    expect(out.status, out.stderr).toBe(0)
+    expect(out.stdout).toContain("'/api/w/{ws}/changes': {\n    get: { scope: 'trail', writes: 'none' },")
+    expect(out.stdout).toContain("'/api/w/{ws}/mark': {\n    post: { scope: 'ledger', writes: 'trail' },")
+  })
+
   it('carry each error code with its class', () => {
     const out = generate({ paths: {}, components: { schemas: errorUnion } }, 'errors')
     expect(out.status).toBe(0)
@@ -196,6 +213,10 @@ describe('[L2-03] the generated tables', () => {
     ['an operation with an unknown scope', { '/health': { get: op('global', 'none') } }],
     ['an operation without x-ft-writes', { '/health': { get: { 'x-ft-scope': 'app' } } }],
     ['a ledger operation outside /api/w/{ws}/', { '/api/accounts': { get: op('ledger', 'none') } }],
+    // S1057 (BL-1043): the change log is a workspace's
+    ['a trail operation outside /api/w/{ws}/', { '/api/changes': { get: op('trail', 'none') } }],
+    ['an app operation that writes the trail', { '/api/x': { post: op('app', 'trail') } }],
+    ['an operation with an unknown write', { '/api/w/{ws}/x': { post: op('ledger', 'files') } }],
     // S0166 verifier F1: an app key would sit outside its workspace's ['ws', ws] prefix
     ['an app operation under /api/w/{ws}/', { '/api/w/{ws}/jobs': { get: op('app', 'none') } }],
   ])('refuse %s', (_label, paths) => {
@@ -213,19 +234,5 @@ describe('[L2-03] the generated tables', () => {
   ])('refuse %s', (_label, schemas) => {
     const out = generate({ paths: {}, components: { schemas } }, 'errors')
     expect(out.status).not.toBe(0)
-  })
-})
-
-describe('S0257: operationKeys', () => {
-  it('is the prefix of every key of that operation in that workspace, and of no other operation or workspace', () => {
-    const prefix = operationKeys('/api/w/{ws}/ops/changes.list', 'aaaaaaaaaaaaaaaa')
-    const a = queryKey('/api/w/{ws}/ops/changes.list', { path: { ws: 'aaaaaaaaaaaaaaaa' }, query: { reviewed: false } })
-    const b = queryKey('/api/w/{ws}/ops/changes.list', { path: { ws: 'bbbbbbbbbbbbbbbb' }, query: {} })
-    const c = queryKey('/api/w/{ws}/ops/changes.get', { path: { ws: 'aaaaaaaaaaaaaaaa' }, query: { change_id: 'x' } })
-    const starts = (k: readonly unknown[]) => prefix.every((p, i) => JSON.stringify(k[i]) === JSON.stringify(p))
-    expect(starts(a)).toBe(true)
-    expect(starts(b)).toBe(false)
-    expect(starts(c)).toBe(false)
-    expect(prefix).toEqual(['ws', 'aaaaaaaaaaaaaaaa', 'ledger', '/api/w/{ws}/ops/changes.list'])
   })
 })

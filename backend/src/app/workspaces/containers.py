@@ -71,6 +71,7 @@ from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
+from app.workspaces.recipe_cache import RecipeCache
 from app.workspaces.writes import Advise, Guard, Kinds, Previewed, Summary
 
 LOCAL: Final = "local"
@@ -279,6 +280,9 @@ class WorkspaceContainer:
     (`in_turn`), so a call of a new open waits for the old open's call on the same session."""
     answers: StageAnswers = field(default_factory=StageAnswers)
     """The app's one answer book for a stage that keeps no answers of its own (S0307 fix round 1, F9), shared alike."""
+    recipe_cache: RecipeCache = field(default_factory=RecipeCache)
+    """This open's checks of its dashboard files (S2505, B-core B.3; `app.workspaces.recipe_cache`): a new open, a
+    new cache."""
     secret_store: SecretStore | None = None
     """The app's one secret store (S1506; A-email-import EM0), given to every open: `secrets()` is this open's scope."""
 

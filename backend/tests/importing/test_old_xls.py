@@ -44,7 +44,7 @@ from tests.importing import old_xls_files as f
 from tests.importing import sheets
 from tests.importing.old_xls_files import Book, Breaks, compound, rebuilt, xls
 from tests.importing.sheets import Fmt, Sheet, xlsx
-from tests.importing.test_spreadsheet import SEEDS
+from tests.importing.spreadsheet_support import SEEDS
 
 pytestmark = pytest.mark.cap("CAP-IMP-XLS")
 

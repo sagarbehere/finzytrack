@@ -1,8 +1,9 @@
 """Every route declares its scope, and the declaration matches its path and its workspace gate (S0046).
 
 Spec: ADR-0018 consequences ("a route-scope test checks that every route declares `app` or `workspace` scope
-(`x-ft-scope`)"), ADR-0038 (`x-ft-scope: app | config | ledger` on every operation; `x-ft-writes: ledger | config |
-none`), ARCHITECTURE.md §4.2 (workspace-scoped endpoints live under `/api/w/{ws}/…`, app-scoped ones do not), INV-28
+(`x-ft-scope`)"), ADR-0038 (`x-ft-scope: app | config | ledger` on every operation, and `trail` since S1057;
+`x-ft-writes: ledger | config | none`, and `trail`), ARCHITECTURE.md §4.2 (workspace-scoped endpoints live under
+`/api/w/{ws}/…`, app-scoped ones do not), INV-28
 (every workspace-scoped request names its workspace in the path and passes the open-workspace gate). The check runs
 when the app is built, so a misdeclared route can never be served or exported; each rule sits beside the planted
 route that must not pass (EP-29).
@@ -241,8 +242,8 @@ def test_a_route_that_is_not_an_api_route_refuses_to_build_the_app(router: Any) 
 def test_the_contract_carries_both_extensions_on_every_operation() -> None:
     for path, item in export_openapi(REGISTRY)["paths"].items():
         for method, op in item.items():
-            assert op.get("x-ft-scope") in {"app", "config", "ledger"}, (path, method)
-            assert op.get("x-ft-writes") in {"ledger", "config", "none"}, (path, method)
+            assert op.get("x-ft-scope") in {"app", "config", "ledger", "trail"}, (path, method)  # trail: S1057
+            assert op.get("x-ft-writes") in {"ledger", "config", "trail", "none"}, (path, method)
 
 
 def test_declare_refuses_a_write_from_an_app_scope_that_is_not_config() -> None:

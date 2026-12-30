@@ -20,6 +20,21 @@
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the
    promotion guard with the workspace's test-copy mark, the acknowledgements); a refusal writes nothing and records
    nothing.
+2b. **A plan the store does not know** (`PLAN_UNKNOWN`: a re-send after a restart, or after the store's memory of used
+   ids forgot it; S1054, BL-1153; owner, 2026-12-29: "Look up; miss = can't tell (Rec.)"; `_looked_up`) is looked up in
+   the workspace's trail by its id exactly (each pending record holds its plan's id and hash since S0238): the one
+   readable record naming it, written for this workspace and the ledger open now (its `workspace` and `lineage`), with
+   the same preview hash, for a caller the proposer rule admits (step 0, on the record's proposer), answers its change's
+   id and status by the status rule below (`applied` only when the trail or this run's memory says so). Anything else
+   stays `PLAN_UNKNOWN` (`unknown`; the owner, 2026-12-29, for another hash, another proposer and two records: "Can't
+   tell for all (Rec.)"): no record (the trail keeps only its newest changes, so a miss proves nothing), a record of a
+   newer format or one that cannot be read, a trail that cannot be read, two records naming the id (a state the writer
+   never makes: one take per plan, ids unique), another workspace's or another ledger's record, another hash, a caller
+   the rule refuses, or a record trimmed before its status is read. A record set aside as damaged between the scan and
+   that read answers its change `unknown` (the status rule's: it may have saved). Read only: nothing claimed, counted or
+   recorded. Only the confirm's checks' `PLAN_UNKNOWN` is looked up: after a lost claim (step 3) or in the save job, the
+   plan was held in this run moments before, so `PLAN_UNKNOWN` there needs the store to forget `max_used` ids meanwhile;
+   it stays `unknown`.
 2a. **An AI app's change is counted** (S1008, BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md` §6, T3): an
    agent's apply reserves one change against its key's changes per hour (`app.platform.change_limit.ChangesPerHour`,
    one lock, so concurrent applies cannot overshoot), reading the key in force now: a key revoked or blocked since
@@ -613,7 +628,9 @@ class WorkspaceApplies:
         checked = confirm_checks(services, target, plan_id, preview_hash, acknowledged=acknowledged)
         if isinstance(checked, NotDone):
             again = self._repeat(key, plan_id, preview_hash)  # claimed or taken by an apply meanwhile
-            return again if again is not None else checked.error
+            if again is not None:
+                return again
+            return self._looked_up(key, target.lineage, plan_id, preview_hash, applier, checked.error)
         plan = checked
         reserved = self._reserve(applier, (key, plan_id))  # step 2a (S1008): an AI app's change counted first
         if isinstance(reserved, DomainError):
@@ -840,6 +857,33 @@ class WorkspaceApplies:
             return error(ErrorCode.PLAN_ALREADY_CONFIRMED)
         return self._answer(key, change_id)
 
+    def _looked_up(
+        self, key: str, lineage: str, plan_id: str, preview_hash: str, applier: Caller, refused: DomainError
+    ) -> Applied | DomainError:
+        """A plan the store does not know (`PLAN_UNKNOWN`: an earlier run's, or one its memory forgot), looked up in
+        the workspace's trail (S1054, BL-1153; the module's docstring, step 2b): the change of the one readable pending
+        record naming the plan id, written for this workspace and the ledger open now (its `workspace` and `lineage`;
+        round 1, RT-1, RT-2), with the same preview hash, for a caller the proposer rule admits, with its status by
+        `status`'s rule; else `refused` as it is (a miss proves nothing: the trail keeps only its newest changes).
+        Any other refusal is `refused`. Read only: nothing is claimed, counted or recorded. Blocking file reads."""
+        if refused.code != ErrorCode.PLAN_UNKNOWN:
+            return refused
+        found = self.trail.scan(key, lambda c: _naming(c, plan_id))
+        if isinstance(found, Unreadable):
+            return refused
+        hits = [r for r in found if r is not None]
+        if len(hits) != 1:  # none, or two records of one plan: a state the writer never makes (never picked)
+            return refused
+        record = hits[0]
+        if record.workspace != key or record.lineage != lineage:
+            return refused  # another workspace's record (a copied folder) or another ledger's: not this ledger's change
+        if record.preview_hash != preview_hash or not may_apply(record.proposer, applier):
+            return refused  # never told of the change (as `_repeat` and step 0 keep it in this run)
+        known = self.status(key, record.change_id, name=True)
+        if isinstance(known, DomainError):
+            return refused  # the record left meanwhile (a trim): not issued here, so "no record" proves nothing
+        return Applied(record.change_id, known.status)
+
     def _answer(self, key: str, change_id: str) -> Applied | DomainError:
         """A repeat's answer for a change the plan store says this session issued here (S0238 round 2, R2-2): when
         the memory has forgotten it and the trail has no record of it, its job never wrote one, so nothing was
@@ -905,6 +949,12 @@ class WorkspaceApplies:
             return result
 
         return work
+
+
+def _naming(c: ScannedChange, plan_id: str) -> PendingRecord | None:
+    """The change's pending record when it is readable and names the plan (S1054: by its id exactly, never by time,
+    description or content); a record of a newer format (`Newer`) or one that cannot be read names none."""
+    return c.pending if isinstance(c.pending, PendingRecord) and c.pending.plan_id == plan_id else None
 
 
 def _pending(

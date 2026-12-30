@@ -23,6 +23,10 @@ LINK_FORM: Final = (
 NO_RUSAGE: Final = (
     "peak RSS through `resource`, POSIX only; the query's caps themselves are tested by the other query tests"
 )
+NO_RUSAGE_RECIPE: Final = (
+    "peak RSS through `resource`, POSIX only; the recipe checker's count limits and answer caps are tested by "
+    "the other recipe tests"
+)
 CASE_FOLDED_ARGUMENTS: Final = (
     "on Windows the argument check compares paths without case, so it refuses `BOOKS` before the boot (exit 2, nothing "
     "written); the boot's own check by identity is the case macOS tests"

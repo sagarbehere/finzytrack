@@ -126,7 +126,7 @@ The keys every page shares. A page's design lists its own keys and may not give 
 | `*` · a typed letter · ⇧← | Expand the siblings · type-ahead · close every row (the tree is read-only) | Accounts' tree, the dashboards pivot (no range selection there: owner, 2026-12-17, "Drop range select (Recommended)") | JA-37; B-boards [UX-A13], [T4-T12] |
 | ⌥I | What the balance includes (the "incl." words' list) | Accounts' tree | S0329 fix round 1 (INV-33) |
 | ⌥E | Every commodity of the balance ("+3 more"'s list) | Accounts' tree | S0337 (INV-33) |
-| ⌘E | The posting editor | Transactions, Reconcile | JA-37 |
+| ⌘E | The posting editor (from any cell of a line; a transaction's own cell opens its first line) | Transactions, Reconcile | JA-37; built in the shared grid (S1058, `table.posting`) |
 | ⌥C | Suggest categories | Transactions, Import | Δ17, J-D5 |
 | ⌘⌫ | Delete (Transactions; a ledger line on Reconcile) · leave out (Import; a statement line on Reconcile) | Transactions, Import, Reconcile | R2-D27 |
 | ⌘S · ⌘↵ | Save (from anywhere on the page) · the primary action of the focused dialog or step (save from the review; Open account; Compare; on Reconcile ⌘S presses its one button, Reconcile or Save changes; Reconcile holdings as Reconcile) | every page with a draft; ⌘↵ in every dialog | Δ1, S-U2; JA-36; I-investments [JR2-J12] |

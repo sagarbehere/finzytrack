@@ -32,10 +32,10 @@ from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from app.workspaces.switch import Broken, Ending, Idle, NotOpened, Opening, Quiescing, Recovering
 from tests.api.support import FixedEngine, RecordingLog, SequentialIds, body, client, create_app
+from tests.platform.engine_scheduler_support import DEADLINE, wait_until
 from tests.platform.fake_job_engine import BLOCK
-from tests.platform.test_engine_scheduler import DEADLINE, wait_until
-from tests.workspaces.test_switch_flow import CREATE, KA, KB, SAVE_A, Rig, blocking_work, opened_a
-from tests.workspaces.test_switch_flow import rig as rig  # the fixture
+from tests.workspaces.switch_flow_support import CREATE, KA, KB, SAVE_A, Rig, blocking_work, opened_a
+from tests.workspaces.switch_flow_support import rig as rig  # the fixture
 
 pytestmark = pytest.mark.cap("CAP-DATA-ENGINE-JOBS")
 

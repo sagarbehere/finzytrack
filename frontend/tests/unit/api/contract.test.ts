@@ -80,6 +80,8 @@ describe('[S0046] the generated API types', () => {
       | 'WRITE_REFUSED_CHECK_FAILED'
       | 'ENCRYPTED_FILE_NOT_EDITABLE'
       | 'LEDGER_FILE_TOO_LARGE'
+      | 'CHANGE_TOO_LARGE' // S1060 (BL-1137): a change too large for one activity-list record, refused at its preview
+      | 'UNDO_TOO_LARGE' // S1060 round 1: an undo too large for one activity-list record, refused at its preview
       | 'TRAIL_UNAVAILABLE' // S0238: the activity trail's record could not be written, nothing saved
       | 'CHANGE_NOT_FOUND' // S0238 round 1: no record of a change this session did not issue here
       | 'TRAIL_UNREADABLE' // S0240: the activity trail's folder could not be opened or listed
@@ -187,6 +189,14 @@ describe('[S0046] the generated API types', () => {
       | 'SETTINGS_CHANGED' // S1508 round 1 (T28)
       | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
+      | 'RECIPE_TOO_LARGE' // S2500: dashboards.validate's refusals of a recipe as a whole
+      | 'FORMAT_NEWER'
+      | 'CATALOG_SECTION_UNKNOWN' // S2502: dashboards.catalog's unknown section or entry
+      | 'CATALOG_ENTRY_UNKNOWN'
+      | 'DASHBOARD_UNKNOWN' // S2505: the dashboards store's reads
+      | 'NOT_SHIPPED'
+      | 'TOO_MANY_DASHBOARDS'
+      | 'TOO_MANY_THEMES' // S2513: dashboard_themes.list
       | 'INTERNAL'
     >()
   })

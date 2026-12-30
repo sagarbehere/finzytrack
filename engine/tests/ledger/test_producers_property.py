@@ -59,6 +59,7 @@ from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
 from tests.ledger.lookup import Mirror, mirror_of
+from tests.ledger.producers_property_support import record
 
 pytestmark = [pytest.mark.inv("INV-01"), pytest.mark.inv("INV-22")]
 
@@ -465,24 +466,6 @@ def gen_account(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     if len(request) == 2:
         request["set_meta"] = [{"key": "note", "kind": "text", "value": "added"}]
     return account_edit.produce(se.Snapshot(files), request, w.root), "replace"
-
-
-def record(change_id: str, out: contract.Prepared) -> dict[str, Any]:
-    """The trail's record of a saved change (as `app.changes` writes it from the preview's answer)."""
-    return {
-        "change_id": change_id,
-        "files": [
-            {
-                "path": f.path,
-                "pre_sha": f.pre,
-                "post_sha": f.post,
-                "splices": [
-                    {"start": s.start, "end": s.end, "old": s.old, "new": s.new, "at": s.at} for s in f.splices
-                ],
-            }
-            for f in out.files
-        ],
-    }
 
 
 def gen_undo(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:

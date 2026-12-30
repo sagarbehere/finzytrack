@@ -1,0 +1,1376 @@
+[
+ {
+  "dashboard": "budget-envelopes",
+  "widget": "carryover",
+  "chartType": "area",
+  "options": {
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "legend": {
+    "show": false
+   },
+   "grid": {
+    "top": 16,
+    "bottom": 24,
+    "left": 56,
+    "right": 20
+   },
+   "xAxis": {
+    "type": "category"
+   },
+   "yAxis": {
+    "type": "value",
+    "splitLine": {
+     "lineStyle": {
+      "type": "dashed",
+      "opacity": 0.6
+     }
+    }
+   },
+   "series": [
+    {
+     "name": "Carryover",
+     "type": "line",
+     "smooth": true,
+     "encode": {
+      "x": "period",
+      "y": "carryover"
+     },
+     "itemStyle": {
+      "color": "{{theme.brand}}"
+     },
+     "areaStyle": {
+      "opacity": 0.25
+     },
+     "lineStyle": {
+      "width": 2
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "budget-history",
+  "widget": "trend",
+  "chartType": "bar",
+  "options": {
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "legend": {
+    "show": true,
+    "top": 0,
+    "left": "center"
+   },
+   "grid": {
+    "top": 40,
+    "bottom": 28,
+    "left": 56,
+    "right": 20
+   },
+   "xAxis": {
+    "type": "category"
+   },
+   "yAxis": {
+    "type": "value",
+    "splitLine": {
+     "lineStyle": {
+      "type": "dashed",
+      "opacity": 0.6
+     }
+    }
+   },
+   "series": [
+    {
+     "name": "Budget",
+     "type": "bar",
+     "encode": {
+      "x": "period",
+      "y": "budget"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.budget}}"
+     }
+    },
+    {
+     "name": "Actual",
+     "type": "bar",
+     "encode": {
+      "x": "period",
+      "y": "actual"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.actual}}"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "budget-zero-based",
+  "widget": "sunburst",
+  "chartType": "sunburst",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "series": [
+    {
+     "type": "sunburst",
+     "radius": [
+      0,
+      "92%"
+     ],
+     "label": {
+      "rotate": "tangential",
+      "minAngle": 6,
+      "fontSize": 10
+     },
+     "itemStyle": {
+      "borderColor": "#fff",
+      "borderWidth": 1
+     },
+     "levels": [
+      {},
+      {
+       "r0": "12%",
+       "r": "48%",
+       "label": {
+        "rotate": "tangential"
+       }
+      },
+      {
+       "r0": "48%",
+       "r": "80%",
+       "label": {
+        "rotate": "tangential"
+       }
+      },
+      {
+       "r0": "80%",
+       "r": "92%",
+       "label": {
+        "position": "outside",
+        "padding": 3,
+        "silent": false
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "cash-deposits",
+  "widget": "by-type",
+  "chartType": "pie",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "series": [
+    {
+     "type": "pie",
+     "radius": [
+      "35%",
+      "65%"
+     ],
+     "encode": {
+      "itemName": "name",
+      "value": "value"
+     },
+     "label": {
+      "show": true,
+      "formatter": "{b}",
+      "minShowLabelAngle": 15
+     },
+     "emphasis": {
+      "label": {
+       "show": true,
+       "fontWeight": "bold",
+       "formatter": "{b}\n{d}%"
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "financial-overview",
+  "widget": "assets-pie",
+  "chartType": "pie",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "series": [
+    {
+     "type": "pie",
+     "radius": [
+      "35%",
+      "65%"
+     ],
+     "center": [
+      "50%",
+      "50%"
+     ],
+     "encode": {
+      "itemName": "name",
+      "value": "value"
+     },
+     "label": {
+      "show": true,
+      "formatter": "{b}",
+      "minShowLabelAngle": 15
+     },
+     "labelLine": {
+      "show": true,
+      "length": 8,
+      "length2": 8
+     },
+     "emphasis": {
+      "label": {
+       "show": true,
+       "fontWeight": "bold",
+       "formatter": "{b}\n{d}%"
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "financial-overview",
+  "widget": "liabilities-pie",
+  "chartType": "pie",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "series": [
+    {
+     "type": "pie",
+     "radius": [
+      "35%",
+      "65%"
+     ],
+     "center": [
+      "50%",
+      "50%"
+     ],
+     "encode": {
+      "itemName": "name",
+      "value": "value"
+     },
+     "label": {
+      "show": true,
+      "formatter": "{b}",
+      "minShowLabelAngle": 15
+     },
+     "labelLine": {
+      "show": true,
+      "length": 8,
+      "length2": 8
+     },
+     "emphasis": {
+      "label": {
+       "show": true,
+       "fontWeight": "bold",
+       "formatter": "{b}\n{d}%"
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "financial-overview",
+  "widget": "allocation-class",
+  "chartType": "pie",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "series": [
+    {
+     "type": "pie",
+     "radius": [
+      "35%",
+      "65%"
+     ],
+     "center": [
+      "50%",
+      "50%"
+     ],
+     "encode": {
+      "itemName": "name",
+      "value": "value"
+     },
+     "label": {
+      "show": true,
+      "formatter": "{b}",
+      "minShowLabelAngle": 15
+     },
+     "labelLine": {
+      "show": true,
+      "length": 8,
+      "length2": 8
+     },
+     "emphasis": {
+      "label": {
+       "show": true,
+       "fontWeight": "bold",
+       "formatter": "{b}\n{d}%"
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "investment-holdings",
+  "widget": "value-over-time",
+  "chartType": "line",
+  "options": {
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "legend": {
+    "show": true,
+    "top": 0,
+    "left": "center"
+   },
+   "grid": {
+    "left": "3%",
+    "right": "4%",
+    "top": 40,
+    "bottom": 36,
+    "containLabel": true
+   },
+   "xAxis": {
+    "type": "time"
+   },
+   "yAxis": {
+    "type": "value"
+   },
+   "dataZoom": [
+    {
+     "type": "inside",
+     "zoomOnMouseWheel": "ctrl",
+     "moveOnMouseWheel": false,
+     "moveOnMouseMove": true
+    },
+    {
+     "type": "slider",
+     "height": 18,
+     "bottom": 6
+    }
+   ],
+   "series": [
+    {
+     "name": "Market value",
+     "type": "line",
+     "smooth": true,
+     "showSymbol": false,
+     "encode": {
+      "x": "date",
+      "y": "market_value"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.income}}"
+     },
+     "areaStyle": {
+      "opacity": 0.08
+     }
+    },
+    {
+     "name": "Cost basis",
+     "type": "line",
+     "smooth": true,
+     "showSymbol": false,
+     "encode": {
+      "x": "date",
+      "y": "cost_basis"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.budget}}"
+     },
+     "lineStyle": {
+      "type": "dashed"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "investment-holdings",
+  "widget": "by-holding",
+  "chartType": "bar",
+  "options": {
+   "legend": {
+    "show": false
+   },
+   "grid": {
+    "left": 90,
+    "right": 24,
+    "top": 12,
+    "bottom": 24
+   },
+   "xAxis": {
+    "type": "value"
+   },
+   "yAxis": {
+    "type": "category",
+    "axisLabel": {
+     "width": 80,
+     "overflow": "truncate"
+    }
+   },
+   "series": [
+    {
+     "name": "Market value",
+     "type": "bar",
+     "encode": {
+      "x": "value",
+      "y": "holding"
+     },
+     "itemStyle": {
+      "color": "{{theme.brand}}"
+     },
+     "label": {
+      "show": true,
+      "position": "right"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "investment-holdings",
+  "widget": "price-history",
+  "chartType": "line",
+  "options": {
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "legend": {
+    "show": false
+   },
+   "grid": {
+    "left": "3%",
+    "right": "4%",
+    "bottom": 36,
+    "containLabel": true
+   },
+   "xAxis": {
+    "type": "time"
+   },
+   "yAxis": {
+    "type": "value",
+    "scale": true
+   },
+   "dataZoom": [
+    {
+     "type": "inside",
+     "zoomOnMouseWheel": "ctrl",
+     "moveOnMouseWheel": false,
+     "moveOnMouseMove": true
+    },
+    {
+     "type": "slider",
+     "height": 18,
+     "bottom": 6
+    }
+   ],
+   "series": [
+    {
+     "name": "Price",
+     "type": "line",
+     "smooth": true,
+     "showSymbol": false,
+     "encode": {
+      "x": "date",
+      "y": "price"
+     },
+     "itemStyle": {
+      "color": "{{theme.brand}}"
+     },
+     "areaStyle": {
+      "opacity": 0.08
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "month-summary",
+  "widget": "expense-treemap",
+  "chartType": "treemap",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "series": [
+    {
+     "type": "treemap",
+     "roam": false,
+     "breadcrumb": {
+      "show": false
+     },
+     "label": {
+      "show": true,
+      "formatter": "{b}"
+     },
+     "upperLabel": {
+      "show": false
+     },
+     "itemStyle": {
+      "borderColor": "#fff",
+      "borderWidth": 2,
+      "gapWidth": 2
+     },
+     "levels": [
+      {
+       "itemStyle": {
+        "borderColor": "#555",
+        "borderWidth": 2,
+        "gapWidth": 2
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "returns-income",
+  "widget": "income-over-time",
+  "chartType": "bar",
+  "options": {
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "legend": {
+    "show": true,
+    "top": 0,
+    "left": "center"
+   },
+   "grid": {
+    "left": "3%",
+    "right": "4%",
+    "top": 40,
+    "bottom": "3%",
+    "containLabel": true
+   },
+   "xAxis": {
+    "type": "category"
+   },
+   "yAxis": {
+    "type": "value"
+   },
+   "series": [
+    {
+     "name": "Dividends",
+     "type": "bar",
+     "stack": "income",
+     "encode": {
+      "x": "year",
+      "y": "dividends"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.income}}"
+     }
+    },
+    {
+     "name": "Interest",
+     "type": "bar",
+     "stack": "income",
+     "encode": {
+      "x": "year",
+      "y": "interest"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.budget}}"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "returns-income",
+  "widget": "realized-by-year",
+  "chartType": "bar",
+  "options": {
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "legend": {
+    "show": true,
+    "top": 0,
+    "left": "center"
+   },
+   "grid": {
+    "left": "3%",
+    "right": "4%",
+    "top": 40,
+    "bottom": "3%",
+    "containLabel": true
+   },
+   "xAxis": {
+    "type": "category"
+   },
+   "yAxis": {
+    "type": "value"
+   },
+   "series": [
+    {
+     "name": "Long term",
+     "type": "bar",
+     "stack": "gain",
+     "encode": {
+      "x": "year",
+      "y": "long_term"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.income}}"
+     }
+    },
+    {
+     "name": "Short term",
+     "type": "bar",
+     "stack": "gain",
+     "encode": {
+      "x": "year",
+      "y": "short_term"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.budget}}"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-bar",
+  "chartType": "bar",
+  "options": {
+   "legend": {
+    "data": [
+     "Income",
+     "Expenses",
+     "Savings"
+    ],
+    "top": 0,
+    "left": "left",
+    "itemGap": 20
+   },
+   "grid": {
+    "top": 40,
+    "bottom": 40,
+    "left": 50,
+    "right": 20
+   },
+   "xAxis": {
+    "type": "category"
+   },
+   "yAxis": {
+    "type": "value",
+    "splitLine": {
+     "lineStyle": {
+      "type": "dashed",
+      "opacity": 0.6
+     }
+    }
+   },
+   "series": [
+    {
+     "name": "Income",
+     "type": "bar",
+     "encode": {
+      "x": "month_label",
+      "y": "income"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.income}}"
+     },
+     "label": {
+      "show": true,
+      "position": "top",
+      "fontSize": 10
+     }
+    },
+    {
+     "name": "Expenses",
+     "type": "bar",
+     "encode": {
+      "x": "month_label",
+      "y": "expenses"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.expense}}"
+     },
+     "label": {
+      "show": true,
+      "position": "top",
+      "fontSize": 10
+     }
+    },
+    {
+     "name": "Savings",
+     "type": "bar",
+     "encode": {
+      "x": "month_label",
+      "y": "savings"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.savings}}"
+     },
+     "label": {
+      "show": true,
+      "position": "top",
+      "fontSize": 10
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-line",
+  "chartType": "line",
+  "options": {
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "legend": {
+    "show": false
+   },
+   "grid": {
+    "top": 16,
+    "bottom": 24,
+    "left": 50,
+    "right": 20
+   },
+   "xAxis": {
+    "type": "category"
+   },
+   "yAxis": {
+    "type": "value",
+    "splitLine": {
+     "lineStyle": {
+      "type": "dashed",
+      "opacity": 0.6
+     }
+    }
+   },
+   "series": [
+    {
+     "name": "Income",
+     "type": "line",
+     "smooth": true,
+     "symbol": "circle",
+     "symbolSize": 6,
+     "encode": {
+      "x": "month_label",
+      "y": "income"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.income}}"
+     },
+     "lineStyle": {
+      "width": 2
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-area",
+  "chartType": "area",
+  "options": {
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "legend": {
+    "show": false
+   },
+   "grid": {
+    "top": 16,
+    "bottom": 24,
+    "left": 50,
+    "right": 20
+   },
+   "xAxis": {
+    "type": "category"
+   },
+   "yAxis": {
+    "type": "value",
+    "splitLine": {
+     "lineStyle": {
+      "type": "dashed",
+      "opacity": 0.6
+     }
+    }
+   },
+   "series": [
+    {
+     "name": "Net",
+     "type": "line",
+     "smooth": true,
+     "encode": {
+      "x": "month_label",
+      "y": "net"
+     },
+     "itemStyle": {
+      "color": "{{theme.brand}}"
+     },
+     "areaStyle": {
+      "opacity": 0.3
+     },
+     "lineStyle": {
+      "width": 2
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-pie",
+  "chartType": "pie",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "series": [
+    {
+     "type": "pie",
+     "radius": [
+      "35%",
+      "65%"
+     ],
+     "center": [
+      "50%",
+      "50%"
+     ],
+     "encode": {
+      "itemName": "name",
+      "value": "value"
+     },
+     "label": {
+      "show": true,
+      "formatter": "{b}",
+      "minShowLabelAngle": 15
+     },
+     "labelLine": {
+      "show": true,
+      "length": 8,
+      "length2": 8
+     },
+     "emphasis": {
+      "label": {
+       "show": true,
+       "fontWeight": "bold",
+       "formatter": "{b}\n{d}%"
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-scatter",
+  "chartType": "scatter",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "grid": {
+    "top": 16,
+    "bottom": 24,
+    "left": 50,
+    "right": 20
+   },
+   "xAxis": {
+    "type": "time"
+   },
+   "yAxis": {
+    "type": "value",
+    "splitLine": {
+     "lineStyle": {
+      "type": "dashed",
+      "opacity": 0.6
+     }
+    }
+   },
+   "series": [
+    {
+     "name": "Expense",
+     "type": "scatter",
+     "encode": {
+      "x": "transaction_date",
+      "y": "amount"
+     },
+     "symbolSize": 8,
+     "itemStyle": {
+      "color": "{{theme.categorical.1}}",
+      "opacity": 0.7
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-treemap",
+  "chartType": "treemap",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "series": [
+    {
+     "type": "treemap",
+     "roam": false,
+     "breadcrumb": {
+      "show": false
+     },
+     "label": {
+      "show": true,
+      "formatter": "{b}"
+     },
+     "upperLabel": {
+      "show": false
+     },
+     "itemStyle": {
+      "borderColor": "#fff",
+      "borderWidth": 2,
+      "gapWidth": 2
+     },
+     "levels": [
+      {
+       "itemStyle": {
+        "borderColor": "#555",
+        "borderWidth": 2,
+        "gapWidth": 2
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-funnel",
+  "chartType": "funnel",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "series": [
+    {
+     "type": "funnel",
+     "left": "10%",
+     "right": "10%",
+     "top": 20,
+     "bottom": 20,
+     "sort": "descending",
+     "gap": 2,
+     "label": {
+      "show": true,
+      "position": "inside",
+      "formatter": "{b}"
+     },
+     "labelLine": {
+      "show": false
+     },
+     "itemStyle": {
+      "borderColor": "#fff",
+      "borderWidth": 1
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-gauge",
+  "chartType": "gauge",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "series": [
+    {
+     "type": "gauge",
+     "min": 0,
+     "max": 100,
+     "startAngle": 200,
+     "endAngle": -20,
+     "axisLine": {
+      "lineStyle": {
+       "width": 16,
+       "color": [
+        [
+         0.2,
+         "{{theme.valence.bad}}"
+        ],
+        [
+         0.5,
+         "{{theme.valence.warn}}"
+        ],
+        [
+         1,
+         "{{theme.valence.good}}"
+        ]
+       ]
+      }
+     },
+     "pointer": {
+      "show": true,
+      "length": "60%",
+      "width": 4
+     },
+     "axisTick": {
+      "show": false
+     },
+     "splitLine": {
+      "length": 8,
+      "lineStyle": {
+       "color": "#fff",
+       "width": 2
+      }
+     },
+     "axisLabel": {
+      "fontSize": 10,
+      "distance": -22
+     },
+     "title": {
+      "show": false
+     },
+     "detail": {
+      "valueAnimation": true,
+      "formatter": "{value}%",
+      "fontSize": 22,
+      "offsetCenter": [
+       0,
+       "60%"
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-calendar",
+  "chartType": "calendar",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "visualMap": {
+    "show": true,
+    "min": 0,
+    "max": 5000,
+    "type": "continuous",
+    "orient": "horizontal",
+    "left": "center",
+    "top": 0,
+    "calculable": true,
+    "inRange": {
+     "color": [
+      "#f3f4f6",
+      "#7DD3C0",
+      "#10b981",
+      "#065f46"
+     ]
+    }
+   },
+   "calendar": {
+    "top": 60,
+    "left": 30,
+    "right": 30,
+    "cellSize": [
+     "auto",
+     14
+    ],
+    "range": ":year",
+    "itemStyle": {
+     "borderWidth": 0.5,
+     "borderColor": "#fff"
+    },
+    "yearLabel": {
+     "show": false
+    },
+    "dayLabel": {
+     "fontSize": 9
+    },
+    "monthLabel": {
+     "fontSize": 10
+    }
+   },
+   "series": [
+    {
+     "type": "heatmap",
+     "coordinateSystem": "calendar",
+     "name": "Daily Spending"
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-sankey",
+  "chartType": "sankey",
+  "options": {
+   "tooltip": {
+    "trigger": "item",
+    "triggerOn": "mousemove"
+   },
+   "series": [
+    {
+     "type": "sankey",
+     "left": 16,
+     "right": 16,
+     "top": 16,
+     "bottom": 16,
+     "nodeAlign": "justify",
+     "lineStyle": {
+      "color": "gradient",
+      "curveness": 0.5,
+      "opacity": 0.5
+     },
+     "label": {
+      "fontSize": 10
+     },
+     "emphasis": {
+      "focus": "adjacency"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-radar",
+  "chartType": "radar",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "legend": {
+    "show": false
+   },
+   "radar": {
+    "shape": "polygon",
+    "splitNumber": 4,
+    "axisName": {
+     "color": "#9ca3af",
+     "fontSize": 11
+    },
+    "splitLine": {
+     "lineStyle": {
+      "color": "rgba(156,163,175,0.2)"
+     }
+    },
+    "splitArea": {
+     "show": false
+    },
+    "axisLine": {
+     "lineStyle": {
+      "color": "rgba(156,163,175,0.3)"
+     }
+    }
+   },
+   "series": [
+    {
+     "type": "radar",
+     "areaStyle": {
+      "opacity": 0.4,
+      "color": "{{theme.brand}}"
+     },
+     "lineStyle": {
+      "width": 2,
+      "color": "{{theme.brand}}"
+     },
+     "itemStyle": {
+      "color": "{{theme.categorical.0}}"
+     },
+     "symbol": "circle",
+     "symbolSize": 6,
+     "label": {
+      "show": false
+     }
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "widget-gallery",
+  "widget": "gallery-sunburst",
+  "chartType": "sunburst",
+  "options": {
+   "tooltip": {
+    "trigger": "item"
+   },
+   "series": [
+    {
+     "type": "sunburst",
+     "radius": [
+      0,
+      "90%"
+     ],
+     "label": {
+      "rotate": "tangential",
+      "minAngle": 6,
+      "fontSize": 10
+     },
+     "itemStyle": {
+      "borderColor": "#fff",
+      "borderWidth": 1
+     },
+     "levels": [
+      {},
+      {
+       "r0": "15%",
+       "r": "45%",
+       "label": {
+        "rotate": "tangential"
+       }
+      },
+      {
+       "r0": "45%",
+       "r": "75%",
+       "label": {
+        "rotate": "tangential"
+       }
+      },
+      {
+       "r0": "75%",
+       "r": "90%",
+       "label": {
+        "rotate": 0
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "dashboard": "year-summary",
+  "widget": "monthly-income-expenses",
+  "chartType": "bar",
+  "options": {
+   "legend": {
+    "data": [
+     "Expenses",
+     "Income",
+     "Savings"
+    ],
+    "top": 0,
+    "left": "left",
+    "itemGap": 20
+   },
+   "grid": {
+    "top": 40,
+    "bottom": 40,
+    "left": 50,
+    "right": 20
+   },
+   "xAxis": {
+    "type": "category"
+   },
+   "yAxis": {
+    "type": "value",
+    "splitLine": {
+     "lineStyle": {
+      "type": "dashed",
+      "opacity": 0.6
+     }
+    }
+   },
+   "series": [
+    {
+     "name": "Expenses",
+     "type": "bar",
+     "encode": {
+      "x": "month_label",
+      "y": "expenses"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.expense}}"
+     },
+     "barGap": "10%",
+     "label": {
+      "show": true,
+      "position": "top",
+      "fontSize": 10
+     }
+    },
+    {
+     "name": "Income",
+     "type": "bar",
+     "encode": {
+      "x": "month_label",
+      "y": "income"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.income}}"
+     },
+     "label": {
+      "show": true,
+      "position": "top",
+      "fontSize": 10
+     }
+    },
+    {
+     "name": "Savings",
+     "type": "bar",
+     "encode": {
+      "x": "month_label",
+      "y": "savings"
+     },
+     "itemStyle": {
+      "color": "{{theme.series.savings}}"
+     },
+     "label": {
+      "show": true,
+      "position": "top",
+      "fontSize": 10
+     }
+    }
+   ]
+  }
+ }
+]

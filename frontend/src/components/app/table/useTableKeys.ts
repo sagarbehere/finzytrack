@@ -110,7 +110,15 @@ export function useTableKeys<B, L>(k: KeyInputs<B, L>): TableKeys {
           { what: 'First or last row', keys: kt(T.first_row, T.last_row) },
           { what: 'One screen up or down', keys: kt(T.page_up, T.page_down) },
           { what: 'Edit the cell', keys: `${kt(T.enter, T.edit)}, or type` },
+          // S1055 (R2-D27)
+          { what: T.clear_cell.words, keys: kt(T.clear_cell) },
           { what: 'In a cell: keep and move down, right or left; cancel', keys: kt(E.down, E.right, E.left, E.cancel) },
+          // S1055 (R2-D39, R2-D1)
+          { what: 'In the last column: keep and go to the next row', keys: kt(E.right) },
+          // S1058 (TS16)
+          ...(props.columns.some((c) => c.editor?.kind === 'posting')
+            ? [{ what: T.posting.words, keys: kt(T.posting) }]
+            : []),
         ]
       : [
           { what: 'Previous or next row', keys: kt(T.up, T.down) },
@@ -177,6 +185,13 @@ export function useTableKeys<B, L>(k: KeyInputs<B, L>): TableKeys {
         return
       case 'edit':
         k.edit.startEdit(effect.text)
+        return
+      case 'posting':
+        // S1058: ⌘E moves to the line's posting cell, then edits it
+        if (active !== null)
+          void focus.activateCell(active, effect.line, effect.col).then(() => {
+            k.edit.startEdit(null)
+          })
         return
       case 'extend': {
         activeLine.value = 0

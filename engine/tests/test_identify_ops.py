@@ -17,7 +17,7 @@ import pytest
 
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import paths
-from tests.test_save_ops import Channel, engine, request
+from tests.save_ops_support import Channel, engine, request
 
 pytestmark = pytest.mark.inv("INV-29")
 

@@ -173,6 +173,11 @@ def save_spec(workspace: str) -> JobSpec:
     return JobSpec(kind="save", workspace=workspace, waited_for=True, confirmed=True, owner="user")
 
 
+JOB_NAME_CHARS: Final = 32
+"""A save's job name's characters (`new_job_name`: a uuid4's hex; S1060: the activity-list record's room counts on
+it, `app.workspaces.records`)."""
+
+
 def new_job_name() -> str:
     """A save's job part of its record name (`[a-z0-9_]`), new for every save: random, so it is unique across runs of
     one session as well as across sessions."""

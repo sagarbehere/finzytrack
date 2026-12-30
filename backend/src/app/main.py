@@ -117,12 +117,14 @@ from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot, current_workspace
 from app.boot.switching import Switcher
 from app.changes import operations as changes
+from app.commodities import operations as commodities
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
 from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.metadata import operations as metadata
+from app.mirror.prepare_apart import SqlChildren
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -167,6 +169,7 @@ from app.platform.observability import (
 from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_REMOVED, MCP_RUN_FILE_NOT_WRITTEN
 from app.platform.plans import PlanStore
 from app.query import operations as query
+from app.recipes import operations as dashboards
 from app.secrets import operations as secrets_ops
 from app.status import operations as status
 from app.transactions import draft_operations as drafts
@@ -234,6 +237,7 @@ class UserContainer:
     secrets: SecretStore  # S1506 (EM0): the secrets, every open's scope through the slot; Forget's removal (WS9)
     ai: AiProvider  # S1508 (AI0a2): the AI provider's settings, key and headers; its `Llm` loads at the first call
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
+    sql_children: SqlChildren  # a recipe check's SQL children: at most DEFAULT_CHILDREN at once (S2504 round 2)
 
     def agents_allowed(self) -> bool:
         """Whether the user allows outside agents now (S0232; the dispatcher's caller policy): in memory, no wait."""
@@ -261,6 +265,7 @@ REGISTRY = Registry(
     status.OPERATIONS
     + query.OPERATIONS
     + accounts.OPERATIONS
+    + commodities.OPERATIONS
     + transactions.OPERATIONS
     + drafts.OPERATIONS
     + propose.OPERATIONS
@@ -273,6 +278,7 @@ REGISTRY = Registry(
     + checks.OPERATIONS
     + guide.OPERATIONS
     + agents.OPERATIONS
+    + dashboards.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
@@ -570,6 +576,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         # S1508 (AI0a2): the provider; `LazyLlm` loads the AI libraries at the first AI call, never at start
         ai=AiProvider(folder, secret_store.app(), LazyLlm()),
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
+        sql_children=SqlChildren(log=log),
     )
 
 

@@ -26,11 +26,12 @@ from app.mirror.query import (
     QueryRefused,
     QueryRows,
     QueryRunner,
+    Resolver,
     UserSql,
-    _Resolver,  # pyright: ignore[reportPrivateUsage]
     confine,
     row_bound,
 )
+from tests.mirror.query_support import REFUSED
 from tests.mirror.support import heap_sweep, make_mirror, starve
 from tests.windows_pending import NO_RUSAGE
 
@@ -122,49 +123,6 @@ def test_a_trailing_semicolon_or_comment_is_one_statement(mirror: Path) -> None:
 
 # ---------------------------------------------------------------- what is refused, with nothing written
 
-REFUSED = (
-    "PRAGMA table_info(m_postings)",
-    "PRAGMA query_only = 0",
-    "SELECT * FROM pragma_table_info('m_postings')",
-    "SELECT name FROM PRAGMA_TABLE_LIST",
-    "ATTACH DATABASE ':memory:' AS other",
-    "ATTACH DATABASE '{dir}/attached.db' AS other",
-    "VACUUM INTO '{dir}/copy.db'",
-    "VACUUM",
-    "CREATE TEMP TABLE t (a)",
-    "CREATE TEMP VIEW v AS SELECT 1",
-    "CREATE TABLE t (a)",
-    "INSERT INTO m_meta VALUES ('k', 'v')",
-    "WITH x AS (SELECT 1) INSERT INTO m_meta SELECT 'k', 'v' FROM x",
-    "UPDATE m_meta SET value = 'x'",
-    "DELETE FROM m_meta",
-    "DROP VIEW postings",
-    "BEGIN",
-    "SAVEPOINT s",
-    "ANALYZE",
-    "REINDEX",
-    "-- only a comment",
-    "SELECT load_extension('{dir}/x')",
-    "SELECT LOAD_EXTENSION('{dir}/x')",
-    "SELECT fts3_tokenizer('simple')",
-    "SELECT * FROM dbstat",
-    "SELECT * FROM DBSTAT",
-    "SELECT * FROM temp.sqlite_master",
-    "SELECT * FROM sqlite_temp_master",
-    # A read that names no column comes with no schema (verifier S0052 F2): the name is checked all the same.
-    "SELECT count(*) FROM dbstat",
-    "SELECT count(*) FROM dbstat('main', 1)",
-    "SELECT (SELECT count(*) FROM dbstat) > 0",
-    "SELECT EXISTS (SELECT 1 FROM dbstat)",
-    "SELECT 1 FROM DBSTAT",
-    "SELECT count(*) FROM pragma_table_info('m_meta')",
-    "SELECT count(*) FROM pragma_module_list",
-    "SELECT count(*) FROM temp.sqlite_master",
-    "SELECT count(*) FROM sqlite_temp_master",
-    "SELECT count(*) FROM fts3tokenize",
-    "WITH dbstat AS (SELECT 1) SELECT count(*) FROM dbstat",  # a CTE named like one is refused too: harmless
-)
-
 
 @pytest.mark.parametrize("template", REFUSED)
 def test_a_statement_outside_the_allowlist_is_refused_and_writes_nothing(mirror: Path, template: str) -> None:
@@ -203,7 +161,7 @@ def test_a_read_without_columns_of_the_querys_own_cte_or_a_mirror_table_answers(
 
 
 def test_the_resolver_asks_sqlite_whether_a_bare_name_resolves() -> None:
-    resolves = _Resolver()
+    resolves = Resolver()
     try:
         for name in ("dbstat", "DBSTAT", "pragma_table_info", "json_each", "sqlite_temp_master", "sqlite_schema"):
             assert resolves(name), name
@@ -224,7 +182,7 @@ def test_the_resolver_escapes_quotes_in_a_cte_name(mirror: Path) -> None:
 def test_the_resolver_fails_closed_on_an_error_that_is_not_no_such_table() -> None:
     """Verifier S0052 R2-F2: only "no such table" makes a name the query's own; SQLite failing to answer for any
     other reason (here its statement length limit) counts as "resolves", so the read is refused."""
-    resolves = _Resolver()
+    resolves = Resolver()
     try:
         assert not resolves("my_cte")  # opens the connection; the near miss
         con = resolves._con  # pyright: ignore[reportPrivateUsage]

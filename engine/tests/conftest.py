@@ -53,6 +53,14 @@ if not this_os.pin_placeholder_mode():
 # The overlay's comparison with Beancount's loader lives in a helper module both corpus tests share (S0094); pytest
 # rewrites its asserts too, so a failure shows what differs.
 pytest.register_assert_rewrite("tests.ledger.parity")
+# S1063: so do the helpers test modules share, which live in `*_support.py` modules beside them (a test module never
+# imports another: `scripts/tests/test_test_module_imports.py`).
+pytest.register_assert_rewrite(
+    *sorted(
+        ".".join(p.relative_to(Path(__file__).parents[1]).with_suffix("").parts)
+        for p in Path(__file__).parent.rglob("*_support.py")
+    )
+)
 
 
 @pytest.fixture(autouse=True)
@@ -97,7 +105,7 @@ def _posix_model_for_the_fake(request: pytest.FixtureRequest) -> Iterator[None]:
     tests simulate it on every OS (`tests/fs/test_pathmodel.py`, `tests/ledger/test_journal_windows.py`); every other
     test on Windows runs with Windows' model, and so does every test that asks for `host_path_model`: a real-disk test
     in a module that also names the fake (S0130, the 2026-11-18 run 8, `test_save.py`; the 2026-11-23 run 17, the
-    tests of `test_cloud_unavailable.py` that take `test_save`'s `led`)."""
+    tests of `test_cloud_unavailable.py` that take `save_support`'s `led`)."""
     if sys.platform == "win32" and _uses_the_fake(request.path) and "host_path_model" not in request.fixturenames:
         with pathmodel.simulating(pathmodel.POSIX):
             yield
@@ -120,7 +128,7 @@ def pytest_make_collect_report(
 
 @pytest.fixture
 def host_path_model() -> None:
-    """A real-disk test, or a fixture that makes one (`tests/ledger/test_save.led`), in a module that also names the
+    """A real-disk test, or a fixture that makes one (`tests/ledger/save_support.led`), in a module that also names the
     fake asks for this: on Windows it then runs with Windows' path model, never the fake's POSIX one (S0150; until then
     the test switch's fixture did this as well). It does nothing itself: `_posix_model_for_the_fake`
     reads the test's fixture names. A module whose every test is on the real disk opts in whole with

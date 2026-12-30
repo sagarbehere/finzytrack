@@ -52,6 +52,10 @@ Owner, to the transaction table's direct save (⌘S applies at once; the review 
 
 A consequence of ADR-0029's amendments of 2026-12-14 (owner: strict checks from the start, "as recommended" for Q4 (b); format 3), recorded with the B-core design (`design/specs/verticals/B-dashboards-core.md` B.3, B.7, B.17). The Decision's "Recipe documents travel as `data` with unknown properties preserved" now holds only for a format 2 document in transport (it is read and upgraded on load; its unknown keys are kept in the file until a save writes format 3). A format 3 document is a closed object: an unknown key is an error with a located issue, never carried. To an AI caller a recipe document is one untrusted text (the JSON text, `UntrustedText`), since its strings come from files, other apps and other AIs; an issue goes out as its code, its words' template and typed arguments, never a composed sentence with recipe or ledger text inside it.
 
+## Note (2026-12-29): a fourth scope, `trail` (S1057)
+
+A fact correction to the Decision's vendor extensions (S1057, BL-1043; verifier round 1, F5): `x-ft-scope` is now `app | config | ledger | trail` and `x-ft-writes` is `ledger | config | trail | none`. `trail` is the workspace's change log: its reads (`changes.list`, `changes.get`) and the writes that change only the log (Mark as reviewed, Set aside). The decision and its reasons are ADR-0037's amendment of 2026-12-29 (owner: "Declared scope + afterWrite (Rec.)"); `x-ft-writes` now drives the window's one refresh after a write (`frontend/src/api/afterWrite.ts`).
+
 ## References
 
 review:25 §4.1–§4.3, §13 items 5, 7; review:10 D9; ADR-0018, ADR-0034, ADR-0037, ADR-0050; INV-19, INV-24, INV-28; EP-14, EP-16, EP-21.

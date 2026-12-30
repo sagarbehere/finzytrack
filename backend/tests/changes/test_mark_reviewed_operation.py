@@ -40,11 +40,11 @@ from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import WriteServices
 from tests.api.support import AGENT_KEY_ID, body, client, create_app
-from tests.changes.test_list_operation import CLAUDE, ROOT, WINDOW, ListRig, agent_of, cid, listed
+from tests.changes.list_operation_support import CLAUDE, ROOT, WINDOW, ListRig, agent_of, cid, listed
 from tests.mcp.support import error_of
-from tests.mcp.test_tools import tools
-from tests.platform.test_trail import AT, pending
+from tests.mcp.tools_support import tools
 from tests.platform.trail_faults import trail_with
+from tests.platform.trail_support import AT, pending
 from tests.transactions.support import K
 
 
@@ -248,7 +248,9 @@ def test_no_ai_caller_reaches_it_through_the_dispatcher(rig: ListRig, kind: str)
 
 def test_the_declaration_is_a_stage_the_agents_are_not_offered() -> None:
     op = REGISTRY.get(NAME)
-    assert (op.kind, op.scope, op.agents, op.method, op.writes) == ("stage", "ledger", False, "POST", "none")
+    # S1057 (BL-1043): it changes the change log, and says so (`x-ft-writes: trail`), so the window's afterWrite reads
+    # the log again
+    assert (op.kind, op.scope, op.agents, op.method, op.writes) == ("stage", "ledger", False, "POST", "trail")
 
 
 # -- end to end over the real trail files -----------------------------------------------------------------------------

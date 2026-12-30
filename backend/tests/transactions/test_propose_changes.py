@@ -39,11 +39,11 @@ from app.workspaces.containers import Checks, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
 from tests.api.support import body, client, create_app
-from tests.changes.test_apply_operation import FakeApplies
+from tests.changes.apply_operation_support import FakeApplies
 from tests.mcp.support import Agent, data_of, error_of
+from tests.transactions.add_operation_support import MADE, FakePreviews
 from tests.transactions.draft_support import uid
 from tests.transactions.support import K, P, Rig, T, key_digest
-from tests.transactions.test_add_operation import MADE, FakePreviews
 
 pytestmark = [
     pytest.mark.op("transactions.propose_changes"),
@@ -654,7 +654,7 @@ def test_get_of_two_written_entries_is_ambiguous(rig: ProposeRig) -> None:
 
 
 def test_the_four_tools_are_offered_to_agents_and_an_edit_runs_through_mcp(rig: ProposeRig) -> None:
-    from tests.mcp.test_tools import tools
+    from tests.mcp.tools_support import tools
 
     agent = rig.agent()
     names = set(tools(agent))

@@ -50,6 +50,7 @@ JOBS: Final = (
     ),
     GuideJob("query.custom", "answer a question no other tool answers, with one read-only SQL query"),
     GuideJob("accounts.names", "find an account's exact name, its type, and when it was opened or closed"),
+    GuideJob("commodities.codes", "find the exact code of a currency or holding the ledger already uses"),
     GuideJob(
         "accounts.balance", "see what an account holds or owes on a date, or what it earned or spent over a period"
     ),
@@ -97,6 +98,14 @@ JOBS: Final = (
     GuideJob("import.inspect", "look at one import in progress"),
     GuideJob("import.discard", "throw away an import in progress and the work in it"),
     GuideJob("guide.recipes", "learn the steps of a job that takes several tools"),
+    GuideJob("dashboards.find", "find which dashboards exist and what each shows"),
+    GuideJob("dashboards.read", "read a dashboard's recipe, or the shipped version of it"),
+    GuideJob("dashboards.check", "check a dashboard recipe for mistakes before saving it"),
+    GuideJob("dashboards.themes", "see the dashboards' colour themes"),
+    GuideJob(
+        "dashboards.learn",
+        "learn what a dashboard recipe can use: steps, functions, charts, formats and their settings",
+    ),
 )
 """Every job (§4.6 item 1). A slice that adds a tool adds its jobs here in the same slice."""
 

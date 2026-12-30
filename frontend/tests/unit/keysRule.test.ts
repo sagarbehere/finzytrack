@@ -173,6 +173,8 @@ const NATIVE: Record<string, number> = {
   'components/app/MoneyInput.vue': 1,
   'components/app/PageTabs.vue': 2,
   'components/app/accounts/AccountCombobox.vue': 6,
+  'components/app/editors/CellCombobox.vue': 2,
+  'components/app/editors/ChipsCellEditor.vue': 1,
   'components/app/filters/AddFilter.vue': 1,
   'components/app/filters/FilterBar.vue': 1,
   'components/app/filters/PeriodControl.vue': 1,

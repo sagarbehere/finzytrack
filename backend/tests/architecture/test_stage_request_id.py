@@ -21,7 +21,7 @@ import pytest
 
 from app.main import REGISTRY
 from tests.api.support import body, client, create_app
-from tests.changes.test_list_operation import CLAUDE, ListRig, cid, listed
+from tests.changes.list_operation_support import CLAUDE, ListRig, cid, listed
 from tests.importing.session_support import WINDOW, SessionRig, uid
 from tests.transactions.draft_support import DraftRig, step
 from tests.transactions.support import K
@@ -81,7 +81,7 @@ def _mark_reviewed(tmp: Path) -> Case:
 
 
 def _parse_file(tmp: Path) -> Case:
-    from tests.importing.test_parse_file import ACCOUNTS, LEDGER, LINES, META, ofx
+    from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx
 
     rig = SessionRig(tmp, LEDGER, ACCOUNTS, META)
     path = tmp / "march.ofx"
@@ -94,7 +94,7 @@ def _parse_file(tmp: Path) -> Case:
 
 
 def _update(tmp: Path) -> Case:
-    from tests.importing.test_parse_file import ACCOUNTS, LEDGER, LINES, META, ofx
+    from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx
 
     rig = SessionRig(tmp, LEDGER, ACCOUNTS, META)
     path = tmp / "march.ofx"
@@ -106,8 +106,8 @@ def _update(tmp: Path) -> Case:
 
 
 def _stage_rows(tmp: Path) -> Case:
-    from tests.importing.test_parse_file import ACCOUNTS, LEDGER, META
-    from tests.importing.test_stage_rows import Rows, row
+    from tests.importing.parse_file_support import ACCOUNTS, LEDGER, META
+    from tests.importing.stage_rows_support import Rows, row
 
     rig = SessionRig(tmp, LEDGER, ACCOUNTS, META)
     sent = Rows(rig)

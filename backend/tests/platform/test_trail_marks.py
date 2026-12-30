@@ -29,7 +29,7 @@ if sys.platform == "win32":
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name, outcome_name, pending_name
 from app.platform.trail import OutcomeRecord, ReviewMarks, ScannedChange, TrailRead, TrailUnavailableError, Unreadable
-from tests.platform.test_trail import AT, pending
+from tests.platform.trail_support import AT, pending
 
 pytestmark = [
     pytest.mark.inv("INV-13"),

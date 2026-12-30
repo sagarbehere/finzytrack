@@ -23,67 +23,24 @@ import pytest
 
 from app.importing.core.session import fold_draft
 from app.platform import sessions, staged
-from app.platform.sessions import Answered, SessionStore, Unknown, View, draft_target
+from app.platform.sessions import Answered, SessionStore, Unknown, View
 from tests.api.support import body, client, create_app
+from tests.importing.drafts_support import FOOD, UPDATE, Import
 from tests.importing.ofx_files import card, trn, v1
+from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx, write
 from tests.importing.session_support import WINDOW, SessionRig, echo, uid
-from tests.importing.test_parse_file import ACCOUNTS, LEDGER, LINES, META, ofx, write
 from tests.mcp.support import data_of, error_of
 from tests.platform.steps import Step
 from tests.transactions.support import K
 
 pytestmark = [pytest.mark.op("import.drafts.update"), pytest.mark.cap("CAP-IMP-REVIEW")]
 
-UPDATE = "import.drafts.update"
-FOOD = "Expenses:Food"
 CARD = "Liabilities:Card"
 
 
 @pytest.fixture
 def rig(tmp_path: Path) -> SessionRig:
     return SessionRig(tmp_path, LEDGER, ACCOUNTS, META)
-
-
-class Import:
-    """An import of the window's, of `lines`, with its revision followed."""
-
-    def __init__(self, rig: SessionRig, tmp: Path, *lines: str) -> None:
-        self.rig, self.tmp = rig, tmp
-        data = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp, ofx(*(lines or LINES)))}})
-        self.id: str = data["session_id"]
-        self.revision: int = data["session_revision"]
-        self.ids: list[str] = [d["draft_id"] for d in data["drafts_page"]["items"]]
-
-    def send(self, **change: Any) -> Any:
-        payload = {"request_id": uid(), "session_id": self.id, "expected_revision": self.revision, **change}
-        return self.rig.post(UPDATE, payload)
-
-    def ok(self, **change: Any) -> Any:
-        r = self.send(**change)
-        assert r.status_code == 200, r.text
-        data = body(r)["data"]
-        assert data["session_revision"] == self.revision + 1
-        self.revision += 1
-        return data
-
-    def refused(self, **change: Any) -> tuple[str, Any]:
-        """The refusal's code and details; nothing in the import's files changed."""
-        before = self.rig.files()
-        r = self.send(**change)
-        assert r.status_code >= 400, r.text
-        assert self.rig.files() == before
-        err = body(r)["error"]
-        return err["code"], err["details"]
-
-    def lines(self) -> list[dict[str, Any]]:
-        return self.rig.get("import.drafts.list", session_id=self.id)["data"]["items"]
-
-    def plant(self, *edits: tuple[str, Any]) -> None:
-        out = self.rig.store.stage(
-            WINDOW, self.id, uid(), Step("edited", echo, edits=tuple((draft_target(d), ops) for d, ops in edits))
-        )
-        assert isinstance(out, Answered)
-        self.revision += 1
 
 
 @pytest.fixture

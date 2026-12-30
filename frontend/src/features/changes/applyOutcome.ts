@@ -21,8 +21,9 @@
 //   server gives only after it found the plan never claimed (`PREVIEW_STALE`, `PLAN_EXPIRED`: let go unconfirmed). Any
 //   other refusal may come before the server looks at the plan (a workspace not open, a busy engine, the dispatcher's
 //   read), and `PLAN_UNKNOWN` is a plan the server no longer knows (a restart): Cannot tell, and the plan stays held;
-//   since S1052 round 1 the server says `unknown` for it on a first apply too (owner, 2026-12-28; BL-1153 will
-//   answer it from the trail), so its check ends in the review that warns, never waits.
+//   the server answers a plan it no longer knows from the activity trail when the trail holds its record (S1054,
+//   BL-1153: an `Applied` with that change's status), so `PLAN_UNKNOWN` means the trail has no record of it either
+//   (`unknown` on a first apply too), and its check ends in the review that warns, never waits.
 //   Its `Applied` answer `queued` or `pending` (`recheckOfAnswer`; fix round 2, owner 2026-12-08: "Wait and check
 //   again") says the first save still runs: the window waits and re-sends the same plan, never starts a new save beside
 //   it. A first apply never answers so for its own save (the window's apply waits for its job), so there it stays Cannot

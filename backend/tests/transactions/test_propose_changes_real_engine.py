@@ -24,8 +24,8 @@ from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.errors import ErrorCode
 from app.platform.plans import PlanPolicy, PlanStore
-from tests.changes.test_apply_real_engine import marked
-from tests.ops.test_operations_real_engine import DEADLINE, ENGINE_VENV, call, ledger_bytes, no_log, stopped
+from tests.changes.apply_real_engine_support import marked
+from tests.ops.operations_real_engine_support import DEADLINE, ENGINE_VENV, call, ledger_bytes, no_log, stopped
 
 pytestmark = [
     pytest.mark.needs_process_control,

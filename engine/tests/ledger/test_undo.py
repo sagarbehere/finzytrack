@@ -33,9 +33,9 @@ from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.core import txn_add, undo
 from ledger_engine.ledger.policy import DESKTOP
 from tests.ledger import producer as pr
-from tests.ledger.test_contract import CORPUS, LOAD_CASES, SUFFIXES, forget_plugins, pr_keyword
-from tests.ledger.test_contract import corpus_requests as contract_requests
-from tests.ledger.test_txn_add import corpus_requests as txn_requests
+from tests.ledger.contract_support import CORPUS, LOAD_CASES, SUFFIXES, forget_plugins, pr_keyword
+from tests.ledger.contract_support import corpus_requests as contract_requests
+from tests.ledger.txn_add_support import corpus_requests as txn_requests
 
 pytestmark = [pytest.mark.inv("INV-01"), pytest.mark.inv("INV-22"), pytest.mark.cap("CAP-DATA-UNDO")]
 

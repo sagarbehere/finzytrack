@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import ctypes
 import errno
-import struct
 import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -36,13 +35,31 @@ from app.platform.adapters.app_files import (
 )
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.engine import AppFolderChangedError
+from tests.platform.app_files_windows_fake_support import (
+    DELETE,
+    DISPOSITION,
+    DISPOSITION_EX,
+    FILE_CREATE,
+    FILE_DIRECTORY_FILE,
+    FILE_NON_DIRECTORY_FILE,
+    FILE_OPEN,
+    FILE_OPEN_REPARSE_POINT,
+    FILE_SHARE_ALL,
+    FILE_WRITE_THROUGH,
+    FLUSH_HANDLE,
+    FOLDER,
+    GENERIC_READ,
+    GENERIC_WRITE,
+    RENAME_INFO,
+    TEMP_HANDLE,
+    FakeNt,
+)
 from tests.platform.fake_win32 import windows_files
 
 pytestmark = pytest.mark.cap("CAP-WS-REGISTRY")
 
 NAME = "workspaces.json"
 TEMP = NAME + ".part"
-FOLDER, TEMP_HANDLE, FLUSH_HANDLE = 7, 9, 8
 START = (1, 2, 3)
 FILE_ADD_FILE = 0x0002
 
@@ -262,54 +279,7 @@ def test_the_read_of_another_app_folder_is_refused(monkeypatch: pytest.MonkeyPat
 
 # ---- windows_files' own calls over a fake NT API ---------------------------------------------------------------------
 
-DELETE, GENERIC_READ, GENERIC_WRITE, SYNCHRONIZE = 0x00010000, 0x80000000, 0x40000000, 0x00100000
-FILE_OPEN, FILE_CREATE = 1, 2
-FILE_DIRECTORY_FILE, FILE_WRITE_THROUGH, FILE_NON_DIRECTORY_FILE = 0x1, 0x2, 0x40
-FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT = 0x00200000, 0x20
-FILE_SHARE_ALL = 0x7
-RENAME_INFO, DISPOSITION, DISPOSITION_EX = 10, 13, 64
-STATUS_INVALID_PARAMETER = 0xC000000D
 STATUS_OBJECT_NAME_COLLISION = 0xC0000035
-
-
-class FakeNt:
-    """The NT calls `windows_files` binds for the replace: each `NtCreateFile` recorded as (root, name, access,
-    share, disposition, options), each `NtSetInformationFile` as (handle, class, bytes). `create_status` answers every
-    create; `posix_delete` False answers the POSIX disposition as FAT32 does (`INVALID_PARAMETER`)."""
-
-    def __init__(self, *, create_status: int = 0, posix_delete: bool = True, remote: bool = False) -> None:
-        self.create_status = create_status
-        self.posix_delete = posix_delete
-        self.is_remote = remote
-        self.created: list[tuple[int, str, int, int, int, int]] = []
-        self.set: list[tuple[int, int, bytes]] = []
-        self.closed: list[int] = []
-
-    def NtCreateFile(self, ph: Any, access: int, poa: Any, *rest: Any) -> int:
-        oa = poa._obj  # the structure behind `byref`
-        us = windows_files().UNICODE_STRING.from_address(oa.ObjectName)
-        name = ctypes.wstring_at(us.Buffer, us.Length // 2) if us.Length else ""
-        _, _, _, share, disposition, options, _, _ = rest
-        self.created.append((oa.RootDirectory, name, access, share, disposition, options))
-        if self.create_status:
-            return self.create_status
-        ph._obj.value = TEMP_HANDLE
-        return 0
-
-    def NtSetInformationFile(self, h: int, io: Any, buf: Any, length: int, cls: int) -> int:
-        raw = buf.raw[:length]
-        self.set.append((h, cls, raw))
-        if cls == DISPOSITION_EX and not self.posix_delete:
-            return STATUS_INVALID_PARAMETER
-        return 0
-
-    def NtQueryVolumeInformationFile(self, h: int, io: Any, buf: Any, length: int, cls: int) -> int:
-        ctypes.memmove(buf, struct.pack("<II", 7, 0x10 if self.is_remote else 0), 8)
-        return 0
-
-    def CloseHandle(self, h: int) -> int:
-        self.closed.append(h)
-        return 1
 
 
 def test_the_temporary_is_made_new_never_through_a_link_sharing_nothing() -> None:

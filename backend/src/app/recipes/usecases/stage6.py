@@ -1,0 +1,107 @@
+"""The checker's stage 6, its SQL and BQL part (B-core B.3 stage 6, B.5; [RR-F1]; S2504, BC5b).
+
+Each step whose `kind` is `sql` has its whole `sql` prepared on the build's schema-only database under the QueryRunner's
+confinement and never run, in a process of its own bounded in time and memory (`app.mirror.prepare_apart`, on
+`app.mirror.schema_only`): a refused statement is `SQL_REFUSED`, a mistake SQLite finds `SQL_ERROR`, and a statement
+that is not judged here is the note `SQL_UNCHECKED`, which says why: it reads another step (the run checks it: BL-2507,
+option (a)), checking it needs more time or memory than a check may use, or the check stopped before it. Each step whose
+`kind` is `bql` has its `bql` held to the allowlist (`app.recipes.core.bql`, `BQL_REFUSED`). Only the key the step's own
+`kind` names is code, as the scan reads it (S2503 R2-F3); a step of the wrong shape is stage 2's, and SQL holding a `{{`
+(stage 3's error: SQL takes `:name`) is stage 3's, both passed over here, so one mistake is said once.
+
+It runs on the parsed value whatever stages 2 to 4 found. The statements of one check go to one child process, started
+only when the recipe has an `sql` step, and every child has ended before the check returns; nothing reads a workspace
+or opens a mirror (F1). B.1's count limits bound the steps (at most 10,200), the runner's length limit each statement,
+and `PrepareBudget` their time and memory. A refusal's words end with why, so a long one is cut in its middle (I3).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from typing import Final, cast
+
+from app.mirror.prepare_apart import SqlChildren, Statement, prepare_apart
+from app.mirror.query import UserSql
+from app.mirror.schema_only import Mistake, Passed, Refused, Unchecked, Why
+from app.recipes.core.bql import allowed
+from app.recipes.core.issues import Code, Issue, Parts, cut_middle, issue
+
+__all__ = ["stage6"]
+
+READS_STEP: Final = "it reads another step"
+TOO_COSTLY: Final = "checking it needs more time or memory than a check may use"
+NOT_CHECKED: Final = "the check stopped before it"
+
+
+def stage6(
+    doc: dict[str, object], add: Callable[[Issue], None], children: SqlChildren | None = None
+) -> dict[Parts, tuple[str, ...] | None]:
+    """Stage 6's SQL and BQL checks over `doc`'s steps (the module's docstring); each issue goes to `add`, in the
+    document's order. Answers the parameter names each `sql` step's statement asks for, by the step's place (S2513;
+    `Passed.params`), None for one that did not pass."""
+    asked: dict[Parts, tuple[str, ...] | None] = {}
+    steps = list(_steps(doc))
+    statements: list[Statement] = []
+    for _, kind, step in steps:
+        if kind == "sql" and (sql := _sql(step)) is not None:
+            statements.append((UserSql(sql), [i for i in _list(step.get("inputs")) if isinstance(i, str)]))
+    answers = iter(prepare_apart(statements, children)) if statements else iter(())
+    for at, kind, step in steps:
+        if kind == "bql":
+            _bql(at, step, add)
+            continue
+        if _sql(step) is None:
+            continue
+        place: Parts = (*at, "sql")
+        asked[at] = None
+        match next(answers):
+            case Passed(params=params):
+                asked[at] = params
+            case Refused(what=what):
+                add(issue(Code.SQL_REFUSED, place, what=cut_middle(what)))
+            case Mistake(reason=reason):
+                add(issue(Code.SQL_ERROR, place, reason=reason.removesuffix(".")))
+            case Unchecked(why=why):
+                add(issue(Code.SQL_UNCHECKED, place, why=_words(why)))
+    return asked
+
+
+def _words(why: Why) -> str:
+    match why:
+        case "reads_step":
+            return READS_STEP
+        case "too_costly":
+            return TOO_COSTLY
+        case "not_checked":
+            return NOT_CHECKED
+
+
+def _sql(step: dict[str, object]) -> str | None:
+    """The step's SQL to prepare: a text without a token (a token in SQL is stage 3's one issue, never repeated)."""
+    sql = step.get("sql")
+    return sql if isinstance(sql, str) and "{{" not in sql else None
+
+
+def _bql(at: Parts, step: dict[str, object], add: Callable[[Issue], None]) -> None:
+    bql = step.get("bql")
+    if isinstance(bql, str) and not allowed(bql):
+        add(issue(Code.BQL_REFUSED, (*at, "bql")))
+
+
+def _steps(doc: dict[str, object]) -> Iterator[tuple[Parts, str, dict[str, object]]]:
+    """Each step of kind `sql` or `bql` with its place, in the document's order: shared steps, then each widget's."""
+    lists: list[tuple[Parts, object]] = [(("steps",), doc.get("steps"))]
+    for i, widget in enumerate(_list(doc.get("widgets"))):
+        if isinstance(widget, dict):
+            lists.append((("widgets", i, "steps"), cast("dict[str, object]", widget).get("steps")))
+    for at, value in lists:
+        for j, step in enumerate(_list(value)):
+            if isinstance(step, dict):
+                one = cast("dict[str, object]", step)
+                kind = one.get("kind")
+                if kind in ("sql", "bql"):
+                    yield (*at, j), cast("str", kind), one
+
+
+def _list(value: object) -> list[object]:
+    return cast("list[object]", value) if isinstance(value, list) else []

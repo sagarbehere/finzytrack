@@ -37,32 +37,17 @@ from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.copy import run as copy_run
 from ledger_engine.ledger.writer import Landed, NotSaved, Reason, Step, durable_commit
 from tests.fresh_engine import fresh_engine
-from tests.ledger import test_copy as tcopy
-from tests.ledger.test_save import FakeJob, Ledger, plan_for, ports_for
-from tests.ledger.test_save import led as led  # the fixture, shared
-from tests.ledger.test_writer import check_told
+from tests.ledger import copy_support as tcopy
+from tests.ledger.cloud_unavailable_support import offline
+from tests.ledger.save_support import FakeJob, Ledger, plan_for, ports_for
+from tests.ledger.save_support import led as led  # the fixture, shared
 from tests.ledger.worlds import World, journals, world
-from tests.test_save_ops import Channel, engine, request
+from tests.ledger.writer_support import check_told
+from tests.save_ops_support import Channel, engine, request
 
 pytestmark = [pytest.mark.inv("INV-01"), pytest.mark.inv("INV-22")]
 
 MAIN = "/w/L/main.bean"
-
-
-def _cloud(p: str) -> OSError:
-    return CloudUnavailable(p, "ReadFile")
-
-
-def offline(monkeypatch: pytest.MonkeyPatch, path: str, err: Callable[[str], OSError] | None = None) -> None:
-    """`fingerprint.chunks` of `path` raises `err(path)` (default: `CloudUnavailable`, as on Windows offline)."""
-    real = fingerprint.chunks
-
-    def chunks(p: str, size: int = 1 << 20) -> Iterator[bytes]:
-        if p == path:
-            raise (err or _cloud)(p)
-        return real(p, size)
-
-    monkeypatch.setattr(fingerprint, "chunks", chunks)
 
 
 def _einval(p: str) -> OSError:

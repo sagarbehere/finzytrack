@@ -44,12 +44,12 @@ from app.workspaces.access import NotOpen, Unknown, WorkspaceKey
 from app.workspaces.applies import Applied, ChangeMemory, WorkspaceApplies, no_mark
 from app.workspaces.writes import Previewed
 from tests.api.support import create_app
-from tests.changes.test_apply_operation import HASH, ChangesRig, agent_apply
+from tests.changes.apply_operation_support import HASH, ChangesRig, agent_apply
 from tests.mcp.support import Agent, error_of
+from tests.platform.error_outcomes_support import ORACLE
 from tests.platform.fake_job_engine import CRASH, CRASH_TO_BOUND, GATE_DIE
-from tests.platform.test_error_outcomes import ORACLE
 from tests.transactions.support import K
-from tests.workspaces.test_applies import (
+from tests.workspaces.applies_support import (
     AGENT,
     APP_KEY,
     BINDING,
@@ -61,7 +61,7 @@ from tests.workspaces.test_applies import (
     queue_blocked,
     scanning,
 )
-from tests.workspaces.test_writes import DEADLINE, KEY_A, SAVED, W1, threading_wait
+from tests.workspaces.writes_support import DEADLINE, KEY_A, SAVED, W1, threading_wait
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.op("changes.apply")]
 
@@ -113,11 +113,14 @@ def preview_stale(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
 def plan_unknown(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
     """Round 1 (V1, the red team's H-1): a plan applied and saved, then the app restarted (a new plan store and memory
     over the same trail): the re-send is `PLAN_UNKNOWN`, and its change was saved, so "stale: propose it again" would
-    save it twice."""
+    save it twice. Since S1054 (BL-1153) the re-send is answered from the trail when its record is there
+    (`test_plan_lookup.py`), so the code's remaining site is a trail that no longer holds the record (trimmed by an
+    earlier run): a miss proves nothing."""
     p = rig.propose()
     rig.script_saved()
     first = rig.apply(p)
     assert isinstance(first, Applied)
+    trimmed_record = (rig.trail.pending.pop(first.change_id), rig.trail.outcomes.pop(first.change_id))
     restarted = PlanStore(rig.clock, PlanPolicy(ttl_seconds=15 * 60, max_plans=4))
     rig.services = dataclasses.replace(rig.services, plans=restarted)
     rig.applies = WorkspaceApplies(
@@ -130,9 +133,8 @@ def plan_unknown(rig: ApplyRig, _m: pytest.MonkeyPatch) -> DomainError:
         limit=rig.limit,
     )
     refused = refusal(rig.apply(p))
-    status = rig.applies.status(W1, first.change_id)
-    assert not isinstance(status, DomainError)
-    assert status.status == "applied"  # what the refusal cannot tell
+    assert trimmed_record[1].status == "applied"  # what the refusal cannot tell: the change was saved
+    assert rig.saves() == 1
     return refused
 
 

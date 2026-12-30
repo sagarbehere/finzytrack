@@ -50,6 +50,7 @@ from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import AGENT_KEY_ID, FakeContainer
 from tests.mirror.support import META, make_mirror, publish
+from tests.ops.dispatcher_support import Everyone
 
 K = WorkspaceKey("000000000000000a")
 KB = WorkspaceKey("000000000000000b")
@@ -66,11 +67,6 @@ class Limit(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     limit: int = Field(default=1, ge=1, le=10)
-
-
-class Everyone:
-    def registered(self, key: str) -> bool:
-        return True
 
 
 class Gate:
@@ -689,6 +685,13 @@ def test_T10_a_ledger_answer_without_its_version_raises_in_a_strict_dispatcher(r
 def test_T10_a_ledger_answer_without_its_version_is_internal_and_logged_by_op_only(rig: Rig) -> None:
     assert code_of(rig, strict=False, registry=rig.registry(run=unversioned)) == ErrorCode.INTERNAL
     assert rig.host.log.lines == [(OP_NO_LEDGER_VERSION, {"op": "test.read"})]
+
+
+def test_s1057_a_trail_answer_without_its_version_raises_in_a_strict_dispatcher(rig: Rig) -> None:
+    """A read of the change log pins a ledger read too (S1057): its answer carries the ledger version, which the
+    window's version tracker follows, so one without it is a bug, as for a ledger read."""
+    with pytest.raises(MissingLedgerVersion):
+        rig.call(registry=rig.registry(run=unversioned, scope="trail"))
 
 
 def test_T10_an_app_answer_needs_no_version(rig: Rig) -> None:

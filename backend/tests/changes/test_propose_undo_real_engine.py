@@ -29,11 +29,11 @@ from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.engine import PreviewSplice
 from app.platform.errors import ErrorCode
-from app.platform.trail import OutcomeRecord, RecordedFile
+from app.platform.trail import MAX_RECORD_BYTES, OutcomeRecord, RecordedFile
 from app.workspaces import containers
-from tests.changes.test_apply_real_engine import dinner, marked
-from tests.ops.test_operations_real_engine import call, ledger_bytes, stopped
-from tests.platform.test_trail import pending
+from tests.changes.apply_real_engine_support import dinner, marked
+from tests.ops.operations_real_engine_support import LINEAGE, call, ledger_bytes, stopped
+from tests.platform.trail_support import pending
 
 pytestmark = [
     pytest.mark.needs_process_control,
@@ -412,3 +412,35 @@ def test_a_later_save_between_the_scan_and_the_preview_is_never_planned(
     code, _ = ws.refused(c)
     assert code in (ErrorCode.CHANGE_CHANGED_OUTSIDE, ErrorCode.WORKSPACE_NOT_READY)
     assert ledger_bytes(ws.folder) == saved["bytes"]  # the bytes after the later save, untouched by the propose
+
+
+@pytest.mark.error_code("UNDO_TOO_LARGE")
+def test_s1060_an_undo_too_large_for_one_record_is_refused_at_its_propose_and_writes_nothing(
+    ws: Ws, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1060 round 1 (RT1-F3, V1): `changes.propose_undo` on the real engine, through a strict dispatcher, with the
+    activity-list record's bound lowered below the undo's record: refused `UNDO_TOO_LARGE`, whose next step does not
+    ask for parts; no plan kept, no ledger byte changed. With the bound back, the same undo is planned."""
+    import dataclasses
+
+    from app.platform.errors import spec_for
+    from app.workspaces import records
+
+    c, _ = ws.apply("Dinner")
+    plan = ws.propose(c)
+    kept = ws.copy.plans.find(ws.key, plan.plan_id)
+    assert kept is not None
+    bare = records.measured(dataclasses.replace(kept, binding=dataclasses.replace(kept.binding, entries=None)), LINEAGE)
+    held = len(ws.copy.plans)
+    before = ledger_bytes(ws.folder)
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", records.APPLY_ROOM + bare - 200)  # 200: the time's and id's width
+    code, details = ws.refused(c)
+    assert (code, details) == (ErrorCode.UNDO_TOO_LARGE, None)
+    spec = spec_for(code)
+    assert spec is not None
+    assert "parts" in spec.next_step
+    assert "smaller changes" not in spec.next_step
+    assert len(ws.copy.plans) == held
+    assert ledger_bytes(ws.folder) == before
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", MAX_RECORD_BYTES)
+    assert ws.propose(c).undoing.change_id == c

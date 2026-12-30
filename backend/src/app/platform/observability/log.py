@@ -25,7 +25,7 @@ from datetime import UTC
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import TracebackType
-from typing import Any, override
+from typing import Any, Final, override
 
 import structlog
 
@@ -34,7 +34,9 @@ from app.platform.observability.events import EVENTS, LIB_RECORD, UNCAUGHT, UNRE
 from app.platform.observability.redaction import Common, Roots, redact_line
 
 FILE_NAME = "finzytrack.jsonl"
-SESSION_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+SESSION_ID_MOST: Final = 64
+"""A session id's most characters (S1060: the activity-list record's room counts on it, `app.workspaces.records`)."""
+SESSION_ID = re.compile(rf"[A-Za-z0-9-]{{8,{SESSION_ID_MOST}}}")
 # Keys structlog and this module put on an event dict; everything else on it came from bound context.
 META = frozenset({"event", "_record", "_from_structlog", "_ft_event", "_ft_fields", "exc_info", "stack_info"})
 DROPPED_NOTICE = "finzytrack: a log line could not be written; later failures are not reported\n"

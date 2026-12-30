@@ -19,12 +19,24 @@ from ledger_engine.kernel.ledger_set import Absent, Content, Fingerprint, Unread
 from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.writer import Change, NotSaved, Reason, sha256
 from tests.fakes.memfs import Crash, MemFS
+from tests.ledger.save_outcome_support import (
+    ALD,
+    CHAIN,
+    FP,
+    JD,
+    A,
+    B,
+    Job,
+    app_id,
+    born_of,
+    save_ports,
+    save_world,
+    two_file_plan,
+)
 from tests.mirror.fake_store import FakeStore, outside_publish
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-01")]
 
-ALD = "/app"
-JD = "/app/local/k1/journal"
 PRE = b"2026-01-01 open Assets:Cash\n"
 CHANGES = (Change("/L/main.bean", sha256(PRE), b""), Change("/L/new.bean", None, b""))
 
@@ -174,59 +186,6 @@ def test_S0165_L2F1_an_open_record_names_only_a_created_file_read_and_found_pres
 # the first swap, also when it was already there but its entry was never synced (an earlier engine died between its
 # `mkdir` and that sync). The app's folder itself is the sidecar's since S0100 (below). Otherwise
 # a power loss can drop the folder, with the `.open` journal and every backup, while the swapped ledger files stay.
-
-A, B = b"a pre\n", b"b pre\n"
-FP = Fingerprint("/L/a.bean", (("/L/a.bean", Content(sha256(A))), ("/L/b.bean", Content(sha256(B)))), (), (), ())
-CHAIN = (f"{ALD}/local", f"{ALD}/local/k1", JD, f"{ALD}/local/k1/backups")
-"""The save's own folders. The app's folder itself is not among them since S0100 (BL-0163 (a); owner, 2026-11-10:
-"Sidecar makes it once (Recommended)"): the sidecar makes it and syncs its parent at start (`app.main`)."""
-
-
-class Job:
-    def progress(self, phase: str) -> None: ...
-    def gate(self) -> None: ...
-    def committed(self) -> None: ...
-
-
-def save_world(not_durable: str) -> MemFS:
-    """The ledger `a.bean`, `b.bean`, and the app folder whose `not_durable` folder exists but was never synced."""
-    fs = MemFS()
-    fs.outside_mkdirs("/L")
-    fs.outside_write("/L/a.bean", A)
-    fs.outside_write("/L/b.bean", B)
-    outside_publish(fs, FP, "k1")  # the gate's fresh mirror (S0087)
-    parent, _, name = not_durable.rpartition("/")
-    fs.outside_mkdirs(parent or "/")
-    with fs.open_dir(parent or "/") as h:
-        h.mkdir(name)  # the earlier engine's mkdir; it died before the folder's sync
-    return fs
-
-
-def app_id(fs: MemFS) -> tuple[int, int]:
-    """The app folder's identity in the fake, as the sidecar's start records it (S0102); (0, 0) when it is missing."""
-    r = fs.resolve(ALD)
-    return r.identity if not r.rest and r.identity is not None else (0, 0)
-
-
-def two_file_plan(fs: MemFS, **kw: object) -> sv.SavePlan:
-    plan = sv.SavePlan(
-        session="s1",
-        job="j7",
-        workspace_key="k1",
-        lineage="lin1",
-        engine_build="b",
-        root="/L/a.bean",
-        changes=(Change("/L/a.bean", sha256(A), b"a post\n"), Change("/L/b.bean", sha256(B), b"b post\n")),
-        fingerprint=FP,
-        app_cache="/cache",
-        app_local_data=ALD,
-        app_folder=app_id(fs),
-    )
-    return replace(plan, **kw)
-
-
-def save_ports(fs: MemFS) -> sv.Ports:
-    return sv.Ports(fs, observe=lambda fp: fp, store=FakeStore())
 
 
 @pytest.mark.parametrize("not_durable", [CHAIN[0], CHAIN[1], CHAIN[2], CHAIN[3]])
@@ -480,13 +439,6 @@ def test_S0100_r1_a_file_standing_unreadable_where_the_save_creates_one_is_ledge
 
 
 # -- S0125 (BL-0262): an app folder identity with its creation time, as the Linux sidecar records it ------------------
-
-
-def born_of(fs: MemFS, path: str) -> int:
-    with fs.open_dir(path) as h:
-        born = h.born()
-    assert born is not None
-    return born
 
 
 def test_S0125_a_save_whose_app_folder_has_its_recorded_creation_time_lands() -> None:

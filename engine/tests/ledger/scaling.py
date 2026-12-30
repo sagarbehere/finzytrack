@@ -60,8 +60,8 @@ from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror.core import rows
-from tests.ledger.test_contract import baseline
-from tests.ledger.test_txn_batch import Ledger
+from tests.ledger.contract_support import baseline
+from tests.ledger.txn_batch_support import Ledger
 
 HEAD = 'option "operating_currency" "USD"\n2024-01-01 open Assets:Cash USD\n2024-01-01 open Expenses:Food USD\n'
 STEP = 4  # the must-not-pass re-serialises the entry for every 4th error (module docstring)

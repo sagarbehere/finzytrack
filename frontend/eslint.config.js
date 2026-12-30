@@ -438,7 +438,32 @@ const rawElementScript = [
   { selector: "CallExpression[callee.name='h'][arguments.0.value=/^(button|input)$/i]", message: rawElement },
 ]
 // The syntax bans of app code (the src/** block below), without the raw-element ban.
+// BL-1043 (S1057; owner, 2026-12-29: "a lint stops ad-hoc refreshes"): after a write the screens are refreshed by the
+// one `afterWrite` (src/api/afterWrite.ts) and the version tracker (src/app); a feature, a component or the catalog
+// never invalidates, re-reads or resets the cache by hand, nor re-reads one query (`.refetch()`, verifier round 1, F3)
+// except in a user's own Try again (`retryFiles` below). A computed name written as a literal (`c['refetchQueries']`)
+// is refused too. Stated limits: a name computed from a variable (`c[name]()`) is not seen, and neither is a call in a
+// template expression (today each is a Try again or Retry handler).
+const cacheRefreshes = /^(invalidateQueries|refetchQueries|resetQueries)$/
+const refreshMessage = 'BL-1043: refresh after a write through afterWrite (src/api/afterWrite.ts), never by hand'
+const oneRefetch = {
+  selector: "CallExpression[callee.property.name='refetch']",
+  message: 'BL-1043: a query is read again by afterWrite or the version tracker; a Try again is on the retry list',
+}
+const oneRefresh = [
+  { selector: `CallExpression[callee.property.name=${String(cacheRefreshes)}]`, message: refreshMessage },
+  { selector: `CallExpression[callee.property.value=${String(cacheRefreshes)}]`, message: refreshMessage },
+  { selector: "CallExpression[callee.property.value='refetch']", message: oneRefetch.message },
+  oneRefetch,
+]
+// The script calls of `.refetch()` that are a user's own Try again or Retry (each named, BL-1043).
+const retryFiles = [
+  'src/components/app/useQueryState.ts', // QueryState's Try again and the stale strip's
+  'src/components/app/accounts/AccountCombobox.vue', // its Try again, and opening the field after a failed read
+  'src/features/activity/useActivityAlerts.ts', // the band's Retry after a failed read
+]
 const appSyntax = [
+  ...oneRefresh,
   ...systemTime,
   ...appClock,
   ...kernelConcepts,
@@ -542,6 +567,36 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': ['error', ...appSyntax],
       '@typescript-eslint/no-restricted-imports': restrictedImports(false, false, true),
+    },
+  },
+  {
+    // BL-1043 (S1057): src/app holds the version tracker, the switch's, quit's and focus check's own reads, so it may
+    // refresh the cache; the other bans stay (later config replaces a rule's options, so they are repeated).
+    files: ['src/app/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...appSyntax.filter((ban) => !oneRefresh.includes(ban)),
+        ...rawElementScript,
+        ...dialogSyntax,
+      ],
+    },
+  },
+  {
+    // BL-1043 (S1057): the user's own Try again may re-read its query (`retryFiles`); every other ban stays (later
+    // config replaces a rule's options, so they are repeated, each file with its layer's list).
+    files: retryFiles.filter((f) => f.startsWith('src/components/')),
+    rules: { 'no-restricted-syntax': ['error', ...appSyntax.filter((ban) => ban !== oneRefetch)] },
+  },
+  {
+    files: retryFiles.filter((f) => !f.startsWith('src/components/')),
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...appSyntax.filter((ban) => ban !== oneRefetch),
+        ...rawElementScript,
+        ...dialogSyntax,
+      ],
     },
   },
   {

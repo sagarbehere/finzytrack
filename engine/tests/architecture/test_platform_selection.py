@@ -15,14 +15,10 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "ledger_engine"
-# Every module of `fs/` except the port, the selection point, the package itself, the code the POSIX adapters share
-# (`posix`, S0125: imported only by the adapters, below) and the pure path model of every OS (`pathmodel`, S0127) is an
-# adapter (S0113 verifier V1: `fs/linux.py` or `fs/windows.py` is covered without editing this test).
-NOT_ADAPTERS = frozenset({"__init__", "port", "this_os", "posix", "pathmodel"})
+from tests.architecture.platform_selection_support import ADAPTERS, SRC
+
 SHARED = "ledger_engine.fs.posix"
 SELECTION = "fs/this_os.py"
-ADAPTERS = frozenset(f"ledger_engine.fs.{p.stem}" for p in (SRC / "fs").glob("*.py") if p.stem not in NOT_ADAPTERS)
 
 
 def test_the_adapter_set_is_read_from_the_fs_package() -> None:

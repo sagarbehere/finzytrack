@@ -69,6 +69,8 @@ class ErrorCode(StrEnum):
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
     ENCRYPTED_FILE_NOT_EDITABLE = "ENCRYPTED_FILE_NOT_EDITABLE"
     LEDGER_FILE_TOO_LARGE = "LEDGER_FILE_TOO_LARGE"
+    CHANGE_TOO_LARGE = "CHANGE_TOO_LARGE"
+    UNDO_TOO_LARGE = "UNDO_TOO_LARGE"
     PLAN_EXPIRED = "PLAN_EXPIRED"
     PLAN_ALREADY_CONFIRMED = "PLAN_ALREADY_CONFIRMED"
     PLAN_UNKNOWN = "PLAN_UNKNOWN"
@@ -176,6 +178,14 @@ class ErrorCode(StrEnum):
     SETTINGS_CHANGED = "SETTINGS_CHANGED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
+    RECIPE_TOO_LARGE = "RECIPE_TOO_LARGE"
+    FORMAT_NEWER = "FORMAT_NEWER"
+    CATALOG_SECTION_UNKNOWN = "CATALOG_SECTION_UNKNOWN"
+    CATALOG_ENTRY_UNKNOWN = "CATALOG_ENTRY_UNKNOWN"
+    DASHBOARD_UNKNOWN = "DASHBOARD_UNKNOWN"
+    NOT_SHIPPED = "NOT_SHIPPED"
+    TOO_MANY_DASHBOARDS = "TOO_MANY_DASHBOARDS"
+    TOO_MANY_THEMES = "TOO_MANY_THEMES"
     INTERNAL = "INTERNAL"
 
 
@@ -1216,6 +1226,29 @@ def specs() -> tuple[ErrorSpec, ...]:
             details=None,  # the engine's refusal names no file
         ),
         ErrorSpec(
+            ErrorCode.CHANGE_TOO_LARGE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same change is as large the next time
+            # S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6, D1): the change's activity-list record, without its
+            # list, would pass the record's bound less the apply's room; refused at the preview, no plan kept. No
+            # outcome: only `changes.apply`'s codes carry one (S1052), and the apply's backstop is TRAIL_UNAVAILABLE
+            message="Too large to save as one change, so it was not saved.",  # round 1, RT1-F2
+            data_safe=True,  # refused at the preview: nothing was written
+            next_step="Save it in parts: make several smaller changes.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.UNDO_TOO_LARGE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same undo is as large the next time
+            # S1060 round 1 (RT1-F3, V1): CHANGE_TOO_LARGE for an undo's plan, whose next step must be true for an undo:
+            # one undo is one change and cannot be made in parts. No outcome, as CHANGE_TOO_LARGE
+            message="This change is too large to undo in one step, so it was not undone.",
+            data_safe=True,  # refused at the preview: nothing was written
+            next_step="Finzytrack cannot undo it in parts. Change the transactions back yourself, a few at a time.",
+            details=None,
+        ),
+        ErrorSpec(
             ErrorCode.PLAN_EXPIRED,
             ErrorClass.NOT_FOUND,
             retryable=False,  # the preview is gone: a new one is needed
@@ -1237,8 +1270,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing
             next_step="Check your ledger first: an earlier confirm may have saved this change.",
             details=None,
-            # S1052 round 1 (V1, RT H-1; owner, 2026-12-28: "Record plan in the trail (Rec.)", until then "can't tell"):
-            # a re-send after a restart, or after the store forgot the plan, may follow an apply that saved it
+            # S1052 round 1 (V1, RT H-1): a re-send after a restart, or after the store forgot the plan, may follow an
+            # apply that saved it. Since S1054 (BL-1153; owner, 2026-12-29: "Look up; miss = can't tell (Rec.)")
+            # `changes.apply` answers such a plan from the trail when its record is found, so this code is a miss:
+            # the trail keeps only its newest changes, so the change may still have been saved
             outcome="unknown",
         ),
         # S0286 (BL-0476; S0269 verifier F3; INV-13): an AI caller applies only a plan it proposed itself; the window
@@ -1589,6 +1624,82 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This request is too large for Finzytrack.",
             data_safe=True,  # refused before any route ran
             next_step="Reload the window. If it happens again, report a problem.",
+            details=None,
+        ),
+        # S2500 (B-core B.3, B.11): `dashboards.validate`'s refusals of the recipe as a whole
+        ErrorSpec(
+            ErrorCode.RECIPE_TOO_LARGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard recipe is too large for Finzytrack to read.",
+            data_safe=True,  # a check: nothing is read or written
+            next_step="Make the recipe smaller, for example by splitting it into two dashboards.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.FORMAT_NEWER,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard was saved by a newer version of Finzytrack.",
+            data_safe=True,  # a check: nothing is read or written
+            next_step="Update Finzytrack to run or edit it.",
+            details=None,
+        ),
+        # S2502 (B-core B.11 `dashboards.catalog`): a section or an entry the catalog does not have
+        ErrorSpec(
+            ErrorCode.CATALOG_SECTION_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="The dashboard catalog has no section of that name.",
+            data_safe=True,  # a read of our own catalog
+            next_step="Ask for the catalog without a section to see its sections.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CATALOG_ENTRY_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="That section of the dashboard catalog has no entry of that name.",
+            data_safe=True,  # a read of our own catalog
+            next_step="Ask for the section without a name to see its entries.",
+            details=None,
+        ),
+        # S2505 (B-core B.11, BC4): the store's reads (`dashboards.list`, `get`, `validate {id}`)
+        ErrorSpec(
+            ErrorCode.DASHBOARD_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This workspace has no dashboard with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="List the dashboards to see their ids.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.NOT_SHIPPED,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="Finzytrack ships no dashboard with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Ask for the dashboard without the shipped version, or list the dashboards.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.TOO_MANY_DASHBOARDS,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The workspace's dashboards folder holds more than 256 files, more than Finzytrack reads.",
+            data_safe=True,  # refused before any file was read: nothing is written
+            next_step="Move some files out of the folder .finzytrack/dashboards in the workspace, then try again.",
+            details=None,
+        ),
+        # S2513 (B-core B.9, BC18): `dashboard_themes.list`
+        ErrorSpec(
+            ErrorCode.TOO_MANY_THEMES,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The workspace's dashboard-themes folder holds more than 256 files, more than Finzytrack reads.",
+            data_safe=True,  # refused before any file was read: nothing is written
+            next_step="Move some files out of the workspace's folder .finzytrack/dashboard-themes, then try again.",
             details=None,
         ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,

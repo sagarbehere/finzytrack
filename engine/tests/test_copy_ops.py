@@ -25,7 +25,6 @@ import sys
 import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, override
 
 import pytest
 
@@ -34,9 +33,12 @@ from ledger_engine.ledger import fingerprint
 from ledger_engine.ledger.core import journal
 from ledger_engine.protocol import copy as protocol_copy
 from ledger_engine.protocol.server import InputEnded
+from tests.copy_ops_support import WS_JSON, Channel, copy, params
+from tests.copy_ops_support import ald as ald
+from tests.fs.legacy_lock_support import legacy_app_saving
 from tests.ledger.worlds import with_folders
-from tests.test_save_ops import Channel as SaveChannel
-from tests.test_save_ops import engine, published_save, recorded_folder, request
+from tests.save_ops_support import Channel as SaveChannel
+from tests.save_ops_support import engine, published_save, recorded_folder, request
 from tests.windows_pending import NO_FIFO
 
 pytestmark = [
@@ -46,10 +48,6 @@ pytestmark = [
     pytest.mark.usefixtures("host_path_model"),  # real-disk tests in a module that names the fake (conftest)
 ]
 
-WS_JSON = (
-    '{"format": 1, "min_reader": 1, "lineage_id": "7e1c3b52-6a0e-4f43-9d2c-8f1b2c3d4e5f",'
-    ' "ledger": {"root": "main.beancount"}}\n'
-)
 MAIN = (
     'option "title" "Books"\n'
     'option "operating_currency" "EUR"\n'
@@ -70,22 +68,6 @@ MORE = "2026-01-04 price EUR 1.12 USD\n"
 PDF = b"%PDF-1.4 statement " * 4000  # about 76 KiB: more than one chunk on the fake, one here
 
 
-class Channel(SaveChannel):
-    """The protocol channel, with `proceed` for a `copy`'s gate."""
-
-    @override
-    def read_line(self) -> bytes:
-        line = super().read_line()
-        return line.replace(b'"op": "save"', b'"op": "copy"')
-
-
-@pytest.fixture
-def ald(tmp_path: Path) -> Path:
-    out = tmp_path / "app"
-    (out / "locks").mkdir(parents=True)
-    return out
-
-
 def sources(tmp_path: Path) -> Path:
     """A v0.3-shaped ledger: its root in `ledgers/`, an include beside it, one outside it (which includes its own
     neighbour), and its documents in `../documents/<stem>-<hash>`."""
@@ -101,23 +83,6 @@ def sources(tmp_path: Path) -> Path:
     docs.mkdir(parents=True)
     (docs / "2026-01-07.statement.pdf").write_bytes(PDF)
     return books / "main.beancount"
-
-
-def params(target: Path, source: Path, ald: Path, locks: list[str] | None = None) -> dict[str, Any]:
-    return {
-        "job": "j8",
-        "target": str(target),
-        "source": str(source),
-        "manifest": [{"path": "workspace.json", "text": WS_JSON}],
-        "app_local_data": str(ald),
-        "legacy_locks": locks or [],
-    }
-
-
-def copy(ald: Path, p: dict[str, Any], *, proceed: bool = True) -> tuple[dict[str, Any], list[Any]]:
-    channel = Channel(1, proceed=proceed)
-    reply = json.loads(engine(ald).handle(request("copy", p), channel))
-    return reply, [m.get("phase") or m.get("event") for m in channel.sent]
 
 
 def snapshot(folder: Path) -> dict[str, tuple[str, int]]:
@@ -481,8 +446,6 @@ def held_lock(tmp_path: Path) -> Iterator[Path]:
     lock.parent.mkdir(parents=True)
     lock.write_bytes(b"")
     if sys.platform == "win32":
-        from tests.fs.test_legacy_lock import legacy_app_saving
-
         with legacy_app_saving(lock):
             yield lock
         return

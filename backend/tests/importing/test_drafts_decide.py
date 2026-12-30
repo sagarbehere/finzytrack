@@ -29,10 +29,10 @@ from app.platform import sessions
 from app.platform.callers import Caller, caller_json
 from app.platform.sessions import Answered, SessionStore, Unknown, View
 from tests.api.support import body
+from tests.importing.drafts_support import FOOD, UPDATE, Import, add, decide
 from tests.importing.ofx_files import card, trn, v1
+from tests.importing.parse_file_support import ACCOUNTS, LEDGER, META, ofx, write
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
-from tests.importing.test_drafts_update import FOOD, UPDATE, Import
-from tests.importing.test_parse_file import ACCOUNTS, LEDGER, META, ofx, write
 from tests.mcp.support import data_of, error_of
 from tests.platform.steps import Step
 from tests.transactions.support import GEN1, GEN2, K, P, T
@@ -53,13 +53,6 @@ def rig(tmp_path: Path) -> SessionRig:
     return SessionRig(tmp_path, LEDGER, ACCOUNTS, META)
 
 
-def add(imp: Import, name: str, data: bytes) -> None:
-    """Another file read into the import."""
-    path = write(imp.tmp, data, name)
-    imp.rig.ok("import.parse_file", {"request_id": uid(), "session_id": imp.id, "file": {"path": path}})
-    imp.revision += 1
-
-
 @pytest.fixture
 def imp(rig: SessionRig, tmp_path: Path) -> Import:
     """The bakery (flagged: another file has it too), a coffee nobody else lists, and the other file's bakery."""
@@ -67,10 +60,6 @@ def imp(rig: SessionRig, tmp_path: Path) -> Import:
     add(made, "b.ofx", ofx(AGAIN))
     made.ids = [x["draft_id"] for x in made.lines()]
     return made
-
-
-def decide(imp: Import, line: int, decision: str) -> Any:
-    return imp.ok(decide={"draft_id": imp.ids[line], "decision": decision})
 
 
 def status(imp: Import, line: int = 0) -> dict[str, Any]:

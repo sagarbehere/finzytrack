@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from app.platform.engine import JournalFile, UnlistedFolder
-from app.platform.engine_jobs.recovery import Blocking, Journal, Report
+from app.platform.engine import UnlistedFolder
+from app.platform.engine_jobs.recovery import Report
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, error
 from app.workspaces.format.manifest import LineageId
@@ -26,13 +26,12 @@ from app.workspaces.format.registry import Row, WorkspaceKey
 from app.workspaces.listing import Listed, listing, reachable, status_of
 from app.workspaces.open_record import Closing, NotRun, OpenRecord, RecoveryRan, Serving, Shut
 from app.workspaces.text import STATUSES, status_text
+from tests.workspaces.listing_support import LIN_A, LIN_B, blocked_by, journal
 
 pytestmark = pytest.mark.cap("CAP-WS-REGISTRY")
 
 KA = WorkspaceKey("aaaaaaaaaaaaaaaa")
 KB = WorkspaceKey("bbbbbbbbbbbbbbbb")
-LIN_A = LineageId("0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6")
-LIN_B = LineageId("0192f3a4-5b6c-7d8e-9f00-000000000000")
 CLEAN: Outcome = Done(Report(listed=True))
 NO_MODES = "POSIX mode bits, as a normal user"
 
@@ -47,15 +46,6 @@ def row(key: str = KA, folder: str = "/books/a", *, lineage: str = LIN_A, when: 
         datetime(2026, 11, when, tzinfo=UTC),
         **kw,  # type: ignore[arg-type]
     )
-
-
-def journal(*, key: str | None = "cccccccccccccccc", lineage: str | None = None, readable: bool = True) -> Journal:
-    files = (JournalFile("/elsewhere/main.beancount", "k1", created=False),)
-    return Journal("/app/local/k/journal", "j1.open", readable, key, lineage, files)
-
-
-def blocked_by(j: Journal) -> Outcome:
-    return Done(Report(listed=True, blocking=(Blocking(j, "stopped"),)))
 
 
 def status(r: Row, *, serving: str | None = None, recovered: Outcome | None = CLEAN, ok: bool = True) -> str:

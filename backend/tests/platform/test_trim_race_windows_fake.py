@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 
@@ -18,14 +19,10 @@ if sys.platform == "win32":
     raise pytest.skip.Exception(TRIM_RACE_WINDOWS_MODEL, allow_module_level=True)
 
 from app.platform.adapters.trail_files import WinCalls
-from tests.platform import test_trim_race as race
-from tests.platform.test_trail_windows_fake import FakeWin
+from tests.platform import trim_race_support as race
+from tests.platform.trail_windows_fake_support import FakeWin
 
 pytestmark = pytest.mark.inv("INV-13")
-
-# the race tests of `test_trim_race.py`, collected here again with the `windows_model` fixture below
-test_a_scan_racing_the_trim_never_reads_an_outcome_alone = race.test_a_scan_racing_the_trim_never_reads_an_outcome_alone
-test_a_read_racing_the_trim_never_reads_an_outcome_alone = race.test_a_read_racing_the_trim_never_reads_an_outcome_alone
 
 
 @pytest.fixture
@@ -47,3 +44,20 @@ def windows_model(schedule: tuple[int, ...]) -> Iterator[Callable[[], WinCalls]]
         assert any(line.startswith("open_read ") for line in log), log
     for fake in fakes:
         assert fake.handles == set(), f"every handle is closed: {fake.log}"
+
+
+# the race tests of `test_trim_race.py` (their bodies in `trim_race_support.py`), run here with `windows_model` above
+
+
+@pytest.mark.parametrize("schedule", race.SCHEDULES)
+def test_a_scan_racing_the_trim_never_reads_an_outcome_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows_model: race.Model, schedule: tuple[int, int, int, int]
+) -> None:
+    race.a_scan_racing_the_trim_never_reads_an_outcome_alone(tmp_path, monkeypatch, windows_model, schedule)
+
+
+@pytest.mark.parametrize("schedule", race.SCHEDULES)
+def test_a_read_racing_the_trim_never_reads_an_outcome_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows_model: race.Model, schedule: tuple[int, int, int, int]
+) -> None:
+    race.a_read_racing_the_trim_never_reads_an_outcome_alone(tmp_path, monkeypatch, windows_model, schedule)

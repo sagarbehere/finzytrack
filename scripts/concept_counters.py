@@ -248,6 +248,14 @@ REVIEWED: dict[Site, str] = {
         "a posting line written by hand (f-string)",
     ): "the demo generator's posting lines, with its own column widths; they move to the engine's builder with BL-0063 "
     "(S1021)",
+    Site("app.recipes.core.nearmiss", "within", "balance-check", "a magnitude compared with a tolerance"): (
+        "compares two key names' lengths with the near-miss distance limit (B-core M15; S2500 fix round 1; moved from "
+        "`near_miss` into the bounded distance by S2504), not a balance or an amount"
+    ),
+    Site("app.recipes.format.v3", "Layout", "number-parsing", "a regex on written numbers"): (
+        "`LENGTH_PATTERN` is a dashboard grid's CSS length (`1.5rem`, `140px`; B-core B.1 \"Layout\", T29), checked "
+        "as a recipe's text; no number is read from ledger text (S2500)"
+    ),
     Site("ledger_engine.protocol.messages", "<module>", "number-parsing", "a regex on written numbers"): (
         "`Number` is the protocol schema's pattern of the mirror's plain notation (`values.number`), which the engine "
         "writes and the sidecar's decoder checks; no number is read from ledger text (S0235)"
@@ -338,6 +346,14 @@ REVIEWED: dict[Site, str] = {
     Site("app.platform.trail", "<module>", "number-parsing", "a regex on written numbers"): (
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"
+    ),
+    Site("app.recipes.core.colours", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_NUMBER` is one argument of a CSS colour function (`rgb(156,163,175)`, `hsl(120, 50%, 50%)`; B-core B.1 "
+        "\"Colours\", S2503): a recipe's colour checked by its grammar, never read as a number nor ledger text"
+    ),
+    Site("app.recipes.format.options", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_PATH` is the character set of an SVG path a chart series' `symbol` may draw (`path://M0 0L1 1Z`; S2503 "
+        "red team L2): a recipe's drawing checked by its letters and numbers, never read as a number nor ledger text"
     ),
     Site("app.domain.accounts", "<module>", "account-kinds", "a list of root names"): (
         "`KINDS` and `AccountKind` name the mirror's five canonical kinds and their one display order, shared by the "

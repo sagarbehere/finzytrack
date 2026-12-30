@@ -19,8 +19,8 @@ import pytest
 from app import main
 from app.domain.errors import DomainError
 from app.platform.errors import ErrorCode
-from tests.changes.test_apply_real_engine import marked
-from tests.ops.test_operations_real_engine import call, ledger_bytes, newline_of, started, stopped
+from tests.changes.apply_real_engine_support import marked
+from tests.ops.operations_real_engine_support import call, ledger_bytes, newline_of, started, stopped
 
 pytestmark = [
     pytest.mark.needs_process_control,

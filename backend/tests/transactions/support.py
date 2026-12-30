@@ -21,7 +21,7 @@ from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 from tests.mirror.support import META, make_mirror, publish
-from tests.ops.test_dispatcher import Everyone
+from tests.ops.dispatcher_support import Everyone
 
 K = WorkspaceKey("000000000000000a")
 V1 = "1/sha256:" + "1" * 64

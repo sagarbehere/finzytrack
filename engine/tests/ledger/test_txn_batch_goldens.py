@@ -22,7 +22,7 @@ from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.core import txn_batch
 from tests.ledger.lookup import mirror_of
-from tests.mirror.test_inv21 import CORPUS, INSTALLS
+from tests.mirror.inv21_support import CORPUS, INSTALLS
 
 pytestmark = pytest.mark.inv("INV-21")
 

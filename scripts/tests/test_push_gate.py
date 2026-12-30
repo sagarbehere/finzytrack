@@ -1323,6 +1323,10 @@ class DocsSelectionInventory(unittest.TestCase):
         # S0333: a planned job's backlog row must exist (`app.mcp.jobs.PLANNED`)
         "backend/tests/mcp/test_tool_guidance.py": ("design/backlog.md",),
         "backend/tests/content/test_gen_demo_script.py": ("design/demo", "design/s0027-case-probe"),
+        # S2500 fix round 2: the issue codes are B-core B.3's list, read from the spec
+        "backend/tests/recipes/test_codes.py": ("design/specs/verticals/b-dashboards-core.md",),
+        # S2500 fix round 3: the count limits are B-core B.1's table, read from the spec
+        "backend/tests/recipes/test_limits.py": ("design/specs/verticals/b-dashboards-core.md",),
         "backend/tests/platform/test_engine_job_texts_spec.py": ("design/specs/engine-jobs.md",
                                                                  "design/generated/engine-job-texts.md"),
         "backend/tests/platform/test_save_job.py": ("design/specs/engine-jobs.md",
@@ -1334,11 +1338,11 @@ class DocsSelectionInventory(unittest.TestCase):
     # Hits read by hand that reach nothing in design/: each walk starts inside its own package folder.
     NOT_READERS = {
         "backend/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
-        "backend/tests/workspaces/test_assess.py": "os.walk over the test's temp folder (S0173)",
+        "backend/tests/workspaces/assess_support.py": "os.walk over the test's temp folder (S0173)",
         "backend/tests/platform/test_secrets_file.py": "os.walk over the test's own app folder (S1506)",
         "engine/scripts/probe_windows_share_save.py": "os.walk over the probe's own scratch folder",
         "engine/src/ledger_engine/ledger/fingerprint.py": "os.walk over a ledger's documents root (corpora or temp)",
-        "engine/tests/ledger/test_save.py": "os.walk over the test's temp folder",
+        "engine/tests/ledger/save_support.py": "os.walk over the test's temp folder",
         "engine/tests/mirror/test_publish.py": "os.walk over a temp or cache folder the test made",
         "engine/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
         "frontend/tests/unit/app/galleryBuild.test.ts": "walks the gallery build's own output folder",
@@ -1352,6 +1356,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
         "frontend/tests/unit/app/heavyRunWorkers.test.ts": "readdirSync of its own scratch folder (S1002)",
         "frontend/tests/unit/sfcScriptCap.test.ts": "readdirSync under frontend/src (S1049: the SFC script cap)",
+        "frontend/tests/unit/api/afterWriteCallers.test.ts": "globSync of src/, cwd frontend/ (S1057)",
     }
 
     def test_every_package_file_that_can_reach_design_is_reviewed(self) -> None:

@@ -4475,14 +4475,14 @@
         "WRITES_PAUSED",
         "WRITE_REFUSED_CHECK_FAILED"
       ],
-      "description": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Each applied change is recorded with its reason in Finzytrack's Activity. Answers the change's id, its status and its link in the window; queued or pending: the save still runs, so call changes_get until it settles. A refusal's outcome: not_saved (this call saved nothing; to retry, send the same plan_id again, never a new proposal), stale (propose it again) or unknown (it may be saved: never apply it again).\nUse for: save a change that a propose tool planned."
+      "description": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Each change is recorded with its reason in Finzytrack's Activity. Answers the change's id, its status and its link in the window; queued or pending: the save still runs, so call changes_get until it settles. A refusal's outcome: not_saved (this call saved nothing; retry with the same plan_id; if that answers not_applied, propose again), stale (propose it again) or unknown (it may be saved: never apply it again).\nUse for: save a change that a propose tool planned."
     },
     {
       "name": "changes.get",
       "mcp_name": "changes_get",
       "version": 1,
       "kind": "query",
-      "scope": "ledger",
+      "scope": "trail",
       "method": "GET",
       "path": "/api/w/{ws}/ops/changes.get",
       "agents": true,
@@ -5449,7 +5449,7 @@
       "mcp_name": "changes_list",
       "version": 1,
       "kind": "query",
-      "scope": "ledger",
+      "scope": "trail",
       "method": "GET",
       "path": "/api/w/{ws}/ops/changes.list",
       "agents": true,
@@ -7091,6 +7091,7 @@
         "TRAIL_RECORDS_DAMAGED",
         "TRAIL_UNREADABLE",
         "UNDO_ORDER_UNKNOWN",
+        "UNDO_TOO_LARGE",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_NOT_READY",
@@ -7158,6 +7159,2013 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.\nUse for: move damaged change records aside so the activity list and saving work again."
+    },
+    {
+      "name": "commodities.list",
+      "mcp_name": "commodities_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/commodities.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The page (`cursor`, `limit`).",
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "ListCommodities",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "CommodityItem": {
+            "description": "One commodity: its code as the ledger writes it (`EUR`, `VTI`).",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "title": "CommodityItem",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/CommodityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[CommodityItem]",
+        "type": "object"
+      },
+      "errors": [
+        "CURSOR_MISMATCH",
+        "CURSOR_STALE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "List the ledger's commodities (currencies and holdings such as EUR or VTI) by code, a page at a time: every code a commodity directive declares or the ledger uses in a posting, a price or a balance check, exactly as written. Use these codes for a posting's currency; never invent one.\nUse for: find the exact code of a currency or holding the ledger already uses."
+    },
+    {
+      "name": "dashboard_themes.list",
+      "mcp_name": "dashboard_themes_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "config",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/dashboard_themes.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Nothing: every colour theme of the workspace.",
+        "properties": {},
+        "title": "ThemesInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Code": {
+            "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
+            "enum": [
+              "JSON_SYNTAX",
+              "FORMAT_TOO_OLD",
+              "FORMAT_NOT_YET_READ",
+              "UNKNOWN_KEY",
+              "MISSING_KEY",
+              "BAD_VALUE",
+              "DUPLICATE_ID",
+              "UNKNOWN_REF",
+              "CYCLE",
+              "AREA_OVERLAP",
+              "NOT_SHOWN",
+              "TOO_MANY",
+              "UNKNOWN_NAME",
+              "DROPPED",
+              "DEPRECATED",
+              "MARKUP",
+              "URL_IN_OPTION",
+              "SQL_REFUSED",
+              "SQL_ERROR",
+              "SQL_UNCHECKED",
+              "BQL_REFUSED",
+              "DASHBOARD_LINK_TARGET",
+              "DASHBOARD_LINK_PARAM",
+              "PARAM_UNSET",
+              "BAD_ARG",
+              "NOT_BUILT_YET",
+              "LOW_CONTRAST"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "NotShownOut": {
+            "description": "Why a file is not shown: its code, and its words as a template with values (as an issue's).",
+            "properties": {
+              "code": {
+                "enum": [
+                  "DUPLICATE_ID",
+                  "ID_TOO_LONG",
+                  "NO_ID",
+                  "FILE_UNREADABLE"
+                ],
+                "title": "Code",
+                "type": "string"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "next_step": {
+                "title": "Next Step",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "code",
+              "template",
+              "next_step",
+              "args"
+            ],
+            "title": "NotShownOut",
+            "type": "object"
+          },
+          "RecipeIssue": {
+            "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
+            "properties": {
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "note"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              },
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "widget": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Widget"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Step"
+              },
+              "line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Line"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Column"
+              },
+              "suggestion": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suggestion"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "template",
+              "args",
+              "path",
+              "widget",
+              "step",
+              "line",
+              "column",
+              "suggestion"
+            ],
+            "title": "RecipeIssue",
+            "type": "object"
+          },
+          "ThemeItem": {
+            "description": "One colour theme, or one file of the themes folder that is not shown (`source` null: `not_shown` says why).",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "shipped",
+                      "edited",
+                      "yours"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source"
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Path"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Name"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Description"
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Version"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "errors"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "issues": {
+                "items": {
+                  "$ref": "#/$defs/RecipeIssue"
+                },
+                "title": "Issues",
+                "type": "array"
+              },
+              "issues_total": {
+                "title": "Issues Total",
+                "type": "integer"
+              },
+              "document": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Document"
+              },
+              "sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Sha256"
+              },
+              "duplicate_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Duplicate Of"
+              },
+              "unreadable": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "too_large",
+                      "not_a_file",
+                      "unreadable",
+                      "not_utf8",
+                      "bad_name",
+                      "changed"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unreadable"
+              },
+              "not_shown": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NotShownOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "path",
+              "name",
+              "description",
+              "version",
+              "status",
+              "issues",
+              "issues_total",
+              "document",
+              "sha256",
+              "duplicate_of",
+              "unreadable",
+              "not_shown"
+            ],
+            "title": "ThemeItem",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "themes": {
+            "items": {
+              "$ref": "#/$defs/ThemeItem"
+            },
+            "title": "Themes",
+            "type": "array"
+          },
+          "fallback": {
+            "$ref": "#/$defs/ThemeItem"
+          }
+        },
+        "required": [
+          "themes",
+          "fallback"
+        ],
+        "title": "ThemesOutput",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "TOO_MANY_THEMES",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Every colour theme the dashboards can use: the shipped ones, edited copies of them and the workspace's own, each with its colours or its mistakes. Reads no ledger.\nUse for: see the dashboards' colour themes."
+    },
+    {
+      "name": "dashboards.catalog",
+      "mcp_name": "dashboards_catalog",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "GET",
+      "path": "/api/ops/dashboards.catalog",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Nothing for the index of every section; a `section` for its index; a `section` and a `name` for one entry.",
+        "properties": {
+          "section": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Section"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          }
+        },
+        "title": "CatalogInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "CatalogEntry": {
+            "description": "One entry whole (B-core B.8's fields): `args` is the JSON Schema of its arguments (of a visualization: its keys;\nof a page: its query keys); `replaced_by` says what to use instead of a dropped or deprecated one.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "section": {
+                "title": "Section",
+                "type": "string"
+              },
+              "since": {
+                "title": "Since",
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "current",
+                  "deprecated",
+                  "dropped"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "replaced_by": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Replaced By"
+              },
+              "removed_after": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Removed After"
+              },
+              "summary": {
+                "title": "Summary",
+                "type": "string"
+              },
+              "description": {
+                "title": "Description",
+                "type": "string"
+              },
+              "args": {
+                "anyOf": [
+                  {
+                    "additionalProperties": {
+                      "$ref": "#/$defs/JsonValue"
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Args"
+              },
+              "inputs": {
+                "items": {
+                  "$ref": "#/$defs/InputSpec"
+                },
+                "title": "Inputs",
+                "type": "array"
+              },
+              "output": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Output"
+              },
+              "reads_ledger": {
+                "title": "Reads Ledger",
+                "type": "boolean"
+              },
+              "example": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "docs": {
+                "title": "Docs",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "section",
+              "since",
+              "status",
+              "replaced_by",
+              "removed_after",
+              "summary",
+              "description",
+              "args",
+              "inputs",
+              "output",
+              "reads_ledger",
+              "example",
+              "docs"
+            ],
+            "title": "CatalogEntry",
+            "type": "object"
+          },
+          "EntryIndex": {
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "summary": {
+                "title": "Summary",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "current",
+                  "deprecated",
+                  "dropped"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "summary",
+              "status"
+            ],
+            "title": "EntryIndex",
+            "type": "object"
+          },
+          "InputSpec": {
+            "description": "A frame an entry reads: its shape and the columns it needs with their types.",
+            "properties": {
+              "shape": {
+                "title": "Shape",
+                "type": "string"
+              },
+              "needs": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "object"
+              }
+            },
+            "required": [
+              "shape",
+              "needs"
+            ],
+            "title": "InputSpec",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "SectionIndex": {
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "entries": {
+                "items": {
+                  "$ref": "#/$defs/EntryIndex"
+                },
+                "title": "Entries",
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "entries"
+            ],
+            "title": "SectionIndex",
+            "type": "object"
+          }
+        },
+        "description": "The catalog's `version` (it changes whenever an entry does), and either `sections` (the index) or `entry`.",
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "sections": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/SectionIndex"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sections"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CatalogEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "sections",
+          "entry"
+        ],
+        "title": "CatalogOutput",
+        "type": "object"
+      },
+      "errors": [
+        "CATALOG_ENTRY_UNKNOWN",
+        "CATALOG_SECTION_UNKNOWN",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "What a dashboard recipe can use: step kinds, functions, visualizations and their keys, chart types, formats, generators, option sources, link pages and theme colours. No input: the index; a section: its entries; a section and a name: one entry with its schema and an example.\nUse for: learn what a dashboard recipe can use: steps, functions, charts, formats and their settings.\nNot for: learn which ledger views and columns a custom query can read, and how to read their values (use query_schema); learn the steps of a job that takes several tools (use guide_get)."
+    },
+    {
+      "name": "dashboards.get",
+      "mcp_name": "dashboards_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "config",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/dashboards.get",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "A dashboard's `id`; `source: shipped` for the shipped version of an edited one.",
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "const": "shipped",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GetInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "CardParams": {
+            "description": "The dashboard's parameters one card (`widget`, its id) reads; `params` null when nobody can say (a step whose\nSQL did not pass the check): run that card again on every change.",
+            "properties": {
+              "widget": {
+                "title": "Widget",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "params": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Params"
+              }
+            },
+            "required": [
+              "widget",
+              "params"
+            ],
+            "title": "CardParams",
+            "type": "object"
+          },
+          "Code": {
+            "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
+            "enum": [
+              "JSON_SYNTAX",
+              "FORMAT_TOO_OLD",
+              "FORMAT_NOT_YET_READ",
+              "UNKNOWN_KEY",
+              "MISSING_KEY",
+              "BAD_VALUE",
+              "DUPLICATE_ID",
+              "UNKNOWN_REF",
+              "CYCLE",
+              "AREA_OVERLAP",
+              "NOT_SHOWN",
+              "TOO_MANY",
+              "UNKNOWN_NAME",
+              "DROPPED",
+              "DEPRECATED",
+              "MARKUP",
+              "URL_IN_OPTION",
+              "SQL_REFUSED",
+              "SQL_ERROR",
+              "SQL_UNCHECKED",
+              "BQL_REFUSED",
+              "DASHBOARD_LINK_TARGET",
+              "DASHBOARD_LINK_PARAM",
+              "PARAM_UNSET",
+              "BAD_ARG",
+              "NOT_BUILT_YET",
+              "LOW_CONTRAST"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "IssueCounts": {
+            "properties": {
+              "errors": {
+                "title": "Errors",
+                "type": "integer"
+              },
+              "warnings": {
+                "title": "Warnings",
+                "type": "integer"
+              },
+              "notes": {
+                "title": "Notes",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "errors",
+              "warnings",
+              "notes"
+            ],
+            "title": "IssueCounts",
+            "type": "object"
+          },
+          "ListItem": {
+            "description": "One dashboard, or one file of the folder that is not shown (`source` null: `duplicate_of` or `unreadable` says\nwhy, or its `id` could not be read).",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "shipped",
+                      "edited",
+                      "yours"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source"
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Path"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Title"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Description"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OriginOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Version"
+              },
+              "newer_shipped": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Newer Shipped"
+              },
+              "format": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Format"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "warnings",
+                  "errors",
+                  "newer"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "issue_counts": {
+                "$ref": "#/$defs/IssueCounts"
+              },
+              "sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Sha256"
+              },
+              "shipped_sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Shipped Sha256"
+              },
+              "duplicate_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Duplicate Of"
+              },
+              "unreadable": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "too_large",
+                      "not_a_file",
+                      "unreadable",
+                      "not_utf8",
+                      "bad_name",
+                      "changed"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unreadable"
+              },
+              "not_shown": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NotShownOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "path",
+              "title",
+              "description",
+              "origin",
+              "version",
+              "newer_shipped",
+              "format",
+              "status",
+              "issue_counts",
+              "sha256",
+              "shipped_sha256",
+              "duplicate_of",
+              "unreadable",
+              "not_shown"
+            ],
+            "title": "ListItem",
+            "type": "object"
+          },
+          "NotShownOut": {
+            "description": "Why a file is not shown: its code, and its words as a template with values (as an issue's).",
+            "properties": {
+              "code": {
+                "enum": [
+                  "DUPLICATE_ID",
+                  "ID_TOO_LONG",
+                  "NO_ID",
+                  "FILE_UNREADABLE"
+                ],
+                "title": "Code",
+                "type": "string"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "next_step": {
+                "title": "Next Step",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "code",
+              "template",
+              "next_step",
+              "args"
+            ],
+            "title": "NotShownOut",
+            "type": "object"
+          },
+          "OriginOut": {
+            "description": "The shipped dashboard a file was made from (B.1 `origin`).",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "version": {
+                "title": "Version",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ],
+            "title": "OriginOut",
+            "type": "object"
+          },
+          "RecipeIssue": {
+            "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
+            "properties": {
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "note"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              },
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "widget": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Widget"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Step"
+              },
+              "line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Line"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Column"
+              },
+              "suggestion": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suggestion"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "template",
+              "args",
+              "path",
+              "widget",
+              "step",
+              "line",
+              "column",
+              "suggestion"
+            ],
+            "title": "RecipeIssue",
+            "type": "object"
+          }
+        },
+        "description": "The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the\nright shape).",
+        "properties": {
+          "dashboard": {
+            "$ref": "#/$defs/ListItem"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/$defs/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
+          "param_deps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/CardParams"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Param Deps"
+          }
+        },
+        "required": [
+          "dashboard",
+          "text",
+          "document",
+          "issues",
+          "issues_total",
+          "param_deps"
+        ],
+        "title": "GetOutput",
+        "type": "object"
+      },
+      "errors": [
+        "DASHBOARD_UNKNOWN",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "NOT_SHIPPED",
+        "TOO_MANY_DASHBOARDS",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "One dashboard's recipe as Finzytrack serves it, with its mistakes and the parameters each card reads; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.\nUse for: read a dashboard's recipe, or the shipped version of it."
+    },
+    {
+      "name": "dashboards.list",
+      "mcp_name": "dashboards_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "config",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/dashboards.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Nothing: every dashboard of the workspace.",
+        "properties": {},
+        "title": "ListInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "IssueCounts": {
+            "properties": {
+              "errors": {
+                "title": "Errors",
+                "type": "integer"
+              },
+              "warnings": {
+                "title": "Warnings",
+                "type": "integer"
+              },
+              "notes": {
+                "title": "Notes",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "errors",
+              "warnings",
+              "notes"
+            ],
+            "title": "IssueCounts",
+            "type": "object"
+          },
+          "ListItem": {
+            "description": "One dashboard, or one file of the folder that is not shown (`source` null: `duplicate_of` or `unreadable` says\nwhy, or its `id` could not be read).",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "shipped",
+                      "edited",
+                      "yours"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source"
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Path"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Title"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Description"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OriginOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Version"
+              },
+              "newer_shipped": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Newer Shipped"
+              },
+              "format": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Format"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "warnings",
+                  "errors",
+                  "newer"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "issue_counts": {
+                "$ref": "#/$defs/IssueCounts"
+              },
+              "sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Sha256"
+              },
+              "shipped_sha256": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Shipped Sha256"
+              },
+              "duplicate_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Duplicate Of"
+              },
+              "unreadable": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "too_large",
+                      "not_a_file",
+                      "unreadable",
+                      "not_utf8",
+                      "bad_name",
+                      "changed"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unreadable"
+              },
+              "not_shown": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NotShownOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "path",
+              "title",
+              "description",
+              "origin",
+              "version",
+              "newer_shipped",
+              "format",
+              "status",
+              "issue_counts",
+              "sha256",
+              "shipped_sha256",
+              "duplicate_of",
+              "unreadable",
+              "not_shown"
+            ],
+            "title": "ListItem",
+            "type": "object"
+          },
+          "NotShownOut": {
+            "description": "Why a file is not shown: its code, and its words as a template with values (as an issue's).",
+            "properties": {
+              "code": {
+                "enum": [
+                  "DUPLICATE_ID",
+                  "ID_TOO_LONG",
+                  "NO_ID",
+                  "FILE_UNREADABLE"
+                ],
+                "title": "Code",
+                "type": "string"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "next_step": {
+                "title": "Next Step",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              }
+            },
+            "required": [
+              "code",
+              "template",
+              "next_step",
+              "args"
+            ],
+            "title": "NotShownOut",
+            "type": "object"
+          },
+          "OriginOut": {
+            "description": "The shipped dashboard a file was made from (B.1 `origin`).",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "version": {
+                "title": "Version",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "version"
+            ],
+            "title": "OriginOut",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "dashboards": {
+            "items": {
+              "$ref": "#/$defs/ListItem"
+            },
+            "title": "Dashboards",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboards"
+        ],
+        "title": "ListOutput",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "TOO_MANY_DASHBOARDS",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Every dashboard of the workspace: the shipped ones, edited copies of them and the workspace's own, each with its title, where it comes from, whether it has mistakes, and a newer shipped version when there is one. Reads no ledger.\nUse for: find which dashboards exist and what each shows."
+    },
+    {
+      "name": "dashboards.validate",
+      "mcp_name": "dashboards_validate",
+      "version": 1,
+      "kind": "query",
+      "scope": "config",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/dashboards.validate",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The recipe to check: its `text` (JSON, as written in the editor), its `document` (a JSON object) or the `id` of a\ndashboard of the workspace; exactly one.",
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Document"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          }
+        },
+        "title": "ValidateInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "Code": {
+            "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
+            "enum": [
+              "JSON_SYNTAX",
+              "FORMAT_TOO_OLD",
+              "FORMAT_NOT_YET_READ",
+              "UNKNOWN_KEY",
+              "MISSING_KEY",
+              "BAD_VALUE",
+              "DUPLICATE_ID",
+              "UNKNOWN_REF",
+              "CYCLE",
+              "AREA_OVERLAP",
+              "NOT_SHOWN",
+              "TOO_MANY",
+              "UNKNOWN_NAME",
+              "DROPPED",
+              "DEPRECATED",
+              "MARKUP",
+              "URL_IN_OPTION",
+              "SQL_REFUSED",
+              "SQL_ERROR",
+              "SQL_UNCHECKED",
+              "BQL_REFUSED",
+              "DASHBOARD_LINK_TARGET",
+              "DASHBOARD_LINK_PARAM",
+              "PARAM_UNSET",
+              "BAD_ARG",
+              "NOT_BUILT_YET",
+              "LOW_CONTRAST"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "RecipeIssue": {
+            "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
+            "properties": {
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "note"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              },
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "widget": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Widget"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Step"
+              },
+              "line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Line"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Column"
+              },
+              "suggestion": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suggestion"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "template",
+              "args",
+              "path",
+              "widget",
+              "step",
+              "line",
+              "column",
+              "suggestion"
+            ],
+            "title": "RecipeIssue",
+            "type": "object"
+          }
+        },
+        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when its shape is right (`null` when it is not, or did not parse).",
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/$defs/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          }
+        },
+        "required": [
+          "issues",
+          "issues_total",
+          "document"
+        ],
+        "title": "ValidateOutput",
+        "type": "object"
+      },
+      "errors": [
+        "DASHBOARD_UNKNOWN",
+        "FORMAT_NEWER",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "RECIPE_TOO_LARGE",
+        "TOO_MANY_DASHBOARDS",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Check a dashboard recipe (format 3) for mistakes before it is saved: each issue with its code, its words as a template with values, and its place (a JSON Pointer). Reads no ledger.\nUse for: check a dashboard recipe for mistakes before saving it."
     },
     {
       "name": "guide.get",
@@ -13063,6 +15071,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "CHECK_DOES_NOT_AGREE",
         "EARLIER_PAD_FILLS_SECURITY",
         "ENCRYPTED_FILE_NOT_EDITABLE",
@@ -14451,6 +16460,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "EDIT_SENT_TO_ADD",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
@@ -20841,6 +22851,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "DRAFT_HELD",
         "DRAFT_NEWER",
         "DRAFT_SAVED",
@@ -21631,6 +23642,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
         "ENGINE_STOPPED",
@@ -23099,6 +25111,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "CHANGE_TOO_LARGE",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
         "ENGINE_STOPPED",

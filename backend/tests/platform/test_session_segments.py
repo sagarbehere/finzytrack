@@ -30,7 +30,6 @@ from app.importing.core.session import set_fields
 from app.importing.session_family import FAMILY
 from app.platform import sessions, staged
 from app.platform.adapters import session_files
-from app.platform.callers import Caller
 from app.platform.sessions import (
     EDITS,
     SESSION,
@@ -48,91 +47,36 @@ from app.platform.sessions import (
     View,
     draft_target,
 )
+from tests.platform.session_segments_support import (
+    append_only,
+    append_then_fold,
+    as_format,
+    as_format_2,
+    batch,
+    begun,
+    bounded,
+    counted,
+    files_of,
+    held_bytes,
+    never,
+    ok,
+    open_store,
+    rows,
+    seen,
+    setting,
+    state,
+)
+from tests.platform.session_segments_support import store as store
+from tests.platform.session_store_support import AGENT, OTHER, WINDOW, Clock, echo, root, uid
 from tests.platform.steps import Step
-from tests.platform.test_session_store import AGENT, OTHER, WINDOW, Clock, echo, root, uid
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
-
-type State = tuple[int, list[tuple[Any, list[dict[str, Any]]]], list[dict[str, Any]]]
-
-
-def open_store(base: Path) -> SessionStore:
-    return SessionStore(base / "local" / "k", FAMILY, Clock().now)
-
-
-@pytest.fixture
-def store(tmp_path: Path) -> SessionStore:
-    return open_store(tmp_path)
 
 
 @pytest.fixture
 def keep_segments(monkeypatch: pytest.MonkeyPatch) -> None:
     """No fold for the number of segments: the segments stay."""
     monkeypatch.setattr(sessions, "SEGMENT_CHARGE", 0)
-
-
-def rows(start: int, n: int, pad: int = 0) -> list[dict[str, Any]]:
-    return [{"draft_id": f"d{i}", "payee": f"Payee {i}", "memo": "m" * pad} for i in range(start, start + n)]
-
-
-def batch(source_id: str, made: list[dict[str, Any]], *, append: bool = True, **meta: Any) -> sessions.Step:
-    source = NewSource(source_id, {"batches": 1, **meta}, iter(made), append=append)
-    return Step("source_added", echo, source=source)
-
-
-def begun(store: SessionStore, made: list[dict[str, Any]], owner: Caller = WINDOW) -> tuple[str, str]:
-    """A session with one source of these drafts: (session id, source id)."""
-    session_id, source_id = uid(), uid()
-    out = store.create(owner, session_id, uid(), batch(source_id, made, append=False))
-    assert isinstance(out, Answered), out
-    return session_id, source_id
-
-
-def setting(draft: str, **fields: Any) -> sessions.Step:
-    return Step("edited", echo, edits=((draft_target(draft), set_fields(fields)),))
-
-
-def ok(out: Any) -> Answered:
-    assert isinstance(out, Answered), out
-    return out
-
-
-def seen(store: SessionStore, session_id: str, viewer: Caller = WINDOW) -> View:
-    v = store.view(viewer, session_id)
-    assert isinstance(v, View), v
-    return v
-
-
-def never() -> bool:
-    return False
-
-
-def state(store: SessionStore, session_id: str) -> State:
-    """Everything a caller can read of the session: its revision, each source's facts and drafts (the pages and the
-    whole read agree), and its hand lines."""
-    v = seen(store, session_id)
-    sources: list[tuple[Any, list[dict[str, Any]]]] = []
-    for s in v.sources:
-        whole = store.drafts(WINDOW, session_id, [s.source_id], lambda d: d, never)
-        assert store.page(WINDOW, session_id, s.source_id, 0, 10**6) == whole
-        assert len(whole) == s.drafts
-        sources.append((dict(s.meta), whole))
-    return v.revision, sources, store.hand_lines(WINDOW, session_id, lambda d: d, never)
-
-
-def bounded(monkeypatch: pytest.MonkeyPatch, size: int) -> None:
-    """Import's byte bound set to `size` for the test."""
-    bounds = tuple(replace(b, max_bytes=size) if b.family == "import" else b for b in staged.BOUNDS)
-    monkeypatch.setattr(staged, "BOUNDS", bounds)
-
-
-def held_bytes(tmp_path: Path, session_id: str, store: SessionStore) -> int:
-    log = (root(tmp_path) / session_id / EDITS).stat().st_size
-    return log + sum(s.size for s in seen(store, session_id).sources)
-
-
-def files_of(folder: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
 # -- the case the brief found: an import whose drafts pass half of its bound ------------------------------------------
@@ -544,19 +488,6 @@ class Crashes:
             self._busy = False
 
 
-def _append_only(store: SessionStore) -> tuple[str, str]:
-    return begun(store, rows(0, 30, pad=100))
-
-
-def _append_then_fold(store: SessionStore) -> tuple[str, str]:
-    """The next line passes the drafts' size (a hand line among the edits), so the call folds after it is applied."""
-    session_id, source_id = begun(store, rows(0, 3, pad=230))
-    ok(store.stage(WINDOW, session_id, uid(), setting("hand", payee="Cash")))
-    ok(store.stage(WINDOW, session_id, uid(), setting("d1", payee="Edited")))
-    assert seen(store, session_id).folded_through == 0
-    return session_id, source_id
-
-
 @pytest.mark.parametrize("shape", ["append", "append then fold", "fold at the bound then append", "edit then fold"])
 def test_a_crash_at_any_write_leaves_the_state_before_or_after_and_the_retry_applies_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str
@@ -567,7 +498,7 @@ def test_a_crash_at_any_write_leaves_the_state_before_or_after_and_the_retry_app
     base = tmp_path / "live"
     store = open_store(base)
     monkeypatch.setattr(sessions, "SEGMENT_CHARGE", 0 if shape == "append" else 1 << 16)
-    session_id, source_id = (_append_only if shape == "append" else _append_then_fold)(store)
+    session_id, source_id = (append_only if shape == "append" else append_then_fold)(store)
     if shape == "fold at the bound then append":
         monkeypatch.setattr(sessions, "SEGMENT_CHARGE", 0)
         bounded(monkeypatch, held_bytes(base, session_id, store) + 350)
@@ -615,7 +546,7 @@ def test_a_failed_write_at_any_step_leaves_the_state_before_or_after_and_the_ret
         base = tmp_path / f"{at:03}"
         store = open_store(base)
         with monkeypatch.context() as m:
-            session_id, source_id = _append_then_fold(store)
+            session_id, source_id = append_then_fold(store)
             m.setattr(sessions, "SEGMENT_CHARGE", 0)
             bounded(m, held_bytes(base, session_id, store) + 350)
             before, rid, calls = state(store, session_id), uid(), [0]
@@ -662,7 +593,7 @@ def test_a_stop_at_any_ask_applies_nothing_or_all(tmp_path: Path, monkeypatch: p
         base = tmp_path / f"{at:03}"
         store = open_store(base)
         with monkeypatch.context() as m:
-            session_id, source_id = _append_then_fold(store)
+            session_id, source_id = append_then_fold(store)
             m.setattr(sessions, "SEGMENT_CHARGE", 0)
             bounded(m, held_bytes(base, session_id, store) + 350)
             before, asked = state(store, session_id), [0]
@@ -755,37 +686,6 @@ def test_a_reader_racing_batches_and_folds_sees_whole_batches_only(
 # -- formats (shared-layer §2.8) -------------------------------------------------------------------------------------
 
 
-def _as_format(written: int, folder: Path) -> None:
-    """The session's files as S1515's build (3) or S1516's (4) wrote them: as this build's, under their number."""
-    value = json.loads((folder / SESSION).read_bytes())
-    value["format"] = written
-    (folder / SESSION).write_bytes(json.dumps(value).encode())
-
-
-def _as_format_2(folder: Path, *, line_only: bool = False) -> None:
-    """The session's files as S1035's build wrote them: one drafts file a source, named by `gen`, with its counts beside
-    it, and `u` (the edits' bytes) in a line. `line_only`: a crash left the snapshot behind its last line."""
-
-    def old(s: dict[str, Any]) -> dict[str, Any]:
-        [[number, drafts, size]] = s["segments"]
-        return {"id": s["id"], "meta": s["meta"], "drafts": drafts, "size": size, "gen": number}
-
-    path = folder / SESSION
-    value = json.loads(path.read_bytes())
-    value["format"], value["sources"] = 2, [old(s) for s in value["sources"]]
-    lines = [json.loads(t) for t in (folder / EDITS).read_bytes().splitlines()]
-    for line in lines:
-        if "s" in line:
-            line["s"] = old(line["s"])
-        if "t" in line:
-            line["u"] = 42
-    if line_only:
-        value["revision"] -= 1
-        value["sources"].pop()
-    path.write_bytes(json.dumps(value).encode())
-    (folder / EDITS).write_bytes(b"".join(json.dumps(x).encode() + b"\n" for x in lines))
-
-
 @pytest.mark.inv("INV-17")
 @pytest.mark.inv("INV-21")
 @pytest.mark.usefixtures("keep_segments")
@@ -798,7 +698,7 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
     ok(store.stage(WINDOW, session_id, uid(), batch(second, rows(100, 2), append=False)))
     held = state(store, session_id)
     folder = root(tmp_path) / session_id
-    _as_format_2(folder, line_only=line_only)
+    as_format_2(folder, line_only=line_only)
     assert state(store, session_id) == held
     ok(store.stage(WINDOW, session_id, uid(), batch(source_id, rows(30, 2))))
     value = json.loads((folder / SESSION).read_bytes())
@@ -811,7 +711,7 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
 @pytest.mark.inv("INV-17")
 @pytest.mark.usefixtures("keep_segments")
 @pytest.mark.parametrize(
-    ("written", "as_written"), [(2, _as_format_2), (3, partial(_as_format, 3)), (4, partial(_as_format, 4))]
+    ("written", "as_written"), [(2, as_format_2), (3, partial(as_format, 3)), (4, partial(as_format, 4))]
 )
 def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
     store: SessionStore,
@@ -855,29 +755,6 @@ def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
 # -- cost ----------------------------------------------------------------------------------------------------------
 
 
-def no_sync(_what: Any) -> None:
-    """A sync that does nothing."""
-
-
-def _counted(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
-    """The bytes of drafts written, and no syncs (the cost here is what is written, not the disk's speed)."""
-    written = {"bytes": 0}
-    real = session_files.write_new
-
-    def counted(folder: Path, name: str, chunks: Any, stop: Callable[[], bool] = never) -> None:
-        def each() -> Iterator[bytes]:
-            for chunk in chunks:
-                written["bytes"] += len(chunk) if name.endswith(".jsonl") else 0
-                yield chunk
-
-        real(folder, name, each(), stop)
-
-    monkeypatch.setattr(session_files, "write_new", counted)
-    monkeypatch.setattr(session_files, "full_sync", no_sync)
-    monkeypatch.setattr(session_files, "sync_folder", no_sync)
-    return written
-
-
 def test_a_source_sent_in_one_row_batches_costs_linear_writes_and_few_files(
     store: SessionStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -887,7 +764,7 @@ def test_a_source_sent_in_one_row_batches_costs_linear_writes_and_few_files(
     many times it. Must not pass: a source rewritten every fixed number of batches (quadratic), or one file a batch."""
     charge = 1000
     monkeypatch.setattr(sessions, "SEGMENT_CHARGE", charge)
-    written = _counted(monkeypatch)
+    written = counted(monkeypatch)
     session_id, source_id = begun(store, rows(0, 1, pad=100))
     most, marks = 0, {}
     for i in range(1, 801):
@@ -906,7 +783,7 @@ def test_hand_lines_never_make_every_call_fold(store: SessionStore, monkeypatch:
     """The lines a fold keeps are weighed against, not for, the next one: a log of hand lines longer than the drafts is
     not rewritten at every call."""
     session_id, _ = begun(store, rows(0, 1))
-    _counted(monkeypatch)
+    counted(monkeypatch)
     folds: set[int] = set()
     for i in range(200):
         ok(store.stage(WINDOW, session_id, uid(), setting(f"h{i}", payee="Cash")))
@@ -932,7 +809,7 @@ def test_the_trigger_counts_a_lines_answer_too(store: SessionStore, tmp_path: Pa
 
 def test_a_fold_holds_the_log_as_bytes_never_parsed(store: SessionStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """BL-1543: the fold's peak memory is about the log's own size (parsed whole it was about ten times it)."""
-    _counted(monkeypatch)
+    counted(monkeypatch)
     n = 60
     session_id, _ = begun(store, rows(0, n, pad=80_000))
     match = {"candidates": [{"date": "2026-01-01", "amount": "1.00", "n": k} for k in range(20)]}

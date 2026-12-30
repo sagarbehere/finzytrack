@@ -69,7 +69,8 @@ describe('[CAP-TXN-GRID] the columns', () => {
     // S1046 (Part A: "Checkbox, Status and # stay put when the table scrolls sideways")
     expect(TRANSACTION_COLUMNS.filter((c) => c.pinned === true).map((c) => c.header)).toEqual(['Status', '#'])
     const hidden = TRANSACTION_COLUMNS.filter((c) => c.hidden === true).map((c) => c.header)
-    expect(hidden).toEqual(['Flag', 'Memo', 'Tags and links'])
+    // S1058 (TS16, D9): Cost and Price as own columns, in the menu
+    expect(hidden).toEqual(['Flag', 'Memo', 'Tags and links', 'Cost', 'Price'])
     expect(TRANSACTION_COLUMNS.filter((c) => c.sortKey !== undefined).map((c) => c.sortKey)).toEqual([
       'date',
       'payee',
@@ -112,6 +113,62 @@ describe('[CAP-TXN-GRID] the columns', () => {
     expect(TRANSACTION_COLUMNS.find((c) => c.id === 'status')?.copyText(pending, line)).toBe(
       'Pending (flag !). 2 documents',
     )
+  })
+})
+
+describe('[CAP-TXN-GRID] cost and price as written, and "auto" (S1058, TS16)', () => {
+  const sale = posting({
+    amount: '-10' as TransactionPosting['amount'],
+    commodity: 'VTI',
+    cost_written: {
+      form: '{}',
+      per: '210.00',
+      total: null,
+      commodity: 'USD',
+      date: '2024-01-03',
+      label: null,
+    } as TransactionPosting['cost_written'],
+    price_written: { form: '@@', amount: '2300.00' } as TransactionPosting['price_written'],
+    price_commodity: 'USD',
+  })
+  const row = { n: 1, item: item(1, { postings: [sale] }) }
+  const text = (id: string, line: TransactionPosting, r = row) =>
+    TRANSACTION_COLUMNS.find((c) => c.id === id)?.copyText(r, line)
+  it("the Cost and Price columns: board 3's posting as written", () => {
+    expect(text('cost', sale)).toBe('{210.00 USD, 2024-01-03}')
+    expect(text('price', sale)).toBe('@@ 2,300.00 USD')
+    expect(text('amount', sale)).toBe('-10')
+  })
+  it('RT1-1 and C1: a sale booked as two lots draws its written cost and price once, "whole line:"; ⌘C copies the text', () => {
+    const lot = (amount: string) =>
+      posting({
+        amount: amount as TransactionPosting['amount'],
+        commodity: 'VTI',
+        source_index: 0,
+        cost_written: { form: '{}', per: null, total: null, commodity: null, date: null, label: null },
+        price_written: { form: '@@', amount: '2300.00' } as TransactionPosting['price_written'],
+        price_commodity: 'USD',
+      })
+    const four = lot('-4')
+    const six = lot('-6')
+    const split = { n: 2, item: item(2, { postings: [four, six] }) }
+    // fix round 2, C1: ⌘C copies the posting's written text, never the "whole line:" words (the cells draw them:
+    // `written.test.ts`, `postingAmount.test.ts`, e2e)
+    expect(text('price', four, split)).toBe('@@ 2,300.00 USD')
+    expect(text('cost', four, split)).toBe('{}')
+    expect(text('price', six, split)).toBe('@@ 2,300.00 USD')
+    expect(text('cost', six, split)).toBe('{}')
+    // what the Cost and Price cells draw: once, marked, on the first lot; nothing under the second lot's units
+    const drawn = (id: string, line: TransactionPosting) =>
+      (TRANSACTION_COLUMNS.find((c) => c.id === id)?.cell as unknown as (p: object) => string)({ block: split, line })
+    expect(drawn('price', four)).toBe('whole line: @@ 2,300.00 USD')
+    expect(drawn('cost', four)).toBe('whole line: {}')
+    expect(drawn('price', six)).toBe('')
+    expect(drawn('cost', six)).toBe('')
+  })
+  it('must not pass: a posting with no cost or price has empty Cost and Price', () => {
+    expect(text('cost', posting())).toBe('')
+    expect(text('price', posting())).toBe('')
   })
 })
 

@@ -7,6 +7,7 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 
+import { useAfterWrite } from '../../api/afterWrite'
 import { readQuery, useApi } from '../../api/client'
 import { AppError, clientError } from '../../api/errors'
 import { queryKey } from '../../api/keys'
@@ -14,6 +15,8 @@ import type { OpenRequest, SwitchData } from '../../api/schemas'
 import { fencedRead } from '../fencedRead'
 import { useNotices } from '../notices'
 import { switchPollMs, switchShell, type Strip, type SwitchShell } from './view'
+
+const OPEN = '/api/workspaces/{key}/open' as const
 
 export interface UseSwitch {
   readonly shell: ComputedRef<SwitchShell>
@@ -36,6 +39,7 @@ export interface UseSwitch {
 
 export function useSwitch(): UseSwitch {
   const api = useApi()
+  const afterWrite = useAfterWrite()
   const client = useQueryClient()
   const notices = useNotices()
   const read = fencedRead(client, readQuery(api, '/api/switch', {}))
@@ -115,7 +119,11 @@ export function useSwitch(): UseSwitch {
     },
     refusal,
     open(target, body, refused) {
-      press(() => api.post('/api/workspaces/{key}/open', { path: { key: target } }, body), refused)
+      press(async () => {
+        const answer = await api.post(OPEN, { path: { key: target } }, body)
+        await afterWrite(OPEN, null) // a config write: the answer is the switch's state after it (S1057)
+        return answer
+      }, refused)
     },
     stay() {
       press(() => api.post('/api/switch/stay', {}, undefined))

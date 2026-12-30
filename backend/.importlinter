@@ -21,7 +21,7 @@ layers =
     app.main
     app.api
     app.mcp
-    app.status | app.query | app.accounts | app.transactions | app.changes | app.importing | app.secrets | app.ai | app.metadata | app.agents
+    app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing | app.secrets | app.ai | app.metadata | app.agents | app.recipes
     app.ops
     app.boot
     app.workspaces
@@ -39,6 +39,7 @@ containers =
     app.status
     app.query
     app.accounts
+    app.commodities
     app.transactions
     app.changes
     app.importing
@@ -46,6 +47,7 @@ containers =
     app.ai
     app.metadata
     app.agents
+    app.recipes
 layers =
     operations
     (usecases)
@@ -61,6 +63,7 @@ source_modules =
     app.categorizer.core
     app.importing.core
     app.importing.email.core
+    app.recipes.core
 forbidden_modules =
     fastapi
     pydantic
@@ -116,6 +119,7 @@ forbidden_modules =
     app.status
     app.query
     app.accounts
+    app.commodities
     app.transactions
     app.changes
     app.importing
@@ -123,6 +127,7 @@ forbidden_modules =
     app.ai
     app.metadata
     app.agents
+    app.recipes
 
 [importlinter:contract:llm-in-one-adapter]
 # S1507 (ARCHITECTURE.md §2.3; L-assistant §B.2; A-email-import B.2): only the `Llm` port's adapter imports Pydantic AI,

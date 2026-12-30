@@ -1,7 +1,7 @@
 // Query keys (ADR-0037; ARCHITECTURE.md §3.2; L2-03, S0166). A key is built from the operation's declared scope
 // (`x-ft-scope`, generated into keys.gen.ts from the contract), never by hand:
 //   app scope:           ['app', path, pathParams, query]
-//   ledger/config scope: ['ws', ws, scope, path, otherPathParams, query]
+//   ledger/config/trail scope: ['ws', ws, scope, path, otherPathParams, query] (`trail`: the change log, S1057)
 // Every path and query parameter the request sends is in its key, so two such requests that may answer differently
 // never share an entry (`staleTime: Infinity` would keep the wrong answer; S0166 verifier F1). Stated limit (S0166
 // round 2, V2-1): header and cookie parameters are not in the key; no GET declares one today, and the first that
@@ -12,7 +12,7 @@
 import type { paths } from './generated/openapi'
 import { operations } from './generated/keys.gen'
 
-type Scope = 'app' | 'ledger' | 'config'
+type Scope = 'app' | 'ledger' | 'config' | 'trail'
 type OperationTable = Readonly<Record<string, Readonly<Partial<Record<string, { scope: Scope }>>>>>
 
 interface KeyParams {
@@ -42,12 +42,4 @@ export function keyFor(table: OperationTable, path: string, params: KeyParams): 
 /** The query key of a GET of the contract. */
 export function queryKey<P extends ReadPath>(path: P, params: ReadParams<P>): QueryKey {
   return keyFor(operations, path, params as KeyParams)
-}
-
-/** The prefix every key of a ledger- or config-scoped GET of `path` in workspace `ws` shares, whatever its other
- * parameters (S0257: a mark invalidates every `changes.list` read of the workspace, the page's and the band's). */
-export function operationKeys(path: ReadPath, ws: string): QueryKey {
-  const key = keyFor(operations, path, { path: { ws } })
-  if (key[0] !== 'ws') throw new Error(`GET ${path} is not workspace-scoped`)
-  return key.slice(0, 4)
 }

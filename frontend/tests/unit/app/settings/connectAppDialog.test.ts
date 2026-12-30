@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 
 import { installApi } from '../../../../src/api/client'
-import { installErrors } from '../../../../src/app/errors'
+import { createErrorSink, installErrors } from '../../../../src/app/errors'
+import { createAppQueryClient, DESKTOP_CACHE_BOUNDS, installQueryClient } from '../../../../src/app/queryClient'
 import ConnectAppDialog from '../../../../src/app/settings/ConnectAppDialog.vue'
 import { installClipboard } from '../../../../src/components/app/clipboard'
 import ConfirmHost from '../../../../src/components/app/ConfirmHost.vue'
@@ -62,6 +63,8 @@ async function rig(post: () => Promise<unknown>, copy: (t: string) => Promise<bo
             install: (app) => {
               installApi(app, api as never)
               installErrors(app, { present: () => undefined } as never)
+              // the app's one QueryClient: the create's one refresh (`afterWrite`, S1057) reads it
+              installQueryClient(app, createAppQueryClient(DESKTOP_CACHE_BOUNDS, createErrorSink()))
               // the app's one clipboard route, faked (BL-1048, S1041 verifier V2)
               installClipboard(app, copy)
             },

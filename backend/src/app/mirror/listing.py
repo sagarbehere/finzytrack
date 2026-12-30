@@ -62,6 +62,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
+from app.domain.accounts import KINDS
 from app.domain.money import PLAIN_NOTATION, exact_context
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
@@ -77,6 +78,7 @@ __all__ = [
     "Assertion",
     "BalancePage",
     "CheckRow",
+    "Choices",
     "CloseFacts",
     "Counts",
     "DirectiveList",
@@ -111,6 +113,8 @@ __all__ = [
     "accounts_page",
     "balance_page",
     "balances_after",
+    "choices",
+    "commodities_page",
     "in_subtree",
     "listed",
     "mark_page",
@@ -1047,6 +1051,53 @@ def _operating_currencies(con: sqlite3.Connection) -> tuple[str, ...]:
         msg = f"ledger_options' operating_currency is not a list of commodities ({len(rows)} rows)"
         raise NotAMirrorError(msg)
     return tuple(cast("list[str]", value))
+
+
+@dataclass(frozen=True, slots=True)
+class Choices:
+    """What the ledger offers a dashboard's parameters and links (S2513, BC6a; B-boards B.8 items 15 and 19 (a)), all
+    of one generation:
+
+    - `operating`: the ledger's `option "operating_currency"`, in its order, an empty one left out;
+    - `posted`: every commodity posted to an Income or Expenses account (by kind), by code, declared a currency or not;
+    - `years`: the years of the first and the last transaction that has postings (an `open` or a price is none), None
+      without one;
+    - `accounts`: every declared account with its kind, by name; `commodities`: every one with its `is_currency` mark;
+    - `roots`: each canonical kind's accounts that sit under no other (`_parents`), under the ledger's own names; a kind
+      without one has none."""
+
+    operating: tuple[str, ...]
+    posted: tuple[str, ...]
+    years: tuple[int, int] | None
+    accounts: tuple[tuple[str, str | None], ...]
+    commodities: tuple[tuple[str, bool], ...]
+    roots: Mapping[str, tuple[str, ...]]
+
+
+_POSTED: Final = (
+    "SELECT DISTINCT currency FROM m_postings WHERE account_kind IN ('Income', 'Expenses') AND currency IS NOT NULL"
+    " ORDER BY currency"
+)
+_YEARS: Final = "SELECT MIN(year), MAX(year) FROM m_postings"
+_KINDS: Final = "SELECT name, account_kind FROM m_accounts ORDER BY name"
+_CODES: Final = "SELECT code, is_currency FROM m_commodities ORDER BY code"
+
+
+def choices(con: sqlite3.Connection) -> Choices:
+    """The ledger's `Choices`, read whole: two passes over the postings and one over the accounts' names."""
+    for table in ("m_postings", "m_accounts", "m_account_parents", "m_commodities"):
+        require_table(con, table)
+    ((first, last),) = _run(con, _YEARS, ())
+    names = {_text(n): _opt_text(k) for n, k in _run(con, f"SELECT name, account_kind FROM {_NAMES}", ())}  # noqa: S608 (fixed fragments)
+    tops = sorted(name for name, up in _parents(con, list(names)).items() if up is None)
+    return Choices(
+        operating=tuple(c for c in _operating_currencies(con) if c),  # `option "operating_currency" ""` states none
+        posted=tuple(_text(c) for (c,) in _run(con, _POSTED, ())),
+        years=None if first is None else (_int(first), _int(last)),
+        accounts=tuple((_text(n), _opt_text(k)) for n, k in _run(con, _KINDS, ())),
+        commodities=tuple((_text(c), _int(mark) == 1) for c, mark in _run(con, _CODES, ())),
+        roots={kind: tuple(n for n in tops if names[n] == kind) for kind in KINDS},
+    )
 
 
 def _holding_accounts(con: sqlite3.Connection) -> frozenset[str]:
@@ -2342,6 +2393,24 @@ def _pad_reaches_a_sub_account(con: sqlite3.Connection, account: str, date: str)
         " AND c.account NOT IN (SELECT name FROM m_accounts) LIMIT 1"
     )
     return bool(_run(con, sql, (*(account,) * 4, date, date, *(account,) * 4, *(account,) * 4)))
+
+
+def commodities_page(
+    con: sqlite3.Connection, after: tuple[str, int] | None, limit: int
+) -> tuple[tuple[tuple[str, int], ...], bool]:
+    """Up to `limit` commodities of the mirror's `commodities` table (one row per code: declared, or used as a
+    posting's units, cost or price currency, in a `price` directive or a `balance` check; `surface.toml`) by code, as
+    SQLite's BINARY collation orders text (byte for byte: no case folding), then the row, after `after` (a code and
+    its row); each `(code, row)`, and whether more follow (S1055, `commodities.list`). A code is Beancount's currency
+    grammar's, at most 24 characters, so a cursor that carries it stays bounded."""
+    require_table(con, "m_commodities")
+    sql = "SELECT code, rowid FROM m_commodities"
+    params: list[object] = []
+    if after is not None:
+        sql += " WHERE (code, rowid) > (?, ?)"
+        params.extend(after)
+    rows = _run(con, f"{sql} ORDER BY code, rowid LIMIT ?", [*params, limit + 1])
+    return tuple((_text(c), _int(r)) for c, r in rows[:limit]), len(rows) > limit
 
 
 def currency_marks(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, bool]:

@@ -11,7 +11,7 @@ checked read-only open with `query_only` (`files.open_mirror`), `confine` sets o
   other eponymous virtual table) and the `temp` schema. A read that names no column (`COUNT(*)`, `SELECT 1 FROM x`)
   comes with no schema, and SQLite reports it the same way for a stored table, an eponymous virtual table and a
   CTE of the query. So for such a read of any other name, the guard asks SQLite itself whether the bare name
-  resolves outside the query (`_Resolver`: a statement prepared, never run, on an empty in-memory connection): only
+  resolves outside the query (`Resolver`: a statement prepared, never run, on an empty in-memory connection): only
   when SQLite answers "no such table" can the name be a CTE of the query, and the read passes; any other answer,
   error or lack of memory refuses it (fail closed). A function call passes unless it is
   `load_extension` or `fts3_tokenizer`, the two core functions that reach outside the query (SQLite's other
@@ -49,10 +49,12 @@ from typing import Final, Literal, NewType
 from app.mirror.files import OUT_OF_MEMORY, MirrorUnavailable, absolute, open_mirror, unavailable
 
 __all__ = [
+    "Guard",
     "QueryLimits",
     "QueryRefused",
     "QueryRows",
     "QueryRunner",
+    "Resolver",
     "SqlParam",
     "SqlValue",
     "UserSql",
@@ -173,7 +175,7 @@ class QueryRefused:
     message: str
 
 
-class _Resolver:
+class Resolver:
     """Whether SQLite resolves a bare table name outside any query: a table of an empty database's schemas or an
     eponymous virtual table (`dbstat`, `pragma_*`, `json_each`, and any a later SQLite adds, also the ones it
     registers only when first named, which `PRAGMA module_list` does not show). It prepares `SELECT 1 FROM "<name>"`
@@ -233,7 +235,7 @@ def _no_such_table(error: sqlite3.Error) -> bool:
     return str(error).startswith("no such table: ")  # SQLite gives it only with SQLITE_ERROR
 
 
-class _Guard:
+class Guard:
     """The authorizer of one query. It records the first thing it refused, for the message."""
 
     __slots__ = ("_objects", "_resolves", "refused")
@@ -282,10 +284,10 @@ def _describe(action: int, arg1: str | None, arg2: str | None) -> str:
 
 def confine(
     con: sqlite3.Connection, limits: QueryLimits, objects: frozenset[str], resolves: Callable[[str], bool]
-) -> _Guard:
+) -> Guard:
     """Lock a read-only connection down for user SQL: the limits and the authorizer (module docstring). `objects` are
     the lower-case names of the tables and views a query may read; `resolves` says whether SQLite resolves a bare
-    table name outside a query (`_Resolver`). Anything the app runs on the connection itself (the `steps` schema of
+    table name outside a query (`Resolver`). Anything the app runs on the connection itself (the `steps` schema of
     ADR-0029, M7) runs before this."""
     con.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
     con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, limits.max_value_bytes)
@@ -297,7 +299,7 @@ def confine(
     if not 0 < heap <= limits.max_sqlite_heap_bytes:
         msg = f"SQLite's hard heap limit is {heap}, not at most {limits.max_sqlite_heap_bytes}"
         raise RuntimeError(msg)
-    guard = _Guard(objects, resolves)
+    guard = Guard(objects, resolves)
     con.set_authorizer(guard)
     return guard
 
@@ -340,7 +342,7 @@ class QueryRunner:
         if isinstance(mirror, MirrorUnavailable):
             return mirror
         con = mirror.con
-        resolver = _Resolver()
+        resolver = Resolver()
         try:
             try:
                 objects = frozenset(name.lower() for (name,) in con.execute(OBJECTS_SQL))
@@ -413,7 +415,7 @@ def _fetch(cursor: sqlite3.Cursor, columns: tuple[str, ...], cap: int, max_bytes
     return QueryRows(columns, tuple(rows), None)
 
 
-def _refusal(error: sqlite3.Error, guard: _Guard) -> QueryRefused | MirrorUnavailable:
+def _refusal(error: sqlite3.Error, guard: Guard) -> QueryRefused | MirrorUnavailable:
     """The outcome of an error while the query ran. An error that is neither the query's nor the file's (a disk
     error) is the app's and propagates (EP-13)."""
     if guard.refused is not None:  # SQLite reports a refused function as a plain error, so ask the guard

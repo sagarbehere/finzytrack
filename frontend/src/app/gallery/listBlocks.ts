@@ -40,6 +40,7 @@ export function listBlockMaker(): (item: ListItem) => TableBlock<Txn, Posting> {
         payee: item.payee ?? '',
         narration: item.narration,
         memo: '',
+        tags: '',
       },
       lines: item.postings.map((p) => ({
         account: p.account,

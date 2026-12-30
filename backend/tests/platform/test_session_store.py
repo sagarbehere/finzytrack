@@ -13,9 +13,8 @@ from __future__ import annotations
 
 import errno
 import json
-import uuid
-from collections.abc import Iterable, Iterator
-from datetime import UTC, datetime, timedelta
+from collections.abc import Iterable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -43,72 +42,30 @@ from app.platform.sessions import (
     ledger_target,
 )
 from app.platform.staged import Chart, Row
+from tests.platform.session_store_support import (
+    AGENT,
+    AGENT_OTHER_THREAD,
+    KEY_A,
+    KEY_B,
+    OTHER,
+    T0,
+    WINDOW,
+    Clock,
+    created,
+    drafts,
+    echo,
+    root,
+    source,
+    uid,
+)
+from tests.platform.session_store_support import clock as clock
+from tests.platform.session_store_support import store as store
 from tests.platform.steps import Step
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
 
-WINDOW = Caller("window")
-KEY_A = "AbCdEfGh-_1"  # S1006: an AI app is known by its key's id
-KEY_B = "ZyXwVuTs012"
-AGENT = Caller("agent", "Claude Desktop", "conv-1", KEY_A)
-AGENT_OTHER_THREAD = Caller("agent", "Claude Desktop", "conv-2", KEY_A)
-OTHER = Caller("agent", "Other Agent", None, KEY_B)
 RENAMED = Caller("agent", "Ledger helper", "conv-1", KEY_A)  # AGENT's key, renamed by the user
 SAME_NAME = Caller("agent", "Claude Desktop", "conv-1", KEY_B)  # another key that claims AGENT's name
-T0 = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
-
-
-def uid() -> str:
-    return str(uuid.uuid4())
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.at = T0
-
-    def now(self) -> datetime:
-        return self.at
-
-
-@pytest.fixture
-def clock() -> Clock:
-    return Clock()
-
-
-@pytest.fixture
-def store(tmp_path: Path, clock: Clock) -> SessionStore:
-    return SessionStore(tmp_path / "local" / "k", FAMILY, clock.now)
-
-
-def root(tmp_path: Path) -> Path:
-    return tmp_path / "local" / "k" / "import-sessions"
-
-
-def echo(v: View) -> dict[str, Any]:
-    return {"revision": v.revision, "state": v.state}
-
-
-def drafts(n: int, start: int = 0) -> Iterator[dict[str, Any]]:
-    for i in range(start, start + n):
-        yield {"draft_id": f"d{i}", "payee": f"Payee {i}", "amount": "1.00"}
-
-
-def source(n: int = 3) -> tuple[str, NewSource]:
-    """Its last draft is padded so that the drafts are about 650 bytes: with the create's line (about 300) and an
-    edit's (about 240) counted whole (S1515), the first edit does not fold and the second does."""
-    sid = uid()
-    made = [*drafts(n)]
-    if 0 < n < 11:
-        made[-1]["memo"] = "m" * (590 - 52 * (n - 1))
-    return sid, NewSource(sid, {"path_name": "statement.csv"}, made)
-
-
-def created(store: SessionStore, owner: Caller = WINDOW, n: int = 3) -> tuple[str, str]:
-    """A session with one source of `n` drafts: (session id, source id)."""
-    session_id, (source_id, src) = uid(), source(n)
-    out = store.create(owner, session_id, uid(), Step("source_added", echo, source=src))
-    assert isinstance(out, Answered), out
-    return session_id, source_id
 
 
 def edit_with(store: SessionStore, session_id: str, rid: str, owner: Caller = WINDOW) -> Any:

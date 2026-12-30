@@ -27,9 +27,10 @@ from ledger_engine.mirror.store import SqliteStore
 from ledger_engine.protocol.save import engine_build
 from tests.fresh_engine import fresh_engine
 from tests.ledger import producer
+from tests.ledger.cloud_unavailable_support import offline
 from tests.ledger.lookup import mirror_of
 from tests.mirror.publish_support import current_in
-from tests.test_save_ops import Channel, engine, request
+from tests.save_ops_support import Channel, engine, request
 
 pytestmark = [
     pytest.mark.inv("INV-01"),
@@ -875,8 +876,6 @@ def test_S0149_offline_a_cloud_only_file_at_the_freshness_look_is_stale_not_fres
     file only in the cloud is "not fresh", as any file the look cannot read; the preview names no file from a
     generation's set, which may be another ledger's or name a file the ledger no longer includes (round 2, V2-1). Naming
     it waits for the first mutator (BL-0310)."""
-    from tests.ledger.test_cloud_unavailable import offline
-
     main, ald, params = ws
     number = opened(ald, params)
     offline(monkeypatch, str(main))

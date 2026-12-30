@@ -30,6 +30,7 @@ from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
 from app.main import REGISTRY
 from app.mcp.bridge import BridgeCommand
+from app.mirror.prepare_apart import SqlChildren
 from app.ops.registry import Registry
 from app.platform.agent_keys import KeyEntry, May
 from app.platform.engine_jobs.queue import QueueState, QuitFacts
@@ -259,6 +260,7 @@ class FakeContainer:
     switch_fails: bool = False  # S0248: the switch's write fails (agents then off, as `AgentSwitch.turn`)
     bridge: BridgeCommand = field(default_factory=lambda: BridgeCommand("/opt/ft/bin/python3", "/opt/ft/app data"))
     keys: Any = field(default_factory=FakeKeys)  # S0323: a key route's test's `AgentKeys`; S0331: else `FakeKeys`
+    sql_children: SqlChildren = field(default_factory=SqlChildren)  # S2504 round 2: a recipe check's SQL children
     ai: Any = None  # S1508: an `ai.provider.*` test's `AiProvider`; else none (INTERNAL)
 
     @property
