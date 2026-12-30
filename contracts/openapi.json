@@ -16356,10 +16356,7 @@
         "description": "The draft's rows and the page's filters.",
         "properties": {
           "filters": {
-            "$ref": "#/components/schemas/TransactionFilters",
-            "default": {
-              "account_match": "exact"
-            }
+            "$ref": "#/components/schemas/TransactionFilters"
           },
           "targets": {
             "items": {

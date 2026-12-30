@@ -18872,31 +18872,7 @@
             "type": "array"
           },
           "filters": {
-            "$ref": "#/$defs/TransactionFilters",
-            "default": {
-              "date_from": null,
-              "date_to": null,
-              "text": null,
-              "payee_contains": null,
-              "narration_contains": null,
-              "tags_contain": null,
-              "links_contain": null,
-              "tag": null,
-              "link": null,
-              "flag": null,
-              "account": null,
-              "account_match": "exact",
-              "account_contains": null,
-              "account_kind": null,
-              "currency": null,
-              "amount_min": null,
-              "amount_max": null,
-              "docs": null,
-              "docs_count": null,
-              "meta_key": null,
-              "meta_value": null,
-              "unbalanced": null
-            }
+            "$ref": "#/$defs/TransactionFilters"
           }
         },
         "required": [

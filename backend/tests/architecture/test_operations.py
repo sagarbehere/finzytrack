@@ -155,6 +155,7 @@ OPERATIONS = [
     "transactions.drafts.stage",
     "transactions.get",
     "transactions.list",
+    "transactions.of_targets",  # S1067: the window's draft rows (R2-D8)
     "transactions.propose_changes",
     "transactions.propose_delete",
     "transactions.propose_edit",
@@ -231,6 +232,7 @@ def test_the_lists_are_the_registrys() -> None:
         "transactions.drafts.stage",
         "transactions.get",
         "transactions.list",
+        "transactions.of_targets",  # S1067
         "transactions.propose_changes",
         "transactions.propose_delete",
         "transactions.propose_edit",
@@ -313,6 +315,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "transactions.drafts.stage",
         "transactions.get",
         "transactions.list",
+        "transactions.of_targets",  # S1067
         "transactions.propose_changes",
         "transactions.propose_delete",
         "transactions.propose_edit",

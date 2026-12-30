@@ -7325,12 +7325,7 @@ export interface components {
          * @description The draft's rows and the page's filters.
          */
         OfTargetsInput: {
-            /**
-             * @default {
-             *       "account_match": "exact"
-             *     }
-             */
-            filters: components["schemas"]["TransactionFilters"];
+            filters?: components["schemas"]["TransactionFilters"];
             /** Targets */
             targets: components["schemas"]["RowRef"][];
         };

@@ -470,7 +470,7 @@ class OfTargetsInput(BaseModel, frozen=True, extra="forbid"):
     """The draft's rows and the page's filters."""
 
     targets: list[RowRef]
-    filters: TransactionFilters = TransactionFilters()
+    filters: TransactionFilters = Field(default_factory=TransactionFilters)
 
 
 class TargetItem(BaseModel, frozen=True):
