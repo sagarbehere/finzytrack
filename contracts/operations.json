@@ -12165,7 +12165,7 @@
             "type": "object"
           }
         },
-        "description": "What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: the money left out\nof every section's cash, because the account's own `open` does not name its currency in `cash-position`: in the\naccounts listed, those holding securities included, and in the other money accounts of an institution whose\nsecurities are listed. Naming the currency there (`cash-position: USD`; several separated by spaces, as\n`\"USD SPAXX\"`) counts it; an `account-type` of checking or savings says a money account is not investment cash.",
+        "description": "What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: the money left out\nof every section's cash, because the account's own `open` does not name its currency in `cash-position`: in the\naccounts listed, those holding securities included, and in every other account of an institution listed. Accounts\nwhose `account-type` is checking or savings are not listed here, whatever they hold. Naming the currency in\n`cash-position` (`cash-position: USD`; several separated by spaces, as `\"USD SPAXX\"`) counts it.",
         "properties": {
           "as_of": {
             "title": "As Of",

@@ -41,7 +41,8 @@ more securities, a *single* one has held one; an *unused* one, opened for securi
 
 Else `unclear`, `why` the first that holds:
 - `folio_on_some`: accounts with securities, some with a folio and some without: neither a fund house's nor a broker's
-  (`kind_of` None);
+  (`kind_of` None), so it is in neither kind's answer, and both are `none` when it is the only institution (a stated
+  limit, BL-3009);
 - `exchanged`: one transaction took one security out of an account and put another in it, the first that account ever
   had of it (one it already had was a second holding before, whatever this transaction was): a merger (one holding,
   replaced), a switch between two funds, or a sale and a purchase written together; no fact tells them apart (owner,

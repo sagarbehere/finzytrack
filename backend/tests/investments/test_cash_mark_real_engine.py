@@ -80,3 +80,69 @@ def test_the_marks_a_ledger_writes(tmp_path: Path) -> None:
         funds = {"VOO", "SPAXX"} - {code for code, _ in cash}
         assert {h["commodity"] for h in section["holdings"]} == funds, name
         assert left.get(name) == ((f"Assets:{name}", not_marked) if not_marked else None), name
+
+
+LISTED = """\
+2020-01-01 commodity VOO
+2020-01-01 open Assets:Harbor
+  institution: "Harbor"
+2020-01-01 open Assets:Harbor:Brokerage
+2020-01-01 open Assets:Harbor:Cash USD
+  cash-position: USD
+2020-01-01 open Assets:Harbor:Settlement USD
+2020-01-01 open Assets:Harbor:Everyday USD
+  account-type: "checking"
+2020-01-01 open Assets:Kaveri
+  institution: "Kaveri"
+  cash-position: "USD SPAXX"
+2020-01-01 open Assets:Kaveri:Other
+2020-01-01 open Assets:Kaveri:Second EUR
+2020-01-01 open Assets:Kaveri:Saver USD
+  account-type: "savings"
+2020-01-01 open Assets:Bank USD
+  institution: "Bank"
+2024-01-02 * "Harbor"
+  Assets:Harbor:Brokerage  1 VOO
+  Assets:Harbor:Cash  10 USD
+  Assets:Harbor:Settlement  5000 USD
+  Assets:Harbor:Everyday  40 USD
+  Equity:Opening  -1 VOO
+  Equity:Opening  -5050 USD
+2024-01-02 * "Kaveri"
+  Assets:Kaveri  70 SPAXX
+  Assets:Kaveri:Other  900 USD
+  Assets:Kaveri:Second  3 EUR
+  Assets:Kaveri:Saver  50 USD
+  Assets:Bank  60 USD
+  Equity:Opening  -70 SPAXX
+  Equity:Opening  -1010 USD
+  Equity:Opening  -3 EUR
+2024-02-01 * "sold"
+  Assets:Harbor:Brokerage  -1 VOO
+  Equity:Opening
+2024-03-01 close Assets:Harbor:Brokerage
+"""
+
+
+def test_all_money_not_counted_at_every_institution_listed_is_named(tmp_path: Path) -> None:
+    """R3-1; owner, 2026-12-30: "All unmarked money at any institution shown there, except accounts you've marked as
+    checking or savings (recommended)". Must-not-pass: Harbor's 5,000 USD and Kaveri's 900 USD missing with nothing
+    said, both institutions being listed only through a marked cash account."""
+    books = tmp_path / "source"
+    books.mkdir()
+    (books / "main.beancount").write_text(HEAD + LISTED, encoding="utf-8")
+    with running(workspace(tmp_path, books, "main.beancount"), tmp_path) as user:
+        answers: list[dict[str, Any]] = [
+            call(user, "investments.holdings", {"as_of": "2024-12-31", "group_by": by}).model_dump(mode="json")["data"]
+            for by in ("institution", "kind")
+        ]
+    assert [s["institution"]["name"] for s in answers[0]["sections"]] == ["Harbor", "Kaveri"]
+    for data in answers:
+        cash = [(c["institution"], c["commodity"], c["units"]) for s in data["sections"] for c in s["cash"]]
+        assert cash == [("Harbor", "USD", "10"), ("Kaveri", "SPAXX", "70")]
+        # not the accounts typed checking or savings, nor the money of an institution that is not listed
+        assert [(c["account"], c["institution"], c["commodities"]) for c in data["cash_not_marked"]] == [
+            ("Assets:Harbor:Settlement", "Harbor", ["USD"]),
+            ("Assets:Kaveri:Other", "Kaveri", ["USD"]),
+            ("Assets:Kaveri:Second", "Kaveri", ["EUR"]),
+        ]

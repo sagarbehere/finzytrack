@@ -397,6 +397,23 @@ def test_only_the_commodities_the_mark_names_are_cash(
     assert data["cash_not_marked"] == want
 
 
+def test_an_institutions_cash_adds_its_marked_accounts(tmp_path: Path) -> None:
+    # R3-2: 100.10 + 0.25 USD over two marked accounts of Juniper; another institution's never added
+    names = {"Assets:J:Cash": "Juniper", "Assets:J:Sweep": "Juniper", "Assets:K:Cash": "Kestrel"}
+    accounts = [account(n, institution=i, facts={"cash-position": "USD"}) for n, i in names.items()]
+    amounts = (("Assets:J:Cash", "100.10"), ("Assets:J:Sweep", "0.25"), ("Assets:K:Cash", "7.00"))
+    txns = [T("2026-01-02", None, "in", (P(a, n, "USD"), P("Equity:Opening", f"-{n}", "USD"))) for a, n in amounts]
+    rig = rig_of(tmp_path, txns, [*accounts, account("Equity:Opening")])
+    want = [
+        ("Juniper", "USD", "100.35", ["Assets:J:Cash", "Assets:J:Sweep"]),
+        ("Kestrel", "USD", "7.00", ["Assets:K:Cash"]),
+    ]
+    for group_by in ("institution", "kind"):
+        sections = holdings(rig, as_of="2026-12-12", group_by=group_by)
+        cash = [(c["institution"], c["commodity"], c["units"], c["accounts"]) for s in sections for c in s["cash"]]
+        assert cash == want
+
+
 def test_a_broker_whose_securities_account_is_closed_names_no_money(tmp_path: Path) -> None:
     # its section is gone with its closed accounts: the money left there is a bank's, until closed ones are asked for
     accounts = [

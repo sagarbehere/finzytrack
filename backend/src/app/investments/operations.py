@@ -15,8 +15,8 @@ money of their own ([PD]: no value, cost total, gain or price figure).
   Sold holdings (units 0), deposits paid out (balance 0) or closed, and accounts closed by the day are left out
   unless `include_sold`. An account's cash is exactly the commodities its own `cash-position` names (owner, 2026-12-30:
   "only with the mark", BL-3003), a sweep fund among them, in its own units, then no holding; every other currency held
-  by an account listed, or by a money account of an institution with a security account listed, is in no section and
-  named in `cash_not_marked`.
+  by an account listed, or by any account of an institution listed, is in no section and named in `cash_not_marked`,
+  but for accounts typed checking or savings.
 - **`investments.get`** (ledger, query): one commodity at the end of `as_of`: its name, kind, price source and
   metadata as written; each Assets account holding it (or the one asked) with its units and institution; **its lots**
   (D1's atom, `app.domain.investments.lots`: the positions held at cost); and its newest five price lines on or before
@@ -209,9 +209,9 @@ class UnmarkedCash(BaseModel, frozen=True):
 class Holdings(BaseModel, frozen=True):
     """What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: the money left out
     of every section's cash, because the account's own `open` does not name its currency in `cash-position`: in the
-    accounts listed, those holding securities included, and in the other money accounts of an institution whose
-    securities are listed. Naming the currency there (`cash-position: USD`; several separated by spaces, as
-    `"USD SPAXX"`) counts it; an `account-type` of checking or savings says a money account is not investment cash."""
+    accounts listed, those holding securities included, and in every other account of an institution listed. Accounts
+    whose `account-type` is checking or savings are not listed here, whatever they hold. Naming the currency in
+    `cash-position` (`cash-position: USD`; several separated by spaces, as `"USD SPAXX"`) counts it."""
 
     as_of: CivilDate
     group_by: Literal["institution", "kind"]

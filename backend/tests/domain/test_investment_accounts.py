@@ -168,11 +168,11 @@ def test_money_not_counted_is_named_with_its_commodities() -> None:
         *ACCOUNTS,
         acct("Assets:US:Harbor:All", held=("EUR", "USD", "VOO")),  # money beside a security, not marked
         acct("Assets:US:Harbor:Half", ("cash-position", "USD"), held=("EUR", "USD", "VOO")),
-        acct("Assets:US:Harbor:Typed", ("account-type", "checking"), held=("USD", "VOO")),  # it is listed: so named
+        acct("Assets:US:Harbor:Typed", ("account-type", "checking"), held=("USD", "VOO")),  # typed: not named
         acct("Assets:US:Harbor:Zero", held=("USD",)),
         acct("Assets:Loose", held=("USD", "VOO")),  # in "Not grouped yet"
         acct("Assets:MarkedBank", ("institution", "Chase"), ("cash-position", "USD"), held=("EUR", "USD")),
-        # a bank's money beside its fixed deposit: no security there
+        # a bank's money beside its fixed deposit: the bank is listed
         acct("Assets:IN:Kaveri:Everyday", ("institution", "Kaveri"), held=("INR",)),
         acct("Assets:US:Harbor:Late", held=("USD",), opened=date(2026, 12, 13)),
     ]
@@ -182,13 +182,14 @@ def test_money_not_counted_is_named_with_its_commodities() -> None:
     units = {**every, ("Assets:US:Harbor:Zero", "USD"): Decimal("0.00")}
     got = cash_not_marked(accounts, asked, units, marks, ("USD",))
     assert got == {
+        "Assets:IN:Kaveri:Everyday": ("INR",),
         "Assets:Loose": ("USD",),
         "Assets:MarkedBank": ("EUR",),
+        "Assets:US:Chase": ("USD",),  # listed through its marked account
         "Assets:US:Harbor:All": ("EUR", "USD"),
         "Assets:US:Harbor:Half": ("EUR",),
         "Assets:US:Harbor:Settlement": ("USD",),
         "Assets:US:Harbor:Sweep": ("USD",),
-        "Assets:US:Harbor:Typed": ("USD",),
     }
     assert (asked["Assets:US:Harbor:All"], asked["Assets:Loose"]) == (HARBOR, None)
     assert asked.keys().isdisjoint(

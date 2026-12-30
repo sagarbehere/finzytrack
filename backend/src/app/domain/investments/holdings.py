@@ -21,10 +21,11 @@ its own units and never a holding too; a value that is no list of codes (`FALSE`
 mark is never inherited; and nothing else makes money investment cash or unmakes it (no institution, bank id or
 `account-type`).
 
-**Money not counted is named** (`may_hold_cash`, `cash_not_marked`), so no balance is left out unsaid: every account
-listed as security or cash, and every other money account of an institution that has a security account listed, unless
-its `account-type` says it is a bank's (checking, savings), with each currency it holds other than zero
-at the end of the day and does not name.
+**Money not counted is named** (`may_hold_cash`, `cash_not_marked`), so no balance is left out unsaid. Owner,
+2026-12-30: "All unmarked money at any institution shown there, except accounts you've marked as checking or savings
+(recommended)". So: every account listed, and every other account of an institution that any account listed belongs to
+(for its securities, its marked cash or a deposit), unless its `account-type` is checking or savings; with each
+currency it holds other than zero at the end of the day and does not name. A deposit's money is its balance, counted.
 
 Only accounts opened on or before the day count (an account opened later holds nothing yet).
 
@@ -156,17 +157,15 @@ def may_hold_cash(
     `found` are the accounts listed, `investment_accounts` of the same accounts and day, closed ones left out or not."""
     every = list(accounts)
     facts = {a.name: v for a in every if (v := meta_value(a.meta, ("institution",))) is not None}
-    brokers = {i.institution.name for i in found.values() if i.role == "security" and i.institution is not None}
+    shown = {i.institution.name for i in found.values() if i.institution is not None}
     out: dict[str, Institution | None] = {}
     for a in every:
         listed = found.get(a.name)
-        if listed is not None:
-            if listed.role != "deposit":
-                out[a.name] = listed.institution
+        if a.opened > day or (listed is not None and listed.role == "deposit"):
             continue
         where = institution_of(a.name, facts, parent)
-        kind = folded(meta_value(a.meta, ("account-type",)))
-        if a.opened <= day and where is not None and where.name in brokers and kind not in BANK_TYPES:
+        at_one_shown = listed is not None or (where is not None and where.name in shown)
+        if at_one_shown and folded(meta_value(a.meta, ("account-type",))) not in BANK_TYPES:
             out[a.name] = where
     return dict(sorted(out.items()))
 

@@ -6161,9 +6161,9 @@ export interface components {
          * Holdings
          * @description What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: the money left out
          *     of every section's cash, because the account's own `open` does not name its currency in `cash-position`: in the
-         *     accounts listed, those holding securities included, and in the other money accounts of an institution whose
-         *     securities are listed. Naming the currency there (`cash-position: USD`; several separated by spaces, as
-         *     `"USD SPAXX"`) counts it; an `account-type` of checking or savings says a money account is not investment cash.
+         *     accounts listed, those holding securities included, and in every other account of an institution listed. Accounts
+         *     whose `account-type` is checking or savings are not listed here, whatever they hold. Naming the currency in
+         *     `cash-position` (`cash-position: USD`; several separated by spaces, as `"USD SPAXX"`) counts it.
          */
         Holdings: {
             /** As Of */
