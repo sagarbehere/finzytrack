@@ -456,7 +456,7 @@ def _label(key) -> str:
 # S3004 (owner, 2026-12-30: "yes, change the privacy check that way"): detect-secrets runs in batches, several at once,
 # each with a hang limit of its own; the one 300 s limit over everything a push adds refused a large push for its size.
 # A file's load is its characters and LINE_LOAD for each line, since the tool's time grows with both (S3004's journal:
-# about 5 CPU seconds per million of load over this repository's files, at most 9 in any shape tried). A batch holds at
+# and S3005's: about 7 CPU seconds per million of load over this repository's files, at most 18 in any shape). A batch holds at
 # most BATCH_FILES files (so its command line stays far below Windows' 32,767 characters) and BATCH_LOAD of load; a
 # larger file is a batch of its own. A scan of at most BATCH_FILES files and ONE_RUN_LOAD is one batch. The limit,
 # LIMIT_BASE_S and LIMIT_LOAD_S per million of load, is over ten times what files of ordinary lines need. Two things
@@ -465,7 +465,7 @@ def _label(key) -> str:
 # then refused, and the user breaks up that line.
 LINE_LOAD = 15
 BATCH_FILES, BATCH_LOAD, ONE_RUN_LOAD = 200, 1_000_000, 4_000_000
-LIMIT_BASE_S, LIMIT_LOAD_S = 300.0, 120.0
+LIMIT_BASE_S, LIMIT_LOAD_S = 300.0, 240.0
 POLL_S = 0.02
 OUTPUT_MAX = 64_000_000  # bytes a batch may write; some 200,000 hits, far past any text that could pass
 STEP_MAX_S = 5.0  # a longer step of the wait loop is a pause of the scan itself (the heavy gate's watchdog, a sleep)

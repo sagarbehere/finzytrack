@@ -137,7 +137,6 @@ def one_word(size: int, at: int, word: str) -> dict[str, str]:
     return {f"f{i}.py": f"{word if i == at else 'plain'}\n" for i in range(size)}
 
 
-@unittest.skipIf(sys.platform == "win32", "the fake tool is a POSIX script; no hook runs there")
 class FakeTool(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -262,10 +261,10 @@ class Batches(unittest.TestCase):
         self.assertEqual(ps.batches(loads), [["a"], ["huge"], ["b", "c"]])
 
     def test_the_limit_leaves_room_for_the_slowest_text_measured(self) -> None:
-        # The journal's measurement: at most 9 CPU seconds per million of load (`k: v` YAML lines), about 5 usually.
+        # S3004's worst shape (`k: v` YAML lines, 9 CPU seconds per million of load), twice that since S3005's readings.
         for text in ("x" * 60_000_000, "\n" * 5_000_000, "key: value\n" * 2_000_000):
             load = ps.text_load(text)
-            self.assertGreaterEqual(ps.batch_limit(load), 10 * 9 * load / 1e6)
+            self.assertGreaterEqual(ps.batch_limit(load), 10 * 18 * load / 1e6)
         self.assertGreaterEqual(ps.batch_limit(0), 300)  # the one-pass scan's limit, for the smallest batch
 
     def test_line_ends_count_as_load(self) -> None:
@@ -636,7 +635,7 @@ def one_pass(texts: dict, alone: bool = True) -> tuple[dict, set[str]]:
 
 
 class SameAsOnePass(unittest.TestCase):
-    """The real tool: batches of any size find exactly what one pass over the same texts finds."""
+    """The real tool: batches of any size find the same, and lose nothing one pass of the tool alone finds."""
 
     def test_the_findings_are_equal_over_every_detector_and_file_type(self) -> None:
         texts = corpus()
@@ -648,15 +647,101 @@ class SameAsOnePass(unittest.TestCase):
         before, _ = one_pass(texts, alone=False)
         self.assertEqual(sorted(str(f) for f in ps.entropy_findings(texts, before)), reported)
         self.assertGreater(len(reported), 27 * len(SUFFIXES) // 2)
+        whole = {k: sorted(v) for k, v in ps.detect_secrets(texts).items()}  # one run: more than the tool alone (S3005)
+        for key, hits in want.items():
+            self.assertLessEqual({(hashed, ext) for _, hashed, ext in hits}, {(h, ext) for _, h, ext in whole[key]}, key)
+        found = sorted(str(f) for f in ps.entropy_findings(texts, whole))
+        # A value on several lines of a file is one hit of the tool's, on whichever line it was found first.
+        self.assertLessEqual({(f.path, f.sample) for f in ps.entropy_findings(texts, want)},
+                             {(f.path, f.sample) for f in ps.entropy_findings(texts, whole)})
         for files, load in ((3, ps.BATCH_LOAD), (11, ps.BATCH_LOAD), (1000, 5_000), (ps.BATCH_FILES, ps.BATCH_LOAD)):
             with self.subTest(files=files, load=load), mock.patch.object(ps, "BATCH_FILES", files), \
                     mock.patch.object(ps, "BATCH_LOAD", load), mock.patch.object(ps, "ONE_RUN_LOAD", 0):
                 got = ps.detect_secrets(texts)
-                self.assertEqual({k: sorted(v) for k, v in got.items()}, {k: sorted(v) for k, v in want.items()})
-                self.assertEqual(sorted(str(f) for f in ps.entropy_findings(texts, got)), reported)
+                self.assertEqual({k: sorted(v) for k, v in got.items()}, whole)
+                self.assertEqual(sorted(str(f) for f in ps.entropy_findings(texts, got)), found)
 
 
-@unittest.skipIf(sys.platform == "win32", "the wrapper is a POSIX script; no hook runs there")
+def bare(seed: str) -> str:
+    return raw(seed, MIXED, 64)
+
+
+MARK = "  # privacy-scan: allow secret-entropy"
+INI = "[a]\nk = v\n"
+# {what: (text, the line of the secret)}: what the tool alone does not find (BL-3010), and what only its own readings do.
+MISSED = {
+    "INI comment #": (f'{INI}# old "{bare("1")}"\n', 3),
+    "INI comment ;": (f'{INI}; old "{bare("2")}"\n', 3),
+    "INI section name": (f'{INI}["{bare("3")}"]\nz = 1\n', 3),
+    "below a tabbed key": (f'[a]\nk\t= v\n\tw\nq = "{bare("4")}"\n', 4),
+    "beside a pin": (f'sha256 = "{raw("5", HEX, 64)}"\nAUTH={bare("6")}\n', 2),
+    "beside a mark": (f'x = "{bare("7")}"{MARK}\nAUTH={bare("8")}\n', 2),
+    "beside prose": (f"some prose here\nAUTH={bare('9')}\n", 2),
+    "beside prose, colon": (f"some prose here\nauth: {bare('10')}\n", 2),
+    "in a comment, unquoted": (f"{INI}# AUTH={bare('11')}\n", 3),
+    "before a comment": (f"some prose here\nAUTH={bare('12')} # note\n", 2),
+    "two on a line, the second": (f"some prose here\nA={'a' * 16} B={bare('13')}\n", 2),
+    "in braces": (f"some prose here\n{{auth: {bare('14')}}}\n", 2),
+    "after CRLF lines": (f"some prose here\r\nAUTH={bare('15')}\r\n", 2),
+    "beginning like a hash": (f"some prose here\nAUTH=sha{bare('23')}\n", 2),
+    "alone": (f"AUTH={bare('16')}\n", 1),
+    "an INI value": (f"{INI}q = {bare('17')}\n", 3),
+    "a YAML scalar": (f"a: 1\nb: {bare('18')}\n", 2),
+    "a YAML block": (f"a: |\n  {bare('19')}\n", 2),
+}
+
+
+class EveryLineChecked(unittest.TestCase):
+    """S3005 (BL-3010), with the real tool: its detectors get every line of a file, and every reading of it."""
+
+    def lines_found(self, texts: dict[str, str]) -> dict[str, set[int]]:
+        found: dict[str, set[int]] = {name: set() for name in texts}
+        for f in ps.entropy_findings(texts):
+            found[f.path].add(f.line)
+        return found
+
+    def test_a_secret_is_found_wherever_its_line_is(self) -> None:
+        names = [(what, f"{what}{ext}") for what in MISSED for ext in (".txt", ".toml", ".md", ".cfg", ".yaml")]
+        texts = {name: MISSED[what][0] for what, name in names}
+        want = {name: {MISSED[what][1]} for what, name in names}
+        self.assertEqual(self.lines_found(texts), want)
+        with mock.patch.object(ps, "BATCH_FILES", 7), mock.patch.object(ps, "ONE_RUN_LOAD", 0):
+            self.assertEqual(self.lines_found(texts), want)
+
+    def test_a_secret_alone_in_a_scan_is_found(self) -> None:
+        for what in ("INI comment #", "beside a pin", "beside prose"):  # one of each cause; one file runs without a pool
+            with self.subTest(what=what):
+                text, line = MISSED[what]
+                self.assertEqual(self.lines_found({"a.txt": text}), {"a.txt": {line}})
+
+    def test_the_tools_own_readings_are_kept(self) -> None:
+        # A value on a line of its own, which only the YAML reading puts in quotes, below a hit that is excused.
+        # The key written twice makes the INI reader give up.
+        text = f'a: "{bare("24")}"{MARK}\nb: 1\nb: 1\nc:\n  {bare("25")}\n'
+        self.assertEqual(self.lines_found({"a.yaml": text}), {"a.yaml": {4}})  # the line of its key
+
+    def test_a_value_found_twice_keeps_the_line_it_is_on(self) -> None:
+        # PyYAML ends a line at LINE SEPARATOR and counts one more; the plain lines come first and count as an editor does.
+        value = bare("26")
+        got = ps.detect_secrets({"a.yaml": f'a: 1\u2028k: "{value}"\n'})["a.yaml"]
+        self.assertEqual({(line, ext) for line, _, ext in got}, {(1, ".txt"), (1, ".yaml")})
+
+    def test_every_detector_reads_an_ini_comment(self) -> None:
+        # Our own rules do not count here: only detect-secrets' hits are looked at.
+        texts = {kind: f"{INI}# {line}\n" for kind, line in planted("comment").items() if kind != "Public IP (ipv4)"}
+        got = ps.detect_secrets(texts)
+        self.assertEqual({kind for kind in texts if any(line == 3 for line, _, _ in got.get(kind, []))}, set(texts))
+
+    def test_what_is_no_secret_stays_quiet(self) -> None:
+        digest = base64.b64encode(hashlib.sha512(b"x").digest()).decode()
+        texts = {"marked": f"some prose here\nAUTH={bare('20')}{MARK}\n",
+                 "pinned": f'prose here\nsha256: "{raw("21", HEX, 64)}"\n',
+                 "lock": f"a: 1\nresolution: {{integrity: sha512-{digest}}}\n",
+                 "code": "prose here\nx = some_function_name(argument)\npassword = read_the_password()\n",
+                 "hash in a string": f'prose here\nx = [{{ hash = "sha256:{raw("22", HEX, 64)}" }}]\n'}
+        self.assertEqual(self.lines_found(texts), {name: set() for name in texts})
+
+
 class EveryFileRead(unittest.TestCase):
     """V1 (S3004 fix round 1), with the real tool: detect-secrets says nothing, and exits 0, when it does not read a
     file. The scan passes only on the tool's own digest of every file it was given."""
@@ -675,7 +760,6 @@ class EveryFileRead(unittest.TestCase):
         uv.chmod(0o755)
         self.enterContext(mock.patch.dict(os.environ, {"PATH": f"{tmp.name}{os.pathsep}{os.environ['PATH']}"}))
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root opens every file")
     def test_a_file_the_tool_does_not_read_refuses_the_scan(self) -> None:
         shapes = {"alone": ({"a.txt": self.SECRET}, 200), "one run": ({"a.py": self.SECRET, "b.md": "x\n"}, 200),
                   "batches": ({"a.py": self.SECRET} | {f"b{i}.md": "x\n" for i in range(3)}, 2),
@@ -720,7 +804,6 @@ class EveryFileRead(unittest.TestCase):
                                   cwd=tmp, capture_output=True, text=True, check=False,
                                   env={**os.environ, "PYTHONUTF8": "1"})
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root opens every file")
     def test_the_proof_holds_however_a_pool_starts_its_processes(self) -> None:
         # macOS and Windows spawn them, Linux forks them; every way this system has is tried.
         files = {"a.py": self.SECRET, "b.svg": self.SECRET, "blocked.txt": self.SECRET, "c.md": "x\n"}
@@ -753,6 +836,17 @@ class EveryFileRead(unittest.TestCase):
                  "scan._get_lines_from_file = lines")
         r = self.run_as(fails, "--no-verify", files={"a.py": "x\n", "b.py": "x\n"})
         self.assertEqual((r.returncode, set(json.loads(r.stdout)["read"])), (0, {"a.py"}), r.stderr)
+
+    def test_a_file_whose_detectors_fail_on_the_way_is_not_read(self) -> None:
+        # In the first reading, and in the last (the quoted values): the tool swallows an OSError there too (S3005).
+        for at in ("plain", '"' + "v" * 16 + '"'):
+            with self.subTest(at=at):
+                fails = ("from detect_secrets.core import scan\nold = scan._process_line_based_plugins\n"
+                         "def detectors(lines, filename):\n    yield from old(lines=lines, filename=filename)\n"
+                         f"    if any(line.strip() == {at!r} for _, line in lines):\n        raise OSError('failed')\n"
+                         "scan._process_line_based_plugins = detectors")
+                r = self.run_as(fails, "--no-verify", files={"a.py": "x\n", "b.py": f"plain\nk={'v' * 16}\n"})
+                self.assertEqual((r.returncode, set(json.loads(r.stdout)["read"])), (0, {"a.py"}), r.stderr)
 
     def test_the_digest_is_of_the_handle_the_tool_reads(self) -> None:
         # The file is replaced as soon as it is opened once: a second open, for the digest or for the lines, would

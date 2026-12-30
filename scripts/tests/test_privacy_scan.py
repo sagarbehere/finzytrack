@@ -507,15 +507,16 @@ class SecretEntropy(unittest.TestCase):
                 self.assertIn("secret-entropy", self.found(text, "conf.json"))
 
     def test_a_csp_hash_does_not_excuse_a_secret_on_its_line(self) -> None:
-        # The rest of the line is still scanned: one finding, the other value's.
+        # The rest of the line is still scanned: the other value is found (twice since S3005: the INI reading, now
+        # always looked at too, escapes its quotes).
         other = base64.b64encode(hashlib.sha256(b"a third test value").digest()).decode()
         text = f"'sha256-{self.B64}' token = \"{other}\"\n"
-        self.assertEqual(self.found(text, "conf.json"), ["secret-entropy"])
+        self.assertEqual(set(self.found(text, "conf.json")), {"secret-entropy"})
 
     def test_the_same_value_bare_beside_its_csp_form_stays_flagged(self) -> None:
         # S0169 self-mutation survivor: only the quoted form is excused, not its base64 part found elsewhere.
         text = f"'sha256-{self.B64}' token = \"{self.B64}\"\n"
-        self.assertEqual(self.found(text, "conf.json"), ["secret-entropy"])
+        self.assertEqual(set(self.found(text, "conf.json")), {"secret-entropy"})
 
     def test_the_accepted_residual_a_secret_in_csp_hash_form_passes(self) -> None:
         # @regression-guard. S0169 verifier round 1 F5: the owner accepted this residual ("It loosens the INV-23

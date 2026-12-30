@@ -1,15 +1,25 @@
-"""detect-secrets' own command line, which also says what it read (INV-23; S3004 fix round 1, V1).
+"""detect-secrets' own command line, given every line of a file, and saying what it read (INV-23; S3004, S3005).
 
 `scripts/privacy_scan.py` runs this in the pinned environment with detect-secrets' arguments. The output is the
 tool's JSON with one more key, `read`: {file: SHA-256 of the bytes the tool read from it}. A file is in it only when
-the tool itself opened it and took lines from it. That proves the reading, not that every line reached a detector:
-detect-secrets hands its detectors only the `key = value` lines of a text that reads as INI (BL-3010). Stated limit:
-an OSError raised inside a detector is swallowed by the tool too (`scan_file`), and the digest stays. detect-secrets 1.5.0 does not say so: a file it
-cannot open, cannot decode or no longer finds is left out with exit 0 and nothing on stderr. Its `-v` log is no
-proof: it writes "Checking file" before it reads, and a pool process that is spawned (macOS, Windows) imports the tool
-afresh with that log off.
+the tool itself opened it and its detectors went through every reading of it (below) without an error. detect-secrets
+1.5.0 does not say so: a file it cannot open, cannot decode or no longer finds is left out with exit 0 and nothing on
+stderr. Its `-v` log is no proof: it writes "Checking file" before it reads, and a pool process that is spawned (macOS,
+Windows) imports the tool afresh with that log off.
 
-How: the two places in `detect_secrets.core.scan` where a file is opened and its lines are taken are wrapped, and
+The readings of a file (S3005, BL-3010). The tool alone gives its detectors one reading, and a second one only when the
+first had no hit: of a text that reads as INI, just the `key = value` lines, without comments and section names; and a
+hit that our rules excuse ended its work on the file. Here the detectors get all of these, whatever the others found:
+  1. the file's lines as they are (first, so a value found twice keeps its true line number);
+  2. and 3. the tool's own two readings, which put quotes around the values of INI and YAML texts;
+  4. of each line, the unquoted values of 16 characters or more after a `=` or `:`, in quotes (`quoted_values`): the
+     tool's entropy rules see quoted values only, and its INI reader gives up on a file for one line of prose. A lock
+     file's integrity hash (`sha512-...`) is not taken.
+So hits are only added to the tool's own. Stated limit: an unquoted value with neither sign before it, or a shorter one,
+is found only by the rules that need no quotes.
+
+How: the places in `detect_secrets.core.scan` where a file is opened, its lines are taken and its detectors run are
+wrapped, and
 `SecretsCollection.scan_files` returns each file's digest beside its secrets, through the pool's own result, so it
 holds however the pool starts its processes (this module's top level runs again in a spawned one). If an update of the
 tool stops using these places, files are missing from `read` (or a name is gone: exit 1), and the scan is refused.
@@ -26,8 +36,10 @@ normal scan of files is held so, the one `privacy_scan.py` runs; the tool's othe
 from __future__ import annotations
 
 import hashlib
+import io
 import multiprocessing
 import os
+import re
 import sys
 
 from detect_secrets.core import baseline, scan
@@ -37,27 +49,43 @@ from detect_secrets.main import main
 from detect_secrets.settings import configure_settings_from_baseline, get_settings
 
 VERIFY = "detect_secrets.filters.common.is_ignored_due_to_verification_policies"
-opened: dict[str, str] = {}  # file -> digest, from the handle the tool then reads
-read: dict[str, str] = {}  # the files whose lines it got
+# An unquoted value: the characters detect-secrets' entropy rules know, up to where a value ends (a quote does not end
+# one: the value is then inside a quoted string). Not a package lock's integrity hash. Timed in S3005's journal.
+VALUE = re.compile(r"""[=:][ \t]*(?!sha(?:256|384|512)-)([A-Za-z0-9+/_-]{16,}+={0,2}+)(?=[\s,;&|<>)\]}]|$)""")
+opened: dict[str, tuple[bytes, str]] = {}  # file -> the bytes of the handle the tool then reads, and its encoding
+readings: dict[str, list[list[str]]] = {}  # file -> every list of lines its detectors get
+read: dict[str, str] = {}  # file -> digest, once its detectors went through all of them
 tool_lines = scan._get_lines_from_file
+tool_detectors = scan._process_line_based_plugins
 tool_output = baseline.format_for_output
 
 
-def open_and_digest(filename: str):
+def open_and_keep(filename: str):
     f = open(filename)  # noqa: SIM115 (the tool's own call; it closes it)
-    opened[filename] = hashlib.sha256(f.buffer.read()).hexdigest()
+    opened[filename] = (f.buffer.read(), f.encoding)
     f.seek(0)
     return f
 
 
-def lines_and_note(filename: str):
-    try:
-        for lines in tool_lines(filename):  # it ends without lines when the text cannot be decoded
-            read[filename] = opened[filename]
-            yield lines
-    except Exception:  # a read that failed on the way, which the tool swallows
-        read.pop(filename, None)
-        raise
+def quoted_values(line: str) -> str:
+    return " ".join(f'"{value}"' for value in VALUE.findall(line))
+
+
+def every_reading(filename: str):
+    """In place of the tool's readings, one at a time until a hit: the plain lines, once, with the rest in `readings`."""
+    own = list(tool_lines(filename))  # empty when the text cannot be decoded
+    if not own:
+        return
+    data, encoding = opened[filename]
+    plain = io.TextIOWrapper(io.BytesIO(data), encoding=encoding).readlines()
+    readings[filename] = [plain, *(lines for lines in own if lines != plain), [quoted_values(line) for line in plain]]
+    yield plain
+
+
+def detectors_on_every_reading(lines: list[tuple[int, str]], filename: str):
+    for reading in readings.pop(filename):
+        yield from tool_detectors(lines=list(enumerate(reading, start=1)), filename=filename)
+    read[filename] = hashlib.sha256(opened.pop(filename)[0]).hexdigest()
 
 
 def scan_one(filename: str) -> tuple[str, list[PotentialSecret], str | None]:
@@ -90,8 +118,9 @@ def output_with_read(*args, **kwargs) -> dict:
     return {**tool_output(*args, **kwargs), "read": read}
 
 
-scan.open = open_and_digest  # the tool's module looks `open` up here before the builtins
-scan._get_lines_from_file = lines_and_note
+scan.open = open_and_keep  # the tool's module looks `open` up here before the builtins
+scan._get_lines_from_file = every_reading
+scan._process_line_based_plugins = detectors_on_every_reading
 SecretsCollection.scan_files = scan_files
 baseline.format_for_output = output_with_read
 
