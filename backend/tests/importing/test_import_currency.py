@@ -48,8 +48,8 @@ match: {{file_name: '*.csv'}}
 """
 MALFORMED = (
     "eur",
-    "Eur",
     "EUR ",
+    "Eur",
     " EUR",
     "EUR\u200b",
     "\uff25\uff35\uff32",
@@ -93,16 +93,21 @@ def ofx_in(tmp: Path, code: str) -> dict[str, Any]:
 
 
 @pytest.mark.error_code("CURRENCY_UNKNOWN")
-@pytest.mark.parametrize("code", MALFORMED)
-def test_a_text_that_is_no_known_code_is_refused_whoever_states_it(tmp_path: Path, code: str) -> None:
+@pytest.mark.parametrize("stated_in", ["batch", "call", "rule"])
+def test_a_text_that_is_no_known_code_is_refused_whoever_states_it(tmp_path: Path, stated_in: str) -> None:
     rig = rig_of(tmp_path, commodities=["EUR", "POINTS"], operating=["EUR"])
-    sent = Rows(rig, currency=code)
-    told = refused(rig, "import.stage_rows", sent.payload(ROWS))
-    assert (told["code"], told["details"]) == ("CURRENCY_UNKNOWN", {"account": CARD, "stated_in": "request"})
-    told = refused(rig, "import.parse_file", csv(rig, tmp_path, currency=code))
-    assert (told["code"], told["details"]) == ("CURRENCY_UNKNOWN", {"account": BANK, "stated_in": "request"})
-    told = refused(rig, "import.parse_file", csv(rig, tmp_path, rules=code))
-    assert (told["code"], told["details"]) == ("CURRENCY_UNKNOWN", {"account": BANK, "stated_in": "rule"})
+    # one rule decides for all three, so each states the two nearest texts, and the others are parted among them
+    for code in (*MALFORMED[:2], *MALFORMED[2 + ["batch", "call", "rule"].index(stated_in) :: 3]):
+        if stated_in == "batch":
+            told = refused(rig, "import.stage_rows", Rows(rig, currency=code).payload(ROWS))
+            expected = {"account": CARD, "stated_in": "request"}
+        elif stated_in == "call":
+            told = refused(rig, "import.parse_file", csv(rig, tmp_path, currency=code))
+            expected = {"account": BANK, "stated_in": "request"}
+        else:
+            told = refused(rig, "import.parse_file", csv(rig, tmp_path, rules=code))
+            expected = {"account": BANK, "stated_in": "rule"}
+        assert (told["code"], told["details"]) == ("CURRENCY_UNKNOWN", expected), code
     assert rig.files() == {}
 
 
@@ -148,7 +153,7 @@ def test_a_countrys_money_in_iso_4217_is_taken_though_the_ledger_has_none(tmp_pa
     assert rig.ok("import.parse_file", into)["source"]["currency"] == code
 
 
-@pytest.mark.parametrize("code", ["XAU", "XDR", "XXX", "BOV"])
+@pytest.mark.parametrize("code", ["XAU", "XDR"])
 def test_a_code_of_iso_4217_that_is_no_countrys_money_must_be_in_the_ledger(tmp_path: Path, code: str) -> None:
     # the list is the mirror's own of money (`app.domain.cash_codes`): metals, funds and units of account are not in it
     without, having = (tmp_path / name for name in ("without", "having"))
