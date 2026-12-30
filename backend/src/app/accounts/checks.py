@@ -74,6 +74,7 @@ from typing import Any, Final, Self
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.builders.balance import add_request, day_after
 from app.domain.check_scale import at_scale, check_scale
 from app.domain.errors import DomainError, Issue
 from app.domain.securities import is_security, pad_fills_beyond, pad_refusal
@@ -104,10 +105,12 @@ __all__ = [
     "CheckAmount",
     "ProposeCheck",
     "advice",
+    "advice_entry",
     "describe",
     "engine_request",
     "own_check_fails",
     "pad_advice",
+    "same_day_advice",
     "when_agrees",
 ]
 
@@ -204,13 +207,8 @@ class ProposeCheck(BaseModel, frozen=True, extra="forbid"):
 
 
 def engine_request(inp: ProposeCheck) -> dict[str, object]:
-    """The `balance.add` producer's request (`balance_add`'s docstring): every key present; `inp` already scaled."""
-    return {
-        "account": inp.account,
-        "date": inp.check_date(),
-        "amounts": [{"number": a.number, "commodity": a.commodity} for a in inp.amounts],
-        "pad_from": inp.pad_from,
-    }
+    """The `balance.add` producer's request (`app.builders.balance.add_request`); `inp` already scaled."""
+    return add_request(inp.account, inp.check_date(), [(a.number, a.commodity) for a in inp.amounts], inp.pad_from)
 
 
 ADVICE_EXISTS: Final = "BalanceCheckExists"
@@ -219,7 +217,7 @@ ADVICE_PAD: Final = "PadFillsMore"
 """The type of the advice that the pad fills a commodity or an account the check does not name (step 5)."""
 
 
-def _advice(kind: str, about: tuple[str, ...], message: str, account: str, date: str) -> PreviewError:
+def advice_entry(kind: str, about: tuple[str, ...], message: str, account: str, date: str) -> PreviewError:
     """One piece of Finzytrack's advice, keyed by a SHA-256 of what it is about (stable for one plan; never a
     Beancount error's key, whose input is a JSON array, `entry_keys.error_key`)."""
     text = "\0".join(("finzytrack-advice", kind, *about))
@@ -230,14 +228,19 @@ def _advice(kind: str, about: tuple[str, ...], message: str, account: str, date:
 def advice(inp: ProposeCheck, existing: tuple[str, ...]) -> tuple[PreviewError, ...]:
     """Step 6's advice: one for each commodity in `existing`, named by the end of the day the check confirms
     (conventions §1; red team RF-4), its `date` the check's written date."""
-    date = inp.check_date()
+    return same_day_advice(inp.account, inp.day_end, existing)
+
+
+def same_day_advice(account: str, day_end: str, existing: Sequence[str]) -> tuple[PreviewError, ...]:
+    """`advice`'s rule for any check that lands on a day of `account` holding one of `existing` already (also an
+    edit's day change, S2006)."""
+    date = day_after(day_end)
     return tuple(
-        _advice(
+        advice_entry(
             ADVICE_EXISTS,
-            (inp.account, date, code),
-            f"This account already has a balance check of {code} at the end of {inp.day_end}."
-            " Saving adds a second one.",
-            inp.account,
+            (account, date, code),
+            f"This account already has a balance check of {code} at the end of {day_end}. Saving adds a second one.",
+            account,
             date,
         )
         for code in existing
@@ -283,7 +286,7 @@ def pad_advice(
                 f"The pad also adds {signed(f.amount)} {f.commodity} to {f.account} from {f.source}, to meet the"
                 f" {f.commodity} balance check of {f.check_account} at the end of {end}."
             )
-            out.append(_advice(ADVICE_PAD, about, words, f.account, f.pad_date))
+            out.append(advice_entry(ADVICE_PAD, about, words, f.account, f.pad_date))
         elif f.check_account != f.account:  # a parent's pad: Beancount books it on the parent (verifier F1, RF3-3)
             amount = f"{signed(f.amount)} {f.commodity}"
             words = (
@@ -292,13 +295,13 @@ def pad_advice(
                 f" {f.check_account}; {f.account} then holds {amount} that no account"
                 " under it holds."
             )
-            out.append(_advice(ADVICE_EARLIER, about, words, f.account, f.pad_date))
+            out.append(advice_entry(ADVICE_EARLIER, about, words, f.account, f.pad_date))
         else:
             words = (
                 f"An earlier pad of {f.account}, dated {f.pad_date} from {f.source}, adds {signed(f.amount)}"
                 f" {f.commodity} to meet this {f.commodity} balance check at the end of {end}."
             )
-            out.append(_advice(ADVICE_EARLIER, about, words, f.account, f.pad_date))
+            out.append(advice_entry(ADVICE_EARLIER, about, words, f.account, f.pad_date))
     return tuple(out)
 
 

@@ -68,6 +68,8 @@ CHANGES: frozenset[str] = frozenset(
         "import.parse_file",  # S1500: a stage (S1504)
         "import.sessions.discard",
         "reconcile.propose_check",  # lane/accounts S2000: a propose needs "Read and change"
+        "reconcile.propose_check_delete",  # S2006
+        "reconcile.propose_check_edit",  # S2006
         "transactions.add",
         "transactions.drafts.discard",  # S1012: a stage is not a query (S1008)
         "transactions.drafts.stage",

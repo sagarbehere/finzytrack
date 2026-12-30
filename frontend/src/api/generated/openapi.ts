@@ -817,6 +817,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/reconcile.propose_check_delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose deleting a balance check, and with with_pad its own pad. The target is a check's target from accounts_get. Nothing is written: the answer is a plan with its diff, any new ledger errors (a check its pad no longer fills) and Finzytrack's advice (what a kept pad then fills). changes_apply applies it. */
+        post: operations["reconcile_propose_check_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/reconcile.propose_check_edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose changing a balance check: its day, amount or pad. The target is a check's target from accounts_get. Nothing is written: the answer is a plan with its diff, new ledger errors and advice. An AI's edited check must agree with the ledger (CHECK_DOES_NOT_AGREE). changes_apply applies it. */
+        post: operations["reconcile_propose_check_edit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/reconcile.status": {
         parameters: {
             query?: never;
@@ -3925,6 +3959,26 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /**
+         * CheckTargetInput
+         * @description A balance check, as `accounts_get` gives it in a check's `target`.
+         */
+        CheckTargetInput: {
+            /** Account */
+            account: string;
+            /**
+             * Date
+             * @description The check's own date (the day after the end it states).
+             */
+            date: string;
+            /** Key Digest */
+            key_digest: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "balance";
+        };
         /** ClearHeader */
         ClearHeader: {
             /** Name */
@@ -5055,6 +5109,16 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * EditSet
+         * @description What changes: the day whose end the check states, and its amount (signed as the ledger stores it).
+         */
+        EditSet: {
+            /** Day End */
+            day_end?: string | null;
+            /** Number */
+            number?: string | null;
         };
         /**
          * EncryptedFileDetails
@@ -7462,6 +7526,14 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /**
+         * PadSource
+         * @description The account the check's pad fills any difference from.
+         */
+        PadSource: {
+            /** Source */
+            source: string;
+        };
         /** Page[AccountDocument] */
         Page_AccountDocument_: {
             /** Items */
@@ -8159,6 +8231,37 @@ export interface components {
             pad_from?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * ProposeCheckDelete
+         * @description A balance check deleted; `with_pad` deletes its own pad too ("Also delete its pad").
+         */
+        ProposeCheckDelete: {
+            /** Reason */
+            reason?: string | null;
+            target: components["schemas"]["CheckTargetInput"];
+            /**
+             * With Pad
+             * @description Also delete the check's own pad. Required: true or false.
+             */
+            with_pad: boolean;
+        };
+        /**
+         * ProposeCheckEdit
+         * @description A balance check changed. Example: the check at the end of 2026-11-30 moved to the end of 2026-12-31 at 7010.50:
+         *     `{target: {kind: balance, account: "Assets:Bank:Checking", date: "2026-12-01", key_digest: "…"}, set: {day_end:
+         *     "2026-12-31", number: "7010.50"}}` (its pad, if it has one, moves with it).
+         */
+        ProposeCheckEdit: {
+            /**
+             * Pad
+             * @description Leave out to keep the check's own pad (it moves with the day); "remove" to remove it; {source} to pad any difference from that account (Beancount's pad, dated the day the check states). Leave a pad out unless the user asked for it.
+             */
+            pad?: "remove" | components["schemas"]["PadSource"] | null;
+            /** Reason */
+            reason?: string | null;
+            set?: components["schemas"]["EditSet"];
+            target: components["schemas"]["CheckTargetInput"];
         };
         /**
          * ProposeDelete
@@ -12790,6 +12893,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProposeCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Proposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reconcile_propose_check_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeCheckDelete"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Proposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reconcile_propose_check_edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeCheckEdit"];
             };
         };
         responses: {

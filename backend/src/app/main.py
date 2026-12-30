@@ -105,7 +105,7 @@ from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
 from uvicorn.server import ServerState
 from uvicorn.server import logger as uvicorn_log
 
-from app.accounts import checks, reconcile
+from app.accounts import check_edits, checks, reconcile
 from app.accounts import operations as accounts
 from app.agents import operations as agents
 from app.ai import operations as ai_ops
@@ -276,6 +276,7 @@ REGISTRY = Registry(
     + metadata.OPERATIONS
     + reconcile.OPERATIONS
     + checks.OPERATIONS
+    + check_edits.OPERATIONS
     + guide.OPERATIONS
     + agents.OPERATIONS
     + dashboards.OPERATIONS

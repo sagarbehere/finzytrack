@@ -146,6 +146,12 @@ export const operations = {
   '/api/w/{ws}/ops/reconcile.propose_check': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/reconcile.propose_check_delete': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/reconcile.propose_check_edit': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/reconcile.status': {
     get: { scope: 'ledger', writes: 'none' },
   },

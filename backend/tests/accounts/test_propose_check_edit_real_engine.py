@@ -1,0 +1,205 @@
+"""`reconcile.propose_check_edit` and `_delete` end to end on a demo copy with the real engine (S2006; A-accounts AC4b;
+ADR-0028, ADR-0067, ADR-0014 as amended; INV-01, INV-13).
+
+Each check is first added through `reconcile.propose_check` (its figure from `accounts.balances`, so Beancount alone
+says whether it agrees) and its reference read back from `accounts.get`, as the window and an AI read it. The bytes
+the slice protects are compared with the files before: only the check's and its pad's lines change. `balance.edit` and
+`balance.delete` are not promoted (ADR-0014), so the tests run on a workspace with the test-copy mark, and a real
+ledger refuses the save.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app import main
+from app.domain.errors import DomainError
+from app.platform.errors import ErrorCode
+from tests.changes.apply_real_engine_support import marked
+from tests.ops.operations_real_engine_support import call, ledger_bytes, newline_of, started, stopped
+
+pytestmark = [
+    pytest.mark.needs_process_control,
+    pytest.mark.cap("CAP-ACCT-ASSERTIONS"),
+    pytest.mark.inv("INV-13"),
+    pytest.mark.inv("INV-01"),
+]
+
+BANK = "Assets:Bank:Checking"
+EQUITY = "Equity:Opening-Balances"
+
+
+@pytest.fixture
+def copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[main.UserContainer]:
+    container = marked(tmp_path, monkeypatch)
+    try:
+        yield container
+    finally:
+        stopped(container)
+
+
+def key_of(user: main.UserContainer) -> str:
+    key = user.current_workspace().key
+    assert key is not None
+    return key
+
+
+def balance(user: main.UserContainer, key: str, day: str) -> Decimal:
+    page = call(user, "accounts.balances", key, {"as_of": day, "limit": 1000}).envelope.data
+    item = next(i for i in page.items if i.name == BANK)
+    return next(Decimal(c.units) for c in item.commodities if c.commodity == "USD")
+
+
+def apply(user: main.UserContainer, key: str, plan: Any, *, ack: bool = False) -> Any:
+    args: dict[str, Any] = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}
+    if ack:
+        args["acknowledged_error_keys"] = [e.key for e in plan.new_errors]
+    out = call(user, "changes.apply", key, args).envelope.data
+    call(user, "workspace.version", key, {})  # waits for the save's rebuild
+    return out
+
+
+def add(user: main.UserContainer, key: str, day_end: str, figure: Decimal, *, pad: bool) -> None:
+    amounts = [{"number": f"{figure:.2f}", "commodity": "USD"}]
+    inp: dict[str, Any] = {"account": BANK, "day_end": day_end, "amounts": amounts}
+    if pad:
+        inp["pad_from"] = EQUITY
+    plan = call(user, "reconcile.propose_check", key, inp).envelope.data
+    assert apply(user, key, plan, ack=True).status == "applied"
+
+
+def target_of(user: main.UserContainer, key: str, day_end: str) -> dict[str, Any]:
+    checks = call(user, "accounts.get", key, {"account": BANK}).envelope.data.checks.items
+    (found,) = [c for c in checks if str(c.day_end) == day_end and c.commodity == "USD"]
+    assert found.target is not None
+    return found.target.model_dump(mode="json")
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_an_amount_edit_changes_only_the_number_and_its_pad_fills_the_new_difference(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    key = key_of(copy)
+    folder = tmp_path / "Demo"
+    figure = balance(copy, key, "2026-10-31") + Decimal("60.00")
+    add(copy, key, "2026-10-31", figure, pad=True)
+    before = ledger_bytes(folder)
+    plan = call(
+        copy,
+        "reconcile.propose_check_edit",
+        key,
+        {"target": target_of(copy, key, "2026-10-31"), "set": {"number": f"{figure + 10}"}},
+    ).envelope.data
+    assert plan.new_errors == []  # its own pad fills the new difference: asked, no advice
+    assert ledger_bytes(folder) == before  # INV-13
+    assert apply(copy, key, plan).status == "applied"
+    after = ledger_bytes(folder)
+    [changed] = [p for p in after if after[p] != before[p]]
+    assert after[changed].decode() == before[changed].decode().replace(
+        f"2026-11-01 balance {BANK}  {figure:.2f} USD", f"2026-11-01 balance {BANK}  {figure + 10:.2f} USD"
+    )
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_a_day_edit_moves_the_check_and_its_pad_and_the_undo_gives_the_bytes_back(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    key = key_of(copy)
+    folder = tmp_path / "Demo"
+    figure = balance(copy, key, "2026-10-31") + Decimal("60.00")
+    add(copy, key, "2026-10-31", figure, pad=True)
+    before = ledger_bytes(folder)
+    edit = {"target": target_of(copy, key, "2026-10-31"), "set": {"day_end": "2026-10-30"}}
+    plan = call(copy, "reconcile.propose_check_edit", key, edit).envelope.data
+    applied = apply(copy, key, plan, ack=True)
+    assert applied.status == "applied"
+    after = ledger_bytes(folder)
+    [changed] = [p for p in after if after[p] != before[p]]
+    nl = newline_of(before[changed])
+    old = before[changed].decode()
+    assert after[changed].decode() == old.replace(
+        f"2026-10-31 pad {BANK} {EQUITY}{nl}", f"2026-10-30 pad {BANK} {EQUITY}{nl}"
+    ).replace(f"2026-11-01 balance {BANK}", f"2026-10-31 balance {BANK}")
+    undo = call(copy, "changes.propose_undo", key, {"change_id": applied.change_id}).envelope.data
+    assert apply(copy, key, undo, ack=True).status == "applied"
+    assert ledger_bytes(folder) == before
+
+
+@pytest.mark.op("reconcile.propose_check_delete")
+def test_a_delete_with_its_pad_removes_exactly_both_entries(copy: main.UserContainer, tmp_path: Path) -> None:
+    key = key_of(copy)
+    folder = tmp_path / "Demo"
+    figure = balance(copy, key, "2026-10-31") + Decimal("60.00")
+    add(copy, key, "2026-10-31", figure, pad=True)
+    before = ledger_bytes(folder)
+    plan = call(
+        copy, "reconcile.propose_check_delete", key, {"target": target_of(copy, key, "2026-10-31"), "with_pad": True}
+    ).envelope.data
+    assert plan.entries is None  # D6 (a): the review cannot list a check or a pad yet
+    assert apply(copy, key, plan, ack=True).status == "applied"
+    after = ledger_bytes(folder)
+    [changed] = [p for p in after if after[p] != before[p]]
+    nl = newline_of(before[changed])
+    assert after[changed].decode() == before[changed].decode().replace(
+        f"2026-10-31 pad {BANK} {EQUITY}{nl}", ""
+    ).replace(f"2026-11-01 balance {BANK}  {figure:.2f} USD{nl}", "")
+
+
+@pytest.mark.op("reconcile.propose_check_delete")
+def test_deleting_a_padded_check_but_keeping_its_pad_advises_what_the_pad_fills_next(
+    copy: main.UserContainer,
+) -> None:
+    """S2006's M4, through Beancount: check A (end of 2026-10-15) is padded +60.00; check B (end of 2026-10-31) agrees
+    with the ledger as padded. Delete A keeping its pad: Beancount hands the pad on to B, which now passes only by the
+    pad. Nothing the plan writes says so; the advice does, and the save asks for it."""
+    key = key_of(copy)
+    add(copy, key, "2026-10-15", balance(copy, key, "2026-10-15") + Decimal("60.00"), pad=True)
+    add(copy, key, "2026-10-31", balance(copy, key, "2026-10-31"), pad=False)
+    plan = call(
+        copy, "reconcile.propose_check_delete", key, {"target": target_of(copy, key, "2026-10-15"), "with_pad": False}
+    ).envelope.data
+    advice = [e for e in plan.new_errors if e.advice]
+    assert [(e.type, str(e.date)) for e in advice] == [("EarlierPadFills", "2026-10-15")]
+    assert "+60.00 USD" in str(advice[0].message)
+    assert "at the end of 2026-10-31" in str(advice[0].message)
+    assert plan.ack_required is True
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_a_stale_reference_is_target_changed(copy: main.UserContainer) -> None:
+    key = key_of(copy)
+    figure = balance(copy, key, "2026-10-31")
+    add(copy, key, "2026-10-31", figure, pad=False)
+    stale = target_of(copy, key, "2026-10-31")
+    plan = call(copy, "reconcile.propose_check_edit", key, {"target": stale, "set": {"number": f"{figure + 1}"}})
+    assert apply(copy, key, plan.envelope.data, ack=True).status == "applied"
+    with pytest.raises(DomainError) as refused:
+        call(copy, "reconcile.propose_check_edit", key, {"target": stale, "set": {"number": f"{figure + 2}"}})
+    assert refused.value.code == ErrorCode.TARGET_CHANGED
+
+
+@pytest.mark.op("reconcile.propose_check_delete")
+def test_on_a_real_ledger_the_unpromoted_delete_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
+    """ADR-0014 as amended: `balance.delete` is not promoted; a workspace with no test-copy mark refuses the save."""
+    user = started(tmp_path)
+    try:
+        key = key_of(user)
+        add(user, key, "2026-10-31", balance(user, key, "2026-10-31"), pad=False)  # `balance.add` is promoted (S2001)
+        before = ledger_bytes(tmp_path / "Demo")
+        plan = call(
+            user,
+            "reconcile.propose_check_delete",
+            key,
+            {"target": target_of(user, key, "2026-10-31"), "with_pad": False},
+        ).envelope.data
+        with pytest.raises(DomainError) as refused:
+            apply(user, key, plan)
+        assert refused.value.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+        assert ledger_bytes(tmp_path / "Demo") == before
+    finally:
+        stopped(user)

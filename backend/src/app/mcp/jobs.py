@@ -60,6 +60,8 @@ JOBS: Final = (
     ),
     GuideJob("reconcile.status", "find out up to which day each account is reconciled, and which balance checks fail"),
     GuideJob("reconcile.check", "record a balance check: what a statement says an account held at the end of a day"),
+    GuideJob("reconcile.check_edit", "change a balance check's day, amount or pad"),
+    GuideJob("reconcile.check_delete", "delete a balance check, with or without its pad"),
     GuideJob(
         "txn.find", "find transactions by date, account, payee, text, tag, link or amount, with all their postings"
     ),

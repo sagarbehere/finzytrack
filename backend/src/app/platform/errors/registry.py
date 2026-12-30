@@ -1955,20 +1955,20 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.TARGET_CHANGED,
             ErrorClass.CONFLICT,
             retryable=False,  # the same change names the same old transaction again
-            message="A transaction this change names has changed or is gone since it was read, so Finzytrack did "
-            "not prepare the change.",
+            message="A transaction or balance check this change names has changed or is gone since it was read, so "
+            "Finzytrack did not prepare the change.",
             data_safe=True,  # refused before any plan was made: nothing was written
-            next_step="Read the transaction again and make the change on what it holds now.",
+            next_step="Read it again and make the change on what it holds now.",
             details=TargetsDetails,
             see="transactions_get",
         ),
-        # S1013 (BL-0059): two written transactions answer one reference
+        # S1013 (BL-0059): two written transactions answer one reference (S2006: or two balance checks)
         ErrorSpec(
             ErrorCode.TARGET_AMBIGUOUS,
             ErrorClass.CONFLICT,
             retryable=False,
-            message="A transaction this change names matches more than one transaction in your ledger, so Finzytrack "
-            "did not prepare the change.",
+            message="A transaction or balance check this change names matches more than one entry in your ledger, so "
+            "Finzytrack did not prepare the change.",
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Make this change in your ledger file with another program.",
             details=TargetsDetails,
@@ -1978,7 +1978,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.TARGET_NOT_EDITABLE,
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,
-            message="Finzytrack cannot make this change to a transaction this change names, so it did not prepare it.",
+            message="Finzytrack cannot make this change to a transaction or balance check this change names, so it did "
+            "not prepare it.",
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Make this change in your ledger file with another program.",
             details=TargetsDetails,

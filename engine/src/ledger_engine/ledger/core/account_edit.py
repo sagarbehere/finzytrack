@@ -608,7 +608,7 @@ def _open_head(r: Request, entry: Entry, opened: datetime.date, text: str, plan:
         plan.pieces.append(Piece(booking.start, booking.end, tr.quoted(r.booking)))
 
 
-def _spliced(text: str, pieces: Sequence[Piece]) -> str:
+def spliced(text: str, pieces: Sequence[Piece]) -> str:
     out: list[str] = []
     pos = 0
     for p in sorted(pieces, key=lambda p: (p.start, p.end)):
@@ -647,13 +647,13 @@ def _reads_back(new: str, path: str, expected: port.Directive, booking: str | No
 
 
 @dataclass(frozen=True, slots=True)
-class _Text:
+class SpanText:
     path: str
     old: str  # the span's text, `\n` line ends
     newline: str
 
 
-def _span_text(snapshot: se.Snapshot, span: se.Span) -> _Text:
+def span_text(snapshot: se.Snapshot, span: se.Span) -> SpanText:
     """The span's text with `\\n` line ends (the `Replace` primitive writes the file's own); a final line end added
     when the file has none, as `apply_edits` removes it again. Mixed line ends: `NotEditable`."""
     whole = snapshot.text(span.target.path)
@@ -663,10 +663,10 @@ def _span_text(snapshot: se.Snapshot, span: se.Span) -> _Text:
     norm = raw.replace("\r\n", "\n") if whole.newline == "\r\n" else raw
     if "\r" in norm or norm.replace("\n", whole.newline) != raw:
         raise NotEditable(LINE_ENDS)
-    return _Text(span.target.path, norm if norm.endswith("\n") else norm + "\n", whole.newline)
+    return SpanText(span.target.path, norm if norm.endswith("\n") else norm + "\n", whole.newline)
 
 
-def _meta_of(t: _Text) -> dict[str, object]:
+def _meta_of(t: SpanText) -> dict[str, object]:
     """The entry's metadata as Beancount reads the `\\n` text the edit splices and reads back (a string over two
     lines of a CRLF file holds `\\r\\n` in the file's reading, `\\n` in this one; S0326 red team L1)."""
     entries, errors, _ = port.parse_string(t.old.encode(), t.path)
@@ -676,7 +676,7 @@ def _meta_of(t: _Text) -> dict[str, object]:
 
 
 def _open_edit(snapshot: se.Snapshot, r: Request, span: se.Span, entry_old: port.Directive) -> str | se.Refusal:
-    t = _span_text(snapshot, span)
+    t = span_text(snapshot, span)
     entry = read_entry(t.old, _OPEN_HEAD)
     old_meta = _meta_of(t)
     plan = _Plan([], [], dict(old_meta))
@@ -688,7 +688,7 @@ def _open_edit(snapshot: se.Snapshot, r: Request, span: se.Span, entry_old: port
         at = entry.items[-1].line_end if entry.items else entry.head_end
         indent = entry.indent or "  "
         plan.pieces.append(Piece(at, at, "".join(f"{indent}{line}\n" for line in plan.added)))
-    new = _spliced(t.old, plan.pieces)
+    new = spliced(t.old, plan.pieces)
     if new == t.old:
         return new
     opened = cast("port.Open", entry_old)
@@ -701,12 +701,12 @@ def _open_edit(snapshot: se.Snapshot, r: Request, span: se.Span, entry_old: port
 
 
 def _close_edit(snapshot: se.Snapshot, r: Request, span: se.Span, entry_old: port.Directive) -> str | se.Refusal:
-    t = _span_text(snapshot, span)
+    t = span_text(snapshot, span)
     entry = read_entry(t.old, _CLOSE_HEAD)
     if r.close_date is None or r.close_date == entry_old.date:
         return t.old
     date = entry.head[0]
-    new = _spliced(t.old, [Piece(date.start, date.end, r.close_date.isoformat())])
+    new = spliced(t.old, [Piece(date.start, date.end, r.close_date.isoformat())])
     expected = entry_old._replace(date=r.close_date)
     if not _reads_back(new, t.path, expected, None, _meta_of(t)):
         return _bad("Beancount does not read the text as the requested edit")
@@ -751,7 +751,7 @@ def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> 
             return span
         try:
             made = (_open_edit if keyword == "open" else _close_edit)(snapshot, r, span, old_entry)
-            unchanged = _span_text(snapshot, span)
+            unchanged = span_text(snapshot, span)
         except NotEditable as e:
             return se.Refusal(se.Reason.NOT_EDITABLE, target.path, f"the {keyword}'s text: {e}")
         if isinstance(made, se.Refusal):

@@ -145,6 +145,8 @@ OPERATIONS = [
     "query.schema",
     "query.sql",
     "reconcile.propose_check",
+    "reconcile.propose_check_delete",  # S2006
+    "reconcile.propose_check_edit",  # S2006
     "reconcile.status",
     "secrets.clear",  # S1506
     "secrets.set",  # S1506
@@ -220,6 +222,8 @@ def test_the_lists_are_the_registrys() -> None:
         "query.schema",
         "query.sql",
         "reconcile.propose_check",
+        "reconcile.propose_check_delete",  # S2006
+        "reconcile.propose_check_edit",  # S2006
         "reconcile.status",
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
@@ -301,6 +305,8 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "query.schema",
         "query.sql",
         "reconcile.propose_check",
+        "reconcile.propose_check_delete",  # S2006
+        "reconcile.propose_check_edit",  # S2006
         "reconcile.status",
         "secrets.clear",  # S1506
         "secrets.set",  # S1506

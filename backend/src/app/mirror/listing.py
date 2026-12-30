@@ -2440,3 +2440,92 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     existing = tuple(c for c in dict.fromkeys(codes) if c in checked)
     operating = _operating_currencies(con)
     return CheckFacts(allowed_codes, posted, marks, operating, _precisions(con, codes), existing, children)
+
+
+# ---- a balance check's edit and delete (S2006, A-accounts AC4b) ---------------------------------------------------
+
+_PAD_AT: Final = (
+    " JOIN m_pad_directives d ON p.account = d.account"
+    " AND json_extract(p.transaction_metadata_json, '$.filename') = json_extract(d.metadata_json, '$.filename')"
+    " AND json_extract(p.transaction_metadata_json, '$.lineno') = json_extract(d.metadata_json, '$.lineno')"
+)
+"""Beancount's padding posting on the pad's own account, joined to its `pad` by place: the padding transaction carries
+the pad's metadata (`beancount.ops.pad`; mirror README "Pad pairing"), its posting the check's. A pad or check without a
+location is never paired (`=`, never `IS`)."""
+_CHECK_AT: Final = (
+    "json_extract(p.posting_metadata_json, '$.filename') = json_extract(b.metadata_json, '$.filename')"
+    " AND json_extract(p.posting_metadata_json, '$.lineno') = json_extract(b.metadata_json, '$.lineno')"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PadOf:
+    """A `pad` as the generation holds it: its key digest (None: no file holds it), date, account and source."""
+
+    key_digest: str | None
+    date: str
+    account: str
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
+class CheckTarget:
+    """A balance check found by its reference (S2006): its date, amount as written (the mirror's plain notation) and
+    commodity, the guard's tuple with its account ([T15]); and the pads Beancount paired with it by place (`pads`:
+    the pad whose padding transaction stands at the check's place, so at most one in a ledger Beancount loads)."""
+
+    date: str
+    amount: str
+    commodity: str
+    pads: tuple[PadOf, ...]
+
+
+type PaddingEntry = tuple[str, str, str, str, str, str, str]
+"""One of Beancount's padding entries as the generation holds it: the pad's date, account and source, the amount and
+commodity it adds to the pad's account, and the check's account and date (the engine's `pads.Fill`'s fields)."""
+
+
+def check_targets(con: sqlite3.Connection, account: str, date: str, digest: str) -> tuple[CheckTarget, ...]:
+    """The balance checks of `account` dated `date` whose key digest is `digest` (two: the same text written twice),
+    each with the pads Beancount paired with it by place (`_PAD_AT`, `_CHECK_AT`)."""
+    for table in ("m_balance_assertions", "m_postings", "m_pad_directives"):
+        require_table(con, table)
+    rows = _run(
+        con,
+        "SELECT rowid, amount_number, amount_currency FROM m_balance_assertions"
+        " WHERE account = ? AND date = ? AND key_digest = ? ORDER BY rowid",
+        (account, date, digest),
+    )
+    paired = (
+        "SELECT d.key_digest, d.date, d.account, d.source_account FROM m_balance_assertions b"  # noqa: S608 (fixed fragments)
+        f" JOIN m_postings p ON p.transaction_flag = 'P' AND p.currency = b.amount_currency AND {_CHECK_AT}"
+        f"{_PAD_AT} WHERE b.rowid = ? ORDER BY d.rowid"
+    )
+    out: list[CheckTarget] = []
+    for row_id, amount, commodity in rows:
+        pads = tuple(
+            PadOf(_opt_text(k), _text(d), _text(a), _text(s)) for k, d, a, s in _run(con, paired, (_int(row_id),))
+        )
+        out.append(CheckTarget(date, _text(amount), _text(commodity), pads))
+    return tuple(out)
+
+
+def padding_of(con: sqlite3.Connection, accounts: Sequence[str]) -> frozenset[PaddingEntry]:
+    """Every padding entry of a pad on one of `accounts` in this generation, Beancount's result before a change
+    (S2006's M4: the engine reports the plan's padding of the same pads, `pads.plan_fills`' watched accounts)."""
+    for table in ("m_balance_assertions", "m_postings", "m_pad_directives"):
+        require_table(con, table)
+    wanted = list(dict.fromkeys(accounts))
+    if not wanted:
+        return frozenset()
+    marks = ", ".join("?" * len(wanted))
+    sql = (
+        "SELECT d.date, d.account, d.source_account, p.amount, p.currency, b.account, b.date"  # noqa: S608 (fixed fragments, values bound)
+        f" FROM m_postings p{_PAD_AT}"
+        f" JOIN m_balance_assertions b ON b.amount_currency = p.currency AND {_CHECK_AT}"
+        f" WHERE p.transaction_flag = 'P' AND d.account IN ({marks})"
+    )
+    return frozenset(
+        (_text(a), _text(b), _text(c), _text(n), _text(cur), _text(ca), _text(cd))
+        for a, b, c, n, cur, ca, cd in _run(con, sql, wanted)
+    )

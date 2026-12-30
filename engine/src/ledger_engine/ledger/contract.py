@@ -254,7 +254,9 @@ def _prepare(
     new_errors, fingerprint, count = _step("errors", errors)
     net_effect, entries = _step("errors", plan_effect)
     texts = {p: b.decode("utf-8") for p, b in applied.files.items()}
-    fills = _step("errors", lambda: pads.plan_fills(found.entries, pads.inserted_lines(texts, applied.splices)))
+    fills = _step(
+        "errors", lambda: pads.plan_fills(found.entries, pads.inserted_lines(texts, applied.splices), produced.watch)
+    )
     files = tuple(
         PlannedFile(
             p,

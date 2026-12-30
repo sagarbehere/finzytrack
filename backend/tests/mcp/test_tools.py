@@ -342,6 +342,8 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
         "transactions.propose_delete",
         "changes.propose_undo",
         "reconcile.propose_check",
+        "reconcile.propose_check_edit",  # S2006
+        "reconcile.propose_check_delete",
     ]
     assert [op.name for op in REGISTRY.ops if op.kind == "apply"] == ["changes.apply"]
     # S0317 (U2-11): agents may apply, so the code that refused them is gone with its rule

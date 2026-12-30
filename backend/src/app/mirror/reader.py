@@ -203,6 +203,17 @@ class Reader:
         this one file."""
         return self._read(lambda m: listing.commodities_page(m.con, after, limit))
 
+    def check_targets(
+        self, account: str, date: str, digest: str
+    ) -> tuple[listing.CheckTarget, ...] | MirrorUnavailable:
+        """The balance checks a reference names, each with the pads Beancount paired with it (`listing.check_targets`;
+        S2006)."""
+        return self._read(lambda m: listing.check_targets(m.con, account, date, digest))
+
+    def padding_of(self, accounts: Sequence[str]) -> frozenset[listing.PaddingEntry] | MirrorUnavailable:
+        """Every padding entry of a pad on one of `accounts` (`listing.padding_of`; S2006)."""
+        return self._read(lambda m: listing.padding_of(m.con, accounts))
+
     def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
         """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
         return self._read(lambda m: listing.currency_marks(m.con, codes))

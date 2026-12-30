@@ -210,6 +210,8 @@ def test_a_propose_is_served_since_s0236() -> None:
 PREVIEWING_PROPOSES: Final = (
     "changes.propose_undo",
     "reconcile.propose_check",
+    "reconcile.propose_check_delete",  # S2006
+    "reconcile.propose_check_edit",  # S2006
     "transactions.add",
     "transactions.propose_changes",
     "transactions.propose_delete",
@@ -396,6 +398,8 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "query.schema",
         "query.sql",
         "reconcile.propose_check",
+        "reconcile.propose_check_delete",  # S2006
+        "reconcile.propose_check_edit",  # S2006
         "reconcile.status",
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
