@@ -768,6 +768,10 @@ HISTORY_BASELINE = frozenset({
     ("design/capabilities.toml", "1dadc5ffb7ee0fbd5d83238ee7a6ce79400b19e9", "live-data-path"),  # privacy-scan: allow secret-entropy
     ("scripts/tests/test_legacy_api_tests.py", "3f62c80631948379e586d738ef50539a90295c6f", "secret-entropy"),  # privacy-scan: allow secret-entropy
     ("commit", "b81e81e884e6ac34490ac05d218bf37b812fa930", "home-path"),  # privacy-scan: allow secret-entropy
+    # A commit ID of this repository after "Base SHA:", which the rule reads since S3005 (S3007).
+    ("design/journal/S0027-demo-generator.md", "fdf6d5c6c7de3379c3434859a4ad8191a0c5d290", "secret-entropy"),  # privacy-scan: allow secret-entropy
+    ("design/journal/S0027-demo-generator.md", "e322d770051ea29c0408a6387f24ba73c83b18ed", "secret-entropy"),  # privacy-scan: allow secret-entropy
+    ("design/journal/S0027-demo-generator.md", "15e8a516fd62696ca1fd8a3e1d01510282291acd", "secret-entropy"),  # privacy-scan: allow secret-entropy
 })
 # A slice ID opens most subjects (`S0016-detect-secrets: ...`); detect-secrets reads `secrets: <word>` as an
 # assigned secret. The entropy rule sees the subject with the slug removed (`S0016: ...`); the other rules see it
