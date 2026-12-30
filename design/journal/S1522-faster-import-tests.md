@@ -58,3 +58,6 @@ Built: `KeptApps` and `one_app_per_test` (`backend/tests/importing/session_suppo
 
 ## Retro
 - 1 verifier round, no fix round, findings 0H/0M/0L. Cheaper gate: a look at the slowest tests' profile when the Windows import group first grew; the app built at every call was there since S0307.
+
+## Landing
+- Verified head: bd1fa72a (PASS, no findings). Landed with S1521 and S1523 as one stack.

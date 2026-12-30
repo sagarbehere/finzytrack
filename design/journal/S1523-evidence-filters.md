@@ -67,3 +67,6 @@ Built: `Listing.kinds`, `KINDS`, `kind_of` (`app.domain.match`); `status.match.k
 
 ## Retro
 - 1 round of review, no fix round of the product, findings 0H/0M/4L. Cheaper gate: `test_globals.py` with the focused tests: the evidence table as module state was met only by the first full run. Process checks: module state 1 catch / 0 false positive.
+
+## Landing
+- Verified head: e39366c3 (0 High, 0 Medium); 36bca460 closes its four Low findings with words, contracts and a test. Landed with S1521 and S1522 as one stack.

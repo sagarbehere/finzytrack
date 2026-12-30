@@ -114,3 +114,6 @@ Built: `needs` on `import.drafts.list`, `needs` in `import.drafts.totals`, `filt
 
 ## Retro
 - 2 verifier rounds, 1 red-team run (the fresh round for both in one), 1 fix round, findings 0H/0M/12L (V1 and RT-L4 are one). Cheaper gate: the red team's comparison of the full candidate list with the digest; a property test that compares the two would have met RT-L1, RT-L4 and R2-1 at S1517, where the mark was made.
+
+## Landing
+- Verified heads: 17174eed (verifier round 1 and red-team run 1, 0 High, 0 Medium); bd1fa72a (fresh round on fix round 1, 0 High, 0 Medium); e39366c3 closes its five Low findings with words, rows and tests, and was read again with S1523. Landed with S1522 and S1523 as one stack.
