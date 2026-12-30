@@ -457,10 +457,10 @@ def _label(key) -> str:
 # A file's load is its characters and LINE_LOAD for each line, since the tool's time grows with both (S3004's journal:
 # about 5 CPU seconds per million of load over this repository's files, at most 9 in any shape tried). A batch holds at
 # most BATCH_FILES files (so its command line stays far below Windows' 32,767 characters) and BATCH_LOAD of load; a
-# larger file is a batch of its own. The limit, LIMIT_BASE_S and LIMIT_LOAD_S per million of load, is over ten times
+# larger file is a batch of its own. A scan of at most BATCH_FILES files and ONE_RUN_LOAD is one batch. The limit, LIMIT_BASE_S and LIMIT_LOAD_S per million of load, is over ten times
 # the slowest shape measured, for one process: only a stuck batch reaches it.
 LINE_LOAD = 15
-BATCH_FILES, BATCH_LOAD = 200, 4_000_000
+BATCH_FILES, BATCH_LOAD, ONE_RUN_LOAD = 200, 1_000_000, 4_000_000
 LIMIT_BASE_S, LIMIT_LOAD_S = 300.0, 120.0
 POLL_S = 0.02
 STEP_MAX_S = 5.0  # a longer step of the wait loop is a pause of the scan itself (the heavy gate's watchdog, a sleep)
@@ -570,8 +570,10 @@ class Batch:
 def run_batches(files: dict[str, tuple[object, str]], texts: dict, stop: threading.Event) -> dict:
     """Every file's hits, {name: [(line, hashed_secret)]}. The first batch that cannot run, or `stop`, is a ToolError
     for the whole scan; whichever way this ends, no batch and no temporary file is left."""
-    groups = batches({name: text_load(texts[key]) for name, (key, _) in files.items()})
-    # A scan of one batch (a commit's few files) lets detect-secrets share its files among the cores itself.
+    loads = {name: text_load(texts[key]) for name, (key, _) in files.items()}
+    one = len(loads) <= BATCH_FILES and sum(loads.values()) <= ONE_RUN_LOAD
+    groups = [list(loads)] if one else batches(loads)
+    # One batch (a commit's few files) lets detect-secrets share its files among the cores itself.
     cores = ["--cores", "1"] if len(groups) > 1 else []
     workers = batch_workers()
     hits: dict[str, list[tuple[int, str]]] = {}

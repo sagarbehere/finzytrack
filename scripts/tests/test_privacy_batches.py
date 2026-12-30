@@ -198,9 +198,18 @@ class EveryTextOnce(FakeTool):
 
     def test_a_scan_of_one_batch_runs_the_tool_as_before(self) -> None:
         # The pre-commit path: one run, with detect-secrets' own process count.
-        ps.detect_secrets(one_word(5, 0, "plain"))
-        (row,) = self.rows("start")
-        self.assertNotIn("--cores", row["argv"])
+        half = "x" * (ps.ONE_RUN_LOAD // 2 - ps.LINE_LOAD - 1) + "\n"  # two files: exactly the most one run takes
+        for texts in (one_word(5, 0, "plain"), {f"f{i}.txt": "plain\n" for i in range(ps.BATCH_FILES)}, {"a.py": half}):
+            with self.subTest(files=len(texts)):
+                self.log.write_text("")
+                ps.detect_secrets(texts)
+                (row,) = self.rows("start")
+                self.assertNotIn("--cores", row["argv"])
+        for texts in ({f"f{i}.txt": "plain\n" for i in range(ps.BATCH_FILES + 1)}, {"a.py": "x" + half}):
+            with self.subTest(files=len(texts), more=True):
+                self.log.write_text("")
+                ps.detect_secrets(texts)
+                self.assertEqual([r["argv"][6:9] for r in self.rows("start")], [["detect-secrets", "--cores", "1"]] * 2)
 
 
 class Batches(unittest.TestCase):
@@ -528,7 +537,7 @@ class SameAsOnePass(unittest.TestCase):
         self.assertGreater(len(reported), 27 * len(SUFFIXES) // 2)
         for files, load in ((3, ps.BATCH_LOAD), (11, ps.BATCH_LOAD), (1000, 5_000), (ps.BATCH_FILES, ps.BATCH_LOAD)):
             with self.subTest(files=files, load=load), mock.patch.object(ps, "BATCH_FILES", files), \
-                    mock.patch.object(ps, "BATCH_LOAD", load):
+                    mock.patch.object(ps, "BATCH_LOAD", load), mock.patch.object(ps, "ONE_RUN_LOAD", 0):
                 got = ps.detect_secrets(texts)
                 self.assertEqual({k: sorted(v) for k, v in got.items()}, {k: sorted(v) for k, v in want.items()})
                 self.assertEqual([str(f) for f in ps.entropy_findings(texts, got)], reported)
