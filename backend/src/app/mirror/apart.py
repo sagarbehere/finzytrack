@@ -73,7 +73,7 @@ class SqlChildren:
 
     def until(self, stopped: Callable[[], bool]) -> SqlChildren:
         """The same places, log and close, for a call that also stops once `stopped` says so (its workspace's open has
-        ended, `OpContext.stopped`)."""
+        ended, `OpContext.stopped`; for a dashboard's run, or its client has left)."""
         view = copy.copy(self)
         view._stopped = stopped
         return view

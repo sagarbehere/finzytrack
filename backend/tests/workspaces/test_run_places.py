@@ -97,6 +97,24 @@ def test_a_run_told_to_stop_keeps_its_place_until_it_ended_and_the_next_one_wait
     finish(new, other)
 
 
+def test_a_run_gives_back_its_own_place_whichever_ends_first() -> None:
+    """Must not pass: the later run's end taken for the first one's, whose stop is then forgotten."""
+    places = RunPlaces(wait_s=0.0)
+    first = Run(places)
+    assert first.is_("runs")
+    other = Run(places)
+    assert other.is_("runs")
+    finish(other)
+    third = Run(places)
+    assert third.is_("runs")
+    first.told.set()
+    new = Run(places)
+    assert new.waits()  # the first one's place is still coming back
+    finish(first)
+    assert new.is_("runs")
+    finish(third, new)
+
+
 def test_a_run_that_waits_ends_with_its_own_stop_and_at_its_deadline() -> None:
     places = RunPlaces(wait_s=SOON)
     olds = full(places)

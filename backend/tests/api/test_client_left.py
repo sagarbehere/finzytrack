@@ -9,6 +9,8 @@ import asyncio
 import gc
 import logging
 import socket
+import struct
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from app.api import ops_routes
 from app.api.ops_routes import watch_client
 from app.ops.context import OpContext
 from app.ops.fields import RequestId
@@ -25,7 +28,7 @@ from app.platform.errors import ErrorCode
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.served_support import DEADLINE, answer, ask, served
-from tests.api.support import FakeContainer, FixedAccess, create_app
+from tests.api.support import FakeContainer, FixedAccess, client, create_app
 from tests.mirror.apart_support import wait_until
 from tests.ops.dispatcher_support import Everyone
 
@@ -157,6 +160,55 @@ def test_a_finished_request_never_marks_the_next_one_on_its_connection(tmp_path:
         assert answer(client)["data"] == {"n": 50_000}
         assert wait_until(lambda: len(work.read_ended) == 5)
     assert work.read_ended == ["let go"] * 5
+
+
+def test_only_an_operation_that_declares_it_is_watched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Must not pass: a write with a watch beside it."""
+    watched: list[object] = []
+
+    def watch(receive: Any) -> Any:
+        watched.append(receive)
+        return watch_client(receive)
+
+    monkeypatch.setattr(ops_routes, "watch_client", watch)
+    work = Work(tmp_path)
+    work.go.set()
+    window = client(work.app)
+    assert window.request("POST", WRITE, json={"request_id": RID}).status_code == 200
+    assert watched == []
+    assert window.request("POST", READ, json={}).status_code == 200
+    assert len(watched) == 1
+
+
+def reset(connection: socket.socket) -> None:
+    """Close with a reset, as a program that is ended does: what the server still sends or reads fails."""
+    linger = struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0)
+    connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+    connection.close()
+
+
+def test_a_client_that_resets_its_connection_is_no_fault_in_the_log(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """While its read is at work, and once it is answered. BL-2525: on Windows asyncio may log a line here."""
+    work = Work(tmp_path)
+    with caplog.at_level(logging.INFO), served(work.app) as address:
+        for n in range(1, 4):
+            at_work = socket.create_connection(address, timeout=DEADLINE)
+            at_work.sendall(ask(READ, {}))
+            assert work.inside.acquire(timeout=DEADLINE)
+            reset(at_work)
+            assert wait_until(lambda n=n: work.read_ended == ["left"] * n)
+        work.go.set()
+        idle = socket.create_connection(address, timeout=DEADLINE)
+        idle.sendall(ask(READ, {}))
+        answer(idle)
+        reset(idle)
+        with socket.create_connection(address, timeout=DEADLINE) as last:  # the server still answers
+            last.sendall(ask(READ, {}))
+            answer(last)
+    assert [(r.name, r.getMessage()) for r in caplog.records if r.levelno >= logging.WARNING] == []
+    assert work.container.log.lines == []
 
 
 async def _watched(receive: Any, *, turns: int = 5) -> bool:

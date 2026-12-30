@@ -15,8 +15,8 @@ gave no row.
 
 **Bounds** (`RunLimits`; IMP-0146): the statements and the options of the parameters' lists, counted before anything
 runs; the run's time, read before each step and each card, with each query given what is left of it (`RunDeadline`: no
-answer at all), and the end of the workspace's open, both kept by ending the query's process whatever it is doing; the
-rows of a query; the memory of all the frames the run keeps, a function's rows too, and the bytes of the whole answer
+answer at all), and the run's stop (`Stopped`), both kept by ending the query's process whatever it is doing; the rows
+of a query; the memory of all the frames the run keeps, a function's rows too, and the bytes of the whole answer
 (`_Answer`), a frame counted for each card that draws it: past either the rows are cut, and with room for none the step
 or card is an error.
 
@@ -109,7 +109,7 @@ class RunDeadline(Exception):
 
 
 class Stopped(Exception):
-    """The workspace's open ended while it ran."""
+    """It was told to stop: its client left, its workspace's open ended, or the app quits."""
 
 
 class NoMirror(Exception):

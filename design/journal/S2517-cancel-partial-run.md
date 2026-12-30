@@ -18,8 +18,8 @@
 
 - Goal: a page that moves on, a card's own picker and a page that is closed leave no run working for nobody.
 - Vertical design: `B-dashboards-core.md` B.7, B.15 (BC6b), B.15a (T16, F6); `B-dashboards-boards.md` B.4, B.8 item 23, B.9 (BB1a).
-- Implements: ADR-0029, ADR-0037 (the window's reads pass their signal), ADR-0073.
-- Capabilities: CAP-DASH-RUN stays `partial`; CAP-DASH-PARTIAL-RUN `planned` to `partial` (the live preview is BB12a's).
+- Implements: ADR-0029, ADR-0037 (every read passes its signal: true of the window's `GET` reads today; a `POST` read as `dashboards.run` is one gets it in BB1a), ADR-0073.
+- Capabilities: CAP-DASH-RUN stays `partial`; CAP-DASH-PARTIAL-RUN `planned` to `partial` (the live preview is BB12b's).
 - Invariants touched: INV-10, INV-11, INV-20, INV-22.
 - Kind and weight: product code (shipped); Light by the spec, not batched (IMP-0072). The shared request edge changed, and a stopped write would be a false outcome, so the orchestrator gives it a verifier and a short red-team look at the edge.
 - **The shared edge** (asked first; orchestrator A agreed, with a guard): an operation may learn that its client left only when it declares it (`Op.stops_when_left`), the registry refuses the declaration on anything but a read (`query`), and `OpContext.left()` raises for one that does not declare it. A write runs to its end whether or not its client left; the watch never cancels a call.
@@ -28,7 +28,7 @@
 - Acceptance tests: `backend/tests/workspaces/test_run_places.py`, `backend/tests/recipes/test_run_left.py` (over HTTP, real processes), `backend/tests/api/test_client_left.py` (a real server; writes run on), `backend/tests/ops/test_registry.py` and `test_dispatcher.py` (the declaration).
 - Expected doc impact: B.7, B.15, B.15a, B-boards B.4, item 23 and BB1a; shared-layer §2.1; ARCHITECTURE.md §2.5; the state registry; capabilities. Contracts: none. User docs: none (BC22).
 - Not here: AI apps' runs and their slot (BC6c; an MCP call is shielded from its client's leaving), the memo's half of T16 (BC9), the page that drops its requests (BB1a), `Reader.choices()` not asking the stop (BL-2524).
-- Neighbours: stale or racing: the new request before the old one's close is known, and after; many in a row; a stop while a run waits. Shares: the worker threads, the check's children, the recipe cache (a check cut short is never kept, `Checked.settled`). Silent: a run whose client left logs nothing.
+- Neighbours: stale or racing: the new request before the old one's close is known, and after; many in a row; a stop while a run waits. Shares: the worker threads, the check's children, the recipe cache (a check cut short is never kept, `Checked.settled`). Silent: a run whose client left logs nothing. (A client that closes while it still sends its request is logged as an error of ours, before S2517 too: BL-2525.)
 - Open questions: none.
 
 ## The owner's choice: who ends a superseded run
@@ -56,3 +56,22 @@
 - **Untested here**: Windows and macOS (every test is written to run there; none has a tight time); a browser's own abort, since no page calls the run yet: BB1a's row asks for it, with a test for each way a request is dropped.
 - **Stated limits**: a run the window forgets to drop goes on for at most its own 60 s and holds one of two places; when the server learns of a client's leaving only after 2 s, the new run is `RUN_BUSY`; a function step and the reading of the parameters' lists (BL-2524) run to their end before a stop is seen; a program in between that keeps the connection open looks like a client that stays.
 - **Suites** (Linux, at 140fddb9, after which only this line changed): the backend's mirror, recipes, architecture, operations, API, MCP, workspaces, main and self-check tests, 7,004 passed, 8 skipped (2 Windows' own, 5 macOS's, 1 needs a volume that ignores case); the scripts' meta-tests, 1,440 run, 4 skipped; the frontend's API tests, 230 passed, and vue-tsc. pyright, ruff, the import contracts, deptry, the generated contracts and the check scripts are green. The privacy scan has no finding, over the slice's commits and over all files; this machine has no owner denylist, so names and amounts were not checked. The rest of the backend suite, the engine, the shell and the other frontend tests were not run.
+
+## Verifier
+- Round 1 (the verifier, with a short red-team look at the edge), head c668184f: PASS WITH FINDINGS (0 High, 1 Medium, 7 Low). Attacks: random and reset closes over 400 writes, protocol shapes (chunked, slow, pipelined, half closed), leaks, storms of runs, a run waiting at a close and a quit, starvation, fairness, 21 mutants. No write was stopped, doubled or lost its answer. Closed with tests, words and a row; no product mechanism changed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | d | The window cannot abort a `POST` read today, so "the read's signal aborts its request" was not so. BB1a's row builds that first, in the shared client, with its tests; B-boards B.4, shared-layer §2.3 and this Brief's words on ADR-0037 are corrected. |
+| V2 | Low | c | Four surviving mutants, each killed now: `test_run_places.py::test_a_run_gives_back_its_own_place_whichever_ends_first`, `test_run_left.py::test_the_wait_and_the_run_share_one_time_from_the_runs_arrival` (two of them), `test_client_left.py::test_only_an_operation_that_declares_it_is_watched`. |
+| V3 | Low | d | Stated: the wait is not a queue (`run_places`, B-core B.7). |
+| V4 | Low | d | Stated with the figures (6 waiting runs delay another read by 0.04 s, 45 by 1.84 s) in B-core B.7; BB1a keeps at most one run in flight for a tab. |
+| V5 | Low | e | A client that closes while it sends its body is logged as `api.internal_error`, before this slice too: BL-2525, and the Brief's "logs nothing" says what it covers. |
+| V6 | Low | d | The live preview is BB12b's; its row says that the editor drops each older preview request. |
+| V7 | Low | d | `Stopped`, "Bounds" and `SqlChildren.until` name the client that left. |
+| V8 | Low | e | Read in asyncio's Windows code, not seen: BL-2525, and `test_client_left.py::test_a_client_that_resets_its_connection_is_no_fault_in_the_log`, which CI's Windows job runs and so settles. |
+
+- A fifth survivor in the verifier's log, a place given back without waking the ones that wait, is equivalent: they look every 50 ms, so it costs that time and no answer.
+
+## Retro
+- 1 verifier round, findings 0H/1M/7L; one simplification by the owner between the build and the review. Cheaper gate: the simplify option (the window alone decides) was named in the first brief as an open question and built round instead; asked before the code, it would have saved the covering rule, its 48 mutants and its removal. And a rule that rests on another layer ("the window aborts") is checked in that layer's code before it is written down: the shared client could not do it.

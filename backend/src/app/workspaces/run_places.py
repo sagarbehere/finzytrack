@@ -8,7 +8,8 @@ has really ended, however it ends: told to stop is not stopped.
 first still ends. While a run at work has been told to stop, its place is on its way back, and the wait goes on. The new
 request can also arrive before the server knows that the first one's client has gone; nothing says so then, so every
 run waits up to `WAIT_S`. After that it is refused (`NoPlace`). A run that waits holds a worker thread, and its own stop
-ends its wait."""
+ends its wait. **The wait is not a queue**: a run that arrives as a place comes back can take it before one that
+waits."""
 
 from __future__ import annotations
 

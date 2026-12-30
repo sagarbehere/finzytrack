@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import socket
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -132,6 +133,28 @@ def test_a_run_whose_client_left_is_waited_for_however_long_it_takes_to_end(
             ends.set()
             new.join(SOON)
             assert [one["status"] for one in got[0]["widgets"]] == ["ok", "ok"]
+
+
+def test_the_wait_and_the_run_share_one_time_from_the_runs_arrival(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Must not pass: a wait with no end, or a run given a fresh 60 seconds after it waited."""
+    until: list[float] = []
+    real_held, real_run = RunPlaces.held, run_operation.run
+
+    def held(places: RunPlaces, stopped: Any, deadline: float) -> Any:
+        until.append(deadline)
+        return real_held(places, stopped, deadline)
+
+    def run(*args: Any) -> Any:
+        until.append(args[8])
+        return real_run(*args)
+
+    monkeypatch.setattr(RunPlaces, "held", held)
+    monkeypatch.setattr(run_operation, "run", run)
+    before = time.monotonic()
+    rig.run(QUICK)
+    waits, runs = until
+    assert waits == runs
+    assert before + 60 <= waits <= time.monotonic() + 60
 
 
 def test_quick_changes_leave_the_last_one_answered_and_nothing_at_work(
