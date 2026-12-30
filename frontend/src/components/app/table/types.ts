@@ -7,6 +7,8 @@
 // every block given to the table, so a mutation throws instead of leaving a stale row on screen.
 import type { Component, Ref } from 'vue'
 
+import type { CivilDate } from '../../../domain/brands'
+import type { PostingChange, PostingRead } from '../editors/postingForm'
 import type { KeyChord } from '../keyGroups'
 import type { QueryKind } from '../useQueryState'
 import type { Selection } from './selection'
@@ -72,18 +74,50 @@ export interface TableColumn<B, L> {
   /** The server's sort key for this column (`date`, `amount`, `payee`; shared-layer §5 SQ5): its header sorts the table
    * when the table has `onSort` (S0237). The table never sorts its blocks itself. */
   readonly sortKey?: string
-  /** Cell mode only (S0237): the cell can be edited. `text` is the plain text editor over the value it gives; lane A
-   * adds its own editors (DateField, MoneyInput, the posting editor) to this union. */
-  readonly editor?: TextEditor<B, L>
+  /** The direction a first press on the header sorts in (S1045 V6: Amount starts largest first). Default ascending. */
+  readonly firstSort?: 'asc' | 'desc'
+  /** The id of the page's line that says how this column sorts (S1045, R2-D20): while the table is sorted by it, the
+   * header is described by that line (`aria-describedby`), so the words are on screen, never hover-only (R2-D26). */
+  readonly sortHelpId?: string
+  /** Cell mode only (S0237): the cell can be edited. `text` is the plain text editor over the value it gives; S1055
+   * (TS15) adds the flag, the tags and links as chips, and the account and commodity pickers (`CellEditor`). */
+  readonly editor?: CellEditor<B, L>
   /** Draws the cell: gets `CellProps`. */
   readonly cell: Component
+  /** S1046 (R2-D26): the cell also gets `focused: boolean`, whether its row has focus, so it can show on
+   * focus what a pointer sees on hover (the Status cell's words). Default false. */
+  readonly focusAware?: boolean
   /** The cell's plain text for ⌘C (amounts as plain decimals, `-`, no grouping). */
   copyText(block: B, line: L | undefined): string
 }
 
-/** The plain text editor (S0237): the cell's text to edit, given back as text through `onCommit` (never parsed here). */
-interface TextEditor<B, L> {
-  readonly kind: 'text'
+/** A cell's editor (S0237; S1055, A-transactions B.2.3 "Editors in cells"): each edits the text `value` gives and gives
+ * text back through `onCommit`, never parsed here. `text`: the plain text editor; `flag`: one character of Beancount's
+ * flags; `chips`: tags and links as the ledger writes them (`#trip ^inv-12`); `account`: a declared account open on
+ * `openOn` (INV-15); `commodity`: a commodity the ledger has (`commodities.list`). S1058 (TS16): `posting`, the posting
+ * editor of an amount cell (units, commodity, cost and price), which also gives the change (`CellEdit.posting`). */
+export type CellEditor<B, L> =
+  | EditorOf<'text' | 'flag' | 'chips', B, L>
+  | (EditorOf<'account', B, L> & {
+      /** The workspace whose accounts are offered. */
+      readonly ws: string
+      /** The posting's date: only the accounts open then (Beancount's rule, `choices.ts`). */
+      openOn(block: B, line: L | undefined): CivilDate | undefined
+    })
+  | (EditorOf<'commodity', B, L> & {
+      /** The workspace whose commodities are offered. */
+      readonly ws: string
+    })
+  | (EditorOf<'posting', B, L> & {
+      /** The workspace whose commodities are offered. */
+      readonly ws: string
+      /** What the block's booked rows (`lines`) state about the written posting of row `line` (`postingForm.readPosting`).
+       * `value` is the posting's amount part as it reads, so a refetch that changed it ends the edit. */
+      posting(block: B, lines: readonly L[], line: number): PostingRead
+    })
+
+interface EditorOf<K extends string, B, L> {
+  readonly kind: K
   value(block: B, line: L | undefined): string
 }
 
@@ -94,6 +128,8 @@ export interface CellEdit {
   readonly line: number | null
   readonly columnId: string
   readonly value: string
+  /** S1058: the posting editor's change, the propose step's shape (only the parts the user changed). */
+  readonly posting?: PostingChange
 }
 
 /** The table's sort (S0237; the server's: shared-layer §5 SQ5). */
@@ -129,7 +165,8 @@ export interface TablePaging {
   readonly busy: boolean
   readonly next: PagingEnd
   readonly previous: PagingEnd
-  loadNext(): void
+  /** Asks for the next page; true when its read started (false: busy, or the shown pages' re-read failed, S1046). */
+  loadNext(): boolean
   loadPrevious(): void
 }
 

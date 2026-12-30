@@ -132,6 +132,37 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] a newer ledger version reads the wo
   })
 })
 
+// S1057 (BL-1043; ADR-0037 amendment of 2026-12-29): the change log's reads (`x-ft-scope: trail`) follow the ledger
+// version too: a save writes the ledger and its record in the log, and the new version tells both. Must not pass: a
+// newer version that leaves the log's reads as they were; the config's, the app's or another workspace's reads touched.
+describe('[BL-1043] a newer ledger version reads the change log again too', () => {
+  it('invalidates the workspace’s trail reads with its ledger reads, and nothing else', async () => {
+    const s = setup()
+    const errors = readQuery(s.api, '/api/w/{ws}/ops/ledger.errors', { path: { ws: A }, query: { limit: 1 } })
+    s.watch(errors)
+    await settle()
+    const trail = ['ws', A, 'trail', '/api/w/{ws}/ops/changes.get', {}, { change_id: 'x' }]
+    const config = ['ws', A, 'config', '/api/w/{ws}/ops/x', {}, null]
+    const otherTrail = ['ws', B, 'trail', '/api/w/{ws}/ops/changes.get', {}, null]
+    for (const key of [trail, config, otherTrail]) s.client.setQueryData(key, { kept: true })
+    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=1', 2)
+    await s.client.refetchQueries({ queryKey: errors.queryKey, exact: true })
+    await settle()
+    expect(s.client.getQueryState(trail)?.isInvalidated).toBe(true)
+    expect(s.client.getQueryState(config)?.isInvalidated).toBe(false)
+    expect(s.client.getQueryState(otherTrail)?.isInvalidated).toBe(false)
+  })
+
+  it('a new open of a workspace marks its trail reads of an earlier open stale', () => {
+    const s = setup()
+    const key = ['ws', A, 'trail', '/api/w/{ws}/ops/changes.get', {}, null]
+    s.client.setQueryData(key, { kept: true })
+    s.versions.setOpen(B)
+    s.versions.setOpen(A)
+    expect(s.client.getQueryState(key)?.isInvalidated).toBe(true)
+  })
+})
+
 // S0252 (S-U2 B.4, technical review T6): a list that declares `meta: { refresh: 'first-page' }` (the Activity list, whose
 // every read scans the whole trail) is not read at each new version: after a 1 s trailing pause with no further change,
 // only its first page is read again, and its later pages are dropped (read again on scroll). Every other ledger query
@@ -142,7 +173,8 @@ describe('[CAP-ACT-PAGE] a first-page list waits for the burst to end, then read
   function pagedList(s: ReturnType<typeof setup>, gen = 1) {
     const reads: (string | null)[] = []
     const ctl = { gen, gate: null as Promise<void> | null, failing: false }
-    const key = ['ws', A, 'ledger', '/api/w/{ws}/ops/changes.list', {}, {}, 'pages']
+    // the Activity list reads the change log: its scope is `trail` since S1057 (BL-1043), and the version moves it too
+    const key = ['ws', A, 'trail', '/api/w/{ws}/ops/changes.list', {}, {}, 'pages']
     const o = new InfiniteQueryObserver(s.client, {
       queryKey: key,
       queryFn: async ({ pageParam }: { pageParam: string | null }) => {

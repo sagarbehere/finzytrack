@@ -33,6 +33,7 @@ function appError(fields: Partial<ConstructorParameters<typeof AppError>[0]> = {
     details: null,
     correlationId: '019ad7a2-3f10-7c4e-9b21-5e8f0a6d4c13',
     status: 500,
+    outcome: 'unknown',
     ...fields,
   })
 }

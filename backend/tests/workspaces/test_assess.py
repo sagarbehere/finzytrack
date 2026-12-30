@@ -14,7 +14,6 @@ and is combined by the caller (`tests/boot/test_boot.py`).
 from __future__ import annotations
 
 import errno
-import os
 from pathlib import Path, PurePath
 from typing import get_args
 
@@ -35,17 +34,11 @@ from app.workspaces.format.assess import (
 )
 from app.workspaces.format.manifest import FORMAT, MANIFEST_PATH, External, Inside, InvalidReason
 from app.workspaces.probe import probe_workspace
+from tests.workspaces.assess_support import LINEAGE, assessed_unchanged, manifest, workspace
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 
-LINEAGE = "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6"
 FOLDER = str(PurePath("/books/Personal"))
-
-
-def manifest(ledger: str = '{"root": "main.beancount"}', fmt: int = 1, min_reader: int = 1) -> bytes:
-    return (
-        f'{{"format": {fmt}, "min_reader": {min_reader}, "lineage_id": "{LINEAGE}", "ledger": {ledger}}}\n'
-    ).encode()
 
 
 def in_folder(*parts: str) -> str:
@@ -164,43 +157,6 @@ def test_a_workspace_whose_ledger_root_is_a_file_may_open_with_its_manifest() ->
 
 
 # -- the probe on real folders: it reports what is there and changes nothing ------------------------------------------
-
-
-def snapshot(root: Path) -> dict[str, bytes | None]:
-    """Every path under `root` (folders as None, files as their bytes), and `root` itself."""
-    out: dict[str, bytes | None] = {}
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        here = Path(dirpath)
-        out[here.relative_to(root.parent).as_posix() + "/"] = None
-        for name in dirnames:
-            if (here / name).is_symlink():
-                out[(here / name).relative_to(root.parent).as_posix()] = os.readlink(here / name).encode()
-        for name in filenames:
-            p = here / name
-            if p.is_symlink():
-                out[p.relative_to(root.parent).as_posix()] = os.readlink(p).encode()
-            elif p.is_file():
-                out[p.relative_to(root.parent).as_posix()] = p.read_bytes()
-            else:  # a FIFO or a device: its kind and inode, never its content (a read would wait)
-                st = p.lstat()
-                out[p.relative_to(root.parent).as_posix()] = f"{st.st_mode:o}:{st.st_ino}".encode()
-    return out
-
-
-def workspace(parent: Path, name: str = "Personal", *, data: bytes | None = None, ledger: bool = True) -> Path:
-    folder = parent / name
-    (folder / ".finzytrack").mkdir(parents=True)
-    (folder / ".finzytrack" / "workspace.json").write_bytes(manifest() if data is None else data)
-    if ledger:
-        (folder / "main.beancount").write_text('option "operating_currency" "USD"\n')
-    return folder
-
-
-def assessed_unchanged(parent: Path, folder: Path) -> object:
-    before = snapshot(parent)
-    result = assess_workspace(str(folder), probe_workspace(folder))
-    assert snapshot(parent) == before  # INV-30: nothing created, written, renamed or removed
-    return result
 
 
 def test_the_probe_of_a_missing_folder_creates_nothing(tmp_path: Path) -> None:

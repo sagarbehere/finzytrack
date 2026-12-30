@@ -8,8 +8,21 @@
 //   and no colour.
 // - `compareMoney` (S0337, the Accounts breakdown's Balance sort): -1, 0 or 1, exact on the digits as written (no
 //   float; `1.50` equals `1.5`, `-0` equals `0`). An order, not a computation.
-// A value that does not parse is refused: null from `parseMoney`; a TypeError from the others, which only a cast past
-// the type can reach.
+// - `parseTypedAmount` (S1051, BL-0360; MoneyInput's reading; ADR-0023 and its amendment of 2026-12-01): an amount as
+//   a user types or pastes it, read into the plain Money above. The decimal mark is always `.`; a comma is only a group
+//   separator and only in well-formed groups, thousands (`1,234,567.50`) or lakh and crore (`12,34,567.50`), either
+//   form in any currency (each has one value); a comma anywhere else (`1,5`, `12,34`, `1.234,56`) may be a decimal
+//   comma and is refused, never read either way; a group's head never starts with 0 (`0,500` and `012,345` are the
+//   European `0.500` and `12.345`: refused, as search's `_NUMBER` refuses them, S1045 V4; S1051 V3). A sign `-`, the
+//   app's minus `−` (U+2212, as the formatter writes it, so the shown text reads back) or `+`; ASCII digits only;
+//   white space around the text is trimmed, inside it refused. The digits after the point are kept as typed (the
+//   written scale); leading zeros of an ungrouped integer part are dropped, `.5` reads as `0.5` and `5.` as `5` (the
+//   same value at the same scale). Search's `_NUMBER` refuses those three spellings on purpose: it decides whether a
+//   word of free text is an amount at all, while a money field knows its text is one (S1051 V7). Parentheses, a
+//   trailing minus, a currency symbol or code, an exponent, other scripts' digits are refused. One cap: a text over
+//   `TYPED_AMOUNT_MAX` characters is refused before it is read (IMP-0146).
+// A value that does not parse is refused: null from `parseMoney` and `parseTypedAmount`; a TypeError from the others,
+// which only a cast past the type can reach.
 
 /** The structural brand `domain/brands.ts` and the generated types write (so the two are one type). */
 export type Money = string & { readonly __ftBrand: 'Money' }
@@ -20,6 +33,24 @@ const GRAMMAR = /^(-?)([0-9]+)(?:\.([0-9]+))?$/
 /** The check of the `Money` brand: the text itself, or null when it is not plain decimal notation. */
 export function parseMoney(wire: string): Money | null {
   return GRAMMAR.test(wire) ? (wire as Money) : null
+}
+
+/** The longest text `parseTypedAmount` reads (IMP-0146: one cap per input). */
+export const TYPED_AMOUNT_MAX = 64
+
+// a sign, then the integer digits plain or in thousands or lakh groups, then the point and the digits after it
+const TYPED = /^([-+\u2212]?)([0-9]+|[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3})?(?:\.([0-9]*))?$/
+
+/** An amount as typed or pasted (MoneyInput), as plain Money; null when it is not one, or is over the cap. */
+export function parseTypedAmount(typed: string): Money | null {
+  if (typed.length > TYPED_AMOUNT_MAX) return null
+  const match = TYPED.exec(typed.trim())
+  if (match === null) return null
+  const [, sign = '', grouped = '', fraction = ''] = match
+  if (grouped === '' && fraction === '') return null
+  const integer = grouped.replaceAll(',', '').replace(/^0+(?=[0-9])/, '')
+  const negative = sign === '-' || sign === '\u2212'
+  return parseMoney(`${negative ? '-' : ''}${integer === '' ? '0' : integer}${fraction === '' ? '' : `.${fraction}`}`)
 }
 
 export interface MoneyParts {

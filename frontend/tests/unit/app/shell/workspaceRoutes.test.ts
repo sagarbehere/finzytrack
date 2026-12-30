@@ -243,6 +243,7 @@ const OPEN_UNDER_WAY = {
     retry_after_ms: null,
     details: null,
     correlation_id: 'c1',
+    outcome: null, // S1052: the server's outcome for the code
   },
 }
 

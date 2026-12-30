@@ -59,11 +59,11 @@ GIL for up to 160 ms between two of its steps (`measure_health.py --route-op mcp
 worker thread encode at a time, the others waiting off the GIL. The runs themselves (SQLite, which releases the GIL)
 stay concurrent.
 
-**Freshness** (S0248, §4.5): before an agent's ledger-scope query (`reads_ledger`), the server runs the focus check
-`workspace.version` through the same dispatcher (the caller policy, the gate, `CheckJoin`: a check in flight that has
-not started is joined), so the read sees every edit saved on disk before the call arrived; a refusal of the check is
-the call's answer, nothing read. Measured cost: shared-layer §4.5. `fresh=False` only in tests whose workspaces have
-no engine (`tests.api.support.create_app`).
+**Freshness** (S0248, §4.5): before an agent's ledger- or change-log-scope query (`reads_ledger`; S1057), the server
+runs the focus check `workspace.version` through the same dispatcher (the caller policy, the gate, `CheckJoin`: a check
+in flight that has not started is joined), so the read sees every edit saved on disk before the call arrived; a refusal
+of the check is the call's answer, nothing read. Measured cost: shared-layer §4.5. `fresh=False` only in tests whose
+workspaces have no engine (`tests.api.support.create_app`).
 
 **Silence** (INV-23): nothing an agent sends (its arguments, its SQL, its client name) and no token is logged here; a
 bug in a call is logged as the edge logs one (`api.internal_error`) and answered `INTERNAL`.
@@ -95,7 +95,7 @@ from app.ops.op import Op
 from app.ops.registry import Registry
 from app.platform.agent_keys import KeyEntry
 from app.platform.callers import Caller
-from app.platform.errors import ErrorCode, error
+from app.platform.errors import ErrorCode, SaveOutcome, error, outcome_of
 from app.platform.observability.events import API_INTERNAL_ERROR
 
 __all__ = [
@@ -251,6 +251,8 @@ class McpServer:
     read_listed: bytes = field(init=False)
     """S1008 (K2): a "Read only" key's listing: the tools its level allows, each described among those tools only."""
     busy: bytes = field(init=False)
+    busy_apply: bytes = field(init=False)
+    """S1052 round 1 (L-1): `BUSY` answered to a `changes_apply` call, refused before anything ran: `not_saved`."""
     encoding: threading.Lock = field(init=False, default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -260,6 +262,7 @@ class McpServer:
         readable = tuple(op for op in self.registry.ops if op.agents and level_allows("read", op.kind))
         self.read_listed = to_json({"tools": [_tool(op, readable).listing for op in readable]})
         self.busy = tool_error(error(ErrorCode.BUSY))
+        self.busy_apply = tool_error(error(ErrorCode.BUSY), "not_saved")
 
     async def handle(
         self, body: bytes, caller: Caller, dispatcher: Dispatcher, version: str, *, key: KeyEntry | None
@@ -273,7 +276,7 @@ class McpServer:
         name, at_once = prepared.tool.op.name, prepared.tool.op.agents_at_once
         running = self.running.get(name, 0)
         if self.in_flight >= self.limit or (at_once is not None and running >= at_once):
-            return prepared.head + self.busy + b"}"
+            return prepared.head + (self.busy_apply if saves(prepared.tool) else self.busy) + b"}"
         self.in_flight += 1
         self.running[name] = running + 1
         # S0232 round 1 (V-F3): the run is a task of its own, shielded from the request's cancellation (a client that
@@ -341,16 +344,17 @@ class McpServer:
         if arguments is None:
             raise _ProtocolFault(INVALID_PARAMS, "A tool's arguments are an object")
         inp = dict(arguments)
+        named = self.tools.get(name)
         try:
             # an agent whose access is off, or whose key the list does not admit now (S1006), learns nothing more,
             # not even the names
             dispatcher.check_caller(caller)
-            tool = self.tools.get(name)
-            if tool is None:
+            if named is None:
                 raise error(ErrorCode.OPERATION_UNKNOWN)
-            return tool, _workspace(inp), inp
+            return named, _workspace(inp), inp
         except DomainError as e:
-            return tool_error(e)
+            # S1052 round 1 (L-1): a `changes_apply` call refused here ran nothing, so nothing was saved
+            return tool_error(e, "not_saved" if named is not None and saves(named) else None)
 
     async def _run(self, call: _Call, caller: Caller, dispatcher: Dispatcher) -> bytes:
         """The call's whole JSON-RPC answer, every byte of it written on a worker thread (a large answer's copy
@@ -366,13 +370,14 @@ class McpServer:
                 await dispatcher.call(FRESHNESS_CHECK, call.ws, {}, caller, encode=_nothing)
             answered = await dispatcher.call(call.tool.op.name, call.ws, call.arguments, caller, encode=encode)
         except DomainError as e:
-            refused: bytes = await dispatcher.offload(partial(_answer_of, call.head, e))
+            outcome = outcome_of(e) if saves(call.tool) else None  # S1052: only an apply's refusal tells one
+            refused: bytes = await dispatcher.offload(partial(_answer_of, call.head, e, outcome))
             return refused
         except Exception:
             if self.strict:  # the tests' apps: a bug of ours (an undeclared code included) fails the test
                 raise
             internal: bytes = await dispatcher.offload(
-                partial(_internal, dispatcher, call.head, traceback.format_exc())
+                partial(_internal, dispatcher, call.head, traceback.format_exc(), saves=saves(call.tool))
             )
             return internal
         return answered.body
@@ -383,22 +388,29 @@ FRESHNESS_CHECK: Final = "workspace.version"
 
 
 def reads_ledger(op: Op[Any, Any]) -> bool:
-    """Whether an agent's call of `op` checks the ledger on disk first: a ledger-scope query, but the check itself (a
-    propose checks itself; an apply or a stage reads nothing the agent is shown first)."""
-    return op.kind == "query" and op.scope == "ledger" and op.name != FRESHNESS_CHECK
+    """Whether an agent's call of `op` checks the ledger on disk first: a ledger- or change-log-scope query (the log's
+    list shows the files changed outside Finzytrack; S1057), but the check itself (a propose checks itself; an apply or
+    a stage reads nothing the agent is shown first)."""
+    return op.kind == "query" and op.scope in ("ledger", "trail") and op.name != FRESHNESS_CHECK
 
 
 def _nothing(envelope: Envelope[Any]) -> bytes:
     return b""
 
 
-def _answer_of(head: bytes, refusal: DomainError) -> bytes:
-    return head + tool_error(refusal) + b"}"
+def saves(tool: Tool) -> bool:
+    """S1052 (round 1, V2): whether the tool asks for a ledger save (`changes_apply`, the one `apply`): only its errors
+    carry an `outcome`; every other tool's carry null, so a poll's refusal never reads as one about a save."""
+    return tool.op.kind == "apply"
 
 
-def _internal(dispatcher: Dispatcher, head: bytes, trace: str) -> bytes:
+def _answer_of(head: bytes, refusal: DomainError, outcome: SaveOutcome | None = None) -> bytes:
+    return head + tool_error(refusal, outcome) + b"}"
+
+
+def _internal(dispatcher: Dispatcher, head: bytes, trace: str, *, saves: bool) -> bytes:
     dispatcher.host.log(API_INTERNAL_ERROR, exception_type="McpToolCall", exception=trace)
-    return _answer_of(head, error(ErrorCode.INTERNAL))
+    return _answer_of(head, error(ErrorCode.INTERNAL), "unknown" if saves else None)
 
 
 def _instructions(key: KeyEntry | None) -> str:

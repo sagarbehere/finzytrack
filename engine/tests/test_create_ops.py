@@ -16,8 +16,8 @@ from ledger_engine.fs.port import DirHandle
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import create as cr
 from ledger_engine.protocol.server import InputEnded
-from tests.test_save_ops import Channel as SaveChannel
-from tests.test_save_ops import engine, request
+from tests.save_ops_support import Channel as SaveChannel
+from tests.save_ops_support import engine, request
 
 pytestmark = pytest.mark.inv("INV-22")
 

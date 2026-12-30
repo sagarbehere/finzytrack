@@ -30,7 +30,8 @@ S0120 the byte budget) or by its TTL before its job starts; that confirm then wr
 (red team RT-F3). The TTL follows the injected wall clock: a clock set back before a plan was made expires it; under the
 test-only `--frozen-clock` no plan expires by age, only by count (red team RT-F5, verifier V1). A used id let go after
 `max_used` later confirms, or from an earlier run of the app, is `unknown` to `fate` and answered `PLAN_UNKNOWN`, whose
-words ask the user to check the ledger first (S0117 round 3; BL-0268).
+words ask the user to check the ledger first (S0117 round 3; BL-0268); `changes.apply` first looks it up in the
+activity trail (S1054, `app.workspaces.applies` step 2b).
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ from datetime import datetime, timedelta
 from typing import Final, Literal, NewType
 
 from app.domain.accounts import AccountKind
-from app.platform.callers import WINDOW, Caller
+from app.platform.callers import WINDOW, Caller, is_ai_app, is_ai_caller
 from app.platform.clock import Clock
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewOld, PreviewSplice
 
@@ -178,7 +179,7 @@ class WritePlan:
     @property
     def plan_class(self) -> PlanClass:
         """The store's class for its quotas: the window's plans, or an AI caller's (an agent's or the assistant's)."""
-        return "window" if self.binding.proposer.kind == "window" else "ai"
+        return "ai" if is_ai_caller(self.binding.proposer) else "window"
 
 
 def _old_value(o: PreviewOld) -> list[object]:
@@ -548,9 +549,7 @@ class PlanStore:
         plan after the drop, and a plan claimed at the drop whose job is then refused at submit or never starts is
         held again; turned on again within the plan's life, either applies."""
         with self._lock:
-            for k in [
-                k for k, p in self._plans.items() if p.binding.proposer.kind == "agent" and k not in self._claims
-            ]:
+            for k in [k for k, p in self._plans.items() if is_ai_app(p.binding.proposer) and k not in self._claims]:
                 self._let_go(k)
 
     def workspace_closing(self) -> None:

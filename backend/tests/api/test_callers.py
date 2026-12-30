@@ -46,7 +46,7 @@ from app.mcp.signing import (
     new_nonce,
     open_answer,
 )
-from tests.api.support import AGENT_KEY, Counted, FakeContainer, FakeKeys, FixedAccess
+from tests.api.support import AGENT_KEY, Counted, FakeContainer, FakeKeys, FixedAccess, hand_routes_of
 
 PORT = 47_123
 TOKEN = "t0k3n-" + "A" * 40  # 46 characters of the allowed alphabet
@@ -289,7 +289,14 @@ def echo_router() -> APIRouter:
 
 
 def echo_app(factory: Counting) -> FastAPI:
-    return create_app(factory, routers=(echo_router(),), callers=Callers.loopback(PORT, TOKEN), ops=REGISTRY)
+    routers = (echo_router(),)
+    return create_app(
+        factory,
+        routers=routers,
+        callers=Callers.loopback(PORT, TOKEN),
+        ops=REGISTRY,
+        hand_routes=hand_routes_of(routers),
+    )
 
 
 @pytest.mark.error_code("REQUEST_TOO_LARGE")

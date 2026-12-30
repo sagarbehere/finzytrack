@@ -23,6 +23,10 @@ LINK_FORM: Final = (
 NO_RUSAGE: Final = (
     "peak RSS through `resource`, POSIX only; the query's caps themselves are tested by the other query tests"
 )
+NO_RUSAGE_RECIPE: Final = (
+    "peak RSS through `resource`, POSIX only; the recipe checker's count limits and answer caps are tested by "
+    "the other recipe tests"
+)
 CASE_FOLDED_ARGUMENTS: Final = (
     "on Windows the argument check compares paths without case, so it refuses `BOOKS` before the boot (exit 2, nothing "
     "written); the boot's own check by identity is the case macOS tests"
@@ -48,4 +52,8 @@ TRAIL_WINDOWS_MODEL: Final = (
 TRIM_RACE_WINDOWS_MODEL: Final = (
     "the model of the trail's Windows calls is built of POSIX calls; on Windows the trim's race runs over the real "
     "calls in tests/platform/test_trim_race.py (S0298)"
+)
+NO_RUSAGE_MATCH: Final = (
+    "peak RSS through `resource`, POSIX only; the matcher's bounds (`MAX_PAIRS`, the crowded line) are tested by "
+    "tests/domain/test_match.py on every platform (S1510)"
 )

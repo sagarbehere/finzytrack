@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import typing
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Final, Literal
 
 from app.domain.errors import (
     Conflict,
@@ -68,6 +69,8 @@ class ErrorCode(StrEnum):
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
     ENCRYPTED_FILE_NOT_EDITABLE = "ENCRYPTED_FILE_NOT_EDITABLE"
     LEDGER_FILE_TOO_LARGE = "LEDGER_FILE_TOO_LARGE"
+    CHANGE_TOO_LARGE = "CHANGE_TOO_LARGE"
+    UNDO_TOO_LARGE = "UNDO_TOO_LARGE"
     PLAN_EXPIRED = "PLAN_EXPIRED"
     PLAN_ALREADY_CONFIRMED = "PLAN_ALREADY_CONFIRMED"
     PLAN_UNKNOWN = "PLAN_UNKNOWN"
@@ -124,6 +127,20 @@ class ErrorCode(StrEnum):
     SESSION_HELD = "SESSION_HELD"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
     REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
+    FILE_UNREADABLE = "FILE_UNREADABLE"
+    IMPORT_SESSIONS_FULL = "IMPORT_SESSIONS_FULL"
+    IMPORT_TOO_LARGE = "IMPORT_TOO_LARGE"
+    ANCHOR_NEEDED = "ANCHOR_NEEDED"
+    ANCHOR_WRONG_KIND = "ANCHOR_WRONG_KIND"
+    ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
+    ANCHOR_WRONG_CURRENCY = "ANCHOR_WRONG_CURRENCY"
+    CURRENCY_NEEDED = "CURRENCY_NEEDED"
+    RULE_NONE_FITS = "RULE_NONE_FITS"
+    RULE_SEVERAL_FIT = "RULE_SEVERAL_FIT"
+    RULE_UNKNOWN = "RULE_UNKNOWN"
+    RULE_INVALID = "RULE_INVALID"
+    COLUMNS_NOT_CONFIRMED = "COLUMNS_NOT_CONFIRMED"
+    SOURCE_UNKNOWN = "SOURCE_UNKNOWN"
     DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
     DRAFT_STALE = "DRAFT_STALE"
     DRAFTS_FULL = "DRAFTS_FULL"
@@ -139,8 +156,31 @@ class ErrorCode(StrEnum):
     TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
     IDENTITY_KEY = "IDENTITY_KEY"
     NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
+    SIGN_INS_UNAVAILABLE = "SIGN_INS_UNAVAILABLE"
+    SIGN_IN_NOT_SAVED = "SIGN_IN_NOT_SAVED"
+    SIGN_INS_FULL = "SIGN_INS_FULL"
+    AI_NOT_SET_UP = "AI_NOT_SET_UP"
+    AI_FAILED = "AI_FAILED"
+    PROVIDER_URL_INSECURE = "PROVIDER_URL_INSECURE"
+    HEADER_NAME_INVALID = "HEADER_NAME_INVALID"
+    AI_HEADERS_FULL = "AI_HEADERS_FULL"
+    AI_ADDRESS_QUESTION = "AI_ADDRESS_QUESTION"
+    AI_SETTINGS_UNAVAILABLE = "AI_SETTINGS_UNAVAILABLE"
+    AI_SETTINGS_NOT_SAVED = "AI_SETTINGS_NOT_SAVED"
+    AI_KEYS_UNAVAILABLE = "AI_KEYS_UNAVAILABLE"
+    AI_KEY_NOT_SAVED = "AI_KEY_NOT_SAVED"
+    AI_KEY_NOT_MOVED = "AI_KEY_NOT_MOVED"
+    SETTINGS_CHANGED = "SETTINGS_CHANGED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
+    RECIPE_TOO_LARGE = "RECIPE_TOO_LARGE"
+    FORMAT_NEWER = "FORMAT_NEWER"
+    CATALOG_SECTION_UNKNOWN = "CATALOG_SECTION_UNKNOWN"
+    CATALOG_ENTRY_UNKNOWN = "CATALOG_ENTRY_UNKNOWN"
+    DASHBOARD_UNKNOWN = "DASHBOARD_UNKNOWN"
+    NOT_SHIPPED = "NOT_SHIPPED"
+    TOO_MANY_DASHBOARDS = "TOO_MANY_DASHBOARDS"
+    TOO_MANY_THEMES = "TOO_MANY_THEMES"
     INTERNAL = "INTERNAL"
 
 
@@ -165,6 +205,71 @@ class AgentKeysUnavailableDetails:
     it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22)."""
 
     why: AgentKeysUnavailableWhy
+
+
+type SignInsUnavailableWhy = Literal["damaged", "newer", "unreadable", "shared"]
+
+
+@dataclass(frozen=True, slots=True)
+class SignInsUnavailableDetails:
+    """Why the workspace's secrets file cannot be used (S1506, `app.platform.adapters.secrets_file`): `damaged` (not a
+    file of ours: its content, a link, not a regular file), `newer` (made by a newer Finzytrack, INV-17), `unreadable`
+    (the system refused the read), `shared` (another user account may change it). It is never rewritten meanwhile, and a
+    rule that needs a password from it is disabled (INV-22, ADR-0021)."""
+
+    why: SignInsUnavailableWhy
+
+
+type AiFailWhy = Literal[
+    "cannot_read_images",
+    "cannot_use_tools",
+    "address_refused",
+    "key_refused",
+    "rate_limited",
+    "provider_error",
+    "unreachable",
+    "timed_out",
+    "bad_answer",
+    "too_many_steps",
+    "bad_history",
+    "tool_failed",
+    "key_unreadable",
+    "setup_failed",
+]
+"""`app.platform.llm.FailWhy`, the `Llm` port's failure kinds (a test holds the two equal)."""
+
+
+@dataclass(frozen=True, slots=True)
+class AiFailedDetails:
+    """A call to the AI service failed (S1508; `app.platform.llm.LlmFailed`): `why` in one word, `words` the user's
+    fixed words for it, never the service's own text (which may echo the key)."""
+
+    why: AiFailWhy
+    words: str
+
+
+@dataclass(frozen=True, slots=True)
+class AiAddressQuestionDetails:
+    """The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):
+    `host`, the address's host they would be kept for ("keep them for api.example.net?"); `saved_for`, the host they are
+    saved for now; `can_keep`, whether Keep is offered: only when they are saved for that one host (round 1, RT3: Keep
+    never moves a key the question did not name, so with two or more hosts only Remove is offered)."""
+
+    host: str
+    saved_for: str
+    can_keep: bool
+
+
+type AiFileUnavailableWhy = Literal["newer", "unreadable", "shared", "damaged"]
+
+
+@dataclass(frozen=True, slots=True)
+class AiFileUnavailableDetails:
+    """Why the AI provider's settings file or its keys file cannot be used (S1508): `damaged` (keys only: not a file of
+    ours), `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read), `shared`
+    (another user account may change it). It is never rewritten meanwhile, and no AI call is made."""
+
+    why: AiFileUnavailableWhy
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +351,13 @@ class DraftStaleDetails:
 class DraftsFullDetails:
     """How many drafts the caller may keep in this workspace (S1012; shared-layer §2.8: the window one, an AI app
     one)."""
+
+    bound: int
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTooLargeDetails:
+    """An import's byte bound (S1510 fix round 2; owner, 2026-12-27: "Same 64 MiB cap (Rec.)"), in bytes."""
 
     bound: int
 
@@ -345,6 +457,13 @@ class WritesPausedDetails:
     file: str | None
 
 
+def paused_outcome(reason: str) -> SaveOutcome:
+    """S1052: what a `WRITES_PAUSED` reason states about this save: refused before anything was written
+    (`earlier_unfinished`), or its journal left open, so recovery decides (`unfinished_save`); a reason this build does
+    not know fails closed."""
+    return "not_saved" if reason == "earlier_unfinished" else "unknown"
+
+
 type NotSavedReason = Literal[
     "hard_linked",  # a file has a second name on disk (ADR-0013 amendment of 2026-10-29)
     "locked",  # a file is locked (`uchg`)
@@ -426,6 +545,100 @@ class AccountUnknownDetails:
     (S0325). Compared exactly as written: no case folding, no Unicode normalizing."""
 
     accounts: tuple[str, ...]
+
+
+type FileUnreadableWhy = Literal[
+    "not_local", "not_absolute", "missing", "not_a_file", "link_out", "extension", "unreadable", "changed"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class FileUnreadableDetails:
+    """Why a file named by its path was not read (shared-layer §4.3's one code; `app.platform.file_read`; S1500):
+    `why` one word; `reason` the reader's own words when it read the file and refused it (`unreadable`), which quote
+    nothing of the file."""
+
+    why: FileUnreadableWhy
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorWrongKindDetails:
+    """The account given for a statement is not an Assets or Liabilities account (A-import F8; S1500)."""
+
+    account: str
+    account_kind: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorNotOpenDetails:
+    """The statement's account is not open on every line's date (CAP-IMP-ANCHOR-CHECK; S1500): the lines' first and
+    last dates and the account's `open` and `close` dates (`close_date` None while open)."""
+
+    account: str
+    first: str
+    last: str
+    open_date: str | None
+    close_date: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CurrencyNeededDetails:
+    """No currency was given, the rule states none and the account's `open` lists not exactly one (S1509)."""
+
+    account: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuleNoneFitsDetails:
+    """No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,
+    is given to the window only (T15: an AI caller gets null), to help the user make a rule."""
+
+    first_line: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RuleSeveralFitDetails:
+    """More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`)."""
+
+    rules: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RuleUnknownDetails:
+    """No rule file in the workspace's `.finzytrack/rules/` gives this name (S1509)."""
+
+    rule: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuleInvalidDetails:
+    """The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509)."""
+
+    rule: str
+    key: str
+    why: str
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnsNotConfirmedDetails:
+    """The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
+    number of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when
+    the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none)."""
+
+    rule: str
+    proposal: int | None
+    title_row: int | None
+    titles: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorWrongCurrencyDetails:
+    """The statement's currency is not among those the account's `open` lists (Beancount refuses a posting in another;
+    S1500 fix round 2, finance red team RF-4)."""
+
+    account: str
+    currency: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -627,6 +840,16 @@ class WorkspaceNotOpenedDetails:
     errno: int | None
 
 
+type SaveOutcome = Literal["not_saved", "stale", "unknown"]
+"""What a refusal proves about the ledger save the request asked for (S1052, BL-1041; G2-broad-review R-16; INV-22):
+`not_saved`, nothing of the change was written; `stale`, nothing was written and the plan no longer holds (a fresh
+preview cures it); `unknown`, it may have been written (check the activity list before saving it again). Only
+`changes.apply` asks for a ledger save, so on any other operation's error `not_saved` is true by itself and `unknown`
+never false."""
+
+SAVE_OUTCOMES: Final[tuple[SaveOutcome, ...]] = ("not_saved", "stale", "unknown")
+
+
 @dataclass(frozen=True, slots=True)
 class ErrorSpec:
     code: str
@@ -640,6 +863,15 @@ class ErrorSpec:
     """S0333 (BL-0625; shared-layer §4.6 item 2): the MCP tool that is the plain remedy, which an AI app's error
     carries as `see` (the window's envelope does not); None: no one tool. A wrong-tool refusal's `next_step` names it
     (`tests/mcp/test_tool_guidance.py`)."""
+    outcome: SaveOutcome | None = None
+    """S1052 (BL-1041): what this code, answered by `changes.apply`, proves about the save it asked for, stated per
+    code (`SaveOutcome`), never read from its words. Every code `changes.apply` declares has one, and only those
+    (`app.ops.registry.registry_problems`, `tests/platform/test_error_outcomes.py`); each `not_saved` or `stale` is
+    raised only where nothing of the change was written, a test per code showing it
+    (`tests/workspaces/test_apply_outcomes.py`). A code whose outcome depends on the moment is `unknown`: it fails
+    closed. `WRITES_PAUSED` is `unknown`, made `not_saved` by its reason (`outcome_of`, `paused_outcome`). Every error
+    the server answers carries it (`outcome`; null for None), the window's envelope and an AI app's tool error
+    alike."""
 
 
 def specs() -> tuple[ErrorSpec, ...]:
@@ -652,6 +884,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,
             next_step="Correct the values shown and try again.",
             details=None,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.ROUTE_NOT_FOUND,
@@ -671,6 +904,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Open a workspace from the workspace list.",
             details=None,
             see="workspaces_current",
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.WORKSPACE_NOT_OPEN,
@@ -681,6 +915,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Switch back to this workspace, or continue in the open one.",
             details=WorkspaceNotOpenDetails,
             see="workspaces_current",
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.WORKSPACE_NOT_READY,
@@ -692,6 +927,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             # PLAN_ALREADY_CONFIRMED; a save goes back to a new preview (one text for reads, the preview and the save)
             next_step="Wait a moment and try again. If you were saving a change, preview it again.",
             details=WorkspaceNotReadyDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.MIRROR_UNAVAILABLE,
@@ -701,6 +937,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # a read: a read-only connection, nothing written anywhere
             next_step="Try again. If it keeps happening, open the workspace again.",
             details=MirrorUnavailableDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.MIRROR_NOT_UPDATED,
@@ -721,6 +958,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,
             next_step="Please try again in a moment.",
             details=None,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.JOB_CANCELLED,
@@ -730,6 +968,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,  # a cancelled save says "unchanged" only after its files are hashed again (§11)
             next_step="Start it again when you need it.",
             details=JobCancelledDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.ENGINE_STOPPED,
@@ -740,6 +979,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             # with no engine left to read its outcome (§4; S0063); past the gate that is CHANGE_OUTCOME_UNKNOWN
             next_step="Try again. If it happens again, copy the diagnostics and report a problem.",
             details=EngineStoppedDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.ENGINE_UNAVAILABLE,
@@ -749,6 +989,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing ran; the UI words each reason (`app.platform.engine_jobs.text.unavailable_text`)
             next_step="Try again in a moment. If it happens again, copy the diagnostics and report a problem.",
             details=EngineUnavailableDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.CHANGE_OUTCOME_UNKNOWN,
@@ -760,6 +1001,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,
             next_step="Check your files before you try again: trying again could do it twice.",
             details=None,  # only when no engine could read the outcome from disk (§6.6; S0063)
+            outcome="unknown",
         ),
         ErrorSpec(
             ErrorCode.LEDGER_EXTERNALLY_CHANGED,
@@ -769,6 +1011,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing of this change was written; the other change is the other program's
             next_step="Review it again.",
             details=None,
+            outcome="stale",
         ),
         ErrorSpec(
             ErrorCode.LEDGER_CHANGING,
@@ -795,6 +1038,7 @@ def specs() -> tuple[ErrorSpec, ...]:
                 "or asks you about a file it was creating."
             ),
             details=WritesPausedDetails,
+            outcome="unknown",
         ),
         ErrorSpec(
             ErrorCode.CHANGE_NOT_SAVED,
@@ -804,6 +1048,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,  # "unchanged" is said only after a re-hash (`details.unchanged`, §11)
             next_step="Follow the steps shown, then try again.",
             details=ChangeNotSavedDetails,
+            outcome="not_saved",
         ),
         # S0117 (BL-0106; ARCHITECTURE §6.1): the write contract. Every refusal below happens before the save writes
         # anything, so each says the change was not saved, and none says "unchanged": that is said only after a
@@ -821,6 +1066,7 @@ def specs() -> tuple[ErrorSpec, ...]:
                 "Check the new errors and advice listed. To save the change anyway, accept them and save it again."
             ),
             details=AckRequiredDetails,
+            outcome="not_saved",
         ),
         # S0236 (INV-15; shared-layer §2.7): a propose that names an account the ledger does not declare is refused
         # before anything is planned; Finzytrack never creates an account the user has not approved. S0325: a read of
@@ -907,6 +1153,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing of this change was written
             next_step="Preview the change again.",
             details=None,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE,
@@ -926,6 +1173,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the save: nothing was written
             next_step="Copy the diagnostics and report a problem.",
             details=ContractStepDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
@@ -936,6 +1184,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused at the preview, the confirm or the save's step 0, each before any write
             next_step="Make this change with the tools you use for that encrypted file.",
             details=EncryptedFileDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.LEDGER_FILE_TOO_LARGE,
@@ -949,6 +1198,29 @@ def specs() -> tuple[ErrorSpec, ...]:
             details=None,  # the engine's refusal names no file
         ),
         ErrorSpec(
+            ErrorCode.CHANGE_TOO_LARGE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same change is as large the next time
+            # S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6, D1): the change's activity-list record, without its
+            # list, would pass the record's bound less the apply's room; refused at the preview, no plan kept. No
+            # outcome: only `changes.apply`'s codes carry one (S1052), and the apply's backstop is TRAIL_UNAVAILABLE
+            message="Too large to save as one change, so it was not saved.",  # round 1, RT1-F2
+            data_safe=True,  # refused at the preview: nothing was written
+            next_step="Save it in parts: make several smaller changes.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.UNDO_TOO_LARGE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same undo is as large the next time
+            # S1060 round 1 (RT1-F3, V1): CHANGE_TOO_LARGE for an undo's plan, whose next step must be true for an undo:
+            # one undo is one change and cannot be made in parts. No outcome, as CHANGE_TOO_LARGE
+            message="This change is too large to undo in one step, so it was not undone.",
+            data_safe=True,  # refused at the preview: nothing was written
+            next_step="Finzytrack cannot undo it in parts. Change the transactions back yourself, a few at a time.",
+            details=None,
+        ),
+        ErrorSpec(
             ErrorCode.PLAN_EXPIRED,
             ErrorClass.NOT_FOUND,
             retryable=False,  # the preview is gone: a new one is needed
@@ -958,6 +1230,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing
             next_step="Preview the change again.",  # S0117 round 3 (V-R3-5): never confirmed, so nothing saved it
             details=None,  # expired, let go, dropped by a switch, or another workspace's: one answer for all
+            outcome="stale",
         ),
         ErrorSpec(
             ErrorCode.PLAN_UNKNOWN,
@@ -969,6 +1242,11 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing
             next_step="Check your ledger first: an earlier confirm may have saved this change.",
             details=None,
+            # S1052 round 1 (V1, RT H-1): a re-send after a restart, or after the store forgot the plan, may follow an
+            # apply that saved it. Since S1054 (BL-1153; owner, 2026-12-29: "Look up; miss = can't tell (Rec.)")
+            # `changes.apply` answers such a plan from the trail when its record is found, so this code is a miss:
+            # the trail keeps only its newest changes, so the change may still have been saved
+            outcome="unknown",
         ),
         # S0286 (BL-0476; S0269 verifier F3; INV-13): an AI caller applies only a plan it proposed itself; the window
         # applies any (ADR-0033). Answered before the repeat, the confirm's checks and the claim
@@ -980,6 +1258,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before anything ran: nothing was saved
             next_step="Propose the change yourself, then apply your own plan.",
             details=None,  # never says who proposed it
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.PLAN_ALREADY_CONFIRMED,
@@ -991,6 +1270,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing; the first confirm's own answer says what it did
             next_step="Check your ledger before you preview it again.",
             details=None,
+            # S1052 round 1 (M-1): an earlier apply claimed the plan; its own answer says what it did
+            outcome="unknown",
         ),
         ErrorSpec(
             ErrorCode.PREVIEW_STALE,
@@ -1000,6 +1281,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing of this change was written
             next_step="Preview the change again.",
             details=None,
+            outcome="stale",
         ),
         # S0238 (shared-layer §2.4 item 4, T7, T8): the activity trail's pending record is written before the save; when
         # it cannot be, nothing is saved (every apply has its record, ADR-0073 decision 3)
@@ -1013,6 +1295,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Preview the change again. If it keeps happening, check that your disk has free space, or copy "
             "the diagnostics and report a problem.",
             details=None,
+            outcome="not_saved",
         ),
         # S0238 round 1 (F2): a change id this session did not issue here and this workspace's trail has no record of
         # (another workspace's, an earlier run's whose records are gone, a folder from another machine): "no record"
@@ -1025,6 +1308,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # a read: nothing was written
             next_step="Check the change's id and the workspace it was made in.",
             details=None,
+            outcome="unknown",
         ),
         # S0240 (BL-0409; S0238 round 1's V1 for the list): a trail folder that is there but cannot be opened or
         # listed hides its changes, so the list is refused, never answered empty or shorter
@@ -1071,6 +1355,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the pending record and the save: nothing was written
             next_step="Set aside the damaged change records, then preview the change again.",
             details=None,
+            outcome="not_saved",
         ),
         # S0267 (S-W2 W2c, BL-0452; shared-layer §3.3; S-U2 Part A "Undo"): `changes.propose_undo`'s refusals. Each is
         # answered before anything is planned or written; the texts are S-U2's or the owner's (2026-12-08)
@@ -1181,6 +1466,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the save: nothing was written
             next_step="Make the change in a test copy of your workspace.",
             details=UnpromotedDetails,
+            outcome="not_saved",
         ),
         # S0173: the open's failed phases (ADR-0019), first reported by the boot's `GET /api/boot` as its target's
         # problem; the open's route (BL-0102, BL-0154) raises them with the same details
@@ -1312,6 +1598,82 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Reload the window. If it happens again, report a problem.",
             details=None,
         ),
+        # S2500 (B-core B.3, B.11): `dashboards.validate`'s refusals of the recipe as a whole
+        ErrorSpec(
+            ErrorCode.RECIPE_TOO_LARGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard recipe is too large for Finzytrack to read.",
+            data_safe=True,  # a check: nothing is read or written
+            next_step="Make the recipe smaller, for example by splitting it into two dashboards.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.FORMAT_NEWER,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This dashboard was saved by a newer version of Finzytrack.",
+            data_safe=True,  # a check: nothing is read or written
+            next_step="Update Finzytrack to run or edit it.",
+            details=None,
+        ),
+        # S2502 (B-core B.11 `dashboards.catalog`): a section or an entry the catalog does not have
+        ErrorSpec(
+            ErrorCode.CATALOG_SECTION_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="The dashboard catalog has no section of that name.",
+            data_safe=True,  # a read of our own catalog
+            next_step="Ask for the catalog without a section to see its sections.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CATALOG_ENTRY_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="That section of the dashboard catalog has no entry of that name.",
+            data_safe=True,  # a read of our own catalog
+            next_step="Ask for the section without a name to see its entries.",
+            details=None,
+        ),
+        # S2505 (B-core B.11, BC4): the store's reads (`dashboards.list`, `get`, `validate {id}`)
+        ErrorSpec(
+            ErrorCode.DASHBOARD_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This workspace has no dashboard with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="List the dashboards to see their ids.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.NOT_SHIPPED,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="Finzytrack ships no dashboard with that id.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Ask for the dashboard without the shipped version, or list the dashboards.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.TOO_MANY_DASHBOARDS,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The workspace's dashboards folder holds more than 256 files, more than Finzytrack reads.",
+            data_safe=True,  # refused before any file was read: nothing is written
+            next_step="Move some files out of the folder .finzytrack/dashboards in the workspace, then try again.",
+            details=None,
+        ),
+        # S2513 (B-core B.9, BC18): `dashboard_themes.list`
+        ErrorSpec(
+            ErrorCode.TOO_MANY_THEMES,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The workspace's dashboard-themes folder holds more than 256 files, more than Finzytrack reads.",
+            data_safe=True,  # refused before any file was read: nothing is written
+            next_step="Move some files out of the workspace's folder .finzytrack/dashboard-themes, then try again.",
+            details=None,
+        ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,
         # or another caller's: its existence is not told)
         ErrorSpec(
@@ -1343,6 +1705,154 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This request id was already used for another request, so Finzytrack did not run this one.",
             data_safe=True,  # nothing was changed
             next_step="Send this request again with a new request id.",
+            details=None,
+        ),
+        # S1500 (shared-layer §4.3, B-J15; BL-0498 part 4): the one code of the read-by-path port
+        ErrorSpec(
+            ErrorCode.FILE_UNREADABLE,
+            ErrorClass.INVALID,
+            retryable=False,  # the same path is refused the same way until the file changes
+            message="Finzytrack could not read this file.",
+            data_safe=True,  # nothing was read into an import and nothing was written beside the file
+            next_step=(
+                "Check that the full path names a statement file (OFX, QFX, CSV, XLS or XLSX) you can open, then try "
+                "again."
+            ),
+            details=FileUnreadableDetails,
+        ),
+        # S1500 (A-import B.2, shared-layer §2.8): the caller holds as many open imports as its bound allows
+        ErrorSpec(
+            ErrorCode.IMPORT_SESSIONS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until one of them is saved or discarded
+            message="You have as many open imports as Finzytrack keeps for you.",
+            data_safe=True,  # nothing was changed
+            next_step="Finish or discard one of your open imports first.",
+            details=None,
+        ),
+        # S1510 fix round 2 (owner, 2026-12-27: "Same 64 MiB cap (Rec.)"): a fixed byte bound per import
+        ErrorSpec(
+            ErrorCode.IMPORT_TOO_LARGE,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the import is saved or discarded
+            message="This import has reached its size limit of 64 MB, so this file was not added.",
+            data_safe=True,  # nothing was changed
+            next_step="Save or discard this import first, then read the file into a new import.",
+            details=ImportTooLargeDetails,
+        ),
+        # S1500 (A-import Flow 1 step 2; CAP-IMP-OFX-DETECT): no account was given and none holds the file's id
+        ErrorSpec(
+            ErrorCode.ANCHOR_NEEDED,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Finzytrack cannot tell which account this statement is for.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the statement's account (an Assets or Liabilities account) and read the file again.",
+            details=None,
+            see="accounts_list",
+        ),
+        # S1500 (A-import F8; CAP-IMP-ANCHOR-CHECK): a statement belongs to an account of the balance sheet
+        ErrorSpec(
+            ErrorCode.ANCHOR_WRONG_KIND,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="A statement's account must be an Assets or Liabilities account.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose the bank or card account this statement is for.",
+            details=AnchorWrongKindDetails,
+            see="accounts_list",
+        ),
+        # S1500 (CAP-IMP-ANCHOR-CHECK): Beancount refuses a posting outside the account's open and close dates
+        ErrorSpec(
+            ErrorCode.ANCHOR_NOT_OPEN,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This account is not open on every date of the statement's lines.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose another account, or change this account's open or close date first.",
+            details=AnchorNotOpenDetails,
+            see="accounts_list",
+        ),
+        # S1500 fix round 2 (RF-4): Beancount refuses a posting in a currency the account's `open` does not list
+        ErrorSpec(
+            ErrorCode.ANCHOR_WRONG_CURRENCY,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This account does not take the statement's currency.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose the account this statement is for, or add the currency to this account's open first.",
+            details=AnchorWrongCurrencyDetails,
+            see="accounts_list",
+        ),
+        # S1509 (BL-1500): the statement's currency cannot be told
+        ErrorSpec(
+            ErrorCode.CURRENCY_NEEDED,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Finzytrack cannot tell the statement's currency.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the statement's currency, or add default_currency to the parsing rule, and read it again.",
+            details=CurrencyNeededDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2, IC1): no parsing rule fits the file
+        ErrorSpec(
+            ErrorCode.RULE_NONE_FITS,
+            ErrorClass.INVALID,
+            retryable=False,  # until a rule fits or one is named
+            message="No parsing rule fits this file.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the parsing rule that reads this file, or make one, and read it again.",
+            details=RuleNoneFitsDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2): several rules fit; never a guess between them
+        ErrorSpec(
+            ErrorCode.RULE_SEVERAL_FIT,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="More than one parsing rule fits this file.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the parsing rule to use and read the file again.",
+            details=RuleSeveralFitDetails,
+        ),
+        # S1509: the rule named is in no rule file of the workspace
+        ErrorSpec(
+            ErrorCode.RULE_UNKNOWN,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="There is no parsing rule with this name.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Check the rule's name (its name key) and read the file again.",
+            details=RuleUnknownDetails,
+        ),
+        # S1509: the rule named cannot be used as it is written
+        ErrorSpec(
+            ErrorCode.RULE_INVALID,
+            ErrorClass.INVALID,
+            retryable=False,  # until the rule file is fixed
+            message="This parsing rule cannot be used as it is written.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Fix the rule's key named in the details, then read the file again.",
+            details=RuleInvalidDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2b): the rule does not yet state the export's number of columns
+        ErrorSpec(
+            ErrorCode.COLUMNS_NOT_CONFIRMED,
+            ErrorClass.INVALID,
+            retryable=False,  # until the rule states its column_count
+            message="The parsing rule does not yet say how many columns this bank's file has.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Check the proposed number of columns, add it to the rule as column_count, and read it again.",
+            details=ColumnsNotConfirmedDetails,
+        ),
+        # S1500 fix round 1 (V-7): `import.drafts.list` names a source the import does not hold (a wrong id is told
+        # apart from a source with no lines)
+        ErrorSpec(
+            ErrorCode.SOURCE_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This import holds no file with that source id.",
+            data_safe=True,  # a read
+            next_step="Use a source_id from this import's files, or leave it out to list every line.",
             details=None,
         ),
         # S1012 (A-transactions B.2.2, shared-layer §2.8): no draft of this caller has that id (never there, discarded,
@@ -1583,6 +2093,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before anything was read or run
             next_step="In Finzytrack, open Settings, AI apps, and connect it again.",
             details=None,
+            outcome="not_saved",
         ),
         # S1008 (BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md` §5, §6): what a key allows. Fixed texts; the
         # key's name, level, limit and minutes are details (S0323 D11: never composed into the words)
@@ -1594,6 +2105,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the operation's input, gate or run
             next_step="To let it make changes, open Finzytrack's Settings, AI apps.",
             details=AgentReadOnlyDetails,
+            outcome="not_saved",
         ),
         ErrorSpec(
             ErrorCode.AGENT_CHANGE_LIMIT,
@@ -1606,6 +2118,7 @@ def specs() -> tuple[ErrorSpec, ...]:
                 "open Finzytrack's Settings, AI apps."
             ),
             details=AgentChangeLimitDetails,
+            outcome="not_saved",
         ),
         # S0248 (BL-0392): the window's "Allow AI agents" could not be saved; agents are off in memory either way
         ErrorSpec(
@@ -1617,7 +2130,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
             details=None,
         ),
-        # S0323 (BL-0518, K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3): the window's AI app key routes
+        # S0323 (BL-0518, K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3): the window's AI app key operations
+        # (routes until S1038)
         ErrorSpec(
             ErrorCode.AGENT_KEYS_UNAVAILABLE,
             ErrorClass.UNAVAILABLE,
@@ -1708,6 +2222,148 @@ def specs() -> tuple[ErrorSpec, ...]:
             ),
             details=None,
         ),
+        # S1506 (A-email-import EM0; B.5 row "Secrets"): `secrets.set` and `secrets.clear`, the window's alone
+        ErrorSpec(
+            ErrorCode.SIGN_INS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays damaged, newer, unreadable or shared until the user acts
+            message="Not saved: Finzytrack cannot use the passwords it keeps for this workspace on this computer.",
+            data_safe=True,  # the file is never rewritten in this state; no ledger byte is touched
+            next_step="Copy the diagnostics and report a problem.",
+            details=SignInsUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.SIGN_IN_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the password. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk; no ledger byte is touched
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.SIGN_INS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # S1506 round 1 (F-3): the file keeps at most 256 entries and 64 KiB
+            message="Not saved: Finzytrack keeps no more passwords for this workspace on this computer.",
+            data_safe=True,  # refused before anything was written
+            next_step="Remove a password no rule uses any more, then try again.",
+            details=None,
+        ),
+        # S1508 (L-assistant AI0a2; ADR-0021 amendment of 2026-12-19): the AI provider's settings and calls, the
+        # window's alone
+        ErrorSpec(
+            ErrorCode.AI_NOT_SET_UP,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the window sets the provider up
+            message="The AI Assistant is not set up.",
+            data_safe=True,  # refused before anything was sent or written
+            next_step="Choose a provider, its address and a model in Settings, AI Assistant.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_FAILED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # the service may answer on another try
+            message="The AI service did not answer as expected. Nothing was changed.",
+            data_safe=True,  # a provider call writes nothing; the caps are recorded only on a success
+            next_step="Read the reason, check the provider's address, key and model, then try again.",
+            details=AiFailedDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.PROVIDER_URL_INSECURE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Not saved: Finzytrack sends to an http address only on this computer.",
+            data_safe=True,  # refused before anything was written or sent
+            next_step="Use https, or http to 127.0.0.1 or localhost for a model on this computer.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.HEADER_NAME_INVALID,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Not saved: this is not a request header Finzytrack can send.",
+            data_safe=True,  # refused before anything was written
+            next_step="Use a header name of letters, digits and dashes that Finzytrack does not set itself.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_HEADERS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # at most 16 request headers per address
+            message="Not saved: Finzytrack keeps at most 16 request headers.",
+            data_safe=True,  # refused before anything was written
+            next_step="Remove a request header you no longer need, then try again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_ADDRESS_QUESTION,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the window answers the question
+            message="The key and request headers are saved for another address. Nothing was saved or sent.",
+            data_safe=True,  # refused before anything was written or sent
+            next_step="Choose whether to remove the key and request headers or keep them for the new address.",
+            details=AiAddressQuestionDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_SETTINGS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays newer, unreadable or shared until the user acts
+            message="Not saved: Finzytrack cannot use the AI Assistant's settings file on this computer.",
+            data_safe=True,  # the file is never rewritten in this state
+            next_step="Copy the diagnostics and report a problem.",
+            details=AiFileUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_SETTINGS_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the AI Assistant's settings. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEYS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays damaged, newer, unreadable or shared until the user acts
+            message="Finzytrack cannot use the AI key it keeps on this computer. Nothing was saved or sent.",
+            data_safe=True,  # the file is never rewritten in this state, and no AI call is made
+            next_step="Copy the diagnostics and report a problem.",
+            details=AiFileUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEY_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the key or request header. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEY_NOT_MOVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # saving the address again with the same answer may pass
+            message=(
+                "The address is saved, but the key and request headers could not be changed. They stay with the old "
+                "address and are not sent to the new one."
+            ),
+            data_safe=True,  # the keys file is as it was; the AI is not used until the question is answered
+            next_step="Save the address again and answer the question about the key.",
+            details=AiAddressQuestionDetails,
+        ),
+        # S1508 round 1 (F-5; L-assistant §B.5, T28): a section's save never overwrites another window's
+        ErrorSpec(
+            ErrorCode.SETTINGS_CHANGED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the section is read again
+            message="Not saved: changed elsewhere since you opened this section.",
+            data_safe=True,  # refused before anything was written
+            next_step="Revert to see the saved settings, then make your change again.",
+            details=None,
+        ),
         ErrorSpec(
             ErrorCode.BUSY,
             ErrorClass.UNAVAILABLE,
@@ -1726,6 +2382,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,  # the edge cannot know where it happened (§6.5)
             next_step="Copy the diagnostics and report a problem.",
             details=None,
+            outcome="unknown",
         ),
     )
 
@@ -1771,6 +2428,31 @@ def details_fit(spec: ErrorSpec, details: object | None) -> bool:
     return type(details) is spec.details
 
 
+def outcome_of(err: DomainError) -> SaveOutcome | None:
+    """What `err` proves about the save its request asked for (`ErrorSpec.outcome`): its code's outcome, refined only
+    by `WRITES_PAUSED`'s reason (`paused_outcome`); None for a code with none, a code the registry does
+    not know, or details of another type (a malformed refusal is answered `INTERNAL`, which says `unknown`)."""
+    spec = spec_for(err.code)
+    if spec is None or spec.outcome is None or not details_fit(spec, err.details):
+        return None
+    if isinstance(err.details, WritesPausedDetails) and spec.outcome == "unknown":
+        return paused_outcome(err.details.reason)
+    return spec.outcome
+
+
+def outcomes_of(spec: ErrorSpec) -> tuple[SaveOutcome, ...]:
+    """Every outcome an error of `spec`'s code may carry (the contract's per-code shape, `app.api.errors`): its own,
+    and for `WRITES_PAUSED` each its reasons state; none for a code with none. Sorted."""
+    if spec.outcome is None:
+        return ()
+    if spec.details is WritesPausedDetails and spec.outcome == "unknown":
+        reasons: tuple[str, ...] = typing.get_args(PausedReason.__value__)
+        found: set[SaveOutcome] = {paused_outcome(r) for r in reasons}
+        found.add(spec.outcome)
+        return tuple(o for o in SAVE_OUTCOMES if o in found)
+    return (spec.outcome,)
+
+
 def registry_problems(registry: tuple[ErrorSpec, ...]) -> list[str]:
     """Every way a registry can break §6.1 and §6.5, as messages; empty when it holds."""
     out: list[str] = []
@@ -1789,4 +2471,6 @@ def registry_problems(registry: tuple[ErrorSpec, ...]) -> list[str]:
                 out.append(f"{s.code}: {part} must be a full sentence")
         if s.details is not None and not dataclasses.is_dataclass(s.details):
             out.append(f"{s.code}: details must be a dataclass type or None")
+        if s.outcome is not None and s.outcome not in SAVE_OUTCOMES:
+            out.append(f"{s.code}: outcome {s.outcome!r} is not not_saved, stale or unknown")
     return out

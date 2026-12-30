@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 32, deferred 26, partial 34, planned 267; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 13, cut 32, deferred 26, partial 56, planned 245; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -97,20 +97,20 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-TXN-QUERY | Filter panel: date range with presets (default last 90 days), amount > / < (absolute), search… | change | partial | L-A | yes | none |
-| CAP-TXN-DEEPLINK | URL parameters prefill the filters and run the query | change | planned | L-A | yes | none |
-| CAP-TXN-GRID | Ledger grid: one row per posting, transaction columns rowspanned, 19 columns with visibility and… | change | planned | L-A | yes | none |
+| CAP-TXN-DEEPLINK | URL parameters prefill the filters and run the query | change | partial | L-A | yes | none |
+| CAP-TXN-GRID | Ledger grid: one row per posting, transaction columns rowspanned, 19 columns with visibility and… | change | partial | L-A | yes | none |
 | CAP-TXN-INLINE-EDIT | Inline edit of date, flag, payee, memo, narration, tags/links (`#`, `^`, macOS `ˆ`), account… | change | planned | L-A | yes | ledger |
 | CAP-TXN-SAVE | Save only the modified transactions ("Save Changes (N)"), Reset, unsaved guard on route leave and… | change | planned | L-A | yes | ledger |
 | CAP-TXN-MODIFIED | Modified marker per row and an in-table diff ("Show changes": old struck through over new) | keep | planned | L-A | yes | none |
-| CAP-TXN-QUICKFIND | Quick-find over the loaded rows (date, payee, narration, tags, links, account, currency, amount) | change | planned | L-A | yes | none |
-| CAP-TXN-SELECT | Select transactions: per row, select all visible, Shift-click ranges | keep | planned | L-A | yes | none |
+| CAP-TXN-QUICKFIND | Quick-find over the loaded rows (date, payee, narration, tags, links, account, currency, amount) | change | partial | L-A | yes | none |
+| CAP-TXN-SELECT | Select transactions: per row, select all visible, Shift-click ranges | keep | partial | L-A | yes | none |
 | CAP-TXN-BULK | Bulk edits on the selection: replace account, add/remove tag or link, set flag, set/append payee or… | change | planned | L-A | yes | ledger |
 | CAP-TXN-OPLOG | Staged operation list with per-operation Undo | change | planned | L-A | yes | ledger |
 | CAP-TXN-BULK-CATEGORIZE | Autocategorize the selected transactions that have one unknown-account leg, as one undoable… | change | planned | L-A | yes | ledger |
 | CAP-TXN-DELETE | Delete one row or the selection (v0.3: written immediately after a confirm; v0.4: waits in the… | change | planned | L-A | yes | ledger |
-| CAP-TXN-STATUS | Info cell: document count, unbalanced ⚠, duplicate, categorize confidence, modified, new | change | planned | L-A | yes | none |
+| CAP-TXN-STATUS | Info cell: document count, unbalanced ⚠, duplicate, categorize confidence, modified, new | change | partial | L-A | yes | none |
 | CAP-TXN-SUMMARY | Summary: edited, unbalanced, per top-level account totals over the quick-find set | change | partial | L-A | yes | none |
-| CAP-TXN-KEYBOARD | Keyboard: ↑/↓ between cells and postings, Alt+←/→ across columns, F2 to the first editable cell… | change | planned | L-A | yes | none |
+| CAP-TXN-KEYBOARD | Keyboard: ↑/↓ between cells and postings, Alt+←/→ across columns, F2 to the first editable cell… | change | partial | L-A | yes | none |
 | CAP-TXN-METADATA | Edit free metadata fields in the transaction drawer, with key validation, reserved and duplicate… | keep | planned | L-A | yes | ledger |
 | CAP-TXN-CARDS | Phone card-list editor | cut | cut | M5 | n/a | ledger |
 
@@ -119,7 +119,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-IMP-OFX | OFX/QFX import: parsed in the browser, file summary (count, date range, balance), account and… | change | partial | L-A | yes | none |
-| CAP-IMP-OFX-DETECT | Detect the account from the OFX `ACCTID` via `ofx_mappings.yaml` | change | planned | L-A | yes | ledger |
+| CAP-IMP-OFX-DETECT | Detect the account from the OFX `ACCTID` via `ofx_mappings.yaml` | change | partial | L-A | yes | ledger |
 | CAP-IMP-OFX-CREATE-ACCT | "Learn account" offers to create a missing account (native confirm, opened today) | cut | cut | M6 | n/a | ledger |
 | CAP-IMP-OFX-MAPPINGS | Settings → Import Rules → OFX: raw YAML editor for `ofx_mappings.yaml` | cut | cut | M6 | n/a | config |
 | CAP-IMP-CSV | CSV import with a rule: rule picker, invalid-rule banner, Reload, 5-row preview, "account not in… | change | partial | L-A | yes | none |
@@ -127,7 +127,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-RULES-TABULAR | CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup… | change | partial | L-A | yes | config |
 | CAP-IMP-RULE-EDITOR | Settings → Import Rules: list per type (valid and invalid with reason), YAML editor, New from… | change | planned | L-A | yes | config |
 | CAP-IMP-SEED-RULES | Shipped example rules: BofA and Axis CSV, Axis and ICICI XLS, Axis and ICICI email | change | planned | L-A | yes | none |
-| CAP-IMP-EMAIL | Email import: IMAP profiles, date range, regex or AI mode, Test Connection, Reload, fetch with… | change | planned | L-A | yes | config |
+| CAP-IMP-EMAIL | Email import: IMAP profiles, date range, regex or AI mode, Test Connection, no Reload, fetch with… | change | planned | L-A | yes | config |
 | CAP-IMP-EMAIL-RULES | Email rule files: `imap_server` with `${ENV}` expansion, `bank_emails`, `body_keyword`… | change | planned | L-A | yes | config |
 | CAP-IMP-EMAIL-AI | AI parsing mode for email bodies | change | planned | L-A | yes | none |
 | CAP-IMP-EMAIL-TRIAL | Try a rule's extraction on one email (used when writing rules) | keep | planned | L-A | yes | none |
@@ -137,12 +137,12 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-BLANK | Add a blank transaction row for a chosen account and currency | keep | planned | L-A | yes | ledger |
 | CAP-IMP-REVIEW | Review table: drafts from several files and sources accumulate | change | planned | L-A | yes | config |
 | CAP-IMP-SESSION-PERSIST | An import session survives tab switches and an app restart (spilled to a machine-local file… | new | planned | L-A | yes | config |
-| CAP-IMP-AUTOCAT | Autocategorize staged rows with the classifier or the AI engine | change | planned | L-A | yes | config |
+| CAP-IMP-AUTOCAT | Autocategorize staged rows with the classifier or the AI engine | change | partial | L-A | yes | config |
 | CAP-IMP-DEDUPE | Duplicate detection (exact id/hash, then fuzzy) with a comparison dialog: Keep this / Remove as… | change | planned | L-A | yes | ledger |
 | CAP-IMP-TRANSFER-PAIR | Matching outcomes beyond "duplicate": an imported line that is the other side of a transfer already… | new | planned | L-A | yes | ledger |
 | CAP-IMP-BUCKETS | Every row of a file is accounted for: a line, rejected with a reason, or a recognised… | new | partial | L-A | yes | none |
-| CAP-IMP-ANCHOR-CHECK | The source account must be an open Assets/Liabilities account over the lines' dates (v0.3 shows… | change | planned | L-A | yes | none |
-| CAP-IMP-FX-PENDING | Foreign-currency card lines (original amount in metadata, price on the expense leg if shown) and… | new | planned | L-A | yes | ledger |
+| CAP-IMP-ANCHOR-CHECK | The source account must be an open Assets/Liabilities account over the lines' dates (v0.3 shows… | change | partial | L-A | yes | none |
+| CAP-IMP-FX-PENDING | Foreign-currency card lines (original amount in metadata, price on the expense leg if shown) | new | planned | L-A | yes | ledger |
 | CAP-IMP-COMMIT | Register: confirm when duplicates or unbalanced rows exist ("Register Anyway"), then write, routed… | change | planned | L-A | yes | ledger |
 
 ## Reconciliation
@@ -150,7 +150,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-RECON-STATEMENT | "My balance doesn't match": give a statement (PDF, CSV/XLS, OFX, a pasted list or screenshot) and… | new | planned | L-A | yes | ledger |
-| CAP-RECON-IMPORT-CHECK | During import, opening balance + lines = closing balance is checked, and a `balance` assertion is… | new | planned | L-A | yes | ledger |
+| CAP-RECON-IMPORT-CHECK | During import, opening balance + lines = closing balance is checked, and a `balance` assertion is… | new | partial | L-A | yes | ledger |
 | CAP-RECON-AUTO-ACCEPT | The offered assertion is accepted by default only when the internal check passed, the day is fully… | new | planned | L-A | yes | ledger |
 | CAP-RECON-THROUGH | Per account and currency: "reconciled through <date>" and the difference, derived from `balance`… | new | partial | L-A | yes | none |
 | CAP-RECON-ASSISTANT | The AI Assistant reconciles from the chat when asked there (Reconcile's compare, "Looks right?"… | new | planned | L-Assistant | yes | none |
@@ -171,21 +171,21 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DASH-LOAD-ERRORS | Banners for recipe files that fail to load (invalid JSON, N validation errors) and for duplicate… | change | planned | L-B | yes | none |
 | CAP-DASH-RELOAD | Reload recipes from the toolbar | change | planned | L-B | yes | none |
 | CAP-DASH-RUN | Run a dashboard: per-widget steps (query, compute, transform) as a DAG, dashboard-level shared… | change | planned | L-B | yes | none |
-| CAP-DASH-PARAMS | Parameter bar: date / select / number / boolean controls, `optionsFrom` sources… | change | planned | L-B | yes | none |
+| CAP-DASH-PARAMS | Parameter bar: date / select / number / boolean controls, `optionsFrom` sources… | change | partial | L-B | yes | none |
 | CAP-DASH-LINKS | Click-through links: route links with templated queries, per-series chart links, `select`… | change | planned | L-B | yes | none |
 | CAP-DASH-TITLE-TOKENS | `{{params.x:format}}` tokens in widget titles | keep | planned | L-B | yes | none |
 | CAP-DASH-HELP | Widget help text on hover | change | planned | L-B | yes | none |
 | CAP-DASH-MULTICURRENCY | Dashboard currency filter (All or one) cascading to widget pickers | change | planned | L-B | yes | none |
-| CAP-DASH-THEMES | Dashboard color themes (Dusty Spectrum, Quiet Slate, Vivid Jewel), picker in Settings → Dashboards… | change | planned | L-B | yes | config |
+| CAP-DASH-THEMES | Dashboard color themes (Dusty Spectrum, Quiet Slate, Vivid Jewel), picker in Settings → Dashboards… | change | partial | L-B | yes | config |
 | CAP-DASH-DARK | Charts and tables follow dark mode | keep | planned | L-B | yes | none |
 | CAP-DASH-METAHINT | Dismissible "add details" offer above a dashboard when recognized metadata is unset, linking to… | keep | planned | L-B | yes | none |
 | CAP-DASH-ACTION-PRICES | Dashboard action `update-prices`: button with the price date in use and how many holdings need a… | keep | planned | L-Investments | yes | ledger |
 | CAP-DASH-EDITOR | Settings → Dashboards: recipe file list, JSON editor, New, Save (backup on overwrite), Delete… | change | planned | L-B | yes | config |
-| CAP-DASH-FILES | Edit recipe files directly in `config/recipes/dashboards/` | change | planned | L-B | yes | none |
-| CAP-DASH-VALIDATION | Recipe validation (dashboard, widget and step rules; id-conflict detection) on save and for the AI | change | planned | L-B | yes | none |
-| CAP-DASH-SCHEMA | Recipe format v2 (`schemaVersion: 2`, steps/DAG), one JSON Schema with generated TS, enums and AI… | change | planned | L-B | yes | none |
-| CAP-DASH-OPTIONS-SAFE | ECharts `options` pass-through (silent allow-list: `calendar`, `visualMap`, `radar`, `graphic`… | change | planned | L-B | yes | none |
-| CAP-DASH-SEED-FIX | Updated shipped dashboards: pristine copies refreshed | change | planned | L-B | yes | config |
+| CAP-DASH-FILES | Edit recipe files directly in `config/recipes/dashboards/` | change | partial | L-B | yes | none |
+| CAP-DASH-VALIDATION | Recipe validation (dashboard, widget and step rules; id-conflict detection) on save and for the AI | change | partial | L-B | yes | none |
+| CAP-DASH-SCHEMA | Recipe format v2 (`schemaVersion: 2`, steps/DAG), one JSON Schema with generated TS, enums and AI… | change | partial | L-B | yes | none |
+| CAP-DASH-OPTIONS-SAFE | ECharts `options` pass-through (silent allow-list: `calendar`, `visualMap`, `radar`, `graphic`… | change | partial | L-B | yes | none |
+| CAP-DASH-SEED-FIX | Updated shipped dashboards: pristine copies refreshed | change | partial | L-B | yes | config |
 | CAP-DASH-WIDGET-LIBRARY | Dashboards reference shipped widgets by id and override only what changes, so fixes flow through | cut | cut | L-B | n/a | none |
 | CAP-DASH-LEDGER-STEP | Semantic `ledger` step: measures (balance, flow, value, cost, unrealized and realized gain, income… | new | planned | L-B | yes | none |
 | CAP-DASH-SQL-OVER-STEPS | SQL over the outputs of earlier steps (an in-memory `steps` schema) | new | planned | L-B | yes | none |
@@ -243,7 +243,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-VIZ-REGISTRY | Viz types declared in six places (schema, `vizRegistry.ts`, chart part lists, renderer chain… | change | planned | L-B | yes | none |
+| CAP-VIZ-REGISTRY | Viz types declared in six places (schema, `vizRegistry.ts`, chart part lists, renderer chain… | change | partial | L-B | yes | none |
 | CAP-VIZ-KPI | `kpi`: one metric with icon and color, format, trend, secondary value, `multiCurrency` stack… | change | planned | L-B | yes | none |
 | CAP-VIZ-CHART | `chart`: ECharts with `chartType`, `options`, `encode`, series/axis label formats, click and… | change | planned | L-B | yes | none |
 | CAP-VIZ-TABLE | `table`: columns with formats, alignment, per-row currency, column links, `emptyText` | change | planned | L-B | yes | none |
@@ -268,10 +268,10 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-GEN-VALUE | Value generators `currentYear`, `currentMonth`, `defaultCurrency` | change | planned | L-B | yes | none |
-| CAP-GEN-OPTIONS | Option generators `yearRange`, `monthOptions`, `quarterOptions`, `accountTypeOptions`… | change | planned | L-B | yes | none |
-| CAP-GEN-DATES | Date generators `today`, `startOfMonth`, `endOfMonth`, `startOfYear`, `endOfYear` | change | planned | L-B | yes | none |
-| CAP-GEN-OPTIONS-FROM | Parameter `optionsFrom` sources: `currencies`, `holdings`, `commodities`, `years`, `accounts`… | change | planned | L-B | yes | none |
+| CAP-GEN-VALUE | Value generators `currentYear`, `currentMonth`, `defaultCurrency` | change | partial | L-B | yes | none |
+| CAP-GEN-OPTIONS | Option generators `yearRange`, `monthOptions`, `quarterOptions`, `accountTypeOptions`… | change | partial | L-B | yes | none |
+| CAP-GEN-DATES | Date generators `today`, `startOfMonth`, `endOfMonth`, `startOfYear`, `endOfYear` | change | partial | L-B | yes | none |
+| CAP-GEN-OPTIONS-FROM | Parameter `optionsFrom` sources: `currencies`, `holdings`, `commodities`, `years`, `accounts`… | change | partial | L-B | yes | none |
 | CAP-FMT-VALUE | Value formats: `currency`, `signedCurrency`, `percent`, `number`, `units`, `compact`, `date`… | change | planned | L-B | yes | none |
 | CAP-ENGINE-SQLITE | `query` steps in SQLite SQL over the mirror | change | planned | L-B | yes | none |
 | CAP-ENGINE-BQL | `query` steps with `engine: beanquery` (BQL) | change | planned | L-B | yes | none |

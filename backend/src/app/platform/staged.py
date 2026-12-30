@@ -6,13 +6,12 @@ BL-0498 parts 1 and 2; A-import B.2 "One store, two families", JB-3; S0307).
 table (`Chart`), given by the slice that owns the family (Import's: `app.importing.session_family`, its chart in
 `app.importing.core.session`). Every bound is declared once, in `BOUNDS`: a slice never states its own.
 
-**The owner** is the caller that made the session, the same `Caller` (kind, claimed client, conversation) as a
-plan's proposer (S0286). **The count** is per family and per count key: the window counts as one, an AI caller per
-its kind and claimed client (the conversation is not counted apart: an agent's threads share its four). A call that
-would pass the bound is refused with the family's `…_FULL` code, never by evicting another's state.
-
-**Stated limit:** the client's name is as claimed (shared-layer §4.2, T6), so an agent that claims other names gets
-other counts, as with the plan quotas.
+**The owner** is the caller that made the session, the same `Caller` (kind, name, conversation, key id) as a
+plan's proposer (S0286), compared with `Caller.same` (S1006: an AI app is its key, whatever its name). **The
+count** is per family and per count key (`count_key`): the window counts as one, an AI caller per its kind and key id
+(the conversation is not counted apart: an app's threads share its four; the assistant and an owner written before
+keys have no key id, and share one count of their kind). A call that would pass the bound is refused with the
+family's `…_FULL` code, never by evicting another's state.
 """
 
 from __future__ import annotations
@@ -20,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from app.platform.callers import Caller
+from app.platform.callers import Caller, is_ai_caller
 
 __all__ = [
     "BOUNDS",
@@ -44,21 +43,24 @@ class FamilyBound:
     window: int | None
     per_ai_client: int
     max_bytes: int | None = None
-    """The most bytes one session's edit log may hold (None: no byte bound): a call whose line would pass it is refused
-    before anything is written, unless it only takes away (S1012; owner, 2026-12-18: "Fixed 64 MB cap is fine, go
-    ahead.")."""
+    """The most bytes one session may hold, its edit log and its sources' drafts (None: no byte bound): a call that
+    would pass it is refused before anything is written, unless it only takes away (S1012; owner, 2026-12-18: "Fixed
+    64 MB cap is fine, go ahead."; the drafts counted since S1510 fix round 2)."""
 
 
 MAX_DRAFT_BYTES: Final = 64 * 1024 * 1024
-"""A Transactions draft's byte bound: fixed, not a setting (the owner's words above). Far above a window's draft (a
-5,000-step draft is a few MB); larger changes are one "all matching" step, not each transaction listed."""
+"""The byte bound of a Transactions draft and of an import: fixed, not a setting. A Transactions draft (S1012; the
+owner's words above): far above a window's draft (a 5,000-step draft is a few MB); larger changes are one "all
+matching" step, not each transaction listed. An import (owner, 2026-12-27: "Same 64 MiB cap (Rec.)"; S1510 fix round
+2, SR-H2): well over 100,000 statement lines; every parse matches the import's lines again, so its cost is bounded
+by this cap."""
 
 SHRINK_HEADROOM: Final = 1024 * 1024
 """How far past its byte bound a call that only takes away may take a session's log: one request (the local API's
 1 MiB guard), so an undo at the bound works and a loop of such calls stops (S1012 verifier r2, F-R2-2)."""
 
 BOUNDS: Final = (
-    FamilyBound("import", window=1, per_ai_client=4),  # shared-layer §2.8: the window one, an AI client four
+    FamilyBound("import", window=1, per_ai_client=4, max_bytes=MAX_DRAFT_BYTES),  # §2.8; the cap: S1510 fix round 2
     FamilyBound("reconcile", window=None, per_ai_client=4),  # §2.8 "The reconcile family": counted apart
     FamilyBound("transactions-draft", window=1, per_ai_client=1, max_bytes=MAX_DRAFT_BYTES),  # §2.8 (S1012)
 )
@@ -69,7 +71,7 @@ def bound_for(family: str, owner: Caller) -> int | None:
     """The most open sessions of `family` that `owner` may hold; None when no count bounds it."""
     for b in BOUNDS:
         if b.family == family:
-            return b.window if owner.kind == "window" else b.per_ai_client
+            return b.per_ai_client if is_ai_caller(owner) else b.window
     msg = f"no bound is declared for the stage family {family!r}"
     raise LookupError(msg)
 
@@ -86,7 +88,7 @@ def bytes_bound(family: str) -> int | None:
 def count_key(owner: Caller) -> tuple[str, str | None]:
     """Whose count a session falls in: the window's, or an AI caller's kind and key id (S1006: an AI app is its key,
     whatever its name; the assistant and an owner written before keys have none, and share one count of their kind)."""
-    return ("window", None) if owner.kind == "window" else (owner.kind, owner.key)
+    return (owner.kind, owner.key) if is_ai_caller(owner) else ("window", None)
 
 
 @dataclass(frozen=True, slots=True)

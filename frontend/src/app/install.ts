@@ -13,8 +13,8 @@ import { createFocusCheck, installFocusCheck } from './focusCheck'
 import { createLedgerVersions } from './ledgerVersions'
 import { createNotices, installNotices } from './notices'
 import { createAppQueryClient, DESKTOP_CACHE_BOUNDS, installQueryClient } from './queryClient'
+import { installPorts, type Ports } from './ports'
 import { installReturnFocus } from './returnFocus'
-import { installToday } from './today'
 import { createAppRouter } from './router'
 import { installPlatform } from './shell/platform'
 import { createTheme, installTheme } from './shell/theme'
@@ -22,6 +22,8 @@ import { createTheme, installTheme } from './shell/theme'
 export interface Foundations {
   /** The backend's origin, and for tests the fetch to use. */
   api: ApiOptions
+  /** The time zone and the clipboard, for tests (`app/ports.ts`); the system's by default. */
+  ports?: Ports
 }
 
 /** Installs the foundations; gives back the ledger version tracker and the error sink (the shell tells them which
@@ -42,8 +44,8 @@ export function installFoundations(app: App, options: Foundations): { versions: 
   const notices = createNotices()
   installNotices(app, notices)
   installFocusCheck(app, createFocusCheck({ api, versions, errors, notices }))
-  // S0227: the civil "today" of the period presets (INV-07)
-  installToday(app)
+  // S0227: the civil "today" of the period presets (INV-07); BL-1048: the time zone, the clipboard and the page keys
+  installPorts(app, options.ports)
   return { versions, errors }
 }
 

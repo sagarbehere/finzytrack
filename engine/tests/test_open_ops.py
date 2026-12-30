@@ -17,7 +17,8 @@ from ledger_engine.ledger import opening
 from ledger_engine.ledger.handles import DriveKind
 from ledger_engine.protocol.server import Engine
 from tests.mirror.publish_support import current_in
-from tests.test_save_ops import Channel, engine, request
+from tests.open_ops_support import on_a_share, tree
+from tests.save_ops_support import Channel, engine, request
 
 pytestmark = [
     pytest.mark.inv("INV-05"),
@@ -163,27 +164,6 @@ def test_a_ledger_beancount_cannot_load_is_refused_through_the_protocol(ws: tupl
     )
     assert (result["publish"], result["number"]) == (None, None)
     assert reply["decision"]["inputs"]["refusal"] == result["refusal"]  # S0192 round 1, F1: the result's own name
-
-
-def on_a_share(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
-    """The adapter answers `remote()` True for `folder` and every folder in it, as Windows' answers for a network
-    share there, and its own answer elsewhere (S0134). On macOS and Linux, whose adapters never answer True (owner,
-    2026-11-19: "Windows only (Recommended)"), this tests the ops' handling of the refusal only."""
-    from ledger_engine.fs.this_os import for_this_os
-
-    with for_this_os().open_dir(str(folder)) as h:
-        cls = type(h)
-    real = cls.remote
-
-    def remote(self: Any) -> bool | None:
-        p = Path(self.path()).resolve()
-        return p == folder or folder in p.parents or real(self)
-
-    monkeypatch.setattr(cls, "remote", remote)
-
-
-def tree(folder: Path) -> list[str]:
-    return sorted(str(p.relative_to(folder)) for p in folder.rglob("*"))
 
 
 def test_a_cache_folder_on_a_network_share_refuses_the_open_by_name(

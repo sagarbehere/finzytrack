@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from ledger_engine.fs.port import FolderId
+from tests.clock_tick import wait_past_a_tick
 from tests.fs.real_volume import app_identity
 
 DEADLINE = 15.0
@@ -246,6 +247,7 @@ def replace_folder(ald: Path, how: str = "replaced") -> None:
     file system."""
     if how == "replaced":
         shutil.rmtree(ald)
+        wait_past_a_tick()
         ald.mkdir()
     else:
         aside = ald.with_name(ald.name + ".aside")

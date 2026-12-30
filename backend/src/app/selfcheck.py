@@ -17,6 +17,9 @@ of the sidecar build (`shell/sidecar/build_sidecar.py`). It prints one JSON repo
   (`view_failure_detail`: the exit code, the end of its stderr and stdout, its argv and working folder, and the
   variables of its environment that steer Python, the loader or an AppImage, a value whose name looks secret hidden),
   with the home folder written `~`.
+- the main side's own SQL-check child (`app.mirror.prepare_apart`, S2504 round 2, V2-F3): two statements prepared in
+  it, one that passes and one refused; anything else is `error` `sql child: <what it answered>`, so both judges, which
+  fail on any `error`, fail a build whose child cannot start or answer.
 It never raises on a broken engine: a failure is a fact in the report, so the judges can name it.
 """
 
@@ -33,6 +36,9 @@ from decimal import Decimal
 from importlib.util import find_spec
 from pathlib import Path
 
+from app.mirror.prepare_apart import prepare_apart
+from app.mirror.query import UserSql
+from app.mirror.schema_only import Passed, Refused
 from app.platform.adapters.engine_client import (
     EngineClient,
     EngineCommand,
@@ -206,13 +212,21 @@ def report(python: Path, engine_site: Path) -> dict[str, object]:
         "site": str(engine_site),
         "handshake": handshake,
         "pong": pong,
-        "error": error or view_error,
+        "error": error or view_error or sql_child_error(),
         "main_finds": {name: find_spec(name) is not None for name in ENGINE_ONLY},
         "main_path": list(sys.path),
         "main_sites": main_site_packages(site.getsitepackages(), [sys.prefix, sys.exec_prefix]),
         "engine_finds_app": engine_finds_app,
         "engine_path": engine_path,
     }
+
+
+def sql_child_error() -> str | None:
+    """None when this interpreter's SQL-check child prepares the probe as it should (a SELECT passes, `PRAGMA x` is
+    refused), else what it answered."""
+    probe = UserSql("SELECT account FROM r_postings")
+    got = prepare_apart([(probe, ()), (UserSql("PRAGMA x"), ())])
+    return None if got == [Passed(probe, ()), Refused("PRAGMA")] else f"sql child: {got!r}"
 
 
 def report_packaged() -> dict[str, object]:

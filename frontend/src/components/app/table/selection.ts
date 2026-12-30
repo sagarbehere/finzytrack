@@ -103,6 +103,26 @@ export function clear(s: Selection): Selection {
   return emptySelection(s.readKey)
 }
 
+/** The selection after the ledger changed and every held page was read again (S1045 verifier V1): only the blocks in
+ * `loaded` stay selected, so a selected block that was deleted or rewritten (its id names its content) is let go and
+ * never counted as "not on screen"; `dropped` counts them. Under "all matching", a row taken out of it that is not
+ * loaded may be gone or merely past the held pages: keeping it would undercount, letting it go would select again a
+ * row the person took out, so the whole selection is cleared (`dropped` 1). Stated limit: a selected block the pages
+ * had let go (past their bound) is let go too, since no read says whether it still matches. */
+export function keepLoaded(s: Selection, loaded: readonly string[]): { selection: Selection; dropped: number } {
+  const here = new Set(loaded)
+  if (s.all) {
+    const gone = [...s.except].some((id) => !here.has(id))
+    return gone ? { selection: emptySelection(s.readKey), dropped: 1 } : { selection: s, dropped: 0 }
+  }
+  const kept = (ids: ReadonlySet<string>) => new Set([...ids].filter((id) => here.has(id)))
+  const ids = kept(s.ids)
+  const dropped = s.ids.size - ids.size
+  if (dropped === 0) return { selection: s, dropped }
+  const anchor = s.anchor !== null && here.has(s.anchor) ? s.anchor : null
+  return { selection: { ...s, ids, anchor, base: anchor === null ? ids : kept(s.base) }, dropped }
+}
+
 /** The selection for the read `readKey`: unchanged for the same read; cleared for another, with `cleared` true when
  * something had been selected (the table then says "Selection cleared: the filter changed."). */
 export function rebind(s: Selection, readKey: string): { selection: Selection; cleared: boolean } {

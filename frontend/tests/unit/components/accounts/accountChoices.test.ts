@@ -13,7 +13,13 @@
 import { describe, expect, it } from 'vitest'
 
 import type { CatalogAccount } from '../../../../src/catalog/accounts'
-import { accountChoices, isOpenOn, noMatchText } from '../../../../src/components/app/accounts/choices'
+import {
+  accountChoices,
+  isOpenOn,
+  noMatchText,
+  postingNoMatch,
+  NO_ACCOUNT_MATCHES,
+} from '../../../../src/components/app/accounts/choices'
 import { parseCivilDate, type CivilDate } from '../../../../src/domain/brands'
 
 const d = (s: string) => parseCivilDate(s) as CivilDate
@@ -231,5 +237,37 @@ describe('accountChoices: parents (S0245)', () => {
     expect(accountChoices([broken], { use: 'filter', search: '' })).toEqual([
       { name: 'Assets:Odd', mark: null, parent: false },
     ])
+  })
+})
+
+// S1055 (A-transactions TS15; Part A "Editing", Account: R2-D10, JA-2/JB-19): a posting's field with nothing matching
+describe('postingNoMatch (R2-D10; JA-2’s second case, without its link)', () => {
+  const on = d('2025-01-15')
+  it('nothing of that name: R2-D10’s words', () => {
+    expect(NO_ACCOUNT_MATCHES).toBe('No account matches. Open new accounts before categorising (Accounts page).')
+    expect(postingNoMatch('Expenses:Pets', LIST, on)).toBe(NO_ACCOUNT_MATCHES)
+  })
+  it('the exact name of an account that opens after the row’s date says when it opens', () => {
+    expect(postingNoMatch('Expenses:New Hobby', LIST, on)).toBe(
+      'Expenses:New Hobby opens on 2026-11-01, after this line.',
+    )
+  })
+  it('the exact name of an account closed before the row’s date says when it closed', () => {
+    expect(postingNoMatch('Assets:Old Savings', LIST, on)).toBe(
+      'Assets:Old Savings closed on 2024-06-30, before this line.',
+    )
+  })
+  it('the name compared in NFC on both sides (a combining accent typed precomposed is the same name)', () => {
+    const later = [acc('Expenses:Cafe\u0301', '2026-01-01')]
+    expect(postingNoMatch('Expenses:Caf\u00e9', later, on)).toBe(
+      'Expenses:Cafe\u0301 opens on 2026-01-01, after this line.',
+    )
+  })
+  it('must not pass: a near name (case, a part, spaces around) or a parent is not that account', () => {
+    for (const typed of ['expenses:new hobby', 'New Hobby', ' Expenses:New Hobby', 'Expenses'])
+      expect(postingNoMatch(typed, [...LIST, parent('Expenses')], on), typed).toBe(NO_ACCOUNT_MATCHES)
+  })
+  it('with no date to bound the list, R2-D10’s words', () => {
+    expect(postingNoMatch('Expenses:New Hobby', LIST, undefined)).toBe(NO_ACCOUNT_MATCHES)
   })
 })

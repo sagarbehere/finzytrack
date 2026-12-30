@@ -13,9 +13,8 @@ from __future__ import annotations
 
 import errno
 import json
-import uuid
-from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from collections.abc import Iterable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +34,6 @@ from app.platform.sessions import (
     NotNow,
     SessionStore,
     Stale,
-    Step,
     StoppedWrite,
     Unknown,
     Unreadable,
@@ -44,66 +42,30 @@ from app.platform.sessions import (
     ledger_target,
 )
 from app.platform.staged import Chart, Row
+from tests.platform.session_store_support import (
+    AGENT,
+    AGENT_OTHER_THREAD,
+    KEY_A,
+    KEY_B,
+    OTHER,
+    T0,
+    WINDOW,
+    Clock,
+    created,
+    drafts,
+    echo,
+    root,
+    source,
+    uid,
+)
+from tests.platform.session_store_support import clock as clock
+from tests.platform.session_store_support import store as store
+from tests.platform.steps import Step
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
 
-WINDOW = Caller("window")
-KEY_A = "AbCdEfGh-_1"  # S1006: an AI app is known by its key's id
-KEY_B = "ZyXwVuTs012"
-AGENT = Caller("agent", "Claude Desktop", "conv-1", KEY_A)
-AGENT_OTHER_THREAD = Caller("agent", "Claude Desktop", "conv-2", KEY_A)
-OTHER = Caller("agent", "Other Agent", None, KEY_B)
 RENAMED = Caller("agent", "Ledger helper", "conv-1", KEY_A)  # AGENT's key, renamed by the user
 SAME_NAME = Caller("agent", "Claude Desktop", "conv-1", KEY_B)  # another key that claims AGENT's name
-T0 = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
-
-
-def uid() -> str:
-    return str(uuid.uuid4())
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.at = T0
-
-    def now(self) -> datetime:
-        return self.at
-
-
-@pytest.fixture
-def clock() -> Clock:
-    return Clock()
-
-
-@pytest.fixture
-def store(tmp_path: Path, clock: Clock) -> SessionStore:
-    return SessionStore(tmp_path / "local" / "k", FAMILY, clock.now)
-
-
-def root(tmp_path: Path) -> Path:
-    return tmp_path / "local" / "k" / "import-sessions"
-
-
-def echo(v: View) -> dict[str, Any]:
-    return {"revision": v.revision, "state": v.state}
-
-
-def drafts(n: int, start: int = 0) -> Iterator[dict[str, Any]]:
-    for i in range(start, start + n):
-        yield {"draft_id": f"d{i}", "payee": f"Payee {i}", "amount": "1.00"}
-
-
-def source(n: int = 3) -> tuple[str, NewSource]:
-    sid = uid()
-    return sid, NewSource(sid, {"path_name": "statement.csv"}, drafts(n))
-
-
-def created(store: SessionStore, owner: Caller = WINDOW, n: int = 3) -> tuple[str, str]:
-    """A session with one source of `n` drafts: (session id, source id)."""
-    session_id, (source_id, src) = uid(), source(n)
-    out = store.create(owner, session_id, uid(), Step("source_added", echo, source=src))
-    assert isinstance(out, Answered), out
-    return session_id, source_id
 
 
 def edit_with(store: SessionStore, session_id: str, rid: str, owner: Caller = WINDOW) -> Any:
@@ -306,14 +268,14 @@ def _snapshot(tmp_path: Path, session_id: str) -> tuple[Path, dict[str, Any]]:
 
 
 @pytest.mark.inv("INV-17")
-def test_a_session_is_written_in_format_2_with_its_owner_as_the_caller_codec_writes_it(
+def test_a_session_is_written_in_format_3_with_its_owner_as_the_caller_codec_writes_it(
     store: SessionStore, tmp_path: Path
 ) -> None:
     """S1035 (BL-1037): the session file's owner is the caller codec's object, the trail's shape (`caller_json`), by a
     format bump (shared-layer §2.8). Must not pass: the format-1 list, or format 1 with an object."""
     session_id, _ = created(store, owner=AGENT)
     _, value = _snapshot(tmp_path, session_id)
-    assert value["format"] == 2
+    assert value["format"] == 3
     assert value["owner"] == caller_json(AGENT)
     assert value["owner"] == {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1", "key": KEY_A}
 
@@ -331,12 +293,12 @@ KEYLESS = Caller("agent", "Claude Desktop", "conv-1", None)
         pytest.param(["window", None, None, None], WINDOW, id="the window, four items"),
     ],
 )
-def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_2(
+def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_3(
     store: SessionStore, tmp_path: Path, written: list[Any], owner: Caller
 ) -> None:
     """INV-21 as S1006 asked it, and shared-layer §2.8: a session written before this build (format 1, its owner a list
     of three items before keys or four since S1006) still reads, never damaged and never another caller's; its next
-    call replaces the snapshot, as every call does, in format 2. Must not pass: format 1 read as damage, or an old owner
+    call replaces the snapshot, as every call does, in format 3. Must not pass: format 1 read as damage, or an old owner
     read as another caller."""
     session_id, _ = created(store, owner=owner)
     path, value = _snapshot(tmp_path, session_id)
@@ -349,7 +311,7 @@ def test_a_format_1_session_still_reads_and_its_next_call_writes_it_as_format_2(
         assert store.view(AGENT, session_id) == Unknown()  # no app with a key owns a session written before keys
     assert isinstance(edit(store, session_id, "d0", owner=owner, payee="Y"), Answered)
     _, value = _snapshot(tmp_path, session_id)
-    assert (value["format"], value["owner"]) == (2, caller_json(owner))
+    assert (value["format"], value["owner"]) == (3, caller_json(owner))
 
 
 @pytest.mark.inv("INV-17")
@@ -393,10 +355,52 @@ def test_an_owner_or_a_format_of_another_shape_is_damaged(
     assert store.views(WINDOW) == [Damaged(session_id)]
 
 
+def test_s1513_a_format_1_session_answers_its_repeat_its_count_and_its_drafts(
+    store: SessionStore, tmp_path: Path
+) -> None:
+    """Import's reads before a call works (`earlier`, `full`, S1500) and its whole read (`drafts`, S1510) on a session
+    format 1 wrote (S1035's codec came by the merge S1513): its owner is found, its request answered, its count kept
+    and its drafts read. Must not pass: a repeat after the update makes a second import."""
+    session_id, request_id, (source_id, src) = uid(), uid(), source(3)
+    step = Step("source_added", echo, source=src)
+    assert isinstance(store.create(WINDOW, session_id, request_id, step), Answered)
+    path, value = _snapshot(tmp_path, session_id)
+    value["format"], value["owner"] = 1, ["window", None, None, None]
+    path.write_bytes(json.dumps(value).encode())
+    for named in (None, session_id):
+        found = store.earlier(WINDOW, named, request_id, step.body)
+        assert isinstance(found, Answered)
+        assert found.view is not None
+        assert (found.view.session_id, found.repeated) == (session_id, True)
+    assert store.earlier(AGENT, None, request_id, step.body) is None
+    assert isinstance(store.full(WINDOW), Full)  # the window's bound is one
+    assert store.full(AGENT) is None
+    ids = store.drafts(WINDOW, session_id, [source_id], lambda d: d["draft_id"], lambda: False)
+    assert ids == ["d0", "d1", "d2"]
+
+
+@pytest.mark.inv("INV-17")
+def test_s1513_a_later_builds_session_answers_no_repeat_takes_no_place_and_shows_no_draft(
+    store: SessionStore, tmp_path: Path
+) -> None:
+    """The same three reads on a session a later build wrote (shared-layer §2.8): not there for this build, so none
+    raises and none tells anything of it."""
+    session_id, request_id, (source_id, src) = uid(), uid(), source(3)
+    step = Step("source_added", echo, source=src)
+    assert isinstance(store.create(WINDOW, session_id, request_id, step), Answered)
+    _as_newer(tmp_path, session_id)
+    before = _files(root(tmp_path) / session_id)
+    assert store.earlier(WINDOW, None, request_id, step.body) is None
+    assert store.earlier(WINDOW, session_id, request_id, step.body) is None
+    assert store.full(WINDOW) is None
+    assert store.drafts(WINDOW, session_id, [source_id], lambda d: d["draft_id"], lambda: False) == []
+    assert _files(root(tmp_path) / session_id) == before
+
+
 def _as_newer(tmp_path: Path, session_id: str, **change: Any) -> None:
     """The session as a later build might write it: a higher format, an owner and a member this build cannot read."""
     path, value = _snapshot(tmp_path, session_id)
-    value.update({"format": 3, "owner": {"who": "a later build's owner"}, "later": [1, 2]}, **change)
+    value.update({"format": 4, "owner": {"who": "a later build's owner"}, "later": [1, 2]}, **change)
     path.write_bytes(json.dumps(value).encode())
 
 
@@ -438,8 +442,8 @@ def test_a_session_a_later_build_wrote_is_left_alone_and_never_called_damaged(
     [
         pytest.param({"id": "0b7e6c1a-0000-4000-8000-000000000000"}, id="another id"),
         pytest.param({"family": "transactions-draft"}, id="another family"),
-        pytest.param({"format": 3.0}, id="a fraction for the format"),
-        pytest.param({"format": -3}, id="a negative format"),
+        pytest.param({"format": 4.0}, id="a fraction for the format"),
+        pytest.param({"format": -4}, id="a negative format"),
     ],
 )
 def test_a_later_format_without_its_envelope_is_damaged(
@@ -508,6 +512,30 @@ def test_the_window_reads_an_agents_session_but_an_agent_never_reads_the_windows
     assert {v.session_id for v in store.views(WINDOW) if isinstance(v, View)} == {mine, theirs}
     assert [v.session_id for v in store.views(AGENT) if isinstance(v, View)] == [theirs]
     assert store.view(AGENT, mine) == Unknown()
+
+
+def test_the_assistant_reads_only_its_own_session_and_the_window_reads_the_assistants(store: SessionStore) -> None:
+    """S1048 (BL-1138; the mutant `assistant-sees-sessions`): the built-in assistant is an AI caller (`is_ai_caller`),
+    so like an AI app it never reads another caller's session, an AI app's or another chat's; the window reads its."""
+    chat = Caller("assistant", None, "chat-1")
+    agents, _ = created(store, owner=AGENT)
+    other_chat, _ = created(store, owner=Caller("assistant", None, "chat-2"))
+    its, _ = created(store, owner=chat)
+    assert [v.session_id for v in store.views(chat) if isinstance(v, View)] == [its]
+    assert store.view(chat, agents) == Unknown()
+    assert store.view(chat, other_chat) == Unknown()
+    assert its in {v.session_id for v in store.views(WINDOW) if isinstance(v, View)}
+
+
+def test_s1048_the_assistant_never_discards_another_callers_session(store: SessionStore, tmp_path: Path) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M18): only the window discards another caller's session; the built-in
+    assistant, an AI caller (`is_ai_caller`), discards only its own, as an AI app does."""
+    chat = Caller("assistant", None, "chat-1")
+    agents, _ = created(store, owner=AGENT)
+    its, _ = created(store, owner=chat)
+    assert store.discard(chat, agents, uid(), Step("discarded", echo)) == Unknown()
+    assert (root(tmp_path) / agents).exists()
+    assert isinstance(store.discard(chat, its, uid(), Step("discarded", echo)), Answered)
 
 
 def test_the_window_discards_an_agents_session_and_the_agents_next_call_is_unknown(
@@ -587,6 +615,37 @@ def test_the_count_is_the_keys_whatever_its_name(store: SessionStore) -> None:
         created(store, owner=AGENT if i % 2 else RENAMED)
     assert store.create(AGENT, uid(), uid(), Step("source_added", echo, source=source()[1])) == Full(4)
     assert isinstance(store.create(SAME_NAME, uid(), uid(), Step("source_added", echo, source=source()[1])), Answered)
+
+
+def test_s1513_full_counts_the_keys_own_sessions_never_another_apps(store: SessionStore) -> None:
+    """`full`, asked before a call works, counts as `create` does: by key, whatever the name or the conversation. Must
+    not pass: one AI app's four imports refuse another app's first."""
+    for i in range(4):
+        assert store.full(AGENT) is None
+        created(store, owner=(AGENT, RENAMED, AGENT_OTHER_THREAD, AGENT)[i])
+    assert store.full(AGENT) == Full(4)
+    assert store.full(OTHER) is None
+    assert store.full(SAME_NAME) is None
+    assert store.full(WINDOW) is None
+
+
+@pytest.mark.parametrize(
+    ("owner", "readers"),
+    [
+        pytest.param(WINDOW, {"window"}, id="the-windows"),
+        pytest.param(AGENT, {"window", "agent"}, id="an-apps"),
+    ],
+)
+def test_s1513_drafts_are_read_by_their_owner_and_an_apps_by_the_window(
+    store: SessionStore, owner: Caller, readers: set[str]
+) -> None:
+    """`drafts` asks who reads, as `view` does: the owner, or the window an AI app's. Must not pass: another caller
+    that knows a session's id reads its lines."""
+    session_id, source_id = created(store, owner=owner)
+    callers = {"window": WINDOW, "agent": AGENT, "other": OTHER, "same-name": SAME_NAME}
+    for who, viewer in callers.items():
+        got = store.drafts(viewer, session_id, [source_id], lambda d: d["draft_id"], lambda: False)
+        assert got == (["d0", "d1", "d2"] if who in readers else []), who
 
 
 def test_the_window_holds_one_import(store: SessionStore) -> None:
@@ -744,11 +803,11 @@ def test_edits_past_the_drafts_size_are_folded_and_nothing_is_lost(store: Sessio
     v = store.view(WINDOW, session_id)
     assert isinstance(v, View)
     assert v.folded_through > 0
-    assert v.sources[0].gen > 0
+    assert v.sources[0].segments[0].number > 0
     assert [d["payee"] for d in store.page(WINDOW, session_id, source_id, 0, 2)] == ["P10", "P11"]
     assert sorted(p.name for p in folder.glob("drafts-*")) == [
-        f"drafts-{source_id}.{v.sources[0].gen}.idx",
-        f"drafts-{source_id}.{v.sources[0].gen}.jsonl",
+        f"drafts-{source_id}.{v.sources[0].segments[0].number}.idx",
+        f"drafts-{source_id}.{v.sources[0].segments[0].number}.jsonl",
     ]
     assert (folder / EDITS).stat().st_size < 400  # the folded draft edits are gone from the edits
 
@@ -764,8 +823,9 @@ def test_a_fold_that_fails_before_its_snapshot_keeps_the_old_generation_and_the_
     real = sessions.files.replace
     calls = {"n": 0}
 
-    def failing(folder: Path, name: str, data: bytes) -> None:
-        if name == SESSION and b'"folded_through":0,' not in data:
+    def failing(folder: Path, name: str, data: Iterable[bytes]) -> None:
+        data = list(data)
+        if name == SESSION and b'"folded_through":0,' not in b"".join(data):
             calls["n"] += 1
             raise OSError(errno.EIO, "fold")
         real(folder, name, data)
@@ -776,7 +836,7 @@ def test_a_fold_that_fails_before_its_snapshot_keeps_the_old_generation_and_the_
     assert calls["n"] >= 1
     v = store.view(WINDOW, session_id)
     assert isinstance(v, View)
-    assert (v.folded_through, v.sources[0].gen) == (0, 0)
+    assert (v.folded_through, v.sources[0].segments[0].number) == (0, 0)
     assert len(list((root(tmp_path) / session_id).glob("drafts-*"))) == 2  # no orphan generation
     assert [d["payee"] for d in store.page(WINDOW, session_id, source_id, 0, 2)] == ["P10", "P11"]
     monkeypatch.setattr(sessions.files, "replace", real)
@@ -938,7 +998,7 @@ def test_edits_folded_into_the_drafts_are_never_applied_again(
 
     real = sessions.files.replace
 
-    def keep_edits(folder: Path, name: str, data: bytes) -> None:
+    def keep_edits(folder: Path, name: str, data: Iterable[bytes]) -> None:
         if name == EDITS:
             raise OSError(errno.EIO, "edits")
         real(folder, name, data)
@@ -950,3 +1010,22 @@ def test_edits_folded_into_the_drafts_are_never_applied_again(
     assert isinstance(v, View)
     assert v.folded_through > 0
     assert s.page(WINDOW, session_id, source_id, 0, 1)[0]["n"] == 6
+
+
+def test_a_step_without_its_requests_digest_is_refused(store: SessionStore) -> None:
+    # S0307 verifier r3, V3-2 (S1500): a stage that forgot its digest would answer a repeat of its request id with
+    # another body as if it were the same request; the store refuses it before anything is written
+    from app.platform import sessions
+    from app.platform.sessions import BadCall
+
+    with pytest.raises(TypeError):
+        sessions.Step("edited", echo)  # pyright: ignore[reportCallIssue]
+    session_id, _ = created(store)
+    empty = sessions.Step("edited", echo, body="")
+    with pytest.raises(BadCall):
+        store.stage(WINDOW, session_id, uid(), empty)
+    with pytest.raises(BadCall):
+        store.create(WINDOW, uid(), uid(), sessions.Step("source_added", echo, source=source()[1], body=""))
+    with pytest.raises(BadCall):
+        store.discard(WINDOW, session_id, uid(), sessions.Step("discarded", echo, body=""))
+    assert isinstance(store.view(WINDOW, session_id), View)

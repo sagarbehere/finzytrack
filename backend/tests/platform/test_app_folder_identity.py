@@ -43,13 +43,14 @@ from app.platform.engine_jobs.queue import (
 )
 from app.platform.engine_jobs.text import unavailable_text
 from app.platform.errors import EngineUnavailableDetails
-from tests.platform.test_engine_queue import W1, run, submit, switch_job
+from tests.clock_tick import wait_past_a_tick
+from tests.platform.engine_queue_support import W1, run, submit, switch_job
 from tests.windows_pending import POSIX_SUPERVISION
 
 if sys.platform == "win32":
     raise pytest.skip.Exception(POSIX_SUPERVISION, allow_module_level=True)
 
-from tests.platform.test_engine_client import ENGINE_VENV
+from tests.platform.engine_client_support import ENGINE_VENV
 
 pytestmark = pytest.mark.skipif(
     sys.platform not in ("darwin", "linux"), reason="descriptors, the bytecode fill: POSIX; see test_engine_windows.py"
@@ -59,6 +60,7 @@ pytestmark = pytest.mark.skipif(
 def replace_folder(path: Path) -> None:
     """Another program removes the folder and puts an empty one in its place (S0100 round 2 red team `test_g`)."""
     shutil.rmtree(path)
+    wait_past_a_tick()
     path.mkdir()
 
 

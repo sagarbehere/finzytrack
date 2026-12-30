@@ -135,7 +135,7 @@ class Offline(ScratchPackage):
 
 class Wired(unittest.TestCase):
     """The push and the manual CI run check both packages per platform, and no single-platform pyright run is left
-    (the hook's bytes are pinned in test_hook_pins)."""
+    (the hook's shape is checked in test_hook_shapes)."""
 
     def test_pre_push_and_ci_run_the_per_platform_check_for_both_packages(self) -> None:
         hook = (REPO / ".githooks/pre-push").read_text()

@@ -74,6 +74,7 @@ from app.ops.fields import MAX_REASON, Untrusted
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import Proposal, proposal_from
+from app.platform.callers import is_ai_caller
 from app.platform.errors import (
     ChangeAlreadyUndoneDetails,
     ChangeNotSettledDetails,
@@ -213,7 +214,7 @@ def _propose_undo(ctx: OpContext, inp: ProposeUndo) -> UndoProposal:
         generation,
         MUTATOR,
         request.engine(),
-        ai=ctx.caller.kind != "window",
+        ai=is_ai_caller(ctx.caller),
         binding=binding,
         guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)
         kinds=lambda names: account_kinds(names, reader.account_kinds),  # the same generation's (S0256)
@@ -266,6 +267,7 @@ PROPOSE_UNDO: Final[Op[Any, Any]] = Op(
         ErrorCode.WRITE_REFUSED_CHECK_FAILED,
         ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
         ErrorCode.LEDGER_FILE_TOO_LARGE,
+        ErrorCode.UNDO_TOO_LARGE,
         ErrorCode.ENGINE_QUEUE_FULL,
         ErrorCode.ENGINE_STOPPED,
         ErrorCode.ENGINE_UNAVAILABLE,

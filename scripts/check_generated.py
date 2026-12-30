@@ -89,6 +89,13 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_lots_vectors.py", "--stdout"],
         ["scripts/oracle/gen_lots_vectors.py", "corpora/vectors/lots/", "engine/uv.lock"],
     ),
+    # The per-unit oracle (S1058; A-transactions R2-T12, S1010 RF-4; INV-02): Beancount's own per-unit price under
+    # `@@` and cost under a cost total, which the window's display must equal
+    # (frontend/tests/unit/domain/perUnit.oracle.test.ts).
+    "corpora/vectors/per_unit/per_unit.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_per_unit_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_per_unit_vectors.py", "engine/uv.lock"],
+    ),
     "design/generated/statecharts/engine-supervision.md": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_statecharts.py", "--stdout"],
         ["backend/src/app/platform/engine_supervision.py", "backend/scripts/gen_statecharts.py"],
@@ -112,6 +119,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "backend/scripts/gen_engine_job_texts.py",
         ],
     ),
+    # The transaction flags Beancount reads, for the window's flag editor (S1055; A-transactions B.2.3, S.9): the
+    # engine's one set, so the window and Beancount agree.
+    "frontend/src/domain/generated/flags.gen.ts": (
+        [str(ENGINE_PYTHON), "-I", "engine/scripts/gen_txn_flags.py", "--stdout"],
+        ["engine/src/ledger_engine/ledger/core/text_rules.py", "engine/scripts/gen_txn_flags.py"],
+    ),
     # The API contract, exported offline from the app (ADR-0038, S0046): any module of the app can change a schema,
     # a route or an error code, so the whole package is its source.
     "contracts/openapi.json": (
@@ -129,10 +142,41 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_query_surface.py", "--stdout"],
         ["design/specs/mirror/surface.toml", "backend/scripts/gen_query_surface.py", "backend/ruff.toml"],
     ),
+    # The mirror's DDL as the main sidecar's schema-only database reads it (S2504, B-core B.2, [RR-F1]): the contract
+    # above, carried as a Python string (the sidecar never imports the engine, ADR-0054).
+    "backend/src/app/mirror/ddl_gen.py": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_mirror_ddl_module.py", "--stdout"],
+        ["contracts/mirror-ddl.sql", "backend/scripts/gen_mirror_ddl_module.py"],
+    ),
+    # The shipped dashboards and themes and their manifest (S2505, B-core B.10, [TR-T20]): the 0.2/0.3 releases' seed
+    # files (committed, frozen from the release tags, S2507) and the pack's files, carried as Python literals (the
+    # sidecar ships no file of the repository).
+    "backend/src/app/content/shipped_gen.py": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_shipped_pack.py", "--stdout"],
+        [
+            "backend/content/shipped/",
+            "backend/content/releases/",
+            "backend/src/app/recipes/core/canonical.py",
+            "backend/src/app/recipes/core/shipped.py",
+            "backend/scripts/gen_shipped_pack.py",
+            "backend/ruff.toml",
+        ],
+    ),
     # The workspace manifest's JSON Schema, exported from its model (EP-14, EP-16; S0051).
     "contracts/workspace-manifest.schema.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_manifest_schema.py", "--stdout"],
         ["backend/src/app/workspaces/format/", "backend/scripts/export_manifest_schema.py", "backend/uv.lock"],
+    ),
+    # The dashboard recipe format 3's JSON Schema, exported from its models (B-core B.1, BC1; EP-16; S2500), which read
+    # the account kinds from `app.domain.accounts` (S2502 V8; the catalog's too).
+    "contracts/recipe.v3.schema.json": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/export_recipe_schema.py", "--stdout"],
+        ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_recipe_schema.py", "backend/uv.lock"],
+    ),
+    # The dashboard catalog, exported from its registry (B-core B.8, BC2; EP-16; S2502): the docs page's source (BC22).
+    "contracts/dashboard-catalog.json": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/export_dashboard_catalog.py", "--stdout"],
+        ["backend/src/app/recipes/", "backend/src/app/domain/accounts.py", "backend/scripts/export_dashboard_catalog.py", "backend/uv.lock"],
     ),
     # The workspace registry's JSON Schema, exported from its model (EP-14, EP-16; S0182).
     "contracts/workspace-registry.schema.json": (
@@ -150,9 +194,10 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "keys"],
         ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
     ),
+    # S1052 (BL-1041): also each code's outcomes, and its guard reads `changes.apply`'s codes from the catalogue.
     "frontend/src/api/generated/errors.gen.ts": (
         ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "errors"],
-        ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
+        ["contracts/openapi.json", "contracts/operations.json", "frontend/scripts/gen-api-extras.mjs"],
     ),
     # Its decoders' table: every `x-ft-type` field of `meta` and of each operation's `data` (ADR-0038, BL-0107; S0206).
     "frontend/src/api/generated/decode.gen.ts": (

@@ -77,64 +77,19 @@ from app.workspaces.open_record import OpenedLedger, RecoveryRan, Serving, Shut
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from app.workspaces.registry import Changed, WorkspaceRegistry
+from tests.api.boot_route_support import boot_answer
 from tests.api.support import RecordingLog
-from tests.api.test_boot_route import boot_answer
+from tests.boot.boot_open_support import LINEAGE, OPEN_REASONS, loaded, make_workspace, refused
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 
 AT = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
 LATER = datetime(2026, 11, 29, 11, 0, tzinfo=UTC)
 """The boots' clock: later than the seeded row's "last opened", so a registry write always changes its bytes."""
-LINEAGE = "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6"
 OTHER = "0192f3a4-5b6c-7d8e-9f00-000000000000"
 KNOWN = WorkspaceKey("aaaaaaaaaaaaaaaa")
 NEW = WorkspaceKey("bbbbbbbbbbbbbbbb")
 CLEAN = Done(Report(listed=True))
-OPEN_REASONS = frozenset(
-    {
-        "ledger_changing",
-        "writes_paused",
-        "internal",
-        "engine_stopped",
-        "engine_unavailable",
-        "job_cancelled",
-        "encrypted",
-        "number_failed",
-        "beancount_failed",
-        "cache_on_share",
-        "cloud_unavailable",
-        "not_recorded",
-        "app_folder",
-        "not_prepared",  # S0205 (W1)
-    }
-)
-"""`boot.ended`'s reasons for `NOT_OPENED` (the log's closed list; `test_boot.py` holds the event's list equal)."""
-
-
-def loaded(publish: str = "published", drives: tuple[str, ...] = ()) -> dict[str, object]:
-    ready = publish in ("published", "fresh")
-    return {
-        "outcome": "loaded",
-        "entries": 3,
-        "errors": 0,
-        "publish": publish,
-        "number": 1 if ready else None,
-        "ledger_version": ("1/sha256:" + "0" * 64) if ready else None,
-        "removed": 0,
-        "remove_failed": 0,
-        "refused": None,
-        "refusal": None,
-        "line": None,
-        "drives": list(drives),
-    }
-
-
-def refused(refusal: str, path: str, line: int | None = None) -> dict[str, object]:
-    return {**loaded(), "outcome": "refused", "publish": None, "number": None, "ledger_version": None} | {
-        "refused": path,
-        "refusal": refusal,
-        "line": line,
-    }
 
 
 type Reply = Mapping[str, object] | EngineRefusal | EngineFailure
@@ -200,9 +155,11 @@ class _Ticket:
 @dataclass
 class Listener:
     told: list[str] = field(default_factory=lambda: [])
+    ledgers: list[OpenedLedger] = field(default_factory=lambda: [])
 
     def workspace_opened(self, key: str, ledger: OpenedLedger, /) -> None:
         self.told.append(f"opened {key}")
+        self.ledgers.append(ledger)
 
     def workspace_closed(self) -> None:
         self.told.append("closed")
@@ -212,16 +169,6 @@ class Listener:
 
     def workspace_stayed(self) -> None:
         self.told.append("stayed")
-
-
-def make_workspace(root: Path, name: str = "Books", lineage: str = LINEAGE) -> Path:
-    folder = root / name
-    (folder / ".finzytrack").mkdir(parents=True)
-    (folder / ".finzytrack" / "workspace.json").write_text(
-        f'{{"format": 1, "min_reader": 1, "lineage_id": "{lineage}", "ledger": {{"root": "main.beancount"}}}}'
-    )
-    (folder / "main.beancount").write_bytes(b"2026-01-01 open Assets:Cash\n")
-    return folder
 
 
 @dataclass
@@ -340,6 +287,16 @@ def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, pub
     ]  # the folder, then the app's own folders (RT-F6)
     assert jobs.ctx.calls[3][1]["workspace_key"] == NEW  # the open ran with the key the registry then records
     assert jobs.ctx.calls[3][1]["root"] == str(rig.workspace / "main.beancount")
+
+
+def test_S1509_the_opened_container_is_told_the_workspaces_canonical_folder(rig: Rig) -> None:
+    """S1509 verifier F3: the workspace container reads `.finzytrack/rules/` under the folder the open identified (its
+    canonical spelling), told with the open's root and lineage."""
+    rig.replies["open"] = [loaded()]
+    rig.run()
+    assert [(x.root, x.folder) for x in rig.listener.ledgers] == [
+        (str(rig.workspace / "main.beancount"), str(rig.workspace))
+    ]
 
 
 def test_S0212_the_opened_workspace_carries_the_kinds_of_drive_the_open_found(rig: Rig) -> None:

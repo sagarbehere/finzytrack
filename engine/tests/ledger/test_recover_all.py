@@ -21,8 +21,7 @@ from dataclasses import replace
 import pytest
 
 from ledger_engine.fs.port import AclEntry, Kind
-from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core.journal import Record, State
+from ledger_engine.ledger.core.journal import Record
 from ledger_engine.ledger.core.recovery import Cause
 from ledger_engine.ledger.recover_all import (
     ActFailed,
@@ -37,6 +36,7 @@ from ledger_engine.ledger.recover_all import (
 from ledger_engine.ledger.restore import Failed, Resolved, Stopped, recover_journal
 from ledger_engine.ledger.writer import durable_commit, sha256
 from tests.fakes.memfs import Crash, MemFS
+from tests.ledger.recover_all_support import record_of
 from tests.ledger.worlds import BD, JD, NAME, Target, World, commit_for, world
 
 pytestmark = [pytest.mark.inv("INV-32"), pytest.mark.inv("INV-22"), pytest.mark.inv("INV-01")]
@@ -68,14 +68,6 @@ def crashed_at(at: int) -> World:
     with pytest.raises(Crash):
         durable_commit(w.fs, w.commit)
     return w
-
-
-def record_of(fs: MemFS, jd: str = JD) -> Record:
-    data = fs.file(f"{jd}/{journal.file_name(NAME, State.OPEN)}")
-    assert data is not None
-    r = journal.decode(data)
-    assert isinstance(r, Record)
-    return r
 
 
 # -- the listing --------------------------------------------------------------------------------------------------

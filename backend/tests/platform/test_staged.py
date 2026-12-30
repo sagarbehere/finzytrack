@@ -47,3 +47,10 @@ def test_a_keys_threads_and_names_share_one_count_and_keys_count_apart() -> None
     assert a1 != count_key(Caller("agent", "Claude Desktop", "c1", "ZyXwVuTs012"))
     assert a1 != count_key(Caller("agent", "Claude Desktop", "c1"))
     assert count_key(Caller("window")) == ("window", None)
+
+
+def test_s1048_the_assistants_sessions_count_apart_from_the_windows() -> None:
+    """S1048 (BL-1138; verifier F3, mutant M16): the built-in assistant is an AI caller (`is_ai_caller`), so its
+    sessions fall in its kind's count, never in the window's one."""
+    assert count_key(Caller("assistant", None, "chat-1")) == ("assistant", None)
+    assert count_key(Caller("assistant", None, "chat-1")) != count_key(Caller("window"))

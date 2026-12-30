@@ -7,8 +7,11 @@
 // stop, the column layout). The cells' geometry goes through the CSSOM (`:style`), which the CSP allows.
 // S0237, cell mode: every cell is focusable by script (`tabindex="-1"`) and the active cell holds the Tab stop; the
 // focused cell carries the ring (board 1's `.foc`), not the whole-row mark, which is row mode's; the cell being edited
-// draws the plain text editor (`CellEditor`) in place of its content. Only the active block gets the active cell and
+// draws its column's editor (`CellEditorHost`: the plain text editor, S0237, or S1055's typed ones) in place of its
+// content. Only the active block gets the active cell and
 // the edit (the others get the same `-1`, null and null), so a move within a block or an edit redraws only that block.
+// S1055 round 1 (V4): while a cell of the block is being edited its ⋯ is hidden, so it never covers the editor (the
+// last column's picker and its ▾); it returns when the edit ends.
 // S0249: a block that starts a run of its group draws the group's header as its rowgroup's first row (`tr.ft-group`, a
 // `rowheader` spanning the columns, its label sticky at the region's left edge): measured with the block, never a stop,
 // never selected (S-U2 B.4). The line rows carry `ft-line`, so a cell is found among the lines, never counting the header row. In card
@@ -22,7 +25,8 @@ import { ChevronRight, Ellipsis } from '@lucide/vue'
 import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPublicInstance } from 'vue'
 
 import IconButton from '../IconButton.vue'
-import CellEditor from './CellEditor.vue'
+import type { PostingChange } from '../editors/postingForm'
+import CellEditorHost from './CellEditorHost.vue'
 import type { EditorExit } from './gridKeys'
 import { RENDER_PROBE, SELECT_COLUMN } from './probe'
 import type { TableBlock } from './types'
@@ -68,7 +72,7 @@ const props = defineProps<{
   /** The cell being edited in this block, if any (cell mode). */
   editing: { line: number; columnId: string; start: string; selectAll: boolean } | null
   /** The editor's end: the table keeps or cancels the edit and moves. */
-  editDone: (how: EditorExit | 'blur', value: string) => void
+  editDone: (how: EditorExit | 'blur', value: string, posting?: PostingChange) => void
   /** S0249: this block starts a run of its group: the header's shown text ("Added · 3"), else null. */
   groupText: string | null
   /** The header's text for a screen reader ("Added, 3 transactions"). */
@@ -87,7 +91,16 @@ const props = defineProps<{
   treeStep: number
   /** The row's accessible name (the table's `rowName`), on its first line; null: named by its cells. */
   rowName?: string | null
+  /** S1046 (R2-D1): the ⋯'s key, as written on this platform ("⇧F10"). */
+  menuKeys: string
 }>()
+
+/** S1046 (R2-D26): the props a cell gets; a column with `focusAware` is also told whether its row has focus (so it can
+ * show what a pointer would see on hover). */
+function cellBind(li: number, layout: CellLayout<B, L>): Record<string, unknown> {
+  const base = { block: props.entry.block, line: props.entry.lines[li] }
+  return layout.column.focusAware === true ? { ...base, focused: props.focused } : base
+}
 
 // The virtualizer finds a measured element's index in its `data-index` attribute, set here through the DOM (the
 // templates' strict typing knows no data attribute), before the element is measured.
@@ -235,7 +248,7 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
                   v-for="li in layout.column.scope === 'line' ? lineIndexes : [0]"
                   :key="li"
                   class="ft-card-item min-w-0"
-                  ><component :is="layout.column.cell" :block="props.entry.block" :line="props.entry.lines[li]"
+                  ><component :is="layout.column.cell" v-bind="cellBind(li, layout)"
                 /></span>
               </template>
             </div>
@@ -244,7 +257,7 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
             <IconButton
               size="icon-sm"
               :label="`Actions for ${props.actionsLabel}`"
-              shortcut="."
+              :shortcut="props.menuKeys"
               out-of-tab-order
               aria-haspopup="menu"
               @click="props.openMenu(props.entry.id)"
@@ -290,8 +303,13 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
             :class="props.selected ? 'bg-primary border-primary' : ''"
             >{{ props.selected ? '✓' : '' }}</span
           >
-          <CellEditor
-            v-else-if="props.editing !== null && editsHere(li, layout)"
+          <CellEditorHost
+            v-else-if="props.editing !== null && layout.column.editor !== undefined && editsHere(li, layout)"
+            :editor="layout.column.editor"
+            :block="props.entry.block"
+            :line="layout.column.scope === 'line' ? props.entry.lines[li] : undefined"
+            :lines="props.entry.lines"
+            :line-index="li"
             :start="props.editing.start"
             :select-all="props.editing.selectAll"
             :label="layout.column.header"
@@ -309,11 +327,9 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
                 :class="props.treeExpanded ? 'rotate-90' : ''"
             /></span>
             <span v-else class="ft-tree-spacer shrink-0" aria-hidden="true" :style="toggleStyle" />
-            <span class="min-w-0 flex-1"
-              ><component :is="layout.column.cell" :block="props.entry.block" :line="props.entry.lines[li]"
-            /></span>
+            <span class="min-w-0 flex-1"><component :is="layout.column.cell" v-bind="cellBind(li, layout)" /></span>
           </span>
-          <component :is="layout.column.cell" v-else :block="props.entry.block" :line="props.entry.lines[li]" />
+          <component :is="layout.column.cell" v-else v-bind="cellBind(li, layout)" />
         </td>
       </template>
       <!-- The ⋯ (S0233; B.1.4 "Row actions"): a zero-width cell sticky at the region's right edge, so the button sits
@@ -328,12 +344,18 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
       >
         <div
           class="absolute top-1.5 right-1.5"
-          :class="props.actionsShown ? 'visible' : 'invisible group-has-[tr.ft-line:hover]:visible'"
+          :class="
+            props.editing !== null
+              ? 'invisible'
+              : props.actionsShown
+                ? 'visible'
+                : 'invisible group-has-[tr.ft-line:hover]:visible'
+          "
         >
           <IconButton
             size="icon-sm"
             :label="`Actions for ${props.actionsLabel}`"
-            shortcut="."
+            :shortcut="props.menuKeys"
             out-of-tab-order
             aria-haspopup="menu"
             class="shadow-card"

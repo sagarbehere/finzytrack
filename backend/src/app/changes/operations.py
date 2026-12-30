@@ -136,7 +136,7 @@ from app.ops.op import Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.ops.proposal import FileDiff
 from app.platform.agent_keys import KEY_ID_PATTERN
-from app.platform.callers import CallerKind
+from app.platform.callers import CallerKind, is_ai_caller
 from app.platform.engine import PreviewPosting
 from app.platform.errors import ErrorCode, error, spec_for
 from app.platform.trail import CHANGE_ID_PATTERN, OLD_FIELDS, OldValues, PendingRecord, RecordedDiff, TrailEntry
@@ -552,7 +552,7 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
         state = False if none_named else None
         an_undo = known.record is not None and bool(known.record.undoes)
         undone = Undone(state, None, refused_of(known.status, newer=known.newer, an_undo=an_undo, state=state))
-    return answer_of(known, inp.entry_offset, capped=ctx.caller.kind != "window", undone=undone)
+    return answer_of(known, inp.entry_offset, capped=is_ai_caller(ctx.caller), undone=undone)
 
 
 # -- changes.list (S0240) ----------------------------------------------------------------------------------------------
@@ -939,15 +939,20 @@ APPLY: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors "
-        "to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the "
-        "change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is "
-        "still running: call changes_get until it settles."
+        "to save anyway. Each change is recorded with its reason in Finzytrack's Activity. Answers the "
+        "change's id, its status and its link in the window; queued or pending: the save still runs, so "
+        "call changes_get until it settles. A refusal's outcome: not_saved (this call saved nothing; retry with "
+        "the same plan_id; if that answers not_applied, propose again), stale (propose it again) or "
+        "unknown (it may be saved: never apply it again)."
     ),
     input=ApplyInput,
     output=Applied,
     errors=(
         ErrorCode.PLAN_EXPIRED,
         ErrorCode.PLAN_UNKNOWN,
+        # S1052 round 1 (M-1): a claimed plan re-sent with another hash, or one this session saw confirmed
+        # (`writes.plan_gone`), never `PREVIEW_STALE` ("nothing saved")
+        ErrorCode.PLAN_ALREADY_CONFIRMED,
         ErrorCode.PLAN_NOT_PROPOSED_BY_CALLER,
         ErrorCode.PREVIEW_STALE,
         ErrorCode.ACK_REQUIRED,
@@ -980,7 +985,7 @@ GET: Final[Op[Any, Any]] = Op(
     name="changes.get",
     version=1,
     kind="query",
-    scope="ledger",
+    scope="trail",
     summary=(
         "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) "
         "and its record: who proposed and applied it, why, and what it changed."
@@ -997,7 +1002,7 @@ LIST: Final[Op[Any, Any]] = Op(
     name=LIST_NAME,
     version=1,
     kind="query",
-    scope="ledger",
+    scope="trail",
     summary=(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
         "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, "
@@ -1031,6 +1036,7 @@ SET_ASIDE: Final[Op[Any, Any]] = Op(
     output=SetAside,
     errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_SET_ASIDE_FAILED, ErrorCode.REQUEST_ID_REUSED),
     run=_set_aside,
+    declared_writes="trail",  # S1057 (BL-1043): it changes the change log only
     use_for=("change.records_damaged",),
 )
 
@@ -1053,6 +1059,7 @@ MARK_REVIEWED: Final[Op[Any, Any]] = Op(
         ErrorCode.REQUEST_ID_REUSED,
     ),
     run=_mark,
+    declared_writes="trail",  # S1057 (BL-1043): it changes the change log only
     agents=False,
 )
 

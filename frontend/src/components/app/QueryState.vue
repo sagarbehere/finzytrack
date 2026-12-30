@@ -23,12 +23,13 @@ import { TriangleAlert } from '@lucide/vue'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 
 import { Button } from '../ui/button'
-import { clockTime } from './clockTime'
+import { localClock } from '../../domain/dates'
 import { useCopyDiagnostics } from './diagnostics'
 import DiagnosticsText from './DiagnosticsText.vue'
 import { afterMessage, DATA_SAFE, type ErrorFacts } from './errorFacts'
 import ErrorState from './ErrorState.vue'
 import { STILL_WORKING } from './timing'
+import { useTimeZone } from './timeZone'
 import type { QueryStateView } from './useQueryState'
 
 const props = withDefaults(
@@ -52,6 +53,7 @@ const props = withDefaults(
   { rows: 5, heading: null, table: false, errorAction: null, errorActionBusy: false },
 )
 const emit = defineEmits<{ errorAction: [facts: ErrorFacts] }>()
+const zone = useTimeZone()
 defineSlots<{
   head(): unknown
   empty(): unknown
@@ -103,7 +105,7 @@ watch(
       <div role="alert" class="min-w-0 flex-1">
         <p>
           Could not update the {{ props.noun }}. Showing what was read at
-          {{ clockTime(props.state.stale.value.readAt) }}.
+          {{ localClock(props.state.stale.value.readAt, zone()) }}.
         </p>
         <!-- S0203 V3: an error Try again cannot mend says what happened and what to do, in the server's words -->
         <p v-if="staleError && !staleError.facts.retryable" class="mt-0.5">

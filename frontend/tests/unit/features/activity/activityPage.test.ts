@@ -7,17 +7,19 @@
 // the list again; a refusal goes to the error path and the list still reads again), and the stale strip.
 // Must not pass: a set-aside sent without the confirm; "Set aside" offered while the list reads; a list read's error
 // shown as a toast.
-import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
+import { QueryObserver, useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 
+import { queryKey } from '../../../../src/api/keys'
 import { installFoundations } from '../../../../src/app/install'
 import { createActivityServer, type ActivityServer } from '../../../../src/app/gallery/activityServer'
 import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import ConfirmHost from '../../../../src/components/app/ConfirmHost.vue'
+import { provideClipboard } from '../../../../src/components/app/clipboard'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
@@ -101,12 +103,10 @@ async function page(server: ActivityServer, path = `/w/${WS}/activity`): Promise
   const Root = defineComponent({
     setup() {
       qc = useQueryClient()
-      provideTablePort({
-        copy: (t) => {
-          copied.push(t)
-          return Promise.resolve(true)
-        },
-        apple: true,
+      provideTablePort({ apple: true })
+      provideClipboard((t) => {
+        copied.push(t)
+        return Promise.resolve(true)
       })
       return () => h(TooltipProvider, null, () => [h('main', [h(RouterView)]), h(ConfirmHost)])
     },
@@ -120,6 +120,8 @@ async function page(server: ActivityServer, path = `/w/${WS}/activity`): Promise
           install(app: App) {
             const f = installFoundations(app, {
               api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond },
+              // a zone this machine is not in: times are the app's zone's (BL-1048)
+              ports: { timeZone: () => 'Asia/Tokyo' },
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
@@ -221,6 +223,12 @@ function holdReads(server: ActivityServer) {
 }
 
 describe('a filled list (board 1)', () => {
+  it('[BL-1048] each change’s time is in the app’s time zone, never the computer’s', async () => {
+    const { w } = await page(createActivityServer({ count: 12 }))
+    // c0 was saved at 2026-11-28T23:59:00Z: 08:59 the next day in Tokyo (UTC+9)
+    expect(text(w)).toContain('2026-11-29 08:59')
+    expect(text(w)).not.toContain('2026-11-28 23:59')
+  })
   it('draws each change: who, its markers, the review pill, the outside row; and the Who field’s names', async () => {
     const { w } = await page(createActivityServer({ count: 12 }))
     const t = text(w)
@@ -440,6 +448,31 @@ describe('Set aside damaged records (INV-16)', () => {
     expect(toastEntries.value.map((t) => t.title)).toContain('Set aside 2 damaged changes.')
     expect(text(w)).toContain('Claude Desktop')
     expect(text(w)).toContain('2 changes have damaged records set aside.')
+  })
+
+  // S1057 (BL-1043; owner, 2026-12-29: "Fixes the band bug"): a set-aside changes the change log, so every read of
+  // it on screen reads again, the alert band's too (before, only the list did, and the band kept its answer until the
+  // next ledger change). Must not pass: the band's read left as it was.
+  it('[BL-1043] Set aside reads every read of the change log again, the alert band’s too', async () => {
+    const server = createActivityServer({ count: 3, state: 'damaged' })
+    const { w, client } = await page(server)
+    let bandReads = 0
+    const band = new QueryObserver(client(), {
+      queryKey: [...queryKey('/api/w/{ws}/ops/changes.list', { path: { ws: WS }, query: { flagged: true } })],
+      queryFn: () => {
+        bandReads += 1
+        return Promise.resolve({ items: [] })
+      },
+      retry: false,
+    })
+    const stop = band.subscribe(() => undefined)
+    await settle()
+    expect(bandReads).toBe(1)
+    await pressSetAside(w)
+    dialogButton('Set aside')?.click()
+    await settle()
+    expect(bandReads).toBe(2)
+    stop()
   })
 
   it('a refusal goes to the error path in the registry’s words; the list reads again', async () => {
@@ -709,7 +742,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥J', ()
     const server = createActivityServer({ count: 12 })
     const { w, client } = await page(server)
     server.failReads(5)
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     expect(text(w)).toContain('Could not update the activity list.')
     await focusRow(w, 'c0')
@@ -844,7 +877,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
     const server = createActivityServer({ count: 12, flaggedEvery: 2 })
     const { w, client } = await page(server, `/w/${WS}/activity?reviewed=false`)
     server.failReads(5)
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     expect(button(w)?.attributes('aria-disabled')).toBe('true')
     await button(w)?.trigger('click')
@@ -913,6 +946,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
                 retry_after_ms: null,
                 details: null,
                 correlation_id: 'x',
+                outcome: null, // S1052: the server's outcome for the code
               },
             }),
             { status: 503, headers: { 'Content-Type': 'application/json' } },
@@ -991,7 +1025,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     // start; S0257's `cached-rows-newest-start`, which this test had stopped catching once ⌥R no longer read the
     // list on screen again)
     vi.setSystemTime(t0 + 2500)
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     // the "Not reviewed" list, read before the mark, is cached and out of date: it shows while it reads again (held)
     hold.hold((path, q) => path === 'changes.list' && q.get('reviewed') === 'false')
@@ -1180,7 +1214,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(button(w)?.text()).toBe('Mark 3 reviewed (2 need a look)')
     // a list read sees the trail when it starts; it is held until the test lets it go
     hold.hold((path) => path === 'changes.list')
-    void client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    void client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     expect(hold.held()).toHaveLength(1)
     await button(w)?.trigger('click')

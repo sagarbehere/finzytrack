@@ -603,6 +603,39 @@ class Acknowledgments(unittest.TestCase):
         self.assertNotIn("lib 2  MIT\n  Acknowledgment", text)
 
 
+class CommentBoxAcknowledgments(unittest.TestCase):
+    """S0332: xlrd 2.0.2's licence quotes David Giffin's BSD text as a C comment box, each line starting ` * `; its
+    clauses 3 and 4 each require one sentence, read across the box's line starts. Before S0332 the quoted sentence ran
+    on through the rest of the box, so no entry could equal it."""
+
+    BOX = (
+        "    /*-\n     * Copyright (c) 2001 David Giffin.\n     *\n"
+        "     * 3. All advertising materials mentioning features or use of this\n"
+        "     *    software must display the following acknowledgment:\n"
+        '     *    "This product includes software developed by\n'
+        '     *     David Giffin <david@giffin.org>."\n     *\n'
+        "     * 4. Redistributions of any form whatsoever must retain the following\n"
+        "     *    acknowledgment:\n"
+        '     *    "This product includes software developed by\n'
+        '     *     David Giffin <david@giffin.org>."\n     *\n'
+        "     * THIS SOFTWARE IS PROVIDED BY DAVID GIFFIN ``AS IS'' AND ANY\n     */\n"
+    )
+    SENTENCE = "This product includes software developed by David Giffin <david@giffin.org>."
+
+    def test_each_clause_in_a_comment_box_requires_its_sentence(self) -> None:
+        self.assertEqual(cl.required_acknowledgments(self.BOX), [self.SENTENCE, self.SENTENCE])
+
+    def test_a_comment_box_sentence_needs_its_entry_and_an_entry_matching_it_passes(self) -> None:
+        # Must not pass: a box's clause with no entry, or with another sentence, would drop the acknowledgment.
+        self.assertEqual(len(Acknowledgments.one(self.BOX)[0]), 1)
+        self.assertEqual(len(Acknowledgments.one(self.BOX, "This product includes software developed by")[0]), 1)
+        self.assertEqual(Acknowledgments.one(self.BOX, self.SENTENCE), ([], {("P", "lib", "1"): self.SENTENCE}))
+
+    def test_a_bullet_or_a_footnote_star_mid_line_is_text(self) -> None:  # @regression-guard (S0332)
+        text = "must retain the following acknowledgment: 'Uses *bold* parts.'\n* another clause"
+        self.assertEqual(cl.required_acknowledgments(text), ["Uses *bold* parts."])
+
+
 class PerProcess(unittest.TestCase):
     """Verifier S0037 F2: a package bundled in both Python processes at different versions is judged in each, with
     that process's own licence text."""
@@ -845,6 +878,54 @@ class BackendAllowlist(unittest.TestCase):
         self.assertIn("GPL-3.0-only", seen[0][cl.BACKEND_GROUP].allowed)  # type: ignore[attr-defined]
 
 
+class BackendReviewed(unittest.TestCase):
+    """S0332, BL-0512: the main sidecar has its own reviewed list, as the engine has (ADR-0054 decision 5): xlrd 2.0.2,
+    whose licence adds David Giffin's advertising and acknowledgment clauses (owner, 2026-12-12: "Bundle xlrd, ask
+    lawyer (Recommended)"). A reviewed package passes there with a warning, pending legal advice, only while its
+    licence is the reviewed expression; anywhere else it is refused."""
+
+    XLRD = "BSD-3-Clause AND LicenseRef-Giffin-BSD-Advertising"
+
+    def setUp(self) -> None:
+        self.cfg = cl.load_config(cl.ROOT / "licences.allow.toml")
+
+    def run_groups(self, groups: dict[str, list[tuple[str, str, str]] | None]) -> tuple[list[str], list[str]]:
+        problems, warnings, _ = cl.evaluate(groups, set(self.cfg.allowed), set(self.cfg.pending),
+                                            {cl.ENGINE_GROUP: self.cfg.engine, cl.BACKEND_GROUP: self.cfg.backend})
+        return problems, warnings
+
+    def test_xlrd_is_the_main_sidecars_one_reviewed_dependency_and_warns_there(self) -> None:
+        self.assertEqual(self.cfg.backend.reviewed, {"xlrd": self.XLRD})
+        problems, warnings = self.run_groups({cl.BACKEND_GROUP: [("xlrd", "2.0.2", self.XLRD)]})
+        self.assertEqual(problems, [])
+        self.assertEqual(warnings, [f"xlrd 2.0.2: {self.XLRD} (reviewed main-sidecar dependency, BL-0512; pending "
+                                    "legal advice)"])
+
+    def test_xlrd_is_refused_in_every_other_program_and_with_another_licence(self) -> None:
+        # Must not pass: the review covers the main sidecar and this exact licence only.
+        for group in ("JavaScript (frontend)", "Rust (desktop shell)", cl.ENGINE_GROUP):
+            with self.subTest(group=group):
+                self.assertEqual(len(self.run_groups({group: [("xlrd", "2.0.2", self.XLRD)]})[0]), 1)
+        for lic in ("BSD-3-Clause AND LicenseRef-Other", "BSD License", "BSD-4-Clause"):
+            with self.subTest(licence=lic):
+                self.assertEqual(len(self.run_groups({cl.BACKEND_GROUP: [("xlrd", "2.0.2", lic)]})[0]), 1)
+
+    def test_xlrds_licence_is_mapped_for_its_exact_version_with_its_acknowledgment_in_the_notices(self) -> None:
+        self.assertEqual((self.cfg.mapping["xlrd"].version, self.cfg.mapping["xlrd"].spdx), ("2.0.2", self.XLRD))
+        entry = self.cfg.acknowledgments["xlrd"]
+        self.assertEqual(entry.version, "2.0.2")
+        self.assertEqual(entry.text, CommentBoxAcknowledgments.SENTENCE)
+        self.assertIn(f"xlrd 2.0.2  {self.XLRD}\n  Acknowledgment: {CommentBoxAcknowledgments.SENTENCE}\n",
+                      cl.NOTICES.read_text(encoding="utf-8"))
+
+    def test_a_backend_reviewed_table_is_read_from_the_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "allow.toml"
+            path.write_text('allowed = ["MIT"]\n[backend.reviewed]\n"Some_Pkg" = "LicenseRef-X"\n[engine]\n'
+                            'allowed = ["MIT"]\n', encoding="utf-8")
+            self.assertEqual(cl.load_config(path).backend.reviewed, {"some-pkg": "LicenseRef-X"})
+
+
 class EngineWiring(unittest.TestCase):
     def test_the_engine_group_reads_the_engine_environment(self) -> None:  # @regression-guard
         calls: list[list[str]] = []
@@ -868,18 +949,22 @@ class EngineWiring(unittest.TestCase):
     TATSU = ("TatSu-LTS", "5.16.0", "BSD License")
 
     BEANCOUNT = ("beancount", "3.2.3", "GPL-2.0-only")  # the pinned version: the committed config names it
+    XLRD = ("xlrd", "2.0.2", "BSD License")  # the main sidecar's, likewise (S0332)
 
     def run_main(self, engine: list[tuple[str, str, str]], backend: list[tuple[str, str, str]],
                  texts: dict[str, str] | None = None, backend_texts: dict[str, str] | None = None) -> int:
         """main() over stubbed groups (licence texts `texts`, by package; the backend's `backend_texts` default to the
         same), writing the notices to a temporary file; the notices written are kept in `self.notices`. The committed
         config names TatSu-LTS's acknowledgment and beancount's missing licence text, so the engine always bundles
-        TatSu-LTS with its licence text and beancount without one, unless a test passes its own."""
-        texts = {"tatsu-lts": TATSU_TEXT, "beancount": "", **(texts or {})}
+        TatSu-LTS with its licence text and beancount without one, and the backend xlrd with its text (S0332), unless a
+        test passes its own."""
+        texts = {"tatsu-lts": TATSU_TEXT, "beancount": "", "xlrd": CommentBoxAcknowledgments.BOX, **(texts or {})}
         by_project = {"engine": texts, "backend": texts if backend_texts is None else backend_texts}
         for default in (self.TATSU, self.BEANCOUNT):
             if not any(cl.norm(n) == cl.norm(default[0]) for n, _, _ in engine):
                 engine = [*engine, default]
+        if not any(cl.norm(n) == "xlrd" for n, _, _ in backend):  # the committed config names its acknowledgment
+            backend = [*backend, self.XLRD]
 
         def deps(project: str = "backend", into: dict[str, str] | None = None, elsewhere: object = None,
                  used: object = None) -> list[tuple[str, str, str]]:

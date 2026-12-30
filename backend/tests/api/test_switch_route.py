@@ -57,8 +57,8 @@ from tests.api.support import (
     create_app,
     probe_router,
 )
-from tests.workspaces.test_switch_flow import KA, KB, LISTENER_CALLS, UNKNOWN_KEY, Fault, Rig, opened_a
-from tests.workspaces.test_switch_flow import rig as rig  # the fixture
+from tests.workspaces.switch_flow_support import KA, KB, LISTENER_CALLS, UNKNOWN_KEY, Fault, Rig, opened_a
+from tests.workspaces.switch_flow_support import rig as rig  # the fixture
 
 pytestmark = pytest.mark.cap("CAP-WS-SWITCH")
 

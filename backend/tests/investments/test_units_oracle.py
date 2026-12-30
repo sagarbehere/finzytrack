@@ -21,7 +21,7 @@ from app.domain.investments.holdings import units_held
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import HoldingsFacts
 from app.mirror.reader import Reader
-from tests.investments.test_lots_oracle import LOTS, VECTORS, ledger_id, publishing
+from tests.investments.lots_oracle_support import LOTS, VECTORS, ledger_id, publishing
 
 pytestmark = [
     pytest.mark.needs_process_control,  # the real engine, through an EngineClient the container holds

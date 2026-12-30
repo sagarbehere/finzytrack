@@ -21,6 +21,8 @@ import { compareDates, MAX_DAYS, periodRange, samePreset, type Period, type Pres
 import { Button } from '../../ui/button'
 import DateField from '../DateField.vue'
 import { usePopupLayer } from '../popupLayer'
+import { rovingIndex } from '../roving'
+import { isTypingTarget } from '../typing'
 
 const props = defineProps<{ period: Period; today: CivilDate }>()
 const emit = defineEmits<{ change: [period: Period] }>()
@@ -71,15 +73,14 @@ function goDays(): void {
   daysError.value = ''
   choose({ days: n })
 }
-/** ↑/↓ between the popover's items (its buttons and the box), as in a menu. */
+/** ↑/↓ between the popover's items (its buttons and the box), Home and End to the first and last, as in a menu. */
 function onListKey(e: KeyboardEvent): void {
-  // eslint-disable-next-line ft/keys-through-registry -- native: a menu list moves on ↑ ↓
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   const list = e.currentTarget instanceof HTMLElement ? e.currentTarget : null
   const items = [...(list?.querySelectorAll<HTMLElement>('button, input') ?? [])]
   const at = items.findIndex((el) => el === document.activeElement)
-  // eslint-disable-next-line ft/keys-through-registry -- native: ↑ or ↓
-  const next = items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]
+  // eslint-disable-next-line ft/keys-through-registry -- native: a menu list moves on ↑ ↓ Home End
+  const to = rovingIndex(at, e.key, items.length, isTypingTarget(e.target))
+  const next = to === null ? undefined : items[to]
   if (next === undefined) return
   e.preventDefault()
   next.focus()

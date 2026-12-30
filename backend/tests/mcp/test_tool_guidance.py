@@ -269,12 +269,33 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     offered to agents, by behaviour (`Op.agents`), each with a job; counted so a change in the set is seen here."""
     offered = [op for op in REGISTRY.ops if op.agents]
     # S0333: 18 tools before, and guide_get; lane/accounts' accounts_get, metadata_vocabulary and reconcile_status
-    # (S0325, S0327, S0328; their jobs added at the merge of next); S2000's reconcile_propose_check; S1012: the three
-    # drafts tools; S1013: four; S3001: investments_holdings, investments_get
-    assert len(offered) == 32
+    # (S0325, S0327, S0328; their jobs added at the merge of next); S2000's reconcile_propose_check; S1500:
+    # import_parse_file, _drafts_list; S1012: the three drafts tools; S1013: four; S1055: commodities_list;
+    # S2500: dashboards_validate; S2502: dashboards_catalog; S2505: dashboards_list, dashboards_get;
+    # S2513: dashboard_themes_list; S3001: investments_holdings, investments_get
+    assert len(offered) == 40
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
-    assert hidden == ["changes_mark_reviewed"]
+    assert hidden == [  # S1506, S1508: the window's alone; S1038: the AI apps' switch and keys too
+        "changes_mark_reviewed",
+        "secrets_set",
+        "secrets_clear",
+        "ai_provider_get",
+        "ai_provider_set",
+        "ai_provider_key_set",
+        "ai_provider_key_clear",
+        "ai_provider_header_set",
+        "ai_provider_header_clear",
+        "ai_provider_test",
+        "ai_provider_models",
+        "agents_get",
+        "agents_allow",
+        "agents_keys_list",
+        "agents_keys_create",
+        "agents_keys_change",
+        "agents_keys_revoke",
+        "agents_keys_remove",
+    ]
 
 
 def test_a_tools_description_is_its_summary_then_its_jobs_then_what_it_is_not_for() -> None:
@@ -905,6 +926,10 @@ def test_the_registrys_sees_are_set_only_where_one_tool_is_the_plain_remedy() ->
         "WORKSPACE_NOT_OPEN": "workspaces_current",
         "WORKSPACE_UNKNOWN": "workspaces_current",
         "ACCOUNT_UNKNOWN": "accounts_list",
+        "ANCHOR_NEEDED": "accounts_list",  # S1500: the statement's account is the remedy
+        "ANCHOR_WRONG_KIND": "accounts_list",
+        "ANCHOR_NOT_OPEN": "accounts_list",
+        "ANCHOR_WRONG_CURRENCY": "accounts_list",
         "CHANGE_NOT_SETTLED": "changes_get",
         "CHANGE_TOUCHED_LATER": "changes_propose_undo",
         "EDIT_SENT_TO_ADD": "transactions_propose_edit",  # S1013 (BL-0627)

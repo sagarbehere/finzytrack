@@ -19,8 +19,8 @@ import pytest
 from app import main
 from app.domain import booking
 from app.platform.adapters.engine_client import venv_python
-from tests.ops.test_operations_real_engine import ENGINE_VENV, LINEAGE
-from tests.transactions.test_totals_oracle import call, running
+from tests.ops.operations_real_engine_support import ENGINE_VENV, LINEAGE
+from tests.transactions.totals_oracle_support import call, running
 
 pytestmark = [
     pytest.mark.needs_process_control,  # the real engine, and the engine's interpreter

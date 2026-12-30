@@ -3,14 +3,16 @@
 Builds the FastAPI app around the given routers (the product's by default) and the registry's operations
 (S0228): the caller gate (S0194: only the
 window's own requests, by `Host` and shell token, reach anything), the edge middleware, the error handlers,
-the error envelope as every operation's `default` answer, and the route-scope check, which refuses a misdeclared
-route here. It does no I/O and serves nothing itself; `app.main` serves it with uvicorn (S0048). FastAPI's own
-documentation pages and `/openapi.json` route are off: the contract is exported offline (`app.api.contract`).
+the error envelope as every operation's `default` answer, `Cache-Control: no-store` on every answer (S1038,
+`app.api.no_store`), and the route-scope check, which refuses a misdeclared route, and a hand route that is not on
+the list it is given (the product's `HAND_ROUTES` unless named; S1038 fix round 1), here. It does no I/O and
+serves nothing itself; `app.main` serves it with uvicorn (S0048). FastAPI's own documentation pages and
+`/openapi.json` route are off: the contract is exported offline (`app.api.contract`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from importlib.metadata import version
 
 from fastapi import APIRouter, FastAPI
@@ -22,8 +24,9 @@ from app.api.callers import CallerGate, Callers
 from app.api.container import ContainerFactory
 from app.api.errors import Edge, error_envelope_model, on_domain_error, on_http_error, on_validation_error
 from app.api.mcp_route import mcp_router
+from app.api.no_store import NoStore
 from app.api.ops_routes import ops_routers
-from app.api.routes import RouteScopeError, product_routers, route_scope_problems
+from app.api.routes import MethodPath, RouteScopeError, product_routers, route_scope_problems
 from app.domain.errors import DomainError
 from app.ops.registry import Registry
 
@@ -46,13 +49,15 @@ def create_app(
     ops: Registry,
     strict_ops: bool = False,
     fresh_agents: bool = True,
+    hand_routes: Collection[MethodPath] | None = None,
 ) -> FastAPI:
     """`callers` has no default: an app is never built without saying who may call it (S0194, `app.api.callers`).
     `ops` neither: every operation of the registry is served at its generated route (S0228, `app.api.ops_routes`), and
     an app is never built without saying which (an empty `Registry(())` serves none). `strict_ops` (tests): an
     operation's undeclared error code raises instead of answering `INTERNAL`. `fresh_agents` (S0248, shared-layer §4.5):
     an agent's ledger read checks the ledger on disk first (`app.mcp.server`); only tests whose workspaces have no
-    engine turn it off."""
+    engine turn it off. `hand_routes` (S1038 fix round 1): the routes besides the registry's this app may serve, by
+    method and path; the product's list unless a caller with routers of its own names theirs (the tests' apps)."""
     app = FastAPI(
         title="Finzytrack",
         version=version(DISTRIBUTION),
@@ -77,9 +82,11 @@ def create_app(
     app.add_exception_handler(RequestValidationError, on_validation_error)
     app.add_exception_handler(HTTPException, on_http_error)
     app.add_middleware(Edge, container_factory=container_factory)
-    # Added last, so it is the outermost of ours: it runs before the edge reads anything (S0194, BL-0115)
+    # Outside the edge, so it runs before the edge reads anything (S0194, BL-0115); only NoStore wraps it
     app.add_middleware(CallerGate, callers=callers)
-    problems = route_scope_problems(app)
+    # Outside the gate, so its refusals say it too; it only adds a header to the answer's start (S1038 fix round 1)
+    app.add_middleware(NoStore)
+    problems = route_scope_problems(app, ops, hand_routes)
     if problems:
         raise RouteScopeError("\n".join(problems))
     return app

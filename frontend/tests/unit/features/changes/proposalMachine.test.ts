@@ -66,6 +66,7 @@ const passing = new AppError({
   details: null,
   correlationId: 'c',
   status: 503,
+  outcome: 'not_saved', // S1052: the server's outcome for it
 })
 
 const [START] = initialTransition(proposalMachine)

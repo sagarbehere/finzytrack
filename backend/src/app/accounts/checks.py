@@ -84,7 +84,7 @@ from app.ops.fields import MAX_AMOUNT_DIGITS, AmountInput, CivilDateInput
 from app.ops.guard import BALANCE_ERROR, account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import Proposal, proposal_from
-from app.platform.callers import CallerKind
+from app.platform.callers import Caller, is_ai_caller
 from app.platform.engine import PreviewError, PreviewPad
 from app.platform.errors import (
     AccountUnknownDetails,
@@ -318,7 +318,7 @@ def own_check_fails(errors: Sequence[PreviewError], account: str, date: str) -> 
     )
 
 
-def when_agrees(kind: CallerKind, account: str, date: str, errors: Sequence[PreviewError]) -> DomainError | None:
+def when_agrees(caller: Caller, account: str, date: str, errors: Sequence[PreviewError]) -> DomainError | None:
     """The reconcile family's agreement rule (S2003; ADR-0076 decision 5: "`check: anyway` (a failing check, ADR-0067's
     "Save anyway") is window only"; A-accounts AI path item 6: an AI records a check "when the ledger already agrees"):
     an AI caller's plan (an AI app's or the built-in assistant's) that adds a check Beancount fails is refused
@@ -326,7 +326,7 @@ def when_agrees(kind: CallerKind, account: str, date: str, errors: Sequence[Prev
     Beancount's new errors, so no plan is kept and no AI can apply one; the save's gate (the ledger set's full
     fingerprint, ADR-0008 step 4) keeps a check that agreed at the propose agreeing at the save.
     `reconcile.propose_fix` (`check: when_agrees`, not built) uses this rule too."""
-    if kind == "window" or not own_check_fails(errors, account, date):
+    if not is_ai_caller(caller) or not own_check_fails(errors, account, date):
         return None
     return error(ErrorCode.CHECK_DOES_NOT_AGREE)
 
@@ -401,14 +401,14 @@ def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
     def guard(errors: tuple[PreviewError, ...]) -> tuple[BrokenBalance, ...] | DomainError:
         """Step 5 on Beancount's new errors: an AI caller's failing check is refused (`when_agrees`, S2003), then the
         reconciled-balance guard on the pinned generation (S0239)."""
-        refused = when_agrees(ctx.caller.kind, scaled.account, scaled.check_date(), errors)
+        refused = when_agrees(ctx.caller, scaled.account, scaled.check_date(), errors)
         return refused if refused is not None else breaks_reconciled(errors, reader.passed_assertions)
 
     kept = ctx.ws.preview(
         generation,
         MUTATOR,
         engine_request(scaled),
-        ai=ctx.caller.kind != "window",
+        ai=is_ai_caller(ctx.caller),
         binding=binding,
         guard=guard,
         kinds=lambda names: account_kinds(names, reader.account_kinds),  # the same generation's (S0256)
@@ -444,6 +444,7 @@ PROPOSE_CHECK = Op(
         ErrorCode.WRITE_REFUSED_CHECK_FAILED,
         ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
         ErrorCode.LEDGER_FILE_TOO_LARGE,
+        ErrorCode.CHANGE_TOO_LARGE,
         ErrorCode.ENGINE_QUEUE_FULL,
         ErrorCode.ENGINE_STOPPED,
         ErrorCode.ENGINE_UNAVAILABLE,

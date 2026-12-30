@@ -16,6 +16,11 @@ surrogate, which JSON's escape can carry; S0297), a key that is not `ID_PATTERN`
 that is not an `agent`. A store's older shapes (the trail's format 1-2 caller with no key, the session's format-1
 owner list) are adapted to this object by their store and read through it.
 
+**What a kind means** is read here only (S1048, BL-1138; `tests/architecture/test_caller_kind_reads.py`): every other
+module asks `is_ai_caller` (an AI: an outside AI app or the built-in assistant, every kind but the window's) or
+`is_ai_app` (an outside AI app over MCP: its key, the "Allow AI apps" switch, the key's changes per hour and level,
+which the built-in assistant is outside of). L-assistant reviews each `is_ai_app` rule where it is named.
+
 The kind literal is written here only (`tests/architecture/test_one_caller.py`). `CallerKind` is a plain alias, not a
 `type` statement, so a Pydantic model that names it keeps the inline enum in the API's schema.
 """
@@ -38,6 +43,8 @@ __all__ = [
     "CallerKind",
     "caller_json",
     "caller_of",
+    "is_ai_app",
+    "is_ai_caller",
 ]
 
 CallerKind = Literal["window", "agent", "assistant"]
@@ -72,6 +79,20 @@ class Caller:
 
 
 WINDOW: Final = Caller("window")
+
+
+def is_ai_caller(c: Caller) -> bool:
+    """Whether an AI calls: an outside AI app or the built-in assistant, never the person at the window. A kind added
+    later is an AI unless it is the window's (the restricted side; INV-22)."""
+    return c.kind != "window"
+
+
+def is_ai_app(c: Caller) -> bool:
+    """Whether an outside AI app calls, over MCP (`agent`): the caller a key, the "Allow AI apps" switch and the key's
+    limit and level apply to. The built-in assistant is an AI caller (`is_ai_caller`) but not an AI app. True for
+    `agent` only, so a kind added later is not an AI app for the key, switch, level and rate rules: whoever adds a kind
+    (L-assistant's AS1a for the assistant) decides those rules for it."""
+    return c.kind == "agent"
 
 
 class BadCaller(ValueError):

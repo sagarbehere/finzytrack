@@ -19,25 +19,13 @@ if sys.platform == "win32":
 
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles, WinCalls
-from tests.platform import test_trail_trim as trim
 from tests.platform import trail_faults
-from tests.platform.test_trail_windows_fake import FakeWin
+from tests.platform import trail_trim_support as trim
+from tests.platform.trail_windows_fake_support import FakeWin
 
 pytestmark = pytest.mark.inv("INV-13")
 
-# the tests of `test_trail_trim.py` that log or fail the trail's calls, collected here again, and the fixture they take
-app = trim.app
-test_outcomes_and_markers_go_then_the_folder_is_synced_then_the_pending_records = (
-    trim.test_outcomes_and_markers_go_then_the_folder_is_synced_then_the_pending_records
-)
-test_a_failure_before_the_pending_records_go_deletes_no_pending_record = (
-    trim.test_a_failure_before_the_pending_records_go_deletes_no_pending_record
-)
-test_a_stop_while_the_pending_records_go_leaves_pending_records_alone_never_an_outcome = (
-    trim.test_a_stop_while_the_pending_records_go_leaves_pending_records_alone_never_an_outcome
-)
-test_with_nothing_to_delete_the_trim_writes_nothing = trim.test_with_nothing_to_delete_the_trim_writes_nothing
-test_a_listing_that_fails_refuses_and_deletes_nothing = trim.test_a_listing_that_fails_refuses_and_deletes_nothing
+app = trim.app  # the fixture the tests below take
 
 type Logged = Callable[..., tuple[TrailFiles, list[str]]]
 
@@ -61,3 +49,28 @@ def windows_form(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[FakeWin]]:
     assert fakes, "the test ran the Windows form"
     for fake in fakes:
         assert fake.handles == set(), f"every handle is closed: {fake.log}"
+
+
+# the tests of `test_trail_trim.py` that log or fail the trail's calls (their bodies in `trail_trim_support.py`), run
+# here over the Windows form's model
+
+
+def test_outcomes_and_markers_go_then_the_folder_is_synced_then_the_pending_records(app: AppFolder) -> None:
+    trim.outcomes_and_markers_go_then_the_folder_is_synced_then_the_pending_records(app)
+
+
+@pytest.mark.parametrize("fail", trim.FAILS)
+def test_a_failure_before_the_pending_records_go_deletes_no_pending_record(app: AppFolder, fail: str) -> None:
+    trim.a_failure_before_the_pending_records_go_deletes_no_pending_record(app, fail)
+
+
+def test_a_stop_while_the_pending_records_go_leaves_pending_records_alone_never_an_outcome(app: AppFolder) -> None:
+    trim.a_stop_while_the_pending_records_go_leaves_pending_records_alone_never_an_outcome(app)
+
+
+def test_with_nothing_to_delete_the_trim_writes_nothing(app: AppFolder) -> None:
+    trim.with_nothing_to_delete_the_trim_writes_nothing(app)
+
+
+def test_a_listing_that_fails_refuses_and_deletes_nothing(app: AppFolder) -> None:
+    trim.a_listing_that_fails_refuses_and_deletes_nothing(app)

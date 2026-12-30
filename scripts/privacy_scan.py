@@ -14,7 +14,8 @@ Usage:
 Rules (design/process/PROCESS.md, "Privacy gate"):
   card-number   13-19 digits (spaces/dashes allowed) that pass the Luhn check
   account-number a standalone run of 11-18 digits, or 9-10 digits on a line with an account word, or 6-10 digits
-                right after one (`Acct #: ...`, `A/C No. ...`; S0033)
+                right after one (`Acct #: ...`, `A/C No. ...`; S0033); not the run, job, attempt or artifact
+                ID (at most 12 digits) of a GitHub Actions run link, or the run ID after `gh run view` (BL-1023)
   upi-handle    a UPI address `<name>@<handle>` with a known UPI handle (`@okaxis`, `@ybl`, ...), not an email (S0033)
   statement-excerpt three or more statement lines (date, text, amount in columns) within six lines, in Markdown and
                 text files and commit and tag messages (S0033); Beancount's own shapes (an ISO-dated line with an
@@ -64,7 +65,12 @@ ALLOWED_EMAIL_DOMAINS = re.compile(
 )
 # "icon@2x.png", "chunk@1.js": file names, not addresses
 FILE_TLD = re.compile(r"\.(png|jpe?g|gif|webp|svg|ico|icns|js|mjs|cjs|ts|tsx|css|map|json|md|txt|py|wasm|woff2?)$", re.I)
-ALLOWED_EMAILS = {"noreply@anthropic.com"}
+ALLOWED_EMAILS = {
+    "noreply@anthropic.com",
+    # xlrd's licence requires this acknowledgment, address included, in every redistribution (BL-0512);
+    # owner, 2026-12-14, in session: "Add David Giffin's address" (inbox 20261214-xlrd-acknowledgment-email)
+    "david@giffin.org",
+}
 # Obviously fake numbers that docs and tests may use (see the public-scrub rules).
 ALLOWED_NUMBERS = {
     "000012345678",
@@ -112,6 +118,22 @@ UPI_PLACEHOLDERS = {"name", "user", "username", "yourname", "example", "test", "
 # or digit group may not (`account 1234567.89` is an amount; S0033 verifier F3).
 ACCOUNT_NEAR = re.compile(r"(?i)(?<![a-z0-9])(?:a/c|acct|acc|account|ac(?=\s*no\b))\b\.?"
                           r"(?:\s*(?:no|num(?:ber)?)\b\.?)?\s*(?:[#:\-]\s*)*(\d{2,10}(?:[ \-]\d{2,8}){0,3})(?!\d|[.,]\d|[a-z])")
+# BL-1023 (R-44; owner, 2026-12-18, OQ-6 B (3)): the digits of a GitHub run link are not an account number. Exactly
+# GitHub's own shapes are excused from the account-number rule, each ID of at most 12 digits (GitHub's run and job IDs
+# have 11 today; a longer number is read as before): `github.com/<owner>/<repo>/actions/runs/<id>`, optionally followed
+# by `/job/<id>`, `/attempts/<n>` or `/artifacts/<id>`, and not followed by another digit segment; and the run ID
+# right after `gh run view` and gh's own value-less flags for that command (GH_RUN_VIEW_FLAGS). No ID is followed by a
+# word character, `.` or `-`. An ID is not excused when it and the digit group next to it (within SPLIT_DISTANCE
+# characters) together read as a card number (13-19 digits passing the Luhn check), so a card split across an ID and
+# what follows is still found (S1044 verifier round 2). The card rule, the link's query, its owner and repository
+# segments and every other number on the line are read as before (S1044 verifier V1, V2). Stated limit: the number
+# after `gh run view --job` or `--attempt` is read as before.
+RUN_LINK = re.compile(r"(?<![\w.-])github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/actions/runs/(\d{1,12})"
+                      r"(?:/(?:job|attempts|artifacts)/(\d{1,12}))?(?![\w.-]|/\d)")
+GH_RUN_VIEW_FLAGS = ("--exit-status", "--log-failed", "--log", "--verbose", "--web", "-v", "-w")
+GH_RUN_VIEW = re.compile(r"(?<![\w-])gh run view(?:[ \t]+(?:" + "|".join(map(re.escape, GH_RUN_VIEW_FLAGS))
+                         + r")(?![\w-]))*[ \t]+(\d{1,12})(?![\w.-])")
+SPLIT_DISTANCE = 6
 DATE_SHAPED = re.compile(r"\d{4}[ \-]\d{1,2}[ \-]\d{1,2}|\d{1,2}[ \-]\d{1,2}[ \-]\d{4}")
 # S0033 (A05): a statement excerpt in prose: three or more lines within six that each read date, text, amount, with
 # column gaps (two spaces, a tab, `|`, `,` or `;`) between them, in Markdown and text files and in commit and tag
@@ -219,9 +241,13 @@ def iban_ok(raw: str) -> bool:
     return int(num) % 97 == 1
 
 
+def denylist_path() -> Path:
+    """Where the owner's denylist is read from (`check_push.denylist_path` keys the same path, BL-1023)."""
+    return Path(os.environ.get("FT_PRIVACY_DENYLIST") or str(Path.home() / ".config/finzytrack/privacy-denylist.txt"))
+
+
 def load_denylist() -> list[str]:
-    path = os.environ.get("FT_PRIVACY_DENYLIST") or str(Path.home() / ".config/finzytrack/privacy-denylist.txt")
-    p = Path(path)
+    p = denylist_path()
     if not p.is_file():
         return []
     items = []
@@ -230,6 +256,18 @@ def load_denylist() -> list[str]:
         if s and not s.startswith("#"):
             items.append(s)
     return items
+
+
+def split_card(line: str, span: tuple[int, int]) -> bool:
+    """BL-1023 (S1044 verifier round 2): the digits at `span` and the digit group nearest before or after them, within
+    SPLIT_DISTANCE characters, together read as a card number (13-19 digits passing the Luhn check)."""
+    a, b = span
+    after = re.match(rf"\D{{0,{SPLIT_DISTANCE}}}?(\d+)", line[b:])
+    before = re.search(rf"(\d+)\D{{0,{SPLIT_DISTANCE}}}$", line[:a])
+    for joined in ((line[a:b] + after.group(1)) if after else "", (before.group(1) + line[a:b]) if before else ""):
+        if 13 <= len(joined) <= 19 and luhn_ok(joined) and len(set(joined)) > 2:
+            return True
+    return False
 
 
 def _digits(s: str) -> str:
@@ -262,9 +300,12 @@ def scan_text(path: str, text: str, denylist: list[str]) -> list[Finding]:
                 add("card-number", digits)
                 card_spans.append(m.span())
         account_spans: list[tuple[int, int]] = []
+        run_ids = {m.span(g) for m in RUN_LINK.finditer(line) for g in (1, 2) if m.group(g)}
+        run_ids |= {m.span(1) for m in GH_RUN_VIEW.finditer(line)}
+        run_ids = {span for span in run_ids if not split_card(line, span)}
         for m in DIGIT_RUN.finditer(line):
             digits = m.group(0)
-            if digits in ALLOWED_NUMBERS or any(a <= m.start() < b for a, b in card_spans):
+            if digits in ALLOWED_NUMBERS or any(a <= m.start() < b for a, b in card_spans) or m.span() in run_ids:
                 continue
             if len(set(digits)) <= 2:  # 000000000000, 111111111 and the like are placeholders
                 continue

@@ -9,6 +9,7 @@ import { parseCivilDate, type CivilDate } from '../../../src/domain/brands'
 import {
   formatPreset,
   intersectRanges,
+  localClock,
   localMinute,
   parsePreset,
   presetRange,
@@ -168,5 +169,18 @@ describe('localMinute: an instant as the app shows a time (S0252)', () => {
   it('is null for a text that is no instant', () => {
     expect(localMinute('2026-12-02T13:32', 'UTC')).toBeNull()
     expect(localMinute('soon', 'UTC')).toBeNull()
+  })
+})
+
+describe('[INV-07] BL-1048: localClock, the time of day in the app’s one format', () => {
+  it('writes the hour and minute in the given zone, Latin digits, 24 hours', () => {
+    // 2026-12-01T14:32:00Z
+    expect(localClock(1_796_135_520_000, 'UTC')).toBe('14:32')
+    expect(localClock(1_796_135_520_000, 'Asia/Tokyo')).toBe('23:32')
+    expect(localClock(1_796_135_520_000, 'America/Los_Angeles')).toBe('06:32')
+    // and the same as localMinute's time for the same instant
+    expect(localMinute('2026-12-01T14:32:00Z', 'Asia/Kolkata')).toBe(
+      `2026-12-01 ${localClock(1_796_135_520_000, 'Asia/Kolkata')}`,
+    )
   })
 })

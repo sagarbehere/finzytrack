@@ -31,8 +31,8 @@ from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
 from tests.api.support import body, client, create_app
+from tests.transactions.add_operation_support import MADE, FakePreviews
 from tests.transactions.support import K, P, Rig, T, refusal
-from tests.transactions.test_add_operation import MADE, FakePreviews
 
 pytestmark = [
     pytest.mark.op("reconcile.propose_check"),
@@ -695,7 +695,7 @@ def test_an_input_that_is_not_one_check_is_refused_at_its_field_and_nothing_is_p
 
 
 def test_a_plan_listing_a_changed_transaction_is_never_shown_as_an_addition(rig: CheckRig) -> None:
-    from tests.transactions.test_add_operation import kept as added
+    from tests.transactions.add_operation_support import kept as added
 
     listed = added().entries
     assert listed is not None
@@ -735,14 +735,14 @@ def as_caller(rig: CheckRig, kind: CallerKind, payload: dict[str, Any]) -> Any:
 def test_s2003_an_ai_callers_failing_check_is_refused(kind: CallerKind) -> None:
     """ADR-0076 decision 5: "`check: anyway` (a failing check …) is window only"; A-accounts AI path item 6. Must not
     pass: Beancount's `BalanceError` on the check the plan adds, for an AI app (`agent`) or the built-in assistant."""
-    refused = checks.when_agrees(kind, "Assets:Bank", CHECK_DATE, (beancount_error(),))
+    refused = checks.when_agrees(Caller(kind), "Assets:Bank", CHECK_DATE, (beancount_error(),))
     assert refused is not None
     assert refused.code == ErrorCode.CHECK_DOES_NOT_AGREE
 
 
 def test_s2003_the_windows_failing_check_is_never_refused() -> None:
     """ADR-0067: the window's person may save a failing check anyway (a reminder)."""
-    assert checks.when_agrees("window", "Assets:Bank", CHECK_DATE, (beancount_error(),)) is None
+    assert checks.when_agrees(Caller("window"), "Assets:Bank", CHECK_DATE, (beancount_error(),)) is None
 
 
 @pytest.mark.parametrize(
@@ -760,7 +760,7 @@ def test_s2003_a_balance_error_that_does_not_say_which_check_it_is_counts_as_the
 ) -> None:
     """INV-22, fail closed: a `BalanceError` that cannot be placed is read as the new check's, never as another's."""
     assert checks.own_check_fails((found,), "Assets:Bank", CHECK_DATE)
-    assert checks.when_agrees("agent", "Assets:Bank", CHECK_DATE, (found,)) is not None
+    assert checks.when_agrees(Caller("agent"), "Assets:Bank", CHECK_DATE, (found,)) is not None
 
 
 @pytest.mark.parametrize(
@@ -777,13 +777,13 @@ def test_s2003_an_ai_callers_plan_with_only_other_errors_is_not_refused(other: P
     """What stays silent: only a failing check the plan itself adds is refused; every other new error stays advice the
     AI relays (ADR-0076 decision 3)."""
     assert not checks.own_check_fails((other,), "Assets:Bank", CHECK_DATE)
-    assert checks.when_agrees("agent", "Assets:Bank", CHECK_DATE, (other,)) is None
+    assert checks.when_agrees(Caller("agent"), "Assets:Bank", CHECK_DATE, (other,)) is None
 
 
 def test_s2003_any_failing_commodity_of_the_check_refuses() -> None:
     """A check of two commodities is two `balance` entries; one failing is enough."""
     errors = (beancount_error("ValidationError"), beancount_error())
-    assert checks.when_agrees("assistant", "Assets:Bank", CHECK_DATE, errors) is not None
+    assert checks.when_agrees(Caller("assistant"), "Assets:Bank", CHECK_DATE, errors) is not None
 
 
 @pytest.mark.error_code("CHECK_DOES_NOT_AGREE")

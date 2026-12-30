@@ -70,6 +70,7 @@ from app.platform.engine_supervision import (
     Unavailable,
 )
 from app.platform.observability import Event
+from tests import cpu_time
 from tests.platform import held_leaders
 from tests.platform.held_leaders import signal_held
 from tests.windows_pending import POSIX_SUPERVISION
@@ -81,11 +82,11 @@ import fcntl
 import resource
 import signal
 
+from tests.platform.engine_client_support import ENGINE_VENV, REPO
+
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
 
-REPO = Path(__file__).resolve().parents[3]
-ENGINE_VENV = REPO / "engine" / ".venv"
 DEADLINE = 20.0
 HANG_GUARD = 15 * DEADLINE  # the test's own hang detector (below), far above its longest wait (a bytecode fill)
 
@@ -2788,23 +2789,33 @@ def test_a_close_past_the_commit_point_is_reported_as_our_close(tmp_path: Path) 
 
 def test_the_line_splitter_is_linear() -> None:
     """R2-F4: a 16 MiB reply in 16 KiB pipe chunks is split in time linear in its size (the old `readline` was); the
-    first splitter rescanned and copied the buffer on every chunk."""
-    lines_queue: queue.Queue[object] = queue.Queue()
-    lines = _Lines(lines_queue)  # pyright: ignore[reportArgumentType]
+    first splitter rescanned and copied the buffer on every chunk. Each side's cost is this thread's CPU time per
+    call over a window, the best of three in turn (`tests.cpu_time`, S1043): by the wall clock, one run each, the
+    split measured 74 ms against 1.6 ms under 42 busy processes on a 14-core machine (1 run of 5).
+    @regression-guard (a steadier measure of unchanged code)."""
     chunk = b"a" * 16384
     n = (16 * 1024 * 1024 - 1024) // len(chunk)
-    began = time.perf_counter()
-    for _ in range(n):
-        lines.feed(chunk)
-    lines.feed(b"\n")
-    split = time.perf_counter() - began
-    began = time.perf_counter()
-    buf = bytearray()
-    for _ in range(n):
-        buf += chunk
-    accumulate = time.perf_counter() - began
-    assert lines_queue.qsize() == 1
-    assert split < 10 * accumulate + 0.05, (split, accumulate)
+
+    def split() -> None:
+        lines_queue: queue.Queue[object] = queue.Queue()
+        lines = _Lines(lines_queue)  # pyright: ignore[reportArgumentType]
+        for _ in range(n):
+            lines.feed(chunk)
+        lines.feed(b"\n")
+        assert lines_queue.qsize() == 1
+
+    def accumulate() -> None:
+        buf = bytearray()
+        for _ in range(n):
+            buf += chunk
+
+    clock = time.thread_time  # this test process holds other tests' threads (`tests.cpu_time`)
+    span = cpu_time.window(cpu_time.tick(clock))
+    split_cost = accumulate_cost = float("inf")
+    for _ in range(3):
+        split_cost = min(split_cost, cpu_time.cost(split, span, clock))
+        accumulate_cost = min(accumulate_cost, cpu_time.cost(accumulate, span, clock))
+    assert split_cost < 10 * accumulate_cost + 0.05, (split_cost, accumulate_cost)
 
 
 def test_many_small_lines_in_one_chunk_are_split_in_order() -> None:

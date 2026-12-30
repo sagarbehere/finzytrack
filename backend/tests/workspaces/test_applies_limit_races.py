@@ -21,9 +21,9 @@ from app.domain.errors import DomainError
 from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.errors import ErrorCode
 from app.workspaces.applies import Applied
-from tests.workspaces.test_applies import AGENT, APP_KEY, ApplyRig, applied, limited
-from tests.workspaces.test_applies import rig as rig  # the fixture
-from tests.workspaces.test_writes import DEADLINE, W1
+from tests.workspaces.applies_support import AGENT, APP_KEY, ApplyRig, applied, limited
+from tests.workspaces.applies_support import rig as rig  # the fixture
+from tests.workspaces.writes_support import DEADLINE, W1
 
 pytestmark = [pytest.mark.cap("CAP-MCP-KEYS"), pytest.mark.inv("INV-22")]
 

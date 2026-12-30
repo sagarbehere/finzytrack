@@ -5,9 +5,9 @@ refuses a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`. A web page
 requests to the loopback port (writes as CSRF) and, through DNS rebinding, read the answers; it has neither our token
 nor our `Host`.
 
-`CallerGate` is the outermost of our ASGI middlewares, so it runs before the edge (`app.api.errors.Edge`) makes a
-request context, calls the container factory or reads the body. In order, for every HTTP request, whatever its route,
-method or path:
+`CallerGate` wraps the edge, inside only `app.api.no_store.NoStore` (which adds a header to the answer and reads
+nothing; S1038), so it runs before the edge (`app.api.errors.Edge`) makes a request context, calls the container
+factory or reads the body. In order, for every HTTP request, whatever its route, method or path:
 
 1. exactly one `Host` header, byte for byte `127.0.0.1:<port>` or `localhost:<port>` for the port this sidecar bound;
 2. exactly one `X-FT-Token` header, equal to the launch's token (compared in constant time);
@@ -113,7 +113,9 @@ AGENT_KEY_SCOPE = "ft.agent_key"
 
 MAX_BODY_BYTES = 1024 * 1024
 """The largest request body the edge reads (1 MiB). Today's largest body, Quit anyway's facts or a blocked screen's
-`{"confirm": …}`, is under 200 bytes; a route that takes a file (M5's import) raises it for its own path."""
+`{"confirm": …}`, is under 200 bytes. No route takes a file's bytes: a file is named by its path and read by the
+sidecar (shared-layer §4.3, `app.platform.file_read`; A-import T6, S1500), and a bulk edit is one `scope` edit
+(B-J11), so no operation needs more."""
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _HOST = b"host"

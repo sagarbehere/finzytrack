@@ -248,6 +248,14 @@ REVIEWED: dict[Site, str] = {
         "a posting line written by hand (f-string)",
     ): "the demo generator's posting lines, with its own column widths; they move to the engine's builder with BL-0063 "
     "(S1021)",
+    Site("app.recipes.core.nearmiss", "within", "balance-check", "a magnitude compared with a tolerance"): (
+        "compares two key names' lengths with the near-miss distance limit (B-core M15; S2500 fix round 1; moved from "
+        "`near_miss` into the bounded distance by S2504), not a balance or an amount"
+    ),
+    Site("app.recipes.format.v3", "Layout", "number-parsing", "a regex on written numbers"): (
+        "`LENGTH_PATTERN` is a dashboard grid's CSS length (`1.5rem`, `140px`; B-core B.1 \"Layout\", T29), checked "
+        "as a recipe's text; no number is read from ledger text (S2500)"
+    ),
     Site("ledger_engine.protocol.messages", "<module>", "number-parsing", "a regex on written numbers"): (
         "`Number` is the protocol schema's pattern of the mirror's plain notation (`values.number`), which the engine "
         "writes and the sidecar's decoder checks; no number is read from ledger text (S0235)"
@@ -255,6 +263,11 @@ REVIEWED: dict[Site, str] = {
     Site("ledger_engine.ledger.precision", "<module>", "number-parsing", "a regex on written numbers"): (
         "`_LONG_RUN` only picks the lines worth lexing; the numbers on them are read by Beancount's own lexer "
         "(`beancount_port.written_numbers`)"
+    ),
+    Site("app.mirror.listing", "searched_amount", "number-parsing", "a number's grouping removed by hand"): (
+        "reads the Transactions search's own text, which a person typed as the app writes numbers (ADR-0023: `,` "
+        "groups), into the decimal text one SQL bound compares with posting amounts (S1045, R2-D9); no number is "
+        "read from ledger text and nothing is written"
     ),
     Site(
         "ledger_engine.mirror.core.rows",
@@ -301,6 +314,14 @@ REVIEWED: dict[Site, str] = {
         "a spreadsheet cell's stored number checked against an IEEE double's range (S0296 V3-8): what Excel can store, "
         "never whether a transaction balances"
     ),
+    Site("app.importing.core.sheet_rows", "_number", "balance-check", "a magnitude compared with a tolerance"): (
+        "a spreadsheet cell's decimals compared with the most its number format shows (S0320, the owner's answer of "
+        "2026-12-12): whether the sheet shows the value rounded, never whether a transaction balances"
+    ),
+    Site("app.importing.core.sheet_rows", "_shown", "tolerance", "a number scaled from a scale"): (
+        "the step a spreadsheet cell is rounded to, the decimals its number format shows (S0320): the figure the "
+        "sheet shows, never a tolerance Beancount infers or allows"
+    ),
     Site("app.importing.core.sheet_rows", "<module>", "account-grammar", "a regex on account names"): (
         "`_RANGE` reads a sheet's stated range (`A1:G49`: column letters and row numbers either side of a colon; "
         "S0296 V2); no account name is read with it"
@@ -326,11 +347,25 @@ REVIEWED: dict[Site, str] = {
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"
     ),
+    Site("app.recipes.core.colours", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_NUMBER` is one argument of a CSS colour function (`rgb(156,163,175)`, `hsl(120, 50%, 50%)`; B-core B.1 "
+        "\"Colours\", S2503): a recipe's colour checked by its grammar, never read as a number nor ledger text"
+    ),
+    Site("app.recipes.format.options", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_PATH` is the character set of an SVG path a chart series' `symbol` may draw (`path://M0 0L1 1Z`; S2503 "
+        "red team L2): a recipe's drawing checked by its letters and numbers, never read as a number nor ledger text"
+    ),
     Site("app.domain.accounts", "<module>", "account-kinds", "a list of root names"): (
         "`KINDS` and `AccountKind` name the mirror's five canonical kinds and their one display order, shared by the "
         "totals (S0231) and the Activity list's net effect (S0251); `PERIOD_KINDS` the two the Accounts tree totals "
         "over a period (S0324); the kind itself is the mirror's `account_kind`, never derived from a root here"
     ),
+    Site(
+        "app.importing.email.core.keys",
+        "_split",
+        "account-grammar",
+        "an account name taken apart by hand (.partition)",
+    ): "splits an email header field (`Message-ID: <...>`) at its colon, RFC 5322 (S1512), not an account name",
 }
 """(module, function, concept, shape) -> why the shape there is not a second implementation."""
 

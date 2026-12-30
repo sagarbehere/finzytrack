@@ -460,6 +460,7 @@ describe("[BL-0396] the adapter's pure parts", () => {
       details,
       correlationId: null,
       status: 409,
+      outcome: null, // S1052: no save answers these codes
     })
   const stale = (details: unknown) => failed('CURSOR_STALE', details)
   const answer = {

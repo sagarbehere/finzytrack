@@ -1,7 +1,8 @@
 """The OFX reader's linear-time guard, measured in a process of its own (S1031, BL-0521).
 
 `python -m tests.importing.linear_time <shape> [--reader read|quadratic]` (cwd `backend/`) times one hostile shape and
-prints one JSON line: `{"shape", "size", "tries": [[ratio, bound], ...], "linear": bool}`. The test
+prints one JSON line: `{"shape", "size", "tries": [[ratio, bound], ...], "linear": bool, "seen", "tick", "window"}`
+(the last size's tries, every try of every size, the CPU clock's step and the window, in seconds). The test
 (`test_ofx_hostile.py::test_every_pass_costs_linear_time`) starts one such process per shape.
 
 Why (BL-0521): `[unclosed-aggregates]` and `[deep-nesting]`, the two shapes whose tree is one deep chain, failed in two
@@ -18,9 +19,12 @@ journal, S1031).
 The rule (S0304, its fix rounds 2-3 and verifier round 4): for each size n, four times the input costs under eight
 times the time (linear gives about 4, quadratic 16), a ratio, never a fixed budget (owner, "no fixed time budgets").
 The bound is widened by as much as a reference grew past four: a linear pass over the same bytes that shares no code
-with the reader (`_reference`), timed in the same moments, so load on the machine slows both alike, while a
-super-linear walk in the reader is still caught (relative hang detection). Small and large are timed in turn, the best
-of three, and a failed comparison is measured again, up to six tries, failing only if every try fails. The first size
+with the reader (`_reference`), timed in the same moments, so what the machine does to a deep tree's cost falls on
+both alike, while a super-linear walk in the reader is still caught (relative hang detection). Each cost is CPU time
+(`tests.cpu_time`, S1043): the mean per call over calls made until 0.2 s of CPU time, and at least 25 of the clock's
+steps, are spent; load delays the process but adds no CPU time to its calls. Small and large, the reader and the
+reference, are costed in turn, the best of three, and a failed comparison is measured again, up to six tries, failing
+only if every try fails. `GROWTH` and `BOUND` are pinned by `test_ofx_hostile.py`. The first size
 is small enough that ofxtools' own super-linear patterns fail it in seconds (base `8250453e`); the last is large
 enough that the work, not the call, is what is timed.
 
@@ -29,10 +33,14 @@ enough that the work, not the call, is what is timed.
 
 **The guard catches a quadratic pass in most runs, not in every run** (owner, 2026-12-26, question dialog: "Test states
 odds (Rec.)"). Since one try under the bound is enough to call a shape linear (the rule above, which keeps the linear
-shapes from false alarms), a single noisy try lets a quadratic pass through. Seen on CI at 640c5da4: the quadratic
-measured 7.58 against a bound of 10.74 on one try, and 11.8-16.2 on every other try of every other run (9 runs). So
-the must-not-pass measures the quadratic in three fresh processes and requires at least two of them to fail it; a real
-quadratic regression in the reader is caught on nearly every push, and certainly over a few.
+shapes from false alarms), a single noisy try lets a quadratic pass through. Seen on CI twice by the wall clock (at
+640c5da4: 7.58 against a bound of 10.74 on one try; at bc5a1136, S1043: one run of three called linear), whose
+noise on a busy machine also lifted the reference's ratio and the bound with it (to 15.6 here under 42 busy
+processes). In CPU time (S1043, 20 runs quiet and under 28 and 42 busy processes on a 14-core machine): the quadratic
+measured 13.5-15.7 on every try against bounds of 8.0-9.2, the two deep shapes 3.9-4.4 on the first try. So the
+must-not-pass measures the quadratic in up to three fresh processes and requires two of them to fail it; with no
+miss in 20 runs it fails rarely (the S1043 journal), and a real quadratic regression in the reader is caught on
+nearly every push.
 """
 
 from __future__ import annotations
@@ -43,22 +51,13 @@ import io
 import json
 import re
 import sys
-import time
 from collections.abc import Callable
+from functools import partial
 
 from app.importing.adapters.ofx import read_ofx
 from app.importing.core.buckets import UnreadableFile
+from tests import cpu_time
 from tests.importing.ofx_files import bank, header_v1, trn, v1, v2
-
-
-def _cost(read: Callable[[bytes], object], data: bytes) -> float:
-    """Seconds per call of `read` on `data`: calls repeated until 0.1 s has passed, so even a small input's cost is
-    measured, never cut off by a floor (verifier R2-2)."""
-    calls, started = 0, time.perf_counter()
-    while (elapsed := time.perf_counter() - started) < 0.1 or calls == 0:
-        read(data)
-        calls += 1
-    return elapsed / calls
 
 
 def _read(data: bytes) -> None:
@@ -123,30 +122,52 @@ SHAPES: dict[str, tuple[Callable[[int], bytes], tuple[int, ...]]] = {
 }
 
 
+GROWTH = 4  # each shape's large input is this many times its small one
+BOUND = 8  # and must cost under this many times its time, widened by the reference (module docstring)
+
+
+def compare(
+    read: Callable[[bytes], object], reference: Callable[[bytes], object], small: bytes, large: bytes, span: float
+) -> tuple[bool, list[tuple[float, float, float]]]:
+    """The rule (module docstring) for one pair of inputs, `large` being `GROWTH` times `small`, each cost taken over
+    `span` seconds of CPU time: whether `read` is linear, and every try (ratio, the reference's own ratio, bound). The
+    email reader's guard asks it too (`tests.importing.email.linear_time`, S1513)."""
+    calls = {
+        "small": partial(read, small),
+        "ref_small": partial(reference, small),
+        "large": partial(read, large),
+        "ref_large": partial(reference, large),
+    }
+    seen: list[tuple[float, float, float]] = []
+    for _ in range(6):
+        costs = dict.fromkeys(calls, float("inf"))
+        for _ in range(3):
+            for key, call in calls.items():
+                costs[key] = min(costs[key], cpu_time.cost(call, span))
+        ratio, grown = costs["large"] / costs["small"], costs["ref_large"] / costs["ref_small"]
+        allowed = BOUND * max(1.0, grown / GROWTH)
+        seen.append((round(ratio, 2), round(grown, 2), round(allowed, 2)))
+        if ratio < allowed:
+            return True, seen
+    return False, seen
+
+
 def measure(shape: str, reader: str = "read") -> dict[str, object]:
-    """The rule (module docstring) for `shape`'s sizes, judged by `reader`; stops at the first size that fails."""
+    """The rule (module docstring) for `shape`'s sizes, judged by `reader`; stops at the first size that fails.
+    `tries` holds the tries (ratio, bound) of the last size measured, `seen` every try of every size."""
     make, sizes = SHAPES[shape]
-    read = READERS[reader]
+    tick = cpu_time.tick()
+    span = cpu_time.window(tick)
+    out: dict[str, object] = {}
     seen: list[tuple[int, float, float, float]] = []  # (size, ratio, the reference's own ratio, bound), every try
     for n in sizes:
-        small_data, large_data = make(n), make(4 * n)
-        tries: list[tuple[float, float]] = []
-        for _ in range(6):
-            costs = {key: float("inf") for key in ("small", "large", "ref_small", "ref_large")}
-            for _ in range(3):
-                costs["small"] = min(costs["small"], _cost(read, small_data))
-                costs["ref_small"] = min(costs["ref_small"], _cost(_reference, small_data))
-                costs["large"] = min(costs["large"], _cost(read, large_data))
-                costs["ref_large"] = min(costs["ref_large"], _cost(_reference, large_data))
-            ratio = costs["large"] / costs["small"]
-            allowed = 8 * max(1.0, costs["ref_large"] / costs["ref_small"] / 4)
-            tries.append((round(ratio, 2), round(allowed, 2)))
-            seen.append((n, round(ratio, 2), round(costs["ref_large"] / costs["ref_small"], 2), round(allowed, 2)))
-            if ratio < allowed:
-                break
-        else:
-            return {"shape": shape, "size": n, "tries": tries, "linear": False, "seen": seen}
-    return {"shape": shape, "size": sizes[-1], "tries": [], "linear": True, "seen": seen}
+        linear, tries = compare(READERS[reader], _reference, make(n), make(GROWTH * n), span)
+        seen += [(n, *row) for row in tries]
+        pairs = [(ratio, bound) for ratio, _, bound in tries]
+        out = {"shape": shape, "size": n, "tries": pairs, "linear": linear, "seen": seen, "tick": tick, "window": span}
+        if not linear:
+            break
+    return out
 
 
 def main(argv: list[str]) -> int:

@@ -18,7 +18,7 @@ from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
 from tests.ledger import producer as pr
-from tests.ledger.test_contract import DINNER, LUNCH, at, baseline, ledger, prep, produced, refused, tree
+from tests.ledger.contract_support import DINNER, LUNCH, at, baseline, ledger, prep, produced, refused, tree
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-01")]
 

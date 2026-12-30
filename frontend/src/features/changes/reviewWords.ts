@@ -81,19 +81,17 @@ export const STILL_CHECKING = 'Still checking your last save.'
 export const KEEPS_CHECKING = 'Finzytrack keeps checking.'
 
 /** The stale state's sentence: why the plan no longer holds (the cause best effort), then the outcome. `PLAN_UNKNOWN`
- * says no outcome (fix round 1, red team RT-5): the server does not know the plan, and its registry words say an earlier
- * confirm may have saved it, so the line under it (its next step) asks to check the ledger first. */
+ * never reaches it since S1052 (its outcome is `unknown`: Cannot tell, red team RT-5's concern kept). */
 function staleLine(error: AppError): string {
-  if (error.code === 'PLAN_UNKNOWN') return 'This preview is no longer available.'
   const gone = staleCause(error) === 'gone'
   return `${gone ? 'This preview is no longer available.' : 'The ledger changed since this preview.'} ${NOTHING_SAVED}`
 }
 
 /** Why a plan no longer holds, by its code (the stale state's one rule, shared by the undo chain since S0300, BL-0489):
- * `gone`, the server no longer holds the plan (`PLAN_EXPIRED`, `PLAN_UNKNOWN`); `changed`, the ledger changed since
- * (every other stale code). */
+ * `gone`, the server no longer holds the plan (`PLAN_EXPIRED`); `changed`, the ledger changed since (every other stale
+ * code). `PLAN_UNKNOWN` is never stale since S1052. */
 export function staleCause(error: AppError): 'gone' | 'changed' {
-  return error.code === 'PLAN_EXPIRED' || error.code === 'PLAN_UNKNOWN' ? 'gone' : 'changed'
+  return error.code === 'PLAN_EXPIRED' ? 'gone' : 'changed'
 }
 
 /** A refusal's reason: the registry's words, or one generic text for a status with none. */
@@ -222,8 +220,7 @@ const UNDO_WORDS: FlowWords = {
   busy: 'Undoing…',
   notDone: 'Not undone.',
   notDoneReason: (error) => error?.message ?? 'Finzytrack did not undo this change.',
-  stale: (error) =>
-    error.code === 'PLAN_UNKNOWN' ? staleLine(error) : staleLine(error).replace(NOTHING_SAVED, 'Nothing was undone.'),
+  stale: (error) => staleLine(error).replace(NOTHING_SAVED, 'Nothing was undone.'),
   cannotTell: 'Finzytrack cannot tell whether this change was undone.',
   cannotTellLine: 'Open Activity to check whether it was undone.',
 }

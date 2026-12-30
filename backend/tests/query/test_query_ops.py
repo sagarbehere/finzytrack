@@ -24,41 +24,12 @@ import pytest
 from app.main import REGISTRY
 from app.query.operations import BLOB, NOTES
 from app.query.surface_gen import TABLES
-from app.workspaces.access import Open, WorkspaceKey
-from app.workspaces.containers import GenerationFloors, WorkspaceContainer
-from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
-from tests.mirror.support import DDL, META, POSTINGS, make_mirror, publish, starve, unpublish
-from tests.ops.test_dispatcher import Everyone
+from tests.api.support import body, client, create_app
+from tests.mirror.support import DDL, POSTINGS, publish, starve, unpublish
+from tests.query.query_ops_support import GEN1, GEN2, URL, V1, V2, K, Rig
 
-K = WorkspaceKey("000000000000000a")
-V1 = "1/sha256:" + "1" * 64
-V2 = "2/sha256:" + "2" * 64
-GEN1 = "gen-1-" + "a" * 16 + ".db"
-GEN2 = "gen-2-" + "b" * 16 + ".db"
-URL = f"/api/w/{K}/ops/query.sql"
 SCHEMA_URL = "/api/ops/query.schema"
 REPO = Path(__file__).resolve().parents[3]
-
-
-class Rig:
-    def __init__(self, tmp: Path) -> None:
-        from app.mirror.files import mirror_dir
-
-        self.folder = Path(mirror_dir(tmp / "cache", K))
-        self.folder.mkdir(parents=True)
-        for name, version in ((GEN1, V1), (GEN2, V2)):
-            make_mirror(self.folder / name, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
-        publish(self.folder, GEN1)
-        self.floors = GenerationFloors(Everyone())
-        self.container = FakeContainer(FixedAccess(Open(K)))
-        self.container.containers[K] = WorkspaceContainer(K, str(self.folder), self.floors)
-
-    def post(self, sql: str, params: dict[str, Any] | None = None, **kw: Any) -> Any:
-        payload: dict[str, Any] = {"sql": sql, **({"params": params} if params is not None else {}), **kw}
-        return client(create_app(lambda: self.container), raise_app_exceptions=False).request("POST", URL, json=payload)
-
-    def swap(self, name: str) -> None:
-        publish(self.folder, name)
 
 
 @pytest.fixture
@@ -283,3 +254,26 @@ def test_S1016_the_notes_say_a_real_sum_is_approximate_at_every_size_and_name_th
     for name in ("accounts.balances", "transactions.totals"):
         assert name in notes
         assert name in names
+
+
+def test_s1048_the_assistants_query_is_capped_as_an_ai_apps_is(rig: Rig) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M7): the built-in assistant is an AI caller (`is_ai_caller`), so its answer
+    is capped at `AGENT_MAX_ROWS`, as an AI app's; the window's is not."""
+    import asyncio
+
+    from anyio import to_thread
+
+    from app.ops.dispatcher import Dispatcher
+    from app.platform.callers import WINDOW, Caller
+    from app.query.operations import AGENT_MAX_ROWS
+
+    dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
+    payload = {"sql": "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT 1005) SELECT i FROM n"}
+
+    def rows(caller: Caller) -> int:
+        envelope = asyncio.run(dispatcher.call("query.sql", K, payload, caller)).envelope
+        data: Any = envelope.data
+        return len(data.rows)
+
+    assert rows(Caller("assistant", None, "chat-1")) == AGENT_MAX_ROWS
+    assert rows(WINDOW) == 1005

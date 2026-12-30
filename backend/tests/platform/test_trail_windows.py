@@ -41,7 +41,7 @@ from app.platform.trail import (
     Unreadable,
     encode_pending,
 )
-from tests.platform.test_trail import AT, CID, pending
+from tests.platform.trail_support import AT, CID, pending
 
 pytestmark = pytest.mark.inv("INV-13")
 

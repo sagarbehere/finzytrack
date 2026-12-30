@@ -31,7 +31,9 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    gate's own refusal) when its turn comes after its open ended, applying nothing; its run's stop check
    (`OpContext.stopped`) is true once its open has ended (S0307; fix round 1, RT-2); a stage whose state keeps no
    answers of its own (`Op.own_answers` false) is run once per `request_id` and caller, a repeat answered from the
-   kernel's answer book (S0307 fix round 1, F9; `app.workspaces.answers`);
+   kernel's answer book (S0307 fix round 1, F9; `app.workspaces.answers`), but a stage declared outside it
+   (`Op.answer_book` false, S1506, T23: the window's two operations on mailbox passwords), which runs again on a
+   repeat and leaves no entry and no request digest;
 4. on a worker thread again (the same one, for an operation that is not joined), **for a `query` or a `propose`
    only** (`GATED_AFTER_RUN`; a `stage` or an `apply` keeps the outcome its run had): **the gate asked again** (S0204:
    a read that ended after its workspace's open ended is the gate's refusal, never its data), then **the same open**
@@ -75,9 +77,11 @@ from app.ops.envelope import Envelope, Meta
 from app.ops.fields import request_digest
 from app.ops.gate import served
 from app.ops.op import Kind, Op
+from app.ops.ports import AppPorts
 from app.ops.registry import Registry
 from app.platform.agent_keys import May
-from app.platform.callers import Caller
+from app.platform.ai_provider import AiProvider
+from app.platform.callers import Caller, is_ai_app, is_ai_caller
 from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
@@ -119,8 +123,9 @@ def http_json(envelope: Envelope[Any]) -> bytes:
     return chunked_json(envelope)
 
 
-class OpsHost(Protocol):
-    """What the dispatcher needs from the user container (`app.main.UserContainer`; the API's `ApiContainer`)."""
+class OpsHost(AppPorts, Protocol):
+    """What the dispatcher needs from the user container (`app.main.UserContainer`; the API's `ApiContainer`): the app's
+    ports too, handed to every run as `OpContext.app` (S1038)."""
 
     @property
     def workspaces(self) -> WorkspaceAccess: ...
@@ -142,6 +147,10 @@ class OpsHost(Protocol):
     def agent_key_may(self, key_id: str, /) -> May | None:
         """The level of the key `key_id` when the AI app keys admit it now (listed, not revoked, not blocked), else
         None (S1006, BL-0552; S1008, K2: the level in force); in memory, no wait (it is asked on the event loop)."""
+        ...
+
+    def ai_provider(self) -> AiProvider | None:
+        """The app's AI provider (S1508; `OpContext.ai_provider`), None when the host has none."""
         ...
 
 
@@ -222,7 +231,14 @@ class Dispatcher:
         inp = _validated(op, payload)
         rid = request_id if request_id is not None else self.host.ids.new_id()
         admitted = self._admitted(op, ws)
-        ctx = OpContext(caller, admitted, self.host.current_workspace, stopped=partial(self._stopped, admitted))
+        ctx = OpContext(
+            caller,
+            admitted,
+            self.host.current_workspace,
+            self.host,
+            stopped=partial(self._stopped, admitted),
+            ai_provider=self.host.ai_provider,
+        )
         if op.joined and admitted is not None:
             outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
             return await self.offload(partial(self._finish, op, admitted, outcome, rid, encode))
@@ -231,7 +247,7 @@ class Dispatcher:
             # S0307: a stage on staged state waits for its session's turn on the event loop (no thread held), and
             # runs to its end even when its caller leaves (`app.workspaces.queues`)
             return await admitted.in_turn(op.queues(caller, inp), partial(self._in_turn, admitted, ctx, run))
-        if op.kind == "stage" and not op.own_answers and admitted is not None:
+        if op.kind == "stage" and not op.own_answers and op.answer_book and admitted is not None:
             # S0307 fix round 1 (F9): a repeated request_id answers the first result from the kernel's answer book
             return await self._once(op, admitted, ctx, inp, rid, encode)
         return await self.offload(run)
@@ -278,7 +294,7 @@ class Dispatcher:
         and only with a key the list admits now (`AGENT_NO_KEY`, S1006); answers that key's level now (S1008), None
         for the window and the assistant. The MCP adapter asks it too for a tool name no operation has, so a refused
         agent learns nothing of the names."""
-        if caller.kind != "agent":
+        if not is_ai_app(caller):
             return None
         if not self.host.agents_allowed():
             raise error(ErrorCode.AGENT_ACCESS_OFF)
@@ -335,7 +351,7 @@ class Dispatcher:
             if not isinstance(output, op.output):
                 msg = f"{op.name} answered a {type(output).__name__}, not its output {op.output.__name__}"
                 raise TypeError(msg)
-            if op.scope == "ledger" and version is None:
+            if op.scope in ("ledger", "trail") and version is None:  # a log read pins a ledger read (S1057)
                 if self.strict:
                     raise MissingLedgerVersion(op.name)
                 self.host.log(OP_NO_LEDGER_VERSION, op=op.name)
@@ -367,7 +383,7 @@ class Dispatcher:
 def _offered(op: Op[Any, Any], caller: Caller) -> None:
     """Step 1's rule on the operation (the module's docstring): not offered to this caller, so not there for it (T7).
     An AI caller's apply is offered since S0317 (ADR-0076)."""
-    if caller.kind != "window" and not op.agents:
+    if is_ai_caller(caller) and not op.agents:
         raise error(ErrorCode.OPERATION_UNKNOWN)
 
 
@@ -381,7 +397,7 @@ def _allowed(op: Op[Any, Any], caller: Caller, may: May | None) -> None:
     """Step 1's rule on the key's level (S1008): an AI app whose key may not run this kind is `AGENT_READ_ONLY`, the
     key's name and level as details, before the address, the input and the gate. The window and the assistant have
     no key (`may` None) and no level."""
-    if caller.kind == "agent" and (may is None or not level_allows(may, op.kind)):
+    if is_ai_app(caller) and (may is None or not level_allows(may, op.kind)):
         raise error(ErrorCode.AGENT_READ_ONLY, AgentReadOnlyDetails(name=caller.client or "", may="read"))
 
 

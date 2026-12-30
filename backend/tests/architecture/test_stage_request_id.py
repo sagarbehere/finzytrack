@@ -3,7 +3,11 @@
 Spec: for each stage of the product's registry, a second call with the same `request_id` answers the first answer
 and changes nothing, even when a fresh call would now answer otherwise (S0307 fix round 1, F7: each case changes the
 state between the two calls so that a missing repeat lookup fails). A stage added without a case here fails, so each
-new stage op brings its own. No stage is exempt (owner, 2026-12-12, F9: "Add request_id (Recommended)").
+new stage op brings its own. Every stage carries a `request_id` (owner, 2026-12-12, F9: "Add request_id
+(Recommended)"). No app stage has an answer book, and of the workspace's stages only `secrets.set` and `secrets.clear`
+are answered outside it (A-email-import B.3 "Departures" (a), T23; shared-layer §2.8 "Named exemptions"; S1506): a
+repeat writes the same value again, and keeping the answer would keep a digest of a password.
+`tests/secrets/test_secrets_operations.py` holds their repeat.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ import pytest
 
 from app.main import REGISTRY
 from tests.api.support import body, client, create_app
-from tests.changes.test_list_operation import CLAUDE, ListRig, cid, listed
+from tests.changes.list_operation_support import CLAUDE, ListRig, cid, listed
 from tests.importing.session_support import WINDOW, SessionRig, uid
 from tests.transactions.draft_support import DraftRig, step
 from tests.transactions.support import K
@@ -76,6 +80,19 @@ def _mark_reviewed(tmp: Path) -> Case:
     )
 
 
+def _parse_file(tmp: Path) -> Case:
+    from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx
+
+    rig = SessionRig(tmp, LEDGER, ACCOUNTS, META)
+    path = tmp / "march.ofx"
+    path.write_bytes(ofx(*LINES))
+
+    def between() -> None:  # the file is gone: a fresh call answers FILE_UNREADABLE
+        path.unlink()
+
+    return Case(_post(rig.container, "import.parse_file"), {"file": {"path": str(path)}}, between, rig.files)
+
+
 def _draft_stage(tmp: Path) -> Case:
     rig = DraftRig(tmp)
     # a fresh create would answer DRAFTS_FULL (the window holds one draft); the repeat answers the first draft (S1012)
@@ -90,6 +107,7 @@ def _draft_discard(tmp: Path) -> Case:
 
 
 CASES: dict[str, Callable[[Path], Case]] = {
+    "import.parse_file": _parse_file,  # S1500
     "import.sessions.discard": _discard,
     "changes.set_aside_damaged": _set_aside,
     "changes.mark_reviewed": _mark_reviewed,
@@ -98,10 +116,25 @@ CASES: dict[str, Callable[[Path], Case]] = {
 }
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
-STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage"]
+STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage" and op.scope != "app" and op.answer_book]
+"""Every workspace stage in the answer book, which is the open workspace's (`app.workspaces.answers`). An app stage has
+none yet (S1038; L-workspaces WS1 builds it) and a window-only stage may be declared outside it (S1506, below), so
+their repeats run again: `test_an_app_stage_says_a_repeat_runs_again`."""
+OUTSIDE_THE_BOOK = [
+    "ai.provider.header.clear",  # S1508: the window's app stages (no workspace's book; a repeat runs again)
+    "ai.provider.header.set",
+    "ai.provider.key.clear",
+    "ai.provider.key.set",
+    "ai.provider.set",
+    "ai.provider.test",
+    "secrets.clear",
+    "secrets.set",
+]
+"""The named exemptions (shared-layer §2.8): exactly these stages keep no answer (`answer_book=False`)."""
 LISTED = [
     "changes.mark_reviewed",
     "changes.set_aside_damaged",
+    "import.parse_file",
     "import.sessions.discard",
     "transactions.drafts.discard",
     "transactions.drafts.stage",
@@ -113,11 +146,18 @@ def test_every_stage_has_a_case() -> None:
     assert sorted(STAGES) == LISTED
 
 
+def test_only_the_named_stages_are_outside_the_answer_book() -> None:
+    outside = sorted(op.name for op in REGISTRY.ops if not op.answer_book)
+    assert outside == OUTSIDE_THE_BOOK
+    assert all(REGISTRY.get(name).kind == "stage" and not REGISTRY.get(name).agents for name in outside)
+
+
 @pytest.mark.parametrize(
     "name",
     [
         "changes.mark_reviewed",
         "changes.set_aside_damaged",
+        "import.parse_file",
         "import.sessions.discard",
         "transactions.drafts.discard",
         "transactions.drafts.stage",
@@ -136,3 +176,26 @@ def test_a_repeated_request_id_answers_the_first_answer_and_changes_nothing(name
     assert case.effects() == after_first
     fresh = case.post({**payload, "request_id": uid()})  # the case's own check: a fresh call answers otherwise
     assert fresh.status_code != 200 or body(fresh)["data"] != body(first)["data"]
+
+
+def test_an_app_stage_says_a_repeat_runs_again() -> None:
+    """S1038: the app's stages (the AI apps' switch and keys, S1508's AI provider) are outside any answer book; their
+    `request_id` tells a caller so, and none declares `REQUEST_ID_REUSED`, which only the book raises."""
+    app_stages = [op for op in REGISTRY.ops if op.kind == "stage" and op.scope == "app"]
+    assert sorted(op.name for op in app_stages) == [
+        "agents.allow",
+        "agents.keys.change",
+        "agents.keys.create",
+        "agents.keys.remove",
+        "agents.keys.revoke",
+        "ai.provider.header.clear",
+        "ai.provider.header.set",
+        "ai.provider.key.clear",
+        "ai.provider.key.set",
+        "ai.provider.set",
+        "ai.provider.test",
+    ]
+    for op in app_stages:
+        field = op.input.model_json_schema()["properties"]["request_id"]
+        assert "runs again" in field["description"], op.name
+        assert "REQUEST_ID_REUSED" not in op.errors, op.name

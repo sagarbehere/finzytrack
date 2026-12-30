@@ -107,6 +107,8 @@ from uvicorn.server import logger as uvicorn_log
 
 from app.accounts import checks, reconcile
 from app.accounts import operations as accounts
+from app.agents import operations as agents
+from app.ai import operations as ai_ops
 from app.api import create_app
 from app.api.callers import CALLER_KEY, Callers, valid_token
 from app.boot.core import assess_app
@@ -115,6 +117,7 @@ from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot, current_workspace
 from app.boot.switching import Switcher
 from app.changes import operations as changes
+from app.commodities import operations as commodities
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
 from app.investments import operations as investments
@@ -122,6 +125,7 @@ from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.metadata import operations as metadata
+from app.mirror.prepare_apart import SqlChildren
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -138,9 +142,12 @@ from app.platform.adapters.engine_client import (
 from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
+from app.platform.adapters.llm_lazy import LazyLlm
+from app.platform.adapters.secrets_file import SecretStore
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_access import AgentSwitch
 from app.platform.agent_keys import AgentKeys, May
+from app.platform.ai_provider import AiProvider
 from app.platform.change_limit import ChangesPerHour
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
@@ -163,6 +170,8 @@ from app.platform.observability import (
 from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_REMOVED, MCP_RUN_FILE_NOT_WRITTEN
 from app.platform.plans import PlanStore
 from app.query import operations as query
+from app.recipes import operations as dashboards
+from app.secrets import operations as secrets_ops
 from app.status import operations as status
 from app.transactions import draft_operations as drafts
 from app.transactions import operations as transactions
@@ -226,7 +235,10 @@ class UserContainer:
     agent_switch: AgentSwitch  # "Allow AI agents": read at the start (S0232), turned by the window (S0248)
     agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
     change_limit: ChangesPerHour  # S1008 (K2): each AI app's changes in the last hour, held by every open's apply too
+    secrets: SecretStore  # S1506 (EM0): the secrets, every open's scope through the slot; Forget's removal (WS9)
+    ai: AiProvider  # S1508 (AI0a2): the AI provider's settings, key and headers; its `Llm` loads at the first call
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
+    sql_children: SqlChildren  # a recipe check's SQL children: at most DEFAULT_CHILDREN at once (S2504 round 2)
 
     def agents_allowed(self) -> bool:
         """Whether the user allows outside agents now (S0232; the dispatcher's caller policy): in memory, no wait."""
@@ -241,6 +253,10 @@ class UserContainer:
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         return self.slot.workspace(key)
 
+    def ai_provider(self) -> AiProvider | None:
+        """The app's AI provider (S1508; the `ai.provider.*` operations)."""
+        return self.ai
+
     def current_workspace(self) -> Current:
         """The open workspace, an open under way during the boot's own open included (BL-0385, S0230)."""
         return current_workspace(self.boot, self.workspaces)
@@ -250,16 +266,21 @@ REGISTRY = Registry(
     status.OPERATIONS
     + query.OPERATIONS
     + accounts.OPERATIONS
+    + commodities.OPERATIONS
     + transactions.OPERATIONS
     + drafts.OPERATIONS
     + propose.OPERATIONS
     + changes.OPERATIONS
     + importing.OPERATIONS
+    + secrets_ops.OPERATIONS
+    + ai_ops.OPERATIONS
     + metadata.OPERATIONS
     + investments.OPERATIONS
     + reconcile.OPERATIONS
     + checks.OPERATIONS
     + guide.OPERATIONS
+    + agents.OPERATIONS
+    + dashboards.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
@@ -476,8 +497,16 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         limit=change_limit,
     )
     queues, answers = SessionQueues(), StageAnswers()  # S0307 fix round 1: one of each for every open (RT-2, F9)
+    secret_store = SecretStore(folder)  # S1506 (EM0): the only store of this app folder's secrets
     slot = WorkspaceSlot(  # the engine publishes under it
-        args.app_cache.resolve(), floors, checks, previews, applies, queues=queues, answers=answers
+        args.app_cache.resolve(),
+        floors,
+        checks,
+        previews,
+        applies,
+        queues=queues,
+        answers=answers,
+        secrets=secret_store,
     )
     workspaces = OpenWorkspace(
         registry, (jobs, plans, slot), app_problem=app_problem is not None, guard=jobs.check_announcer
@@ -545,7 +574,11 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         agent_switch=AgentSwitch.load(folder, turned_off=plans.drop_agent_plans),  # S0317: off drops agents' plans
         agent_keys=agent_keys,
         change_limit=change_limit,
+        secrets=secret_store,
+        # S1508 (AI0a2): the provider; `LazyLlm` loads the AI libraries at the first AI call, never at start
+        ai=AiProvider(folder, secret_store.app(), LazyLlm()),
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
+        sql_children=SqlChildren(log=log),
     )
 
 

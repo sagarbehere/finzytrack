@@ -126,7 +126,10 @@ def changed(tmp_path: Path, sql: str, **kwargs: object) -> Path:
         "UPDATE m_meta SET value = '' WHERE key = 'ledger_version'",
         "UPDATE m_meta SET value = x'00' WHERE key = 'fingerprint'",
         "INSERT INTO m_meta VALUES (NULL, 'v')",
-        f"UPDATE m_meta SET value = '{'9' * 5000}' WHERE key = 'surface_version'",  # noqa: S608 (constant text)
+        pytest.param(
+            f"UPDATE m_meta SET value = '{'9' * 5000}' WHERE key = 'surface_version'",  # noqa: S608 (constant text)
+            id="surface_version-of-5000-digits",
+        ),
         "UPDATE m_meta SET value = '\u0661' WHERE key = 'surface_version'",  # an Arabic-Indic digit: `int()` takes it
         "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 70)"
         " INSERT INTO m_meta SELECT 'later_key_' || x, 'v' FROM n",

@@ -32,9 +32,9 @@ export type AccountBalance = Schemas['AccountBalance']
  * detail says (S0337: the Accounts page's marker). */
 export type AccountMark = Schemas['AccountMark']
 export type CommodityMark = Schemas['CommodityMark']
-/** The answer of `GET /api/app/agents` and of its POST: "Allow AI agents" and Claude Desktop's config (S0248). */
+/** The answer of `agents.get` and of `agents.allow`: "Allow AI agents" and Claude Desktop's config (S0248; S1038). */
 export type AgentsData = Schemas['AgentsData']
-/** The body of `POST /api/app/agents/keys` and its answer: a new AI app key, told once (S0323, BL-0518). */
+/** The body of `agents.keys.create` and its answer: a new AI app key, told once (S0323, BL-0518; S1038). */
 export type NewAgentKey = Schemas['NewAgentKey']
 export type CreatedAgentKey = Schemas['CreatedAgentKey']
 /** A row of `GET /api/w/{ws}/ops/changes.list` (S0240, S0251; S0252: the Activity page): a change, or an outside row. */
@@ -62,3 +62,18 @@ export type Applied = Schemas['Applied']
 export type UndoProposal = Schemas['UndoProposal']
 /** Why Undo is not offered for a change (`undo_refused`, S0261's undone rule; S0280: the disabled Undo's reason). */
 export type UndoRefused = Schemas['Refused']
+/** One transaction of `transactions.list` with all its postings (S0231; S1045: the Transactions page), and one of its
+ * postings. */
+export type TransactionItem = Schemas['TransactionBlock']
+export type TransactionPosting = Schemas['PostingItem']
+/** A Transactions draft's step as the window stages it, and as `transactions.drafts.get` answers it (S1012, TS8; S1059:
+ * the window's draft model, `features/transactions/draft/`). */
+export type StepInput = Schemas['StepInput']
+export type StepAnswer = Schemas['StepAnswer']
+/** A transaction as a step read it: `(id, content_hash)` locates it, `key_digest` is the entry read (R2-T1). */
+export type HeldTarget = Schemas['HeldTarget']
+export type TargetsScope = Schemas['TargetsScope']
+export type AllScope = Schemas['AllScope']
+export type StepAction = StepInput['action']
+export type CostSpec = Schemas['CostSpec']
+export type PostingSpec = Schemas['PostingSpec']

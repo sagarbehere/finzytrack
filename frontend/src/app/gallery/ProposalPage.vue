@@ -5,10 +5,10 @@
 // saved anywhere. `?case=plain|breaks|error|offscreen|unlisted` picks the plan the server proposes; with `offscreen` the
 // page holds one of its three changed rows (`k-seen`), so two are not on screen. The last outcome is written under the
 // buttons, for the tests. Review… is disabled while a plan is held (`flow.held`; S0264 fix round 2).
-import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { shallowRef, useTemplateRef } from 'vue'
 
 import { useApi } from '../../api/client'
-import { pressIs } from '../../components/app/keyGroups'
+import { usePageKeys } from '../../components/app/pageKeys'
 import { useTablePort } from '../../components/app/table/tablePort'
 import { Button } from '../../components/ui/button'
 import { ProposalReview, useProposal, type ApplyOutcome } from '../../features/changes'
@@ -37,21 +37,18 @@ const flow = useProposal(HARNESS_WORKSPACE, {
   },
 })
 
-function onKey(e: KeyboardEvent): void {
-  if (e.defaultPrevented || !pressIs(GALLERY_KEYS.proposal.save, e, apple)) return
-  e.preventDefault()
-  flow.save()
-}
-onMounted(() => {
-  window.addEventListener('keydown', onKey)
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey)
-})
+// ⌘S through the shell harness's one key listener (BL-1048)
+usePageKeys(
+  [GALLERY_KEYS.proposal.save],
+  () => {
+    flow.save()
+  },
+  useTemplateRef<HTMLElement>('root'),
+)
 </script>
 
 <template>
-  <div class="flex flex-col gap-4 px-8 py-6">
+  <div ref="root" class="flex flex-col gap-4 px-8 py-6">
     <h1 tabindex="-1" class="text-page-title font-bold">Transactions</h1>
     <p class="text-muted-foreground text-sm">
       A stand-in for the transaction draft: Save proposes one invented transaction and saves it at once when nothing

@@ -177,9 +177,10 @@ describe('[INV-06][INV-07] lint bans', () => {
 
   // @regression-guard (S0092): the must-pass beside the bans above (a field `.now`, a shadowing parameter).
   // @regression-guard (S0092 round 1): the must-pass beside the format-of-now ban.
-  it('accepts formatting a given date', async () => {
+  // BL-1048 (R-61): a date formatter is src/platform's only (times are domain/dates.ts's elsewhere, oneWay.test.ts)
+  it('accepts formatting a given date in src/platform', async () => {
     const code = "declare const when: number\nexport const t = new Intl.DateTimeFormat('en-CA').format(when)\n"
-    expect(await ruleIds(code)).toEqual([])
+    expect(await ruleIds(code, 'timeZone.ts', 'src/platform')).toEqual([])
   })
 
   it('accepts a field or a local of the same name', async () => {
@@ -354,9 +355,11 @@ describe('[EP-23] [L3-08] numbers are parsed and formatted in one home each (ADR
     expect(await ruleIds(code, 'App.vue')).toContain('vue/no-restricted-syntax')
   })
 
-  it('accepts a number formatter in domain/format.ts, and the date formatter anywhere', async () => {
+  // @regression-guard (S0222; narrowed by BL-1048): the must-pass beside the number and time-format bans.
+  it('accepts a number formatter in domain/format.ts, and the date formatter in src/platform (BL-1048)', async () => {
     expect(await ruleIds("export const f = new Intl.NumberFormat('en-IN')\n", 'format.ts', 'src/domain')).toEqual([])
-    expect(await ruleIds("export const f = new Intl.DateTimeFormat(undefined, { hour: '2-digit' })\n")).toEqual([])
+    const date = "export const f = new Intl.DateTimeFormat(undefined, { hour: '2-digit' })\n"
+    expect(await ruleIds(date, 'timeZone.ts', 'src/platform')).toEqual([])
   })
 
   it('lifts the number-parsing ban in domain/money.ts only, and keeps the other EP-23 bans there', async () => {
@@ -577,6 +580,50 @@ describe('[L2-03][INV-10] every cached query has a bound (S0166)', () => {
       const config = (await eslint.calculateConfigForFile(`${root}/${file}`)) as Linter.Config
       expect(JSON.stringify(config.rules?.['no-restricted-syntax'])).toContain('gcTime')
     }
+  })
+})
+
+// S1057 (BL-1043; owner, 2026-12-29: "a lint stops ad-hoc refreshes"): after a write the screens are refreshed by the
+// one `afterWrite` (src/api) and the version tracker (src/app); a feature, a component or the catalog never invalidates
+// or re-reads the cache by hand.
+describe('[BL-1043] one refresh after a write', () => {
+  const calls = [
+    ['invalidateQueries', 'declare const c: { invalidateQueries(o: object): void }\nc.invalidateQueries({})\n'],
+    ['refetchQueries', 'declare const c: { refetchQueries(o: object): void }\nc.refetchQueries({})\n'],
+    ['resetQueries', 'declare const c: { resetQueries(o: object): void }\nc.resetQueries({})\n'],
+    // verifier round 1, F3: a literal computed name, and one query read again by hand
+    ["c['invalidateQueries']", "declare const c: { invalidateQueries(o: object): void }\nc['invalidateQueries']({})\n"],
+    ['refetch', 'declare const q: { refetch(): void }\nq.refetch()\n'],
+    ["q['refetch']", "declare const q: { refetch(): void }\nq['refetch']()\n"],
+  ] as const
+  it.each(calls)('refuses %s in a feature, a component and the catalog', async (_name, code) => {
+    expect(await ruleIds(code, 'useMarkReviewed.ts', 'src/features/activity')).toContain('no-restricted-syntax')
+    expect(await ruleIds(code, 'party.ts', 'src/components/app')).toContain('no-restricted-syntax')
+    expect(await ruleIds(code, 'accounts.ts', 'src/catalog')).toContain('no-restricted-syntax')
+  })
+
+  // @regression-guard: the must-pass beside the bans above
+  it.each(calls)('accepts %s in src/api and src/app', async (_name, code) => {
+    expect(await ruleIds(code, 'pages.ts', 'src/api')).not.toContain('no-restricted-syntax')
+    expect(await ruleIds(code, 'ledgerVersions.ts', 'src/app')).not.toContain('no-restricted-syntax')
+  })
+
+  // @regression-guard: a user's own Try again (the retry list) may read its query again; its other bans stay
+  it('accepts refetch in a file of the retry list, and keeps the cache bans there', async () => {
+    const refetch = 'declare const q: { refetch(): void }\nq.refetch()\n'
+    const invalidate = 'declare const c: { invalidateQueries(o: object): void }\nc.invalidateQueries({})\n'
+    expect(await ruleIds(refetch, 'useQueryState.ts', 'src/components/app')).not.toContain('no-restricted-syntax')
+    expect(await ruleIds(refetch, 'useActivityAlerts.ts', 'src/features/activity')).not.toContain(
+      'no-restricted-syntax',
+    )
+    expect(await ruleIds(invalidate, 'useQueryState.ts', 'src/components/app')).toContain('no-restricted-syntax')
+    expect(await ruleIds(invalidate, 'useActivityAlerts.ts', 'src/features/activity')).toContain('no-restricted-syntax')
+  })
+
+  it('keeps the other app bans in src/app', async () => {
+    expect(await ruleIds('export const d = new Date()\n', 'ledgerVersions.ts', 'src/app')).toContain(
+      'no-restricted-syntax',
+    )
   })
 })
 

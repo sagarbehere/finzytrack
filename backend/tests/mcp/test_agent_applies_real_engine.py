@@ -33,7 +33,7 @@ from app.platform.trail import TrailPolicy
 from app.workspaces.applies import WorkspaceApplies
 from tests.api.support import create_app
 from tests.mcp.support import Agent, data_of, error_of
-from tests.ops.test_operations_real_engine import (
+from tests.ops.operations_real_engine_support import (
     DEADLINE,
     ENGINE_VENV,
     call,

@@ -79,7 +79,29 @@ export function accountChoices(accounts: readonly CatalogAccount[], options: Cho
   return out
 }
 
-/** The list's words when nothing matches what was typed. */
+/** The list's words when nothing matches what was typed (a filter's field). */
 export function noMatchText(search: string): string {
   return `No account matches “${search}”.`
+}
+
+/** A posting's field with nothing matching (S1055, A-transactions R2-D10; owner: "Neither for now"): accounts are
+ * opened on the Accounts page before categorising. JA-2/JB-19's link to New account, filled in, comes with the form it
+ * opens (A-accounts UI2a), which changes these words once. */
+export const NO_ACCOUNT_MATCHES = 'No account matches. Open new accounts before categorising (Accounts page).'
+
+/** A posting's field with nothing matching `search` on `openOn` (S1055): when `search` is exactly the name of a
+ * declared account (NFC on both sides, case kept, as Beancount's names are compared) that is not open on that date,
+ * when it opens or closed (JA-2's second case, without its link); else R2-D10's words. Never a near name. */
+export function postingNoMatch(
+  search: string,
+  accounts: readonly CatalogAccount[],
+  openOn: CivilDate | undefined,
+): string {
+  const typed = search.normalize('NFC')
+  const named = accounts.find((a) => a.declared && a.name.normalize('NFC') === typed)
+  if (openOn === undefined || named === undefined || isOpenOn(named, openOn)) return NO_ACCOUNT_MATCHES
+  if (named.open_date !== null && compareDates(named.open_date, openOn) > 0)
+    return `${named.name} opens on ${named.open_date}, after this line.`
+  if (named.close_date !== null) return `${named.name} closed on ${named.close_date}, before this line.`
+  return NO_ACCOUNT_MATCHES
 }

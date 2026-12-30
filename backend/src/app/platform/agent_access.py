@@ -5,7 +5,7 @@ The switch is the app-level file `agents.json` in the app folder, `{"format": 1,
 once, when the sidecar starts (`AgentSwitch.load`, from `app.main.build_user_container`); the dispatcher asks the
 switch in memory for every agent call (`app.ops.dispatcher`'s caller policy).
 
-**The writer** (S0248, BL-0392; the window's Settings through `POST /api/app/agents`): `AgentSwitch.turn(on)` writes the
+**The writer** (S0248, BL-0392; the window's Settings through `agents.allow`, S1038): `AgentSwitch.turn(on)` writes the
 whole file with `replace_app_file` (0600, synced) under the switch's own lock, and only once it is written is the
 switch on in memory. A failed write leaves agents **off** in both directions (INV-22): turning on keeps it off; turning
 off turns it off anyway (the file may still say on: the next start reads it). A call admitted before a switch-off

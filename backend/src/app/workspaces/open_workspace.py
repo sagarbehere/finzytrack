@@ -129,7 +129,7 @@ class OpenWorkspace:
                 for listener in self._listeners:
                     match effect:
                         case ToldOpened(key=key) if isinstance(event, WorkspaceLoaded):  # only an open tells one
-                            listener.workspace_opened(key, OpenedLedger(event.root, event.lineage))
+                            listener.workspace_opened(key, OpenedLedger(event.root, event.lineage, event.folder))
                         case ToldStayed():
                             listener.workspace_stayed()
                         case _:

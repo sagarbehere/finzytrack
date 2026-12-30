@@ -38,7 +38,7 @@ from app.workspaces.open_record import (
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from tests.api.support import FakeContainer, FixedAccess, RecordingLog, body, client, create_app
-from tests.boot.test_boot_open import make_workspace
+from tests.boot.boot_open_support import make_workspace
 
 K = WorkspaceKey("000000000000000a")
 

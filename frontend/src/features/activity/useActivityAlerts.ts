@@ -21,7 +21,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { computed, type ComputedRef } from 'vue'
 
 import { readQuery, useApi } from '../../api/client'
-import { systemTimeZone } from '../../platform/timeZone'
+import { useTimeZone } from '../../components/app/timeZone'
 import { alertView, flaggedChanges, type AlertView, type Flagged } from './alerts'
 
 const LIST = '/api/w/{ws}/ops/changes.list' as const
@@ -51,7 +51,7 @@ export interface ActivityAlerts {
 
 export function useActivityAlerts(ws: string): ActivityAlerts {
   const api = useApi()
-  const zone = systemTimeZone()
+  const zone = useTimeZone()()
   const list = useQuery({
     ...readQuery(api, LIST, {
       path: { ws },

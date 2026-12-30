@@ -80,6 +80,8 @@ describe('[S0046] the generated API types', () => {
       | 'WRITE_REFUSED_CHECK_FAILED'
       | 'ENCRYPTED_FILE_NOT_EDITABLE'
       | 'LEDGER_FILE_TOO_LARGE'
+      | 'CHANGE_TOO_LARGE' // S1060 (BL-1137): a change too large for one activity-list record, refused at its preview
+      | 'UNDO_TOO_LARGE' // S1060 round 1: an undo too large for one activity-list record, refused at its preview
       | 'TRAIL_UNAVAILABLE' // S0238: the activity trail's record could not be written, nothing saved
       | 'CHANGE_NOT_FOUND' // S0238 round 1: no record of a change this session did not issue here
       | 'TRAIL_UNREADABLE' // S0240: the activity trail's folder could not be opened or listed
@@ -119,6 +121,20 @@ describe('[S0046] the generated API types', () => {
       | 'SESSION_HELD'
       | 'SESSION_UNREADABLE'
       | 'REQUEST_ID_REUSED' // S0307 fix round 3 (RT2-3): a stage's request id sent again with another request
+      | 'FILE_UNREADABLE' // S1500: the read-by-path port's one code (shared-layer §4.3)
+      | 'IMPORT_SESSIONS_FULL' // S1500: Import's parse_file (A-import B.2)
+      | 'IMPORT_TOO_LARGE' // S1510 fix round 2: an import's 64 MiB (A-import B.2)
+      | 'ANCHOR_NEEDED'
+      | 'ANCHOR_WRONG_KIND'
+      | 'ANCHOR_NOT_OPEN'
+      | 'ANCHOR_WRONG_CURRENCY'
+      | 'CURRENCY_NEEDED' // S1509 (BL-1500): Import's CSV, XLS and XLSX by rule
+      | 'RULE_NONE_FITS'
+      | 'RULE_SEVERAL_FIT'
+      | 'RULE_UNKNOWN'
+      | 'RULE_INVALID'
+      | 'COLUMNS_NOT_CONFIRMED'
+      | 'SOURCE_UNKNOWN' // S1500 fix round 1 (V-7): import.drafts.list's source id
       | 'DRAFT_UNKNOWN' // S1012: the Transactions drafts (A-transactions B.2.2)
       | 'DRAFT_STALE'
       | 'DRAFTS_FULL'
@@ -151,8 +167,31 @@ describe('[S0046] the generated API types', () => {
       | 'AGENT_KEYS_NOT_SAVED'
       | 'AGENT_KEY_BLOCKED' // S0323: a key's change could not be saved; the key is blocked until a restart
       | 'AGENT_KEY_REVOKE_NOT_SAVED' // S0323 round 1: the same for a revoke, in a revoke's words
+      | 'SIGN_INS_UNAVAILABLE' // S1506 (EM0): the workspace's passwords file cannot be used
+      | 'SIGN_IN_NOT_SAVED' // S1506: a write of it failed
+      | 'SIGN_INS_FULL' // S1506 round 1 (F-3): past the file's bound
+      | 'AI_NOT_SET_UP' // S1508 (AI0a2): the AI provider's settings and calls
+      | 'AI_FAILED'
+      | 'PROVIDER_URL_INSECURE'
+      | 'HEADER_NAME_INVALID'
+      | 'AI_HEADERS_FULL'
+      | 'AI_ADDRESS_QUESTION'
+      | 'AI_SETTINGS_UNAVAILABLE'
+      | 'AI_SETTINGS_NOT_SAVED'
+      | 'AI_KEYS_UNAVAILABLE'
+      | 'AI_KEY_NOT_SAVED'
+      | 'AI_KEY_NOT_MOVED'
+      | 'SETTINGS_CHANGED' // S1508 round 1 (T28)
       | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
+      | 'RECIPE_TOO_LARGE' // S2500: dashboards.validate's refusals of a recipe as a whole
+      | 'FORMAT_NEWER'
+      | 'CATALOG_SECTION_UNKNOWN' // S2502: dashboards.catalog's unknown section or entry
+      | 'CATALOG_ENTRY_UNKNOWN'
+      | 'DASHBOARD_UNKNOWN' // S2505: the dashboards store's reads
+      | 'NOT_SHIPPED'
+      | 'TOO_MANY_DASHBOARDS'
+      | 'TOO_MANY_THEMES' // S2513: dashboard_themes.list
       | 'INTERNAL'
     >()
   })

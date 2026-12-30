@@ -15,10 +15,26 @@
    claimed another's name could apply its plan; the key (S0331's gate, the dispatcher's re-check) closes it: a name
    is no longer an identity.
 1. **A repeat** of an apply this session claimed or took (`PlanStore.change_of`) answers that change's id and status
-   (T1: never a blind "succeeded"), when it names the same preview hash (else `PREVIEW_STALE`).
+   (T1: never a blind "succeeded"), when it names the same preview hash (else `PLAN_ALREADY_CONFIRMED`, `unknown`:
+   that apply may have saved it; S1052 round 1, M-1).
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the
    promotion guard with the workspace's test-copy mark, the acknowledgements); a refusal writes nothing and records
    nothing.
+2b. **A plan the store does not know** (`PLAN_UNKNOWN`: a re-send after a restart, or after the store's memory of used
+   ids forgot it; S1054, BL-1153; owner, 2026-12-29: "Look up; miss = can't tell (Rec.)"; `_looked_up`) is looked up in
+   the workspace's trail by its id exactly (each pending record holds its plan's id and hash since S0238): the one
+   readable record naming it, written for this workspace and the ledger open now (its `workspace` and `lineage`), with
+   the same preview hash, for a caller the proposer rule admits (step 0, on the record's proposer), answers its change's
+   id and status by the status rule below (`applied` only when the trail or this run's memory says so). Anything else
+   stays `PLAN_UNKNOWN` (`unknown`; the owner, 2026-12-29, for another hash, another proposer and two records: "Can't
+   tell for all (Rec.)"): no record (the trail keeps only its newest changes, so a miss proves nothing), a record of a
+   newer format or one that cannot be read, a trail that cannot be read, two records naming the id (a state the writer
+   never makes: one take per plan, ids unique), another workspace's or another ledger's record, another hash, a caller
+   the rule refuses, or a record trimmed before its status is read. A record set aside as damaged between the scan and
+   that read answers its change `unknown` (the status rule's: it may have saved). Read only: nothing claimed, counted or
+   recorded. Only the confirm's checks' `PLAN_UNKNOWN` is looked up: after a lost claim (step 3) or in the save job, the
+   plan was held in this run moments before, so `PLAN_UNKNOWN` there needs the store to forget `max_used` ids meanwhile;
+   it stays `unknown`.
 2a. **An AI app's change is counted** (S1008, BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md` §6, T3): an
    agent's apply reserves one change against its key's changes per hour (`app.platform.change_limit.ChangesPerHour`,
    one lock, so concurrent applies cannot overshoot), reading the key in force now: a key revoked or blocked since
@@ -148,13 +164,13 @@ from typing import Final, Literal
 
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
-from app.platform.callers import Caller
+from app.platform.callers import Caller, is_ai_app, is_ai_caller
 from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
 from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, JobTicket, WorkResult
-from app.platform.errors import ErrorCode, WritesPausedDetails, error
+from app.platform.errors import ErrorCode, error, outcome_of
 from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITTEN, TRAIL_TRIMMED
 from app.platform.plans import WritePlan
 from app.platform.trail import (
@@ -542,9 +558,9 @@ def may_apply(proposer: Caller, applier: Caller) -> bool:
     """The proposer rule (the module's docstring, step 0): the window applies any plan; an AI caller only one it
     proposed itself: the same kind, key and conversation (`Caller.same`; S1006, never the name). An AI app without
     a key never applies (every dispatched one has a key: fail closed)."""
-    if applier.kind == "window":
+    if not is_ai_caller(applier):
         return True
-    return applier.same(proposer) and (applier.kind != "agent" or applier.key is not None)
+    return applier.same(proposer) and (not is_ai_app(applier) or applier.key is not None)
 
 
 def no_mark(_key: str) -> CopyMark | None:
@@ -552,26 +568,19 @@ def no_mark(_key: str) -> CopyMark | None:
     return None
 
 
-UNKNOWN_CODES: Final = frozenset({ErrorCode.CHANGE_OUTCOME_UNKNOWN})
-
-
 def settled_of(value: object) -> tuple[Settled, str | None]:
-    """What a save's value records (the module's docstring): `applied`, `not_applied` with its code, or `unknown`."""
+    """What a save's value records (the module's docstring): `applied`, `not_applied` with its code, or `unknown`.
+    A refusal is `not_applied` only when the error registry says it saved nothing (`outcome_of`: `not_saved` or
+    `stale`; S1052, BL-1041), or for `INTERNAL`, which the save job answers only for a refusal before the engine's
+    gate (`app.platform.engine_jobs.save`: it wrote nothing; the apply's answer still says `unknown`, the code's
+    outcome); every other code, one with no outcome included, is `unknown` (fail closed, INV-22)."""
     match value:
         case Saved():
             return "applied", None
-        case NotDone(error=e) if e.code in UNKNOWN_CODES:
-            return "unknown", None
-        case NotDone(error=e) if e.code == ErrorCode.WRITES_PAUSED and _unfinished(e):
-            return "unknown", None
-        case NotDone(error=e):
+        case NotDone(error=e) if outcome_of(e) in ("not_saved", "stale") or e.code == ErrorCode.INTERNAL:
             return "not_applied", e.code
         case _:
             return "unknown", None
-
-
-def _unfinished(e: DomainError) -> bool:
-    return not (isinstance(e.details, WritesPausedDetails) and e.details.reason == "earlier_unfinished")
 
 
 @dataclass(frozen=True, slots=True)
@@ -619,7 +628,9 @@ class WorkspaceApplies:
         checked = confirm_checks(services, target, plan_id, preview_hash, acknowledged=acknowledged)
         if isinstance(checked, NotDone):
             again = self._repeat(key, plan_id, preview_hash)  # claimed or taken by an apply meanwhile
-            return again if again is not None else checked.error
+            if again is not None:
+                return again
+            return self._looked_up(key, target.lineage, plan_id, preview_hash, applier, checked.error)
         plan = checked
         reserved = self._reserve(applier, (key, plan_id))  # step 2a (S1008): an AI app's change counted first
         if isinstance(reserved, DomainError):
@@ -655,8 +666,8 @@ class WorkspaceApplies:
             if self.memory.refused_at_submit(key, change_id, ticket.error.code):
                 services.plans.unclaim(key, plan_id, change_id)
             return ticket.error
-        out = ticket.wait(None if applier.kind == "window" else self.agent_wait)
-        if out is None and applier.kind != "window":
+        out = ticket.wait(self.agent_wait if is_ai_caller(applier) else None)
+        if out is None and is_ai_caller(applier):
             # `MCP_WAIT` passed (S0253): the save goes on; the answer is the change's status now, by the one rule
             self._finish_later(key, plan_id, change_id, ticket)
             return self._answer(key, change_id)
@@ -829,7 +840,7 @@ class WorkspaceApplies:
         """Step 2a: an AI app's change reserved against its key's changes per hour (None: the window and the built-in
         assistant, which have no key and no limit). An AI app without a key never applies (`may_apply` refused it
         already; fail closed)."""
-        if applier.kind != "agent":
+        if not is_ai_app(applier):
             return None
         if applier.key is None:
             return error(ErrorCode.AGENT_NO_KEY)
@@ -841,8 +852,37 @@ class WorkspaceApplies:
             return None
         change_id, bound = known
         if bound != preview_hash:
-            return error(ErrorCode.PREVIEW_STALE)
+            # S1052 round 1 (M-1): the plan was claimed by an apply with its own hash, which may have saved it; this
+            # request saved nothing, but "stale" would invite a second save of the same change
+            return error(ErrorCode.PLAN_ALREADY_CONFIRMED)
         return self._answer(key, change_id)
+
+    def _looked_up(
+        self, key: str, lineage: str, plan_id: str, preview_hash: str, applier: Caller, refused: DomainError
+    ) -> Applied | DomainError:
+        """A plan the store does not know (`PLAN_UNKNOWN`: an earlier run's, or one its memory forgot), looked up in
+        the workspace's trail (S1054, BL-1153; the module's docstring, step 2b): the change of the one readable pending
+        record naming the plan id, written for this workspace and the ledger open now (its `workspace` and `lineage`;
+        round 1, RT-1, RT-2), with the same preview hash, for a caller the proposer rule admits, with its status by
+        `status`'s rule; else `refused` as it is (a miss proves nothing: the trail keeps only its newest changes).
+        Any other refusal is `refused`. Read only: nothing is claimed, counted or recorded. Blocking file reads."""
+        if refused.code != ErrorCode.PLAN_UNKNOWN:
+            return refused
+        found = self.trail.scan(key, lambda c: _naming(c, plan_id))
+        if isinstance(found, Unreadable):
+            return refused
+        hits = [r for r in found if r is not None]
+        if len(hits) != 1:  # none, or two records of one plan: a state the writer never makes (never picked)
+            return refused
+        record = hits[0]
+        if record.workspace != key or record.lineage != lineage:
+            return refused  # another workspace's record (a copied folder) or another ledger's: not this ledger's change
+        if record.preview_hash != preview_hash or not may_apply(record.proposer, applier):
+            return refused  # never told of the change (as `_repeat` and step 0 keep it in this run)
+        known = self.status(key, record.change_id, name=True)
+        if isinstance(known, DomainError):
+            return refused  # the record left meanwhile (a trim): not issued here, so "no record" proves nothing
+        return Applied(record.change_id, known.status)
 
     def _answer(self, key: str, change_id: str) -> Applied | DomainError:
         """A repeat's answer for a change the plan store says this session issued here (S0238 round 2, R2-2): when
@@ -909,6 +949,12 @@ class WorkspaceApplies:
             return result
 
         return work
+
+
+def _naming(c: ScannedChange, plan_id: str) -> PendingRecord | None:
+    """The change's pending record when it is readable and names the plan (S1054: by its id exactly, never by time,
+    description or content); a record of a newer format (`Newer`) or one that cannot be read names none."""
+    return c.pending if isinstance(c.pending, PendingRecord) and c.pending.plan_id == plan_id else None
 
 
 def _pending(
@@ -1027,7 +1073,7 @@ def _settle(
 def _window_of(pending: PendingRecord | Newer | Unreadable | None) -> bool | None:
     """Whether the window applied the change, as its pending record tells (`ChangeStatus.window`)."""
     if isinstance(pending, PendingRecord):
-        return pending.applier.kind == "window"
+        return not is_ai_caller(pending.applier)
     return False if isinstance(pending, Newer) else None
 
 

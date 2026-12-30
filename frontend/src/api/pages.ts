@@ -108,7 +108,8 @@ interface ListPaging {
   readonly busy: boolean
   readonly next: EndState
   readonly previous: EndState
-  loadNext(): void
+  /** Asks for the next page; true when its read started (false: busy, or the shown pages' re-read failed). */
+  loadNext(): boolean
   loadPrevious(): void
 }
 
@@ -288,8 +289,9 @@ export function useCursorPages<P extends PagedPath>(
   const app = inject(boundKey, DEFAULT_MAX_LIST_PAGES)
   const maxPages = options.maxPages === undefined ? app : Math.min(app, checked(options.maxPages))
   // The generated key of the op with its input, marked as the pages of that read: a plain read of the same input
-  // (`readQuery`) holds another shape and must never share its entry. It keeps the ['ws', ws, 'ledger'] prefix, so a
-  // new ledger version invalidates it like every ledger read.
+  // (`readQuery`) holds another shape and must never share its entry. It keeps the op's ['ws', ws, scope] prefix
+  // (`ledger`, or `trail` for the change log's list, S1057), so a new ledger version invalidates it like every such
+  // read.
   const key = computed((): QueryKey => [...queryKey(path, toValue(params)), 'pages'])
 
   const result = useInfiniteQuery(
@@ -379,7 +381,9 @@ export function useCursorPages<P extends PagedPath>(
     // no end is asked for while the shown pages' re-read has failed (the stale strip): their cursors are of what was
     // read before, and an end's failure would put the end's line in place of the strip (S0255); Try again comes first
     loadNext() {
-      if (!result.isFetching.value && !readFailed.value) void result.fetchNextPage()
+      if (result.isFetching.value || readFailed.value) return false
+      void result.fetchNextPage()
+      return true
     },
     loadPrevious() {
       if (!result.isFetching.value && !readFailed.value) void result.fetchPreviousPage()

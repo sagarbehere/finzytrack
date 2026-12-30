@@ -22,12 +22,9 @@ bean-query says `1000.010000000000000000000000`).
 from __future__ import annotations
 
 import decimal
-import json
-import shutil
 import sqlite3
 import tomllib
-from collections.abc import Generator, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -35,10 +32,9 @@ from typing import Any
 import pytest
 
 from app.domain.investments.lots import Lot, lots_of
-from app.mirror.files import MirrorUnavailable, pin
+from app.mirror.files import MirrorUnavailable
 from app.mirror.reader import Reader
-from tests.ops.test_operations_real_engine import LINEAGE
-from tests.transactions.test_totals_oracle import running
+from tests.investments.lots_oracle_support import CORPORA, LOTS, VECTORS, VECTORS_DIR, ledger_id, publishing
 
 pytestmark = [
     pytest.mark.needs_process_control,  # the real engine, through an EngineClient the container holds
@@ -47,11 +43,7 @@ pytestmark = [
     pytest.mark.inv("INV-06"),
 ]
 
-CORPORA = Path(__file__).resolve().parents[3] / "corpora"
-VECTORS_DIR = CORPORA / "vectors"
 PARITY = CORPORA / "ledgers" / "parity"
-LOTS = VECTORS_DIR / "lots"
-VECTORS: dict[str, Any] = json.loads((LOTS / "lots.json").read_text(encoding="utf-8"))["ledgers"]
 PARITY_CASES: dict[str, Any] = tomllib.loads((PARITY / "cases.toml").read_text(encoding="utf-8"))
 # Every ledger of the oracle corpora (a single file, or a folder with its `main.beancount`) and every case of the
 # parity corpus that loads (its `expect`; an encrypted one is refused, ADR-0059), each with its root file.
@@ -66,39 +58,6 @@ POPULATION: list[tuple[Path, str]] = sorted(
         ),
     ]
 )
-
-
-def workspace(root: Path, ledger: Path, root_file: str) -> Path:
-    folder = root / "Books"
-    if ledger.is_dir():
-        shutil.copytree(ledger, folder)
-    else:
-        folder.mkdir()
-        shutil.copyfile(ledger, folder / root_file)
-        for plugin in ledger.parent.glob("*.py"):  # a ledger's local plugin, beside it as in the corpus
-            shutil.copyfile(plugin, folder / plugin.name)
-    (folder / ".finzytrack").mkdir()
-    (folder / ".finzytrack" / "workspace.json").write_text(
-        f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "{root_file}"}}}}'
-    )
-    return folder
-
-
-@contextmanager
-def publishing(ledger: Path, root_file: str, tmp_path: Path) -> Generator[str]:
-    """The path of the mirror generation the ledger's workspace published, with the real engine."""
-    with running(workspace(tmp_path, ledger, root_file), tmp_path) as user:
-        key = user.current_workspace().key
-        assert key is not None
-        ws = user.workspace(key)
-        assert ws is not None
-        path = pin(ws.mirror_dir)
-        assert not isinstance(path, MirrorUnavailable), path
-        yield path
-
-
-def ledger_id(case: tuple[Path, str]) -> str:
-    return case[0].relative_to(CORPORA).as_posix()
 
 
 @pytest.fixture(params=POPULATION, ids=ledger_id)

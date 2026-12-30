@@ -72,7 +72,7 @@ from app.ops.fields import MAX_REASON, SessionId, Untrusted
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import DropsImportKey, Proposal, ReviewReason, proposal_from
-from app.platform.callers import Caller
+from app.platform.callers import Caller, is_ai_caller
 from app.platform.engine import PreviewEntry
 from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, TargetRef, TargetsDetails, error
 from app.platform.plans import Binding
@@ -311,7 +311,7 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
         generation,
         MUTATOR,
         folded.request,
-        ai=ctx.caller.kind != "window",
+        ai=is_ai_caller(ctx.caller),
         binding=binding,
         guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)
         kinds=lambda names: account_kinds(names, reader.account_kinds),  # the same generation's (S0256)
@@ -365,7 +365,7 @@ def _from_draft(ctx: OpContext, inp: ProposeChanges, draft_id: str) -> BatchProp
     if not steps:
         raise error(ErrorCode.NOTHING_TO_CHANGE)
     answer = _plan(ctx, CHANGES, steps, inp.reason)
-    if owner.kind == "window":
+    if not is_ai_caller(owner):
         call = Call("proposed", _revision, plan_id=answer.plan_id, body=f"propose:{answer.plan_id}")
     else:
         call = Call("discarded", _revision, body=f"propose:{answer.plan_id}")
@@ -451,6 +451,7 @@ PROPOSE_ERRORS: Final = (
     ErrorCode.WRITE_REFUSED_CHECK_FAILED,
     ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
     ErrorCode.LEDGER_FILE_TOO_LARGE,
+    ErrorCode.CHANGE_TOO_LARGE,
     ErrorCode.ENGINE_QUEUE_FULL,
     ErrorCode.ENGINE_STOPPED,
     ErrorCode.ENGINE_UNAVAILABLE,
@@ -473,6 +474,7 @@ DRAFT_ERRORS: Final = (
     ErrorCode.WRITE_REFUSED_CHECK_FAILED,
     ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
     ErrorCode.LEDGER_FILE_TOO_LARGE,
+    ErrorCode.CHANGE_TOO_LARGE,
     ErrorCode.ENGINE_QUEUE_FULL,
     ErrorCode.ENGINE_STOPPED,
     ErrorCode.ENGINE_UNAVAILABLE,

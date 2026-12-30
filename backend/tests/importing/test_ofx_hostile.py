@@ -15,14 +15,15 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from app.importing.adapters.ofx import read_ofx
+from app.importing.adapters.ofx import HEAD, NOT_OFX, check_head, read_ofx
 from app.importing.core.buckets import Line, Rejected, UnreadableFile, tally
+from tests.importing import linear_time
 from tests.importing.linear_time import SHAPES
 from tests.importing.ofx_files import bank, body, card, header_v1, to_xml, trn, v1, v2
 
@@ -159,15 +160,112 @@ def test_every_pass_costs_linear_time(shape: str) -> None:
 
 
 def test_the_linear_time_guard_fails_a_quadratic_pass() -> None:
-    """BL-0521's must-not-pass: a pass that looks back over the whole input at every tag, measured in three processes
-    of its own on the shape whose quarantine S1031 lifted, is failed by the rule in at least two of them. The guard is
-    probabilistic per run (`linear_time`'s docstring; owner, 2026-12-26: "Test states odds (Rec.)"): one noisy try
-    among six can pass a quadratic, so one run of three may."""
-    outs = [_measured("unclosed-aggregates", "quadratic") for _ in range(3)]
+    """BL-0521's must-not-pass: a pass that looks back over the whole input at every tag, measured in up to three
+    processes of its own on the shape whose quarantine S1031 lifted, is failed by the rule in at least two of them. The
+    guard is probabilistic per run (`linear_time`'s docstring, with the odds S1043 measured; owner, 2026-12-26: "Test
+    states odds (Rec.)"): one try among six under the bound passes a quadratic, so one run of three may. It stops at
+    the second run caught."""
+    outs: list[dict[str, Any]] = []
+    while len(outs) < 3 and sum(not out["linear"] for out in outs) < 2:
+        outs.append(_measured("unclosed-aggregates", "quadratic"))
     caught = [out for out in outs if not out["linear"]]
-    assert len(caught) >= 2, outs
+    assert len(caught) >= 2, json.dumps(outs)
     for out in caught:
-        assert all(ratio >= bound for ratio, bound in out["tries"]), out
+        assert all(ratio >= bound for ratio, bound in out["tries"]), json.dumps(out)
+
+
+def test_the_linear_time_rules_sizes_and_bounds_are_the_specified_ones() -> None:
+    """The rule's growth (four times the input) and bound (under eight times the time, widened only by the reference)
+    are S0304's, and each shape's sizes are S0304's and S1031's. The must-not-pass above guards only a bound below
+    the quadratic's own ratio (about 13), so a bound loosened to 12 is caught here, not there (S1037's verifier, F2,
+    on the engine's twin)."""
+    assert (linear_time.GROWTH, linear_time.BOUND) == (4, 8)
+    assert {shape: sizes for shape, (_, sizes) in SHAPES.items()} == {
+        "xml-declaration-spaces": (100, 1_000_000),
+        "leading-tabs": (20_000, 1_000_000),
+        "v1-header-spaces": (10_000, 1_000_000),
+        "lt-spaces": (20_000, 1_000_000),
+        "xml-attribute-spaces": (200, 1_000_000),
+        "ofx-declaration-spaces": (200, 1_000_000),
+        "cdata-openers": (20_000,),
+        "cdata-closed": (2_000,),
+        "plain-statement-v1": (2_000,),
+        "plain-statement-v2": (2_000,),
+        "many-statements": (500,),
+        "rejected-rows": (2_000,),
+        "deep-nesting": (20_000,),
+        "unclosed-aggregates": (20_000,),
+    }
+
+
+# --- the head: a file that is not OFX is refused from its first bytes (S1500 security red team RS-1) ---------------
+
+
+class _Counted(io.BytesIO):
+    """A file that counts the bytes read from it."""
+
+    taken = 0
+
+    @override
+    def read(self, size: int | None = -1, /) -> bytes:
+        out = super().read(size)
+        self.taken += len(out)
+        return out
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"\0" * (4 * HEAD), b"PK\x03\x04" + b"x" * (4 * HEAD), b" " * (4 * HEAD), b"\xef\xbb\xbf" * (2 * HEAD)],
+    ids=["zeros", "zip", "spaces", "boms"],
+)
+def test_a_file_that_is_not_ofx_is_refused_from_its_head(data: bytes) -> None:
+    f = _Counted(data)
+    with pytest.raises(UnreadableFile) as caught:
+        check_head(f)
+    assert caught.value.message == NOT_OFX
+    assert f.taken <= HEAD  # never the whole file
+
+
+@pytest.mark.parametrize(
+    "make", [lambda: v1(bank(trn())), lambda: v2(bank(trn())), lambda: b"\xef\xbb\xbf" * 3 + v2(bank(trn()))]
+)
+def test_an_ofx_files_head_passes(make: Callable[[], bytes]) -> None:
+    f = _Counted(make())
+    check_head(f)
+    assert f.taken <= HEAD
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'<?xml version="1.0"?><?OFX OFXHEADER="200" VERSION="\xa020"?><OFX></OFX>',  # verifier V3-1's probe
+        b'<?xml version="\xff"?><?OFX OFXHEADER="200" VERSION="220"?><OFX></OFX>',
+        b"<?xml version='1.0'?><?OFX OFXHEADER='200' VERSION='220' SECURITY='\xc3\xa9'?><OFX></OFX>",
+    ],
+    ids=["ofx-attribute", "xml-attribute", "single-quoted"],
+)
+def test_a_header_with_a_byte_that_is_not_ascii_is_refused_never_a_crash(data: bytes) -> None:
+    """Verifier V3-1 (INV-09): a header value outside ASCII is a file that is not OFX, for the head check and the reader
+    alike, never an exception of another kind."""
+    with pytest.raises(UnreadableFile) as caught:
+        check_head(io.BytesIO(data))
+    assert caught.value.message == NOT_OFX
+    assert refused(data) == NOT_OFX
+
+
+def test_a_header_that_does_not_end_within_the_head_is_refused_by_the_reader_too() -> None:
+    """The head is a format bound (`HEAD`, far above any real header's few hundred bytes): the reader refuses what the
+    head check refuses, so the two never disagree."""
+    data = v1(bank(trn()))
+    header = len(header_v1().rstrip())  # up to its last value's end
+    fits = b" " * (HEAD - header - 1) + data
+    check_head(io.BytesIO(fits))
+    (statement,) = read_ofx(io.BytesIO(fits)).statements
+    assert tally(statement.outcomes).lines == 1
+    late = b" " * (HEAD - header) + data  # its last value ends at the head's end: it may go on
+    with pytest.raises(UnreadableFile):
+        check_head(io.BytesIO(late))
+    assert refused(late) == NOT_OFX
 
 
 # --- what a reader of bank statements refuses first --------------------------------------------------------------
@@ -221,13 +319,15 @@ def test_a_file_that_is_no_ofx_statement_is_refused(data: bytes) -> None:
 # --- size: no limit, bounded work ----------------------------------------------------------------------------------
 
 
-def test_a_long_field_is_read_whole_and_a_listed_ones_text_is_bounded() -> None:
+def test_a_long_field_is_listed_whole_and_a_listed_ones_text_is_bounded() -> None:
+    # S1500 security red team RS-3: a payee past `TEXT_LIMIT` is listed (it was read whole before, S0304), never cut
     long = "N" * 2_000_000
     a, b = read_ofx(io.BytesIO(v1(bank(trn(name=long), trn("NaN", name=long))))).statements[0].outcomes
-    assert isinstance(a, Line)
-    assert a.payee.text == long
+    assert isinstance(a, Rejected)
+    assert a.why == "ofx_field_long"
     assert isinstance(b, Rejected)
-    assert len(b.raw_line.text) <= 131_072 + 20
+    for listed in (a, b):
+        assert len(listed.raw_line.text) <= 131_072 + 20
 
 
 def test_deep_nesting_is_read_without_recursion() -> None:

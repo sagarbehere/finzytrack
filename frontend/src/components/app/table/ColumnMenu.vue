@@ -3,9 +3,13 @@
 // inventory 2.17-2.24, fixes S.6): a "Columns" button in the table's toolbar opens a menu (the vendored dropdown menu,
 // not modal, in the popup layer, as the ⋯ menu) titled "Columns": each column with its check (Space shows or hides it
 // and the menu stays open, v0.3's 2.19), the columns that are always shown marked "always" (a plain item, so ↑/↓
-// still reach it), ⌥↑/⌥↓ moving the focused column one place and ⌥←/⌥→ narrowing or widening it by 16 px (the
-// keyboard path to the header grip; INV-33), the density pair when the table offers it, and "Reset this table" (which
-// closes it). The
+// still reach it), ⌥↑/⌥↓ moving the focused column one place, the density pair when the table offers it, and "Reset
+// this table" (which closes it). **The width stepper** (S1046, A-transactions R2-D33; replaces S0225's ⌥←/⌥→): each
+// resizable column's item shows its width with − and +, and ← → on the item narrow or widen it by 16 px, never below
+// its minimum (the keyboard path to the header grip; INV-33, R2-D26: never pointer-only). − and + are for a pointer or
+// a touch: no controls of their own (a control nested in a menu item is no item a screen reader can trust: axe's
+// nested-interactive), hidden from screen readers, who use ← → on the item (its name says the width); a press on them
+// never shows or hides the column. The
 // menu only asks; the table decides (its settings refuse what cannot change) and reads the result out. Focus stays on
 // a moved column's item; Esc or a press outside closes the menu, and focus goes back to the button (Reka's).
 import { ChevronDown } from '@lucide/vue'
@@ -34,6 +38,8 @@ export interface ColumnEntry {
   /** False: always shown ("always"). */
   readonly hideable: boolean
   readonly shown: boolean
+  /** S1046 (R2-D33): the column's width in CSS px, or null when it cannot be resized (no stepper). */
+  readonly width: number | null
 }
 
 const props = defineProps<{
@@ -65,8 +71,17 @@ const C = KEYS.columns
 const reorderKeys = computed(() => `${keysText(C.move_up, props.apple)} ${keysText(C.move_down, props.apple)}`)
 const hint = computed(
   () =>
-    `↑↓ move · Space show/hide · ${keysText(C.move_up, props.apple)}↓ reorder · ${keysText(C.narrower, props.apple)}→ width`,
+    `↑↓ move · Space show/hide · ${keysText(C.move_up, props.apple)}↓ reorder · ${keysText(C.narrower, props.apple)}${keysText(C.wider, props.apple)} width`,
 )
+/** A press on a stepper's − or +: the width changes and the item's check does not (the press never reaches it). */
+function step(e: Event, id: string, delta: -1 | 1): void {
+  e.preventDefault()
+  e.stopPropagation()
+  emit('resize', id, delta)
+}
+const stop = (e: Event) => {
+  e.stopPropagation()
+}
 /** Each of the column item's own keys (the key registry's) and the step it takes. */
 const STEPS = [
   [C.move_up, 'move', -1],
@@ -75,7 +90,7 @@ const STEPS = [
   [C.wider, 'resize', 1],
 ] as const
 
-/** ⌥↑ ⌥↓ ⌥← ⌥→ on a column's item; every other key is the menu's (Reka's). */
+/** ⌥↑ ⌥↓ ← → on a column's item; every other key is the menu's (Reka's). */
 function onKeydown(e: KeyboardEvent): void {
   const found = actionFor(
     e,
@@ -134,24 +149,45 @@ function onDensity(e: Event, d: Density): void {
         <div @keydown="onKeydown">
           <template v-for="e in props.entries" :key="e.id">
             <DropdownMenuCheckboxItem
-              v-if="e.hideable"
               :id="itemId(e.id)"
-              :model-value="e.shown"
+              :model-value="e.hideable ? e.shown : true"
               class="group"
-              @select="onToggle($event, e.id)"
+              @select="e.hideable ? onToggle($event, e.id) : keepOpen($event)"
             >
               {{ e.header }}
-              <span
-                aria-hidden="true"
-                class="text-muted-foreground ml-auto hidden text-xs group-data-[highlighted]:inline"
-                >{{ reorderKeys }}</span
-              >
-            </DropdownMenuCheckboxItem>
-            <!-- always shown: checked, and Space changes nothing; "always" is part of its name. Not disabled, so ↑/↓
-                 still reach it for ⌥↑/⌥↓ and ⌥←/⌥→ (Reka skips a disabled item and owns its aria-disabled) -->
-            <DropdownMenuCheckboxItem v-else :id="itemId(e.id)" :model-value="true" class="group" @select="keepOpen">
-              {{ e.header }}
-              <span class="text-muted-foreground ml-auto text-xs">always</span>
+              <span class="ml-auto flex items-center gap-2">
+                <!-- always shown: checked, and Space changes nothing; "always" is part of its name. Not disabled, so
+                     ↑/↓ still reach it for ⌥↑/⌥↓ and ← → (Reka skips a disabled item and owns its aria-disabled) -->
+                <span v-if="!e.hideable" class="text-muted-foreground text-xs">always</span>
+                <span
+                  v-else
+                  aria-hidden="true"
+                  class="text-muted-foreground hidden text-xs group-data-[highlighted]:inline"
+                  >{{ reorderKeys }}</span
+                >
+                <span v-if="e.width !== null" class="flex items-center gap-1 text-xs">
+                  <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -- pointer and touch only: the keys are ← → on the item, so no control is nested in it -->
+                  <span
+                    aria-hidden="true"
+                    class="ft-step-narrower hover:bg-muted inline-flex size-5 cursor-pointer items-center justify-center rounded border leading-none"
+                    @pointerdown="stop"
+                    @pointerup="stop"
+                    @click="step($event, e.id, -1)"
+                    >−</span
+                  >
+                  <span class="ft-col-width text-muted-foreground w-8 text-center tabular-nums">{{ e.width }}</span
+                  ><span class="sr-only">pixels</span>
+                  <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -- pointer and touch only: the keys are ← → on the item, so no control is nested in it -->
+                  <span
+                    aria-hidden="true"
+                    class="ft-step-wider hover:bg-muted inline-flex size-5 cursor-pointer items-center justify-center rounded border leading-none"
+                    @pointerdown="stop"
+                    @pointerup="stop"
+                    @click="step($event, e.id, 1)"
+                    >+</span
+                  >
+                </span>
+              </span>
             </DropdownMenuCheckboxItem>
           </template>
         </div>

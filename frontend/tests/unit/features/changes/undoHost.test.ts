@@ -27,6 +27,7 @@ import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installFoundations } from '../../../../src/app/install'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import ConfirmHost from '../../../../src/components/app/ConfirmHost.vue'
+import { useShortcuts } from '../../../../src/app/shell/useShortcuts'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
@@ -126,7 +127,9 @@ async function open(
   const Root = defineComponent({
     setup() {
       qc = useQueryClient()
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      provideTablePort({ apple: true })
+      // the shell's one key listener runs the page's keys (BL-1048)
+      useShortcuts(true, () => undefined)
       return () =>
         h(TooltipProvider, null, () => [
           h('main', [h(RouterView)]),
@@ -473,7 +476,7 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
   it('must not pass: ⌥Z from a stale list proposes an undo', async () => {
     const { w, server, client } = await open()
     server.failReads(5)
-    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'trail'] }) // the change log's reads (S1057)
     await settle()
     await focusRow(w, 'c0')
     await altZ(w)
@@ -676,6 +679,17 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(t).toContain('Finzytrack cannot tell yet whether this change, or a change after it, was saved.')
   })
 
+  // S1057 (BL-1043; verifier round 1, F2): the chain's one refresh (`afterWrite`, a ledger write: the version read)
+  // runs only when an apply was sent; a chain refused at its first propose wrote nothing and asks nothing
+  it('[BL-1043] a chain refused before any apply asks no ledger version', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.proposeUndo({ error: 'CHANGE_NOT_SETTLED', details: { change_id: 'c0' } })
+    const before = server.reads.filter((r) => r.path === 'workspace.version').length
+    await startChain(w)
+    expect(applies(server)).toHaveLength(0)
+    expect(server.reads.filter((r) => r.path === 'workspace.version')).toHaveLength(before)
+  })
+
   it('must not pass: going on past an undo that was not undone (no dialog; the summary says why it stopped)', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     server.applyUndo({ status: 'applied' }, { error: 'TRAIL_UNAVAILABLE' })
@@ -734,6 +748,19 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
       'Undid 1 of 3 changes by Claude Desktop (agent). Stopped at “Add 3 transactions dated 2026-11-28 to ' +
         '2026-11-30.”: the ledger changed meanwhile, so it was not undone.',
     ])
+  })
+
+  // S1052 round 2 (F4): a step answered PLAN_UNKNOWN (the server no longer knows the undo's plan: an earlier apply may
+  // have saved it) stops the chain as Cannot tell, never "the undo prepared for it is no longer available … not undone"
+  it('S1052: a step answered PLAN_UNKNOWN stops the chain as Cannot tell, never "not undone"', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.applyUndo({ status: 'applied' }, { error: 'PLAN_UNKNOWN' })
+    await startChain(w)
+    expect(dialog()).toBeNull()
+    expect(applies(server)).toHaveLength(2)
+    const [toast] = toasts()
+    expect(toast).toContain('Cannot tell whether “Add 3 transactions dated 2026-11-28 to 2026-11-30.” was undone.')
+    expect(toast).not.toContain('not undone')
   })
 
   it('V2 (fix round 2): the newest change from the picked one on cannot be undone now: an error "Not undone." saying why', async () => {

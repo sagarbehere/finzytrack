@@ -21,11 +21,21 @@ sort in one generation.
 (`transaction_unbalanced_json`, set from Beancount's own balance error), never a verdict of ours.
 
 **Text** matches anywhere, ignoring the case of ASCII letters (SQLite's `LIKE`; stated limit: `É` and `é` differ),
-with `%` and `_` taken literally (`LIKE … ESCAPE '\\'`, every value bound). `text` searches the payee, the narration
-and every metadata value of the transaction and of its postings (a posting's `memo` or `ofx_memo` among them), never
-Beancount's location keys (`filename`, `lineno`) or its internal `__…` keys: a search for the ledger's file name would
-otherwise match every transaction. A metadata value is matched as the ledger writes it (`_WRITTEN`): an Amount as
-`10.50 USD`, a boolean as `TRUE` or `FALSE`; `meta_key` matches the key whatever its value's type, and `meta_value`
+with `%` and `_` taken literally (`LIKE … ESCAPE '\\'`, every value bound). `text` searches the payee, the narration,
+the tags, the links, the account name of every posting, and every metadata value of the transaction and of its
+postings (a posting's `memo` or `ofx_memo` among them) (A-transactions R2-D9, S1045), never Beancount's location keys
+(`filename`, `lineno`), its internal `__…` keys or the identity keys (`IDENTITY_KEYS`, B-J31): a search for the
+ledger's file name would otherwise match every transaction, and an import's fingerprint is no word a person searches
+for. **A `text` that is a number** as the app writes numbers (ADR-0023 amendment: an optional sign, `-`, `+` or the
+real minus sign U+2212, digits grouped by `,` or not, then `.` and digits or not) also finds every transaction with a
+posting of that amount in either sign (`ABS(units) = |number|`, compared as SQLite REAL like the amount bounds below):
+`84.3` finds `84.30` and `-84.30`, never `184.30`; `1,234.50` finds `1234.50`; `1.234,50` is only text. Spaces
+around the number are ignored; a number with a leading zero (`007`, `012,345`) is not one the app writes, so it is only
+text (`0.50` is a number). **A `text` starting with `#` or `^`** names a tag or a link as the ledger and the grid write
+them (`#trip`, `^lease-2026`): the tags (or links) are searched for the rest, every other field for the text as typed
+(S1045 fix round 1, V3, V4). A metadata
+value is matched as the ledger writes it (`_WRITTEN`): an Amount as `10.50 USD`, a boolean as `TRUE` or `FALSE`;
+`meta_key` matches the key whatever its value's type, and `meta_value`
 equals the value so written.
 
 **Sort keys** (§5; SQ5): `date` (the ISO text), `payee` (its first `PAYEE_KEY_CHARS` characters, ASCII case ignored;
@@ -53,6 +63,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
+from app.domain.accounts import KINDS
 from app.domain.investments.lots import AtCost
 from app.domain.money import PLAIN_NOTATION, exact_context
 from app.domain.text import UntrustedText
@@ -61,6 +72,7 @@ from app.mirror.files import NotAMirrorError, require_table
 __all__ = [
     "AMOUNT_KEY_CHARS",
     "BANK_ID_KEYS",
+    "IDENTITY_KEYS",
     "NAME_KEY_CHARS",
     "PAYEE_KEY_CHARS",
     "AccountDetail",
@@ -69,6 +81,7 @@ __all__ = [
     "AssetsAccount",
     "BalancePage",
     "CheckRow",
+    "Choices",
     "CloseFacts",
     "CommodityFacts",
     "Counts",
@@ -81,6 +94,7 @@ __all__ = [
     "Listed",
     "Listing",
     "MarkPage",
+    "MatchRow",
     "MetaEntry",
     "NoteRow",
     "Off",
@@ -105,14 +119,18 @@ __all__ = [
     "accounts_page",
     "balance_page",
     "balances_after",
+    "choices",
+    "commodities_page",
     "holdings_facts",
     "in_subtree",
     "last_prices",
     "listed",
     "lot_postings",
     "mark_page",
+    "match_candidates",
     "passed_assertions",
     "posting_amounts",
+    "searched_amount",
     "tolerance_multiplier",
     "transaction_count",
     "transactions_page",
@@ -134,6 +152,16 @@ type Key = int | str | None
 
 ESCAPE: Final = "\\"
 LOCATION_KEYS: Final = ("filename", "lineno")
+IDENTITY_KEYS: Final = frozenset({"import-key", "external_id", "ofx_id"})
+"""The metadata keys an import matches a statement's line by (INV-21 (a); A-transactions B-J31): machine fingerprints,
+never searched by `text`; `meta_key` still names them. `app.transactions.fold.IMPORT_KEYS` is this set."""
+_NUMBER: Final = re.compile(
+    r"[-+\u2212]?(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})*,[0-9]{3}|0|[1-9][0-9]*)(?:\.[0-9]+)?"
+)
+"""A number as the app writes it (ADR-0023 amendment: `.` the decimal mark, `,` the group separator), with an optional
+sign, the real minus sign among them: ungrouped, grouped by thousands (`1,234,567`), or in lakh groups (`12,34,567`:
+pairs, then the last three), never with a leading zero (`0.50` is one, `007` is not: S1045 V4). `12,34` fits neither,
+so it is only text."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,7 +282,8 @@ class TransactionRow:
     unbalanced: tuple[Off, ...] | None
     postings: tuple[PostingRow, ...]
     metadata_json: UntrustedText | None = None
-    """The transaction's own metadata as the mirror holds it (`json-meta`); read only by `referenced` (S1013)."""
+    """The transaction's own metadata as the mirror holds it (`json-meta`): `referenced`'s (S1013) and a list page's
+    (S1045: the transaction's memo, B-J18)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,6 +328,22 @@ def _run(con: sqlite3.Connection, sql: str, params: Sequence[object]) -> list[tu
 # -- the selection -----------------------------------------------------------------------------------------------------
 
 
+def searched_amount(text: str) -> str | None:
+    """The absolute amount `text` names when it is a number as the app writes it (`_NUMBER`), spaces around it ignored,
+    as plain decimal text; None otherwise. Example: `-1,234.50 ` (or with the real minus sign) is `1234.50`."""
+    number = text.strip()
+    if _NUMBER.fullmatch(number) is None:
+        return None
+    return number.lstrip("-+\u2212").replace(",", "")
+
+
+def _marked(text: str, mark: str) -> str:
+    """The `LIKE` pattern for the tags (`mark` `#`) or the links (`^`) of `text`: a leading mark names a tag or a link
+    as the ledger writes it, so the rest is searched (`#trip` finds the tag `trip`); otherwise the text as typed."""
+    rest = text.strip()
+    return _like(rest[len(mark) :]) if rest.startswith(mark) and len(rest) > len(mark) else _like(text)
+
+
 def _like(text: str) -> str:
     """`text` as a `LIKE` pattern that matches it anywhere, `%`, `_` and the escape taken literally."""
     escaped = text.replace(ESCAPE, ESCAPE * 2).replace("%", ESCAPE + "%").replace("_", ESCAPE + "_")
@@ -307,6 +352,12 @@ def _like(text: str) -> str:
 
 _NOT_LOCATION: Final = "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__'"
 """A metadata key the user wrote: not Beancount's location (`filename`, `lineno`) or one of its `__…` keys."""
+_SEARCHED: Final = (
+    "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__'"
+    " AND j.key NOT IN ('external_id', 'import-key', 'ofx_id')"
+)
+"""A metadata key `text` searches: one the user wrote (`_NOT_LOCATION`) that is not an identity key (`IDENTITY_KEYS`,
+B-J31; a literal, so the module holds no computed state, INV-11; the search tests pin each key)."""
 _WRITTEN: Final = (
     "(CASE j.type WHEN 'array' THEN (SELECT group_concat(e.value, ' ') FROM json_each(j.value) e)"
     " WHEN 'true' THEN 'TRUE' WHEN 'false' THEN 'FALSE' ELSE CAST(j.value AS TEXT) END)"
@@ -388,16 +439,29 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
                 bind("p.document_count <= ?", f.docs_count)
     if f.text is not None:
         pattern = _like(f.text)
+        amount = searched_amount(f.text)
+        tag_pattern = _marked(f.text, "#")
+        link_pattern = _marked(f.text, "^")
+        # the amount clause is fixed text whether or not it is used; an unused one compares with NULL (never true)
         bind(
             "(p.transaction_payee LIKE ? ESCAPE '\\' OR p.transaction_narration LIKE ? ESCAPE '\\'"  # noqa: S608 (fixed fragments, every value bound)
+            " OR EXISTS (SELECT 1 FROM json_each(p.transaction_tags) j WHERE j.value LIKE ? ESCAPE '\\')"
+            " OR EXISTS (SELECT 1 FROM json_each(p.transaction_links) j WHERE j.value LIKE ? ESCAPE '\\')"
             " OR EXISTS (SELECT 1 FROM json_each(p.transaction_metadata_json) j"
-            f" WHERE {_NOT_LOCATION} AND {_WRITTEN} LIKE ? ESCAPE '\\')"
+            f" WHERE {_SEARCHED} AND {_WRITTEN} LIKE ? ESCAPE '\\')"
             f" OR {_IN_POSTING_META}"
-            f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND {_WRITTEN} LIKE ? ESCAPE '\\'))",
+            f" json_each(q.posting_metadata_json) j WHERE {_SEARCHED} AND {_WRITTEN} LIKE ? ESCAPE '\\')"
+            " OR p.transaction_ordinal IN (SELECT q.transaction_ordinal FROM m_postings q"
+            " WHERE q.account LIKE ? ESCAPE '\\'"
+            " OR (q.amount IS NOT NULL AND ABS(CAST(q.amount AS REAL)) = CAST(? AS REAL))))",
+            pattern,
+            pattern,
+            tag_pattern,
+            link_pattern,
             pattern,
             pattern,
             pattern,
-            pattern,
+            amount,
         )
     if f.meta_key is not None:
         match_sql = "j.key = ?" + ("" if f.meta_value is None else f" AND {_WRITTEN} = ?")
@@ -565,10 +629,18 @@ def _blocks(con: sqlite3.Connection, keys: Sequence[tuple[int, Key]]) -> tuple[T
         named[_int(posting_id)] = _int(ordinal)
     ordinals = sorted(set(named.values()))
     found: dict[int, list[tuple[object, ...]]] = {}
-    sql = f"SELECT {POSTING_COLUMNS} FROM m_postings WHERE transaction_ordinal IN ({', '.join('?' for _ in ordinals)})"  # noqa: S608 (fixed fragments, every value bound)
+    sql = (
+        f"SELECT {POSTING_COLUMNS}, transaction_metadata_json FROM m_postings"  # noqa: S608 (fixed fragments, every value bound)
+        f" WHERE transaction_ordinal IN ({', '.join('?' for _ in ordinals)})"
+    )
     for row in _run(con, sql + " ORDER BY posting_id", ordinals):
         found.setdefault(_int(row[21]), []).append(row)
-    return tuple(_block(o, k, found[named[o]]) for o, k in keys if o in named and named[o] in found)
+    return tuple(_with_meta(o, k, found[named[o]]) for o, k in keys if o in named and named[o] in found)
+
+
+def _with_meta(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> TransactionRow:
+    """`_block` of rows that end with the transaction's metadata JSON, which the block then holds."""
+    return replace(_block(row_id, key, [r[:-1] for r in rows]), metadata_json=_opt_untrusted(rows[0][-1]))
 
 
 def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> TransactionRow:
@@ -632,8 +704,7 @@ def referenced(
         by_ordinal.setdefault(_int(row[21]), []).append(row)
     out: dict[tuple[str, str], list[TransactionRow]] = {}
     for ordinal, rows in by_ordinal.items():
-        block = _block(ordinal, None, [r[:-1] for r in rows])
-        block = replace(block, metadata_json=_opt_untrusted(rows[0][-1]))
+        block = _with_meta(ordinal, None, rows)
         out.setdefault((block.id.text, block.content_hash), []).append(block)
     return {k: tuple(v) for k, v in out.items()}
 
@@ -990,6 +1061,53 @@ def _operating_currencies(con: sqlite3.Connection) -> tuple[str, ...]:
         msg = f"ledger_options' operating_currency is not a list of commodities ({len(rows)} rows)"
         raise NotAMirrorError(msg)
     return tuple(cast("list[str]", value))
+
+
+@dataclass(frozen=True, slots=True)
+class Choices:
+    """What the ledger offers a dashboard's parameters and links (S2513, BC6a; B-boards B.8 items 15 and 19 (a)), all
+    of one generation:
+
+    - `operating`: the ledger's `option "operating_currency"`, in its order, an empty one left out;
+    - `posted`: every commodity posted to an Income or Expenses account (by kind), by code, declared a currency or not;
+    - `years`: the years of the first and the last transaction that has postings (an `open` or a price is none), None
+      without one;
+    - `accounts`: every declared account with its kind, by name; `commodities`: every one with its `is_currency` mark;
+    - `roots`: each canonical kind's accounts that sit under no other (`_parents`), under the ledger's own names; a kind
+      without one has none."""
+
+    operating: tuple[str, ...]
+    posted: tuple[str, ...]
+    years: tuple[int, int] | None
+    accounts: tuple[tuple[str, str | None], ...]
+    commodities: tuple[tuple[str, bool], ...]
+    roots: Mapping[str, tuple[str, ...]]
+
+
+_POSTED: Final = (
+    "SELECT DISTINCT currency FROM m_postings WHERE account_kind IN ('Income', 'Expenses') AND currency IS NOT NULL"
+    " ORDER BY currency"
+)
+_YEARS: Final = "SELECT MIN(year), MAX(year) FROM m_postings"
+_KINDS: Final = "SELECT name, account_kind FROM m_accounts ORDER BY name"
+_CODES: Final = "SELECT code, is_currency FROM m_commodities ORDER BY code"
+
+
+def choices(con: sqlite3.Connection) -> Choices:
+    """The ledger's `Choices`, read whole: two passes over the postings and one over the accounts' names."""
+    for table in ("m_postings", "m_accounts", "m_account_parents", "m_commodities"):
+        require_table(con, table)
+    ((first, last),) = _run(con, _YEARS, ())
+    names = {_text(n): _opt_text(k) for n, k in _run(con, f"SELECT name, account_kind FROM {_NAMES}", ())}  # noqa: S608 (fixed fragments)
+    tops = sorted(name for name, up in _parents(con, list(names)).items() if up is None)
+    return Choices(
+        operating=tuple(c for c in _operating_currencies(con) if c),  # `option "operating_currency" ""` states none
+        posted=tuple(_text(c) for (c,) in _run(con, _POSTED, ())),
+        years=None if first is None else (_int(first), _int(last)),
+        accounts=tuple((_text(n), _opt_text(k)) for n, k in _run(con, _KINDS, ())),
+        commodities=tuple((_text(c), _int(mark) == 1) for c, mark in _run(con, _CODES, ())),
+        roots={kind: tuple(n for n in tops if names[n] == kind) for kind in KINDS},
+    )
 
 
 def _holding_accounts(con: sqlite3.Connection) -> frozenset[str]:
@@ -2142,6 +2260,147 @@ def _key(value: object, sort: Sort) -> Key:
     return None if sort == "amount" and len(text) > AMOUNT_KEY_CHARS else text
 
 
+# --- an import's anchor (A-import I4b; S1500) -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorFacts:
+    """A declared account as an import's anchor check reads it: its canonical kind, its `open` and `close` dates (ISO
+    text; `close_date` None while open) and the currencies its `open` lists (empty: any; S1500 fix round 2, RF-4)."""
+
+    name: str
+    kind: str | None
+    open_date: str | None
+    close_date: str | None
+    currencies: tuple[str, ...] = ()
+
+
+OFX_BANK_ID: Final = "ofx-bank-id"
+"""The `open`'s key holding a set of OFX account ids, separated by single spaces (ADR-0026 amendment of 2026-12-11)."""
+
+
+def anchor_facts(con: sqlite3.Connection, name: str) -> AnchorFacts | None:
+    """The declared account `name` (compared exactly), or None when no `open` names it (a parent is no anchor)."""
+    require_table(con, "m_accounts")
+    rows = _run(
+        con, "SELECT name, account_kind, open_date, close_date, currencies_json FROM m_accounts WHERE name = ?", (name,)
+    )
+    if not rows:
+        return None
+    n, kind, opened, closed, codes = rows[0]
+    return AnchorFacts(_text(n), _opt_text(kind), _opt_text(opened), _opt_text(closed), _codes(codes))
+
+
+def _codes(value: object) -> tuple[str, ...]:
+    """An `open`'s currencies as the mirror keeps them (a JSON list of codes; none or empty: any)."""
+    if not isinstance(value, str):
+        return ()
+    codes: object = json.loads(value, parse_float=Decimal)
+    if not isinstance(codes, list):
+        return ()
+    return tuple(c for c in cast("list[object]", codes) if isinstance(c, str))
+
+
+def accounts_holding_ofx_id(con: sqlite3.Connection, account_id: str) -> tuple[str, ...]:
+    """The declared accounts whose `ofx-bank-id` set holds `account_id` as one of its elements (exactly; CAP-IMP-OFX-
+    DETECT; ADR-0026: "an id is present when it is one of the elements"), in name order. A value that is not text is
+    no set of ids."""
+    require_table(con, "m_accounts")
+    sql = (
+        "SELECT name, json_extract(metadata_json, '$.\"ofx-bank-id\"') FROM m_accounts"
+        " WHERE metadata_json IS NOT NULL AND json_valid(metadata_json)"
+        " AND json_type(metadata_json, '$.\"ofx-bank-id\"') = 'text' ORDER BY name"
+    )
+    return tuple(_text(n) for n, ids in _run(con, sql, ()) if isinstance(ids, str) and account_id in ids.split(" "))
+
+
+def last_posting_date(con: sqlite3.Connection, account: str) -> str | None:
+    """The latest date of a posting on exactly `account`, by any writer (A-import D3, `ledger_ends`), or None. A scan
+    of the postings (the mirror has no index on the account; one read per source): `accounts.list`'s `last_line`
+    replaces it (JB-27, BL-1502)."""
+    require_table(con, "m_postings")
+    rows = _run(con, "SELECT MAX(transaction_date) FROM m_postings WHERE account = ?", (account,))
+    return _opt_text(rows[0][0]) if rows else None
+
+
+@dataclass(frozen=True, slots=True)
+class MatchRow:
+    """A posting the import matcher may match a statement line with (`match_candidates`): its transaction's id and
+    content hash (the Draft's `target`), date, payee and narration, its amount as written, its own metadata and its
+    transaction's (JSON text, or None), whether another leg, on another account, carries an `import-key`, and the
+    accounts of its transaction's other legs (S1510 fix round 2, DR-4: a legacy `source_account` names one of them, or
+    none)."""
+
+    transaction_id: str
+    content_hash: str
+    date: str
+    payee: UntrustedText | None
+    narration: UntrustedText
+    amount: str
+    posting_meta: str | None
+    transaction_meta: str | None
+    other_leg_keyed: bool
+    legs: frozenset[str] = frozenset()
+
+
+_MATCH_SQL: Final = (
+    "SELECT transaction_id, transaction_content_hash, transaction_date, transaction_payee, transaction_narration,"
+    " amount, posting_metadata_json, transaction_metadata_json, transaction_ordinal"
+    " FROM m_postings WHERE account = ? AND currency = ? AND transaction_date >= ? AND transaction_date <= ?"
+    " AND transaction_flag IS NOT 'P' ORDER BY transaction_date, posting_id"
+)
+_LEGS_SQL: Final = (
+    "SELECT transaction_ordinal, account, posting_metadata_json IS NOT NULL AND json_valid(posting_metadata_json)"
+    " AND json_type(posting_metadata_json, '$.\"import-key\"') = 'text'"
+    " FROM m_postings WHERE transaction_ordinal IN (SELECT value FROM json_each(?)) AND account <> ?"
+)
+
+
+def match_candidates(
+    con: sqlite3.Connection, account: str, currency: str, windows: Sequence[tuple[str, str]]
+) -> list[MatchRow]:
+    """The postings on exactly `account` in `currency` dated within one of `windows` (ISO date pairs, in order, apart),
+    by any writer (L4-05), in date order: the import matcher's ledger side (A-import B.2 "Matching"; S1510).
+    Beancount's padding (flag `P`, which no file holds) is left out. The account's postings from the first window's
+    start to the last's end are read once, streamed, and only those inside a window kept (S1510 fix round 2, SR-M: a
+    file of two lines years apart never holds the years between); then one read of the kept transactions' other legs."""
+    require_table(con, "m_postings")
+    if not windows:
+        return []
+    starts = [w[0] for w in windows]
+    kept: list[tuple[object, ...]] = []
+    for row in con.execute(_MATCH_SQL, (account, currency, windows[0][0], windows[-1][1])):
+        day = _text(row[2])
+        k = bisect.bisect_right(starts, day) - 1
+        if k >= 0 and day <= windows[k][1]:
+            kept.append(tuple(row))
+    legs: dict[object, set[str]] = {}
+    keyed: set[object] = set()
+    if kept:
+        ordinals = json.dumps(sorted({int(str(r[8])) for r in kept}))
+        for ordinal, other, has_key in con.execute(_LEGS_SQL, (ordinals, account)):
+            legs.setdefault(ordinal, set()).add(_text(other))
+            if has_key:
+                keyed.add(ordinal)
+    out: list[MatchRow] = []
+    for tid, digest, day, payee, narration, amount, pmeta, tmeta, ordinal in kept:
+        out.append(
+            MatchRow(
+                _text(tid),
+                _text(digest),
+                _text(day),
+                _opt_untrusted(payee),
+                UntrustedText(_opt_text(narration) or ""),
+                _text(amount),
+                _opt_text(pmeta),
+                _opt_text(tmeta),
+                ordinal in keyed,
+                frozenset(legs.get(ordinal, ())),
+            )
+        )
+    return out
+
+
 @dataclass(frozen=True, slots=True)
 class CheckFacts:
     """What `reconcile.propose_check` checks a new balance check against, read on one connection to one generation
@@ -2189,6 +2448,24 @@ def _pad_reaches_a_sub_account(con: sqlite3.Connection, account: str, date: str)
         " AND c.account NOT IN (SELECT name FROM m_accounts) LIMIT 1"
     )
     return bool(_run(con, sql, (*(account,) * 4, date, date, *(account,) * 4, *(account,) * 4)))
+
+
+def commodities_page(
+    con: sqlite3.Connection, after: tuple[str, int] | None, limit: int
+) -> tuple[tuple[tuple[str, int], ...], bool]:
+    """Up to `limit` commodities of the mirror's `commodities` table (one row per code: declared, or used as a
+    posting's units, cost or price currency, in a `price` directive or a `balance` check; `surface.toml`) by code, as
+    SQLite's BINARY collation orders text (byte for byte: no case folding), then the row, after `after` (a code and
+    its row); each `(code, row)`, and whether more follow (S1055, `commodities.list`). A code is Beancount's currency
+    grammar's, at most 24 characters, so a cursor that carries it stays bounded."""
+    require_table(con, "m_commodities")
+    sql = "SELECT code, rowid FROM m_commodities"
+    params: list[object] = []
+    if after is not None:
+        sql += " WHERE (code, rowid) > (?, ?)"
+        params.extend(after)
+    rows = _run(con, f"{sql} ORDER BY code, rowid LIMIT ?", [*params, limit + 1])
+    return tuple((_text(c), _int(r)) for c, r in rows[:limit]), len(rows) > limit
 
 
 def currency_marks(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, bool]:

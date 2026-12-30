@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.writer import NotSaved, Reason
-from tests.ledger.test_save_outcome import (
+from tests.ledger.save_outcome_support import (
     ALD,
     CHAIN,
     JD,

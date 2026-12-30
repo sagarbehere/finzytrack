@@ -31,7 +31,7 @@ from ledger_engine.kernel.ledger_set import Fingerprint
 from ledger_engine.ledger import save as sv
 from ledger_engine.mirror import publish
 from tests.fakes.memfs import MemFS
-from tests.ledger.test_save_outcome import ALD, CHAIN, A, B, app_id, born_of, save_world, two_file_plan
+from tests.ledger.save_outcome_support import ALD, CHAIN, A, B, app_id, born_of, save_world, two_file_plan
 from tests.mirror.fake_store import FakeStore
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-01")]

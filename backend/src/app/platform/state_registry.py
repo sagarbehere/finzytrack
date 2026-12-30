@@ -31,6 +31,15 @@ class StateEntry:
 
 REGISTRY: tuple[StateEntry, ...] = (
     StateEntry(
+        "app.mirror.prepare_apart",
+        "SqlChildren",
+        "UserContainer",  # S2504 round 2 (RT2-L2): a recipe check's SQL children, every check of the user container's
+        "one semaphore of DEFAULT_CHILDREN (4) places, each held by one check while one child of its own lives (16 MiB "
+        "of SQLite heap and about 25 MiB of Python), and the log sink",
+        "a place is given back when the check's child has ended (killed and waited for, `prepare_apart`); nothing "
+        "else is kept",
+    ),
+    StateEntry(
         "app.platform.adapters.engine_client",
         "EngineClient",
         "UserContainer",  # ADR-0054 decision 4: one engine serves the user container
@@ -124,6 +133,15 @@ REGISTRY: tuple[StateEntry, ...] = (
         "goes with its WorkspaceContainer at the close",
     ),
     StateEntry(
+        "app.workspaces.recipe_cache",
+        "RecipeCache",
+        "WorkspaceContainer",  # S2505 (B-core B.3, BC4): dashboards.list and get read their checks from it
+        "at most MAX_ENTRIES (512) checks of dashboard files, keyed by (file sha256, catalog version), and MAX_BYTES "
+        "(8 MiB) of the recipe bytes they were read from; one lock",
+        "the least recently used check goes first past either bound; a check heavier than MAX_BYTES is not kept; "
+        "the whole goes with its WorkspaceContainer at the close",
+    ),
+    StateEntry(
         "app.workspaces.queues",
         "SessionQueues",
         "UserContainer",  # S0307 (A-import B.2 "Concurrency", JB-3); fix round 1 (RT-2): given to every open
@@ -176,6 +194,23 @@ REGISTRY: tuple[StateEntry, ...] = (
         "ids), and one lock",
         "none needed beyond the bound: each change written replaces the list; a blocked key stays blocked until the "
         "app restarts",
+    ),
+    StateEntry(
+        "app.platform.adapters.secrets_file",
+        "SecretStore",
+        "UserContainer",  # S1506 (A-email-import EM0): the secrets, given to every open's container (its scope)
+        "one lock and the names of the workspaces' files removed in this run (one per Forget, round 1 RT-1); nothing "
+        "read is kept (every read is of the file now, at most MAX_BYTES, 64 KiB, per call)",
+        "none: a removed name stays until the app restarts (each Forget adds one; a forgotten folder opened again gets "
+        "a new key)",
+    ),
+    StateEntry(
+        "app.platform.ai_provider",
+        "AiProvider",
+        "UserContainer",  # S1508 (AI0a2): the AI provider's settings, key and headers, asked by `ai.provider.*`
+        "one lock and the `Llm` (`LazyLlm`: the adapter once loaded, which keeps nothing between calls); nothing read "
+        "is kept (each read is of the files now: the settings at most MAX_BYTES, 16 KiB, the keys at most 64 KiB)",
+        "none needed beyond the bound: nothing grows",
     ),
     StateEntry(
         "app.platform.change_limit",

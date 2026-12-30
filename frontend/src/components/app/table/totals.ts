@@ -71,10 +71,9 @@ export function footerView(input: FooterInput): FooterView {
     input.account === null || data.account === null
       ? null
       : {
+          // S1046 (R2-D35): plain words; the help line says what the figure counts
           label:
-            input.account.match === 'subtree'
-              ? `${input.account.name} and sub-accounts, matching postings, whole filter:`
-              : `${input.account.name}, matching postings, whole filter:`,
+            input.account.match === 'subtree' ? `${input.account.name} and sub-accounts:` : `${input.account.name}:`,
           amounts: data.account,
         }
   return {

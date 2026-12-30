@@ -17,7 +17,6 @@ import { provideTablePort } from '../../components/app/table/tablePort'
 import ToastHost from '../../components/app/ToastHost.vue'
 import { focusToasts } from '../../components/app/useToasts'
 import { TooltipProvider } from '../../components/ui/tooltip'
-import { copyText } from '../../platform/clipboard'
 import { parseWorkspaceKey } from '../../domain/brands'
 import { isApplePlatform } from '../../platform/os'
 import { workspaceStorage } from '../../platform/storage'
@@ -44,7 +43,7 @@ const apple = isApplePlatform()
 // the table's column settings under the harness's invented workspace key, as the app keeps them per workspace (S0225)
 const harnessKey = parseWorkspaceKey(HARNESS_WORKSPACE)
 const tableSettings = harnessKey === null ? null : tableSettingsStore(workspaceStorage(harnessKey))
-provideTablePort({ copy: copyText, apple, settings: () => tableSettings })
+provideTablePort({ apple, settings: () => tableSettings })
 provideShellKeys(apple)
 const router = useRouter()
 const helpOpen = ref(false)

@@ -6,7 +6,7 @@
 // a non-batch-5 screen for a `data_safe: true` code; the sentence dropped where the base had it.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import { defineComponent, effectScope, h, nextTick, shallowRef } from 'vue'
+import { defineComponent, effectScope, h, nextTick, shallowRef, type App } from 'vue'
 
 import { decodeError } from '../../../src/api/errors'
 import { serverErrorClasses } from '../../../src/api/generated/errors.gen'
@@ -19,11 +19,13 @@ import { bootProblemScreen, switchShell } from '../../../src/app/switch/view'
 import ErrorHost from '../../../src/components/app/ErrorHost.vue'
 import ErrorState from '../../../src/components/app/ErrorState.vue'
 import QueryState from '../../../src/components/app/QueryState.vue'
+import { provideTimeZone } from '../../../src/components/app/timeZone'
 import { closeErrorDialog, showErrorDialog } from '../../../src/components/app/useErrorDialog'
 import { useQueryState } from '../../../src/components/app/useQueryState'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
 import { readyAnswer } from '../fixtures/boot'
 import { switchAnswers as S } from '../fixtures/switch'
+import { outcomeOf } from '../../../src/app/gallery/errorOutcome'
 
 const SAFE = 'Your ledger files are safe.'
 const NEXT = 'Do the next thing.'
@@ -95,6 +97,7 @@ const envelope = (code: string, reason: string | null) =>
       retry_after_ms: null,
       details: reason === null ? null : { reason },
       correlation_id: 'r1',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
     meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
   })
@@ -102,6 +105,17 @@ const envelope = (code: string, reason: string | null) =>
 afterEach(() => {
   dismissAllToasts()
 })
+
+/** The app's time zone port (BL-1048): the stale strip writes the time it was read in it. */
+const ZONE = {
+  plugins: [
+    {
+      install: (app: App) => {
+        provideTimeZone(app, () => 'UTC')
+      },
+    },
+  ],
+}
 
 describe('[BL-0092] the boot and switch problem screens keep the base wording', () => {
   it.each(NOT_BEFORE)('%s %s: the next step as the server gave it, no safe sentence (as at base)', (code, reason) => {
@@ -160,6 +174,7 @@ const server = (code: string, message: string, nextStep: string, dataSafe: boole
       retry_after_ms: null,
       details: code === 'ENGINE_STOPPED' ? { reason: 'crashed' } : null,
       correlation_id: 'r1',
+      outcome: outcomeOf(code), // S1052: the server's outcome for the code
     },
     meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
   })
@@ -237,7 +252,7 @@ async function strip(error: unknown): Promise<string> {
         )
     },
   })
-  mounted.push(mount(page, { attachTo: document.body }))
+  mounted.push(mount(page, { attachTo: document.body, global: ZONE }))
   q.error.value = error
   await nextTick()
   return document.querySelector('[role="alert"]')?.textContent.replace(/\s+/g, ' ').trim() ?? ''

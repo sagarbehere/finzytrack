@@ -17,11 +17,12 @@ from typing import Any
 import pytest
 
 from app.platform.callers import Caller
-from app.platform.sessions import Answered, Step
+from app.platform.sessions import Answered
 from tests.api.support import AGENT_KEY_ID, body
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
 from tests.mcp.support import data_of, error_of
-from tests.mcp.test_tools import tools
+from tests.mcp.tools_support import tools
+from tests.platform.steps import Step
 
 pytestmark = [
     pytest.mark.op("import.sessions.list"),
@@ -51,6 +52,16 @@ def test_the_window_lists_its_own_and_the_agents_sessions_read_only(rig: Session
     # enough for the window's one plain line about an AI's import and its Discard (owner, 2026-12-12): who, which
     # files, since when, in what state
     assert (by_id[theirs]["files"], by_id[theirs]["created"]) == (["statement.csv"], "2026-12-12T09:00:00+00:00")
+
+
+def test_s1048_the_window_lists_the_assistants_session_read_only_with_its_recorded_name(rig: SessionRig) -> None:
+    """S1048 (BL-1138; verifier F3, mutant M15): a session's recorded name is shown for every AI caller
+    (`is_ai_caller`), the built-in assistant included, and never for the window's own. The assistant's caller has no
+    name today (L-assistant B.3 item 1), so its row reads None; the name here pins the rule, not a shape it has."""
+    chat = rig.session(Caller("assistant", "AI Assistant", "chat-1"))
+    data = rig.get("import.sessions.list")["data"]
+    [row] = [s for s in data["sessions"] if s["session_id"] == chat]
+    assert (row["read_only"], row["client"]) == (True, "AI Assistant")
 
 
 def test_an_agent_sees_only_its_own(rig: SessionRig) -> None:
@@ -214,7 +225,7 @@ def test_a_discard_the_store_cannot_read_or_remove_says_so_and_leaves_the_sessio
 
 def test_a_damaged_last_answer_lists_the_session_as_damaged_and_the_window_removes_it(rig: SessionRig) -> None:
     """RT-9: one rule for damage: what a write refuses, the list shows as damaged."""
-    mine = rig.session(WINDOW)
+    mine = rig.session(WINDOW, n=30)  # large enough that the edit does not fold (its line would go: S1515)
     rid = uid()
     assert isinstance(rig.store.stage(WINDOW, mine, rid, Step("edited", echo)), Answered)
     (rig.sessions_dir / mine / "answers" / f"{rid}.json").write_bytes(b"{")

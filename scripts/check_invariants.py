@@ -43,9 +43,10 @@ Rules:
   - fixme markers in the test trees (S0029): each names an open or in-progress backlog row with the same
     milestone (so the row keeps a milestone-exit run red), and a milestone-exit run fails on a fixme due by it.
 With `--ran DIR` (S0105, BL-0078; the pre-push hook, after the last test runner) it checks instead that the
-enforcement tests ran: each test file on an `enforced` Enforced-by line ran at least one test and skipped none, read
-from the runners' JUnit reports in DIR (REPORTS: pytest's for the backend and the engine, vitest's, and
-run_meta_tests.py's for the meta-tests and the oracle tests). A report that is missing or does not parse, and an
+enforcement tests ran: each test file on an `enforced` Enforced-by line ran at least one test and skipped none (but a
+test `ONE_SYSTEM_TESTS` names, on another system than its own; IMP-0149), read from the runners' JUnit reports in DIR
+(REPORTS: pytest's for the backend and the engine, vitest's, and run_meta_tests.py's for the meta-tests and the oracle
+tests). A report that is missing or does not parse, and an
 enforcement test no report covers, fail. This sees what the static scan cannot: a conftest hook that deselects or
 marks items, the pytest configuration, string indirection.
 Usage: python3 scripts/check_invariants.py [--ran DIR]
@@ -109,6 +110,21 @@ REPORTS = {
     "frontend/tests/": ("frontend.xml", "frontend/", "path"),
     "scripts/tests/": ("scripts.xml", "", "path"),
     "scripts/oracle/tests/": ("oracle.xml", "", "path"),
+}
+
+# S2511 (IMP-0149; owner, 2026-12-29: "approved, allow those three tests by name with that wording"): "An enforcement
+# test may be skipped at a push only if it is listed by its exact name with the one system it needs, and the push runs
+# on another system. Every other skipped enforcement test fails the push." By (file, name in the runner's report), the
+# `sys.platform` it needs. Only the owner adds a line. The names are whole for the meta-tests; pytest's report puts the
+# class in another field, so a backend or engine line would need the class added to the key first (S2511-I1).
+ONE_SYSTEM_TESTS: dict[tuple[str, str], str] = {
+    # macOS's firmlinks: its data volume's folder and the root name the same folders; no other system has them
+    ("scripts/tests/test_oracle_copies.py",
+     "test_oracle_copies.CopiesTest.test_refuses_the_firmlink_spelling_of_a_forbidden_folder"): "darwin",
+    ("scripts/tests/test_oracle_copies.py",
+     "test_oracle_copies.LocalTierTest.test_firmlink_spellings_of_the_tier_and_the_live_folder"): "darwin",
+    ("scripts/tests/test_dev_launch.py",
+     "test_dev_launch.SourceFolderTest.test_the_firmlink_spelling_and_dot_dot_are_the_same_folder"): "darwin",
 }
 
 
@@ -356,7 +372,7 @@ TS_TEST_FIXME = re.compile(r"\.\s*fixme\(\s*(?:'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n
 # WebKit on Linux: `fixmeOnLinuxWebkit({ id: '…', due: '…', until: 'YYYY-MM-DD', reason: '…' }, browserName)`, the
 # condition fixed in the helper (`frontend/e2e/fixme.ts`), the engine passed as the `browserName` fixture, never
 # another value. `until` is no later than 7 days ahead and not past (IMP-0123); never in a file that names an
-# invariant (INV-tagged tests are never quarantined, PROCESS.md §3 step 7). Stated limit: that it is the test body's
+# invariant (INV-tagged tests are never quarantined, PROCESS.md §9.5). Stated limit: that it is the test body's
 # first statement is not checked.
 TS_PLATFORM_USE = re.compile(r"(?<![\w$.])fixmeOnLinuxWebkit\b")
 TS_PLATFORM_CALL = re.compile(r"fixmeOnLinuxWebkit\(\s*\{\s*id:\s*'([^'\n]*)',\s*due:\s*'([^'\n]*)',"
@@ -715,8 +731,9 @@ def _defined_tests(text: str, unittest_only: bool) -> tuple[list[tuple[str | Non
     return out, {c.name for c in classes}
 
 
-def ran_problems(text: str, reports: Path, root: Path = ROOT) -> list[str]:
-    """S0105 (BL-0078): every enforcement test file ran, and skipped none; for a Python file, every test function and
+def ran_problems(text: str, reports: Path, root: Path = ROOT, system: str = sys.platform) -> list[str]:
+    """S0105 (BL-0078): every enforcement test file ran, and skipped none but those `ONE_SYSTEM_TESTS` allows on
+    `system`; for a Python file, every test function and
     method it defines ran (round 1 F1: a hook that deselects the invariant's own test while another test of the file
     runs), a parametrized test by any of its cases. A TypeScript file must run at least one test (its tests are not
     read here)."""
@@ -756,13 +773,14 @@ def ran_problems(text: str, reports: Path, root: Path = ROOT) -> list[str]:
                     or cn.startswith(name + ".") and cn[len(name) + 1:].split(".")[0] in classes]
         else:
             mine = [c for c in cases if (c.get("classname") or "") == name]
-        skipped = [c.get("name", "?") for c in mine if c.find("skipped") is not None]
+        skipped = [n for c in mine if c.find("skipped") is not None
+                   and ONE_SYSTEM_TESTS.get((path, n := c.get("name", "?")), system) == system]
         if not mine:
             problems.append(f"{path}: ran no test at this push (not in {report}); an enforcement test must run")
             continue
         if skipped:
             problems.append(f"{path}: skipped {len(skipped)} of {len(mine)} tests at this push ({', '.join(skipped[:3])})"
-                            "; an enforcement test may not be skipped")
+                            "; an enforcement test may not be skipped (ONE_SYSTEM_TESTS lists the exceptions)")
 
         def ran(cls: str | None, fn: str) -> bool:
             for c in mine:

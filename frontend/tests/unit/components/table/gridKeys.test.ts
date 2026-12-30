@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   editorKey,
+  editorMove,
   gridKey,
   nextSort,
   type GridKeyFacts,
@@ -317,8 +318,14 @@ describe('S0237: cell mode starts an edit (Enter, F2, a typed character)', () =>
     expect(row(press('E'), cellAt(2, 0, 5))).toBeNull()
     expect(row(press('Enter'), cellAt(2, 0, 3, { canOpen: true }))).toEqual({ kind: 'edit', text: null })
   })
-  it('must not pass: the shell’s `?` (V1), Space, a key with ⌘, Ctrl or ⌥, a dead key, IME composition or a field', () => {
-    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 3))).toBeNull()
+  it('S1046 (R2-D1): `?` types on an editable cell; on a cell that is not editable it passes on to the shell (the key list)', () => {
+    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'edit', text: '?' })
+    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 0))).toBeNull()
+    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 5))).toBeNull()
+    // row mode has no editable cell: `?` is the shell's
+    expect(row(press('?', { shiftKey: true, shellKey: true }), at(2))).toBeNull()
+  })
+  it('must not pass: Space, a key with ⌘, Ctrl or ⌥, a dead key, IME composition or a field', () => {
     expect(row(press('ø', { altKey: true, code: 'KeyO' }), cellAt(2, 0, 3))).toBeNull() // a Mac's ⌥O: the page's
     expect(row(press('Dead', { altKey: true, code: 'KeyU' }), cellAt(2, 0, 3))).toBeNull() // a Mac's ⌥U
     expect(row(press(' '), cellAt(2, 0, 3))).toEqual({ kind: 'toggle' })
@@ -363,6 +370,17 @@ describe('S0237: the next sort (B.1.4: the header raises a sort request; the ser
     expect(nextSort({ key: 'date', direction: 'asc' }, 'amount')).toEqual({ key: 'amount', direction: 'asc' })
     expect(nextSort({ key: 'date', direction: 'desc' }, 'date')).toEqual({ key: 'date', direction: 'asc' })
     expect(nextSort({ key: 'date', direction: 'asc' }, 'date')).toEqual({ key: 'date', direction: 'desc' })
+  })
+  it('S1045 V6: a column may start descending; the same key again still reverses', () => {
+    expect(nextSort({ key: 'date', direction: 'desc' }, 'amount', 'desc')).toEqual({ key: 'amount', direction: 'desc' })
+    expect(nextSort({ key: 'amount', direction: 'desc' }, 'amount', 'desc')).toEqual({
+      key: 'amount',
+      direction: 'asc',
+    })
+    expect(nextSort({ key: 'amount', direction: 'asc' }, 'amount', 'desc')).toEqual({
+      key: 'amount',
+      direction: 'desc',
+    })
   })
 })
 
@@ -426,5 +444,91 @@ describe('[CAP-ACCT-KEYBOARD] tree keys', () => {
   it('in the header row ← → keep moving among the sort headers', () => {
     const header = at(0, { tree: { expanded: false, parent: null }, sortable: [0, 1], header: 1 })
     expect(row(press('ArrowLeft'), header)).toEqual({ kind: 'header', to: 0 })
+  })
+})
+
+// --- S1055 (A-transactions TS15): ⌫ clears (R2-D27), Tab from the last column (R2-D39), ⌘-keys in an open cell (R2-D1)
+
+describe('S1055: ⌫ clears the cell and starts editing it, empty (R2-D27)', () => {
+  it('on an editable cell, ⌫ edits it with nothing in it', () => {
+    expect(row(press('Backspace'), cellAt(2, 0, 1))).toEqual({ kind: 'edit', text: '' })
+    expect(row(press('Backspace'), cellAt(1, 2, 4), false)).toEqual({ kind: 'edit', text: '' })
+  })
+  it('must not pass: ⌫ on a read-only cell, in row mode, in a field, or ⌘⌫ (Delete, TS19)', () => {
+    expect(row(press('Backspace'), cellAt(2, 0, 5))).toBeNull()
+    expect(row(press('Backspace'), cellAt(2, 0, 0))).toBeNull()
+    expect(row(press('Backspace'), at(2))).toBeNull()
+    expect(row(press('Backspace', { inField: true }), cellAt(2, 0, 1))).toBeNull()
+    expect(row(press('Backspace', { metaKey: true }), cellAt(2, 0, 1))).toBeNull()
+    expect(row(press('Backspace', { ctrlKey: true }), cellAt(2, 0, 1), false)).toBeNull()
+    expect(row(press('Backspace', { altKey: true }), cellAt(2, 0, 1))).toBeNull()
+  })
+})
+
+describe('S1055: where an editor’s exit moves (R2-D22, R2-D39)', () => {
+  // the columns' editable ones: 1 and 2 (block), 3 and 4 (line); the last column (5) is read-only
+  const last = COLS.length - 1
+  it('Enter keeps and moves down; Tab right and Shift+Tab left inside the row, as before', () => {
+    expect(editorMove('down', cellAt(2, 0, 3))).toEqual({ kind: 'cell', to: 2, line: 1, col: 3 })
+    expect(editorMove('right', cellAt(2, 0, 1))).toEqual({ kind: 'cell', to: 2, line: 0, col: 2 })
+    expect(editorMove('left', cellAt(2, 1, 4))).toEqual({ kind: 'cell', to: 2, line: 1, col: 3 })
+    expect(editorMove('left', cellAt(2, 0, 0))).toEqual({ kind: 'cell', to: 2, line: 0, col: 0 })
+  })
+  it('Tab in the last column goes to the next posting line’s first editable posting cell', () => {
+    expect(editorMove('right', cellAt(2, 0, last))).toEqual({ kind: 'cell', to: 2, line: 1, col: 3 })
+    expect(editorMove('right', cellAt(1, 1, last))).toEqual({ kind: 'cell', to: 1, line: 2, col: 3 })
+  })
+  it('Tab in the last column of a transaction’s last line goes to the next transaction’s first editable cell', () => {
+    expect(editorMove('right', cellAt(2, 1, last))).toEqual({ kind: 'cell', to: 3, line: 0, col: 1 })
+    expect(editorMove('right', cellAt(1, 2, last))).toEqual({ kind: 'cell', to: 2, line: 0, col: 1 })
+  })
+  it('on the last loaded row, Tab in the last column keeps the edit and stays', () => {
+    expect(editorMove('right', cellAt(9, 1, last))).toEqual({ kind: 'cell', to: 9, line: 1, col: last })
+  })
+  it('a block column last: its row is the transaction’s first line, so Tab goes to the next transaction', () => {
+    const blockLast = [...COLS.slice(0, 5), { scope: 'block', editable: true }] as const
+    const s = at(2, { cell: { line: 0, col: 5, columns: blockLast, lines: linesOf } })
+    expect(editorMove('right', s)).toEqual({ kind: 'cell', to: 3, line: 0, col: 1 })
+  })
+  it('must not pass: Tab from a column that is not the last wraps; a table with no editable column wraps anywhere', () => {
+    expect(editorMove('right', cellAt(2, 0, 4))).toEqual({ kind: 'cell', to: 2, line: 0, col: 5 })
+    const none = COLS.map((c) => ({ ...c, editable: false }))
+    const s = at(2, { cell: { line: 0, col: last, columns: none, lines: linesOf } })
+    expect(editorMove('right', s)).toEqual({ kind: 'cell', to: 2, line: 0, col: last })
+  })
+})
+
+describe('S1055: ⌘-keys in an open cell (R2-D1)', () => {
+  it('⌘F (Ctrl+F elsewhere) keeps the edit and goes to the filter bar', () => {
+    expect(editorKey(press('f', { metaKey: true }), true)).toBe('filter')
+    expect(editorKey(press('f', { ctrlKey: true }), false)).toBe('filter')
+  })
+  it('must not pass: the text’s own ⌘-keys and the silent ones are no exit (they stay in the field)', () => {
+    for (const key of ['a', 'c', 'x', 'v', 'z', 'Backspace', 'ArrowUp', 'ArrowDown', 'd', 'e', '[', 's'])
+      expect(editorKey(press(key, { metaKey: true }), true), key).toBeNull()
+    expect(editorKey(press('f', { ctrlKey: true }), true)).toBeNull()
+    expect(editorKey(press('f'), true)).toBeNull()
+  })
+})
+
+// --- S1058 (A-transactions TS16): ⌘E opens the posting editor (conventions §5, JA-37)
+
+describe('S1058: ⌘E opens the line’s posting editor', () => {
+  // the same columns, Amount (4) the posting editor's
+  const POSTING_COLS = COLS.map((c, i) => (i === 4 ? { ...c, posting: true } : c))
+  const on = (active: number, line: number, col: number) =>
+    at(active, { cell: { line, col, columns: POSTING_COLS, lines: linesOf }, sortable: SORTABLE })
+  it('from any cell of a line: the posting column on that line; from a transaction’s own cell, its first line', () => {
+    expect(row(press('e', { metaKey: true }), on(1, 2, 3))).toEqual({ kind: 'posting', line: 2, col: 4 })
+    expect(row(press('e', { metaKey: true }), on(1, 1, 5))).toEqual({ kind: 'posting', line: 1, col: 4 })
+    expect(row(press('e', { metaKey: true }), on(2, 0, 2))).toEqual({ kind: 'posting', line: 0, col: 4 })
+    expect(row(press('e', { ctrlKey: true }), on(2, 1, 4), false)).toEqual({ kind: 'posting', line: 1, col: 4 })
+  })
+  it('must not pass: in row mode, with no posting column, while typing in a field, or a plain e (it types)', () => {
+    expect(row(press('e', { metaKey: true }), at(2))).toBeNull()
+    expect(row(press('e', { metaKey: true }), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('e', { metaKey: true, inField: true }), on(2, 0, 3))).toBeNull()
+    expect(row(press('e'), on(2, 0, 4))).toEqual({ kind: 'edit', text: 'e' })
+    expect(row(press('e', { ctrlKey: true }), on(2, 0, 4))).toBeNull()
   })
 })

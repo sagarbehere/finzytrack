@@ -10,7 +10,7 @@ import ConfirmDialog from '../../components/app/ConfirmDialog.vue'
 import { KEYS } from '../../components/app/keyActions'
 import { ariaKeys, chordIndex, withModifier } from '../../components/app/keyGroups'
 import { Button } from '../../components/ui/button'
-import { rovingIndex } from '../shell/roving'
+import { rovingIndex } from '../../components/app/roving'
 import type { Choice, ChoiceAction, ProblemScreen } from './view'
 
 const props = defineProps<{ choices: readonly Choice[]; keep: ProblemScreen['keep'] }>()

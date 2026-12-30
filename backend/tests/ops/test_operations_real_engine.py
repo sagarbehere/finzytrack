@@ -11,97 +11,20 @@ engine published.
 
 from __future__ import annotations
 
-import asyncio
-import threading
-import time
-from collections.abc import Callable, Iterator
+import dataclasses
 from pathlib import Path
 from typing import Any
 
 import pytest
-from anyio import to_thread
 
 from app import main
-from app.content.demo import Size, anchor_from_iso, default_fragments, generate
 from app.domain.errors import DomainError
-from app.main import REGISTRY
-from app.ops.dispatcher import Answered, Dispatcher
-from app.platform.adapters.app_folder import AppFolder
-from app.platform.callers import Caller
 from app.platform.errors import ErrorCode
-from app.platform.observability import Event, EventSink
-from tests.workspaces.test_diff_hunks import nl_lines, unified
+from tests.ops.operations_real_engine_support import LINEAGE, call, ledger_bytes, newline_of, started, stopped
+from tests.ops.operations_real_engine_support import user as user
+from tests.workspaces.diff_hunks_support import nl_lines, unified
 
 pytestmark = pytest.mark.needs_process_control  # the real engine, through an EngineClient the container holds
-
-REPO = Path(__file__).resolve().parents[3]
-ENGINE_VENV = REPO / "engine" / ".venv"
-DEADLINE = 60.0
-LINEAGE = "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6"
-TEST = Caller("window", client="tests")
-
-
-def no_log(event: Event, /, **fields: object) -> None:
-    """An `EventSink` that drops every event."""
-
-
-def demo_workspace(root: Path) -> Path:
-    folder = root / "Demo"
-    (folder / ".finzytrack").mkdir(parents=True)
-    (folder / ".finzytrack" / "workspace.json").write_text(
-        f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}'
-    )
-    demo = generate(anchor_from_iso("2026-11-01"), Size("demo"), default_fragments())
-    for name, text in demo.files.items():
-        path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    return folder
-
-
-def started(
-    tmp_path: Path, root_bytes: Callable[[bytes], bytes] | None = None, log: EventSink | None = None
-) -> main.UserContainer:
-    """The composition root's container booted on a demo copy (its root file's bytes changed by `root_bytes`), its
-    events dropped or handed to `log` (S0317)."""
-    data, cache = tmp_path / "local", tmp_path / "cache"
-    data.mkdir()
-    cache.mkdir()
-    books = demo_workspace(tmp_path)
-    if root_bytes is not None:
-        root = books / "main.beancount"
-        root.write_bytes(root_bytes(root.read_bytes()))
-    folders = ["--app-local-data", str(data), "--app-cache", str(cache)]
-    args = main.parse_args([*folders, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV)])
-    container = main.build_user_container(args, AppFolder.of(args.app_local_data), log or no_log, "9.9.9-test")
-    container.boot.start(container.jobs.start(hold_window=True))
-    end = time.monotonic() + DEADLINE
-    tick = threading.Event()
-    while container.current_workspace().key is None and time.monotonic() < end:
-        tick.wait(0.05)
-    assert container.current_workspace().key is not None, container.boot.state()
-    return container
-
-
-def stopped(container: main.UserContainer) -> None:
-    try:
-        container.jobs.close()
-    finally:
-        container.engine.close()
-
-
-@pytest.fixture
-def user(tmp_path: Path) -> Iterator[main.UserContainer]:
-    container = started(tmp_path)
-    try:
-        yield container
-    finally:
-        stopped(container)
-
-
-def call(user: main.UserContainer, name: str, ws: str | None, payload: dict[str, Any]) -> Answered:
-    dispatcher = Dispatcher(REGISTRY, user, to_thread.run_sync, strict=True)
-    return asyncio.run(dispatcher.call(name, ws, payload, TEST))
 
 
 @pytest.mark.op("workspaces.current")
@@ -196,16 +119,6 @@ def test_the_list_reads_agree_with_the_published_mirror(user: main.UserContainer
     assert len(digests) > transactions * 0.99
     totals = call(user, "transactions.totals", key, {}).envelope.data
     assert (totals.transactions, totals.unbalanced) == (transactions, 0)
-
-
-def ledger_bytes(folder: Path) -> dict[str, bytes]:
-    return {str(p): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file() and ".finzytrack" not in p.parts}
-
-
-def newline_of(data: bytes) -> str:
-    """The line ending a write keeps in a file (the engine's rule: its first line's; CRLF in a Windows checkout of the
-    demo ledger, which git converts; S0247)."""
-    return "\r\n" if data.split(b"\n", 1)[0].endswith(b"\r") else "\n"
 
 
 @pytest.mark.op("transactions.add")
@@ -320,6 +233,43 @@ def test_s1021_a_transaction_past_the_old_caps_is_proposed_on_the_real_engine(
     assert (entry.payee, entry.narration, len(entry.postings)) == ("p" * 1500, "n" * 1500, 150)
     assert {(d.account, d.delta) for d in data.net_effect} == {(spend, "44.70"), (pay, "-44.70")}
     assert_diff_is_the_plans(user, key, data, before)
+
+
+@pytest.mark.op("transactions.add")
+@pytest.mark.inv("INV-13")
+@pytest.mark.inv("INV-22")
+def test_s1060_a_change_too_large_for_one_record_is_refused_at_its_propose_on_the_real_engine(
+    user: main.UserContainer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1060 (BL-1137; ADR-0072 amendment of 2026-12-27, T6): with the activity-list record's bound lowered below the
+    dinner's record (measured without its list), `transactions.add` on the real engine, through a strict dispatcher
+    (an undeclared code raises), answers `CHANGE_TOO_LARGE`; no plan is kept and no ledger byte changes."""
+    from app.workspaces import records
+
+    key = user.current_workspace().key
+    assert key is not None
+    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared]
+    spend = next(n for n in names if n.startswith("Expenses:"))
+    pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
+    dinner: dict[str, Any] = {
+        "date": "2026-11-20",
+        "payee": "Corner Bistro",
+        "narration": "Dinner",
+        "postings": [{"account": spend, "amount": "45.00", "commodity": "USD"}, {"account": pay}],
+    }
+    first = call(user, "transactions.add", key, dinner).envelope.data
+    plan = user.plans.find(key, first.plan_id)
+    assert plan is not None
+    bare = records.measured(dataclasses.replace(plan, binding=dataclasses.replace(plan.binding, entries=None)), LINEAGE)
+    assert bare > 1000
+    held = len(user.plans)
+    before = ledger_bytes(tmp_path / "Demo")
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", records.APPLY_ROOM + bare - 200)  # 200: the time's and id's width
+    with pytest.raises(DomainError) as e:
+        call(user, "transactions.add", key, dinner)
+    assert e.value.code == ErrorCode.CHANGE_TOO_LARGE
+    assert len(user.plans) == held
+    assert ledger_bytes(tmp_path / "Demo") == before
 
 
 def assert_diff_is_the_plans(user: main.UserContainer, key: str, data: Any, before: dict[str, bytes]) -> None:

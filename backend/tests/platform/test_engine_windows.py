@@ -46,7 +46,7 @@ from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.adapters.windows_job import EngineJob
 from app.platform.engine import AppFolderChangedError, EngineEnd, EngineFailure
 from app.platform.engine_jobs.scheduler import EngineJobs
-from tests.platform.test_engine_scheduler import DELAY, Rig, outcome
+from tests.platform.engine_scheduler_support import DELAY, Rig, outcome
 from tests.platform.windows_procs import Watched, lock_free, open_exclusively
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).

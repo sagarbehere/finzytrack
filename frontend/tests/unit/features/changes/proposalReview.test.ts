@@ -156,7 +156,7 @@ async function open(
   }
   const Root = defineComponent({
     setup() {
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      provideTablePort({ apple: true })
       return () => h(TooltipProvider, null, () => [h('main', [h(Host), h(RouterView)]), h(ConfirmHost)])
     },
   })
@@ -483,6 +483,39 @@ describe('[INV-22] each outcome said as it is', () => {
   })
 })
 
+// S1057 (BL-1043; verifier round 1, F2): the one refresh after a save (`afterWrite`, a ledger write: one
+// `workspace.version` read) runs after an outcome that may have written (Saved, Cannot tell) and never after a proven
+// refusal or a stale plan, which wrote nothing. Must not pass: Cannot tell with no refresh (the verifier's M2); a
+// refresh after Not saved.
+describe('[BL-1043] the refresh after a save follows its outcome', () => {
+  const counting = () => {
+    const seen = { versions: 0 }
+    const wrap = (f: typeof globalThis.fetch) =>
+      ((input: Request) => {
+        if (new URL(input.url).pathname.endsWith('/workspace.version')) {
+          seen.versions += 1
+          return Promise.reject(new TypeError('not served here'))
+        }
+        return f(input)
+      }) as typeof globalThis.fetch
+    return { seen, wrap }
+  }
+
+  it.each([
+    ['Saved', 1, null],
+    ['Cannot tell (CHANGE_OUTCOME_UNKNOWN)', 1, { error: 'CHANGE_OUTCOME_UNKNOWN' } as const],
+    ['Not saved (TRAIL_UNAVAILABLE)', 0, { error: 'TRAIL_UNAVAILABLE' } as const],
+    ['stale (PREVIEW_STALE)', 0, { error: 'PREVIEW_STALE' } as const],
+  ])('%s: the ledger version is asked %i time(s)', async (_label, asked, answer) => {
+    const c = counting()
+    const { server } = await open(undefined, { wrap: c.wrap })
+    if (answer !== null) server.apply(answer)
+    await press('save')
+    expect(applies(server)).toHaveLength(1)
+    expect(c.seen.versions).toBe(asked)
+  })
+})
+
 describe('[INV-22] a caller that leaves while saving still hears the outcome', () => {
   it('saved: the toast', async () => {
     const { w, server } = await open()
@@ -806,15 +839,17 @@ describe('[INV-22] [INV-13] fix round 1: the workspace, unreadable answers, keys
     expect(applies(server)).toHaveLength(1)
   })
 
-  // must-not-pass: "Nothing was saved." for a plan the server no longer knows (red team RT-5)
-  it('PLAN_UNKNOWN: "This preview is no longer available." with the registry’s next step, never "Nothing was saved."', async () => {
+  // must-not-pass: "Nothing was saved." for a plan the server no longer knows (red team RT-5). S1052 round 1 (V1;
+  // owner, 2026-12-28: "Record plan in the trail (Rec.)", Cannot tell until BL-1153): its outcome is `unknown`, since
+  // an earlier apply may have saved it, so it is Cannot tell, never Stale ("Preview again" could save it twice)
+  it('PLAN_UNKNOWN: Cannot tell, never "Nothing was saved." or Preview again', async () => {
     const { server } = await open()
     server.apply({ error: 'PLAN_UNKNOWN' })
     await press('save')
     const t = dialogText()
-    expect(t).toContain('This preview is no longer available.')
-    expect(t).toContain('Check your ledger first: an earlier confirm may have saved this change.')
+    expect(t).toContain('Finzytrack cannot tell whether this change was saved.')
     expect(t).not.toContain('Nothing was saved.')
+    expect(t).not.toContain('Preview again')
   })
 
   it('every outcome names the plan it is about (red team RT-6)', async () => {

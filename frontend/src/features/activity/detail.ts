@@ -2,6 +2,7 @@
 // screens", D9, D10; boards 2, 3), pure (INV-12). Status is said as the server says it (INV-22): "Cannot tell" is never
 // "Not saved". S0280 (U2-10): whether the change is undone, as the server's undone rule says (`undone`, S0261).
 import type { ChangeAnswer } from '../../api/schemas'
+import { isAiApp } from '../../components/app/party'
 import { whoParts } from './rows'
 
 /** The page's status: its short words, and the line under the header when there is more to say. */
@@ -46,7 +47,7 @@ export function whoLines(change: NonNullable<ChangeAnswer['change']>): {
   who: ReturnType<typeof whoParts>
   note: string | null
 } {
-  const agent = change.proposer.kind === 'agent' || change.applier.kind === 'agent'
+  const agent = isAiApp(change.proposer) || isAiApp(change.applier)
   return { who: whoParts(change), note: agent ? AS_CLAIMED : null }
 }
 

@@ -38,7 +38,17 @@ from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror.build import Built, build
 from ledger_engine.mirror.store import SqliteStore
 from tests.ledger import producer as pr
-from tests.ledger.test_contract import CORPUS, DINNER, LOAD_CASES, LUNCH, MAIN, SUFFIXES, at, baseline, forget_plugins
+from tests.ledger.contract_support import (
+    CORPUS,
+    DINNER,
+    LOAD_CASES,
+    LUNCH,
+    MAIN,
+    SUFFIXES,
+    at,
+    baseline,
+    forget_plugins,
+)
 from tests.mirror.support import STAMP, TODAY
 
 pytestmark = [

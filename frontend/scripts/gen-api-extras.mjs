@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Generate the API's runtime tables from the contract (ADR-0038; ARCHITECTURE.md §4.1, §6.2; S0166, BL-0107).
 //
-// usage (from anywhere): node frontend/scripts/gen-api-extras.mjs [--contract PATH] [--stdout keys|errors|decode|limits]
+// usage (from anywhere): node frontend/scripts/gen-api-extras.mjs [--contract PATH] [--operations PATH]
+//                        [--stdout keys|errors|decode|limits]
 //
 // Reads contracts/openapi.json (or PATH) and writes four files under frontend/src/api/generated/ (with --stdout,
 // prints one of them instead; scripts/check_generated.py runs that and fails when the committed file differs):
 //   keys.gen.ts    every operation's declared scope and writes (`x-ft-scope`, `x-ft-writes`), by path and method:
 //                  the query keys are built from it (`api/keys.ts`), never by hand (ADR-0037);
 //   errors.gen.ts  every error code of the registry with its class, read from the error envelope's union
-//                  (`ErrorEnvelope.error`, one schema per code with `code` and `class` constants; S0046);
+//                  (`ErrorEnvelope.error`, one schema per code with `code` and `class` constants; S0046), and the
+//                  outcomes its error may carry (`outcome`: null, or a constant or an enum beside null; S1052); it stops on a
+//                  code `changes.apply` declares (contracts/operations.json, or PATH) with no outcome;
 //   decode.gen.ts  every `x-ft-type` field of the envelope's `meta` and of each operation's 2xx `data`, as a path
 //                  (property names, `*` for each item of a list) with the brand and the steps that may be null:
 //                  src/api/decode.ts checks them on every answer (ADR-0038, BL-0107, S0206);
@@ -16,9 +19,9 @@
 //                  `minLength`, `pattern`, `minimum`, `maximum`; of the one non-null branch of an `anyOf`), so a page
 //                  leaves out a value the operation would refuse instead of sending it (S0227 fix round 1, V6);
 //                  a parameter whose schema the walk cannot read stops the generator.
-// Fails closed: an operation without both declarations, a scope that does not match its path (a ledger or config
-// operation outside /api/w/{ws}/, an app one inside it), or an error schema without its two constants, stops the
-// generator with a message instead of emitting a table that leaves it out. So does, for the decoders, a brand this
+// Fails closed: an operation without both declarations, a scope that does not match its path (a ledger, config or
+// trail operation outside /api/w/{ws}/, an app one inside it, a ledger or trail write outside it), or an error schema
+// without its two constants, stops the generator with a message instead of emitting a table that leaves it out. So does, for the decoders, a brand this
 // file does not know, a brand on anything but a string, an unresolved reference, and a brand the walk cannot reach by
 // a fixed path: inside a union of two object shapes, or under any keyword the walk does not follow (`allOf`,
 // `prefixItems`, `additionalProperties`, an `x-ft-type` beside a `$ref`, …; S0206 verifier F1). Stated limit: the decoders
@@ -27,8 +30,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']
-const SCOPES = new Set(['app', 'ledger', 'config'])
-const WRITES = new Set(['ledger', 'config', 'none'])
+// `trail`: the change log's reads and its log-only writes (S1057, BL-1043; ADR-0037 amendment of 2026-12-29)
+const SCOPES = new Set(['app', 'ledger', 'config', 'trail'])
+const WRITES = new Set(['ledger', 'config', 'trail', 'none'])
 
 function fail(message) {
   process.stderr.write(`gen-api-extras: ${message}\n`)
@@ -57,6 +61,10 @@ function keysModule(doc) {
       if (scope === 'app' && path.startsWith('/api/w/{ws}/')) {
         fail(`${method.toUpperCase()} ${path}: an app operation must not sit under /api/w/{ws}/`)
       }
+      // The ledger and its change log are a workspace's: their refresh needs the workspace (S1057).
+      if ((writes === 'ledger' || writes === 'trail') && !path.startsWith('/api/w/{ws}/')) {
+        fail(`${method.toUpperCase()} ${path}: a ${writes} write must sit under /api/w/{ws}/`)
+      }
       ops.push(`    ${method}: { scope: '${scope}', writes: '${writes}' },`)
     }
     lines.push(`  '${path}': {`, ...ops, '  },')
@@ -71,7 +79,29 @@ function keysModule(doc) {
   )
 }
 
-function errorsModule(doc) {
+const OUTCOMES = new Set(['not_saved', 'stale', 'unknown'])
+
+/** An error schema's `outcome` (S1052, BL-1041): null alone (the code has none), or its one constant or its enum
+ * beside null (null: an answer to any operation but `changes.apply`, round 1); anything else stops the generator. */
+function outcomesOf(name, prop) {
+  if (prop === undefined) fail(`${name}: no outcome`)
+  const isNullOnly = (p) => p?.type === 'null' && p.const === undefined && p.enum === undefined
+  if (isNullOnly(prop)) return []
+  const branches = Array.isArray(prop.anyOf) ? prop.anyOf : []
+  const nulls = branches.filter(isNullOnly)
+  const values = branches.filter((b) => !isNullOnly(b))
+  if (branches.length !== 2 || nulls.length !== 1 || values.length !== 1)
+    fail(`${name}: an outcome that is not null, or a constant or an enum beside null`)
+  const [only] = values
+  let found
+  if (typeof only.const === 'string') found = [only.const]
+  else if (Array.isArray(only.enum) && only.enum.length > 0) found = [...only.enum]
+  else fail(`${name}: an outcome that is not null, or a constant or an enum beside null`)
+  for (const v of found) if (!OUTCOMES.has(v)) fail(`${name}: outcome ${JSON.stringify(v)} is not one of ours`)
+  return [...new Set(found)].sort()
+}
+
+function errorsModule(doc, operations) {
   const schemas = doc.components?.schemas ?? {}
   const union = schemas.ErrorEnvelope?.properties?.error?.oneOf
   if (!Array.isArray(union) || union.length === 0) fail('ErrorEnvelope.error is not a union of error schemas')
@@ -83,15 +113,30 @@ function errorsModule(doc) {
     const klass = props?.class?.const
     if (typeof code !== 'string' || typeof klass !== 'string')
       fail(`${name || 'an error schema'}: no code or class constant`)
-    entries.push([code, klass])
+    entries.push([code, klass, outcomesOf(name, props.outcome)])
   }
   entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  // The guard (S1052): every code the one save declares states what its refusal proves (INV-22)
+  const apply = (operations?.operations ?? []).find((o) => o.name === 'changes.apply')
+  if (apply === undefined || !Array.isArray(apply.errors)) fail('contracts/operations.json has no changes.apply')
+  const byCode = new Map(entries.map(([code, , outcomes]) => [code, outcomes]))
+  for (const code of apply.errors) {
+    const outcomes = byCode.get(code)
+    if (outcomes === undefined) fail(`changes.apply declares ${code}, which the error union does not have`)
+    if (outcomes.length === 0) fail(`changes.apply declares ${code} with no outcome`)
+  }
   return (
     header('ErrorEnvelope.error') +
     '// Every server error code with its class (ARCHITECTURE.md §6.1). The decoder (src/api/errors.ts) accepts only\n' +
     '// these codes, each with its own class.\n' +
     'export const serverErrorClasses = {\n' +
     entries.map(([code, klass]) => `  ${code}: '${klass}',`).join('\n') +
+    '\n} as const\n\n' +
+    "// Every server error code with the outcomes its error may carry (S1052, BL-1041: the registry's `outcome`, what\n" +
+    '// a refusal of changes.apply proves about the save asked for; none: the code never answers a save). The\n' +
+    "// decoder accepts an error's `outcome` only when it is one of its code's, or null (any other operation's).\n" +
+    'export const serverErrorOutcomes = {\n' +
+    entries.map(([code, , outcomes]) => `  ${code}: [${outcomes.map((o) => `'${o}'`).join(', ')}],`).join('\n') +
     '\n} as const\n'
   )
 }
@@ -254,11 +299,16 @@ const at = args.indexOf('--contract')
 const contract = at >= 0 ? args[at + 1] : fileURLToPath(new URL('../../contracts/openapi.json', import.meta.url))
 if (contract === undefined) fail('--contract needs a path')
 const doc = JSON.parse(readFileSync(contract, 'utf8'))
+const atOps = args.indexOf('--operations')
+const operationsPath =
+  atOps >= 0 ? args[atOps + 1] : fileURLToPath(new URL('../../contracts/operations.json', import.meta.url))
+if (operationsPath === undefined) fail('--operations needs a path')
+const readOperations = () => JSON.parse(readFileSync(operationsPath, 'utf8'))
 // Each table is made only when asked for (with --stdout) or written (all three), so a contract a test builds for one
 // table needs only what that table reads.
 const outputs = {
   keys: () => keysModule(doc),
-  errors: () => errorsModule(doc),
+  errors: () => errorsModule(doc, readOperations()),
   decode: () => decodeModule(doc),
   limits: () => limitsModule(doc),
 }

@@ -2,24 +2,28 @@
 // INV-22; IMP-0078: the outcome is exact, its cause best effort), pure (INV-12).
 // - An answer (`Applied`): `applied` is Saved; `not_applied` is Not saved (a repeat apply of a change that saved
 //   nothing); `unknown`, and `queued` or `pending` (not settled yet), are Cannot tell, with the change's id.
-// - A refusal: Not saved only when its code is one the server answers only when nothing was saved, by the backend's own
-//   rule, not by the code's words: the confirm's checks before the queue, a refusal before the save's pending record,
-//   every `NotDone` the trail records `not_applied` (`app.workspaces.applies.settled_of`), and the scheduler's ends for
-//   a job that never ran or wrote nothing (a cancel before the commit point, an engine that stopped before its gate, a
-//   closing or missing engine, a switch's quiesce). `WRITES_PAUSED` is Not saved only when an earlier unfinished save
-//   paused writing (`earlier_unfinished`); without it, this save's own journal was left open and recovery decides.
-//   The stale codes are Not saved too, and a fresh preview cures them ("Preview again").
-// - Everything else is Cannot tell: `CHANGE_OUTCOME_UNKNOWN`; `INTERNAL` (a job that raised after its pending record is
-//   `unknown` in the trail); every client code (a lost connection, an answer that cannot be read: the save may have
-//   run); a code not listed here, so a code added to the operation later fails closed until it is classified. An answer
-//   that is not an `Applied` (fix round 1, red team RT-3: a body the window cannot read, a status it does not know) is
-//   Cannot tell too.
+// - A refusal: as the server's `outcome` for it says (S1052, BL-1041; the error registry's `outcome`, what each code
+//   proves about the save it was asked for, `app.platform.errors.registry`; G2-broad-review R-16): `not_saved` is Not
+//   saved, `stale` is Stale (nothing saved; a fresh preview cures it: "Preview again"), and `unknown` or none is Cannot
+//   tell. The window keeps no list of codes: which code proves what is the backend's, each `not_saved` and `stale`
+//   shown by a backend test raising it where nothing was written (`tests/workspaces/test_apply_outcomes.py`), and the
+//   decoder keeps an `outcome` only when it is one its code may carry (`api/errors.ts`, `errors.gen.ts`), so a code
+//   added later, or an answer that claims what its code never proves, fails closed. `WRITES_PAUSED` is Not saved only
+//   when the server says so for an earlier unfinished save (`earlier_unfinished`); for this save's own journal left
+//   open, recovery decides (`unknown`).
+// - Everything else is Cannot tell: every client code (a lost connection, an answer that cannot be read: the save may
+//   have run; their `outcome` is null) and any value thrown that is not an AppError. An answer that is not an
+//   `Applied` (fix round 1, red team RT-3: a body the window cannot read, a status it does not know) is Cannot tell
+//   too.
 // - **A held plan re-sent** (`recheckOfError`; owner, 2026-12-08, "Check again, same plan"): its answer proves what the
 //   earlier apply did only when it is about the plan itself: an `Applied` (the server's repeat answers the change the
 //   plan made, `app.workspaces.applies._repeat`; or the plan, never claimed, is applied now, once), or a refusal the
 //   server gives only after it found the plan never claimed (`PREVIEW_STALE`, `PLAN_EXPIRED`: let go unconfirmed). Any
 //   other refusal may come before the server looks at the plan (a workspace not open, a busy engine, the dispatcher's
-//   read), and `PLAN_UNKNOWN` is a plan the server no longer knows (a restart): Cannot tell, and the plan stays held.
+//   read), and `PLAN_UNKNOWN` is a plan the server no longer knows (a restart): Cannot tell, and the plan stays held;
+//   the server answers a plan it no longer knows from the activity trail when the trail holds its record (S1054,
+//   BL-1153: an `Applied` with that change's status), so `PLAN_UNKNOWN` means the trail has no record of it either
+//   (`unknown` on a first apply too), and its check ends in the review that warns, never waits.
 //   Its `Applied` answer `queued` or `pending` (`recheckOfAnswer`; fix round 2, owner 2026-12-08: "Wait and check
 //   again") says the first save still runs: the window waits and re-sends the same plan, never starts a new save beside
 //   it. A first apply never answers so for its own save (the window's apply waits for its job), so there it stays Cannot
@@ -29,19 +33,23 @@
 //   came (a lost connection, any client code, anything thrown that is not an AppError), a 200 the window cannot read,
 //   or a refusal the server says may pass on its own. The machine waits and asks again; the refusal or the client's
 //   failure is kept (`error`; null for a thrown value or an unreadable 200), so the dialog says why it waits. The
-//   refusals that may pass are the codes `changes.apply` declares with `retryable: true` in the registry (backend
-//   `app.platform.errors.registry`; a test reads the flags there, so the list cannot drift): `ENGINE_QUEUE_FULL`,
-//   `ENGINE_STOPPED`, `ENGINE_UNAVAILABLE`, `MIRROR_UNAVAILABLE` and `WORKSPACE_NOT_READY`. Asking again after any of
-//   them never saves twice: the plan is claimed at most once, and a re-send of a claimed plan is answered from its
-//   claim (`applies._repeat`). Where each comes from: before this request's own save starts (`ENGINE_QUEUE_FULL` at
-//   submit; `ENGINE_UNAVAILABLE` for a job that never started, whose claim is let go, `_never_started`;
-//   `MIRROR_UNAVAILABLE` from the run's read, `ctx.read()`, before the apply), or from the save job after it took the
-//   plan: `WORKSPACE_NOT_READY` is the save's own gate (`engine_jobs.save.answer_of`, a mirror not yet current; the
-//   access gate no longer answers it since S0205), and `ENGINE_STOPPED` can be the job's `NotDone` (an engine that
-//   died before its gate). Those end the change `not_applied` with its claim kept, so the next re-send answers
-//   `not_applied` from `_repeat` (Not saved, proven). Every other refusal is the server's own word that it cannot tell,
-//   or one that will not pass without the person (`PLAN_UNKNOWN`: a restart; `WORKSPACE_NOT_OPEN`: another workspace
-//   is open; `INTERNAL`; a code not declared).
+//   refusals that may pass are those the server marks `retryable` for this answer (its own word, as its reason words
+//   it: `ENGINE_UNAVAILABLE` passes for `stopped_often` and `cannot_start`, never for `incompatible`, `closing` or
+//   `app_folder_missing`, `app.platform.engine_jobs.text.UNAVAILABLE`) among the refusals of a save (an `outcome`
+//   that is not null: only `changes.apply`'s answers carry one, S1052): `ENGINE_QUEUE_FULL`, `ENGINE_STOPPED`,
+//   `ENGINE_UNAVAILABLE`, `MIRROR_UNAVAILABLE` and `WORKSPACE_NOT_READY` today. Asking again after any of them never
+//   saves twice: the plan is claimed at most once, and a re-send of a claimed plan is answered from its claim
+//   (`applies._repeat`). Where each comes from: before this request's own save starts (`ENGINE_QUEUE_FULL` at submit;
+//   `ENGINE_UNAVAILABLE` for a job that never started, whose claim is let go, `_never_started`; `MIRROR_UNAVAILABLE`
+//   from the run's read, `ctx.read()`, before the apply), or from the save job after it took the plan:
+//   `WORKSPACE_NOT_READY` is the save's own gate (`engine_jobs.save.answer_of`, a mirror not yet current; the access
+//   gate no longer answers it since S0205), and `ENGINE_STOPPED` can be the job's `NotDone` (an engine that died
+//   before its gate). Those end the change `not_applied` with its claim kept, so the next re-send answers
+//   `not_applied` from `_repeat` (Not saved, proven). A re-send's Stale is `RECHECK_STALE`'s two codes, each also
+//   `stale` by the server (a fact about the plan, not this request: BL-1152). Every other refusal is the server's own
+//   word that it cannot tell, or one that will not pass without the person (`PLAN_UNKNOWN`: a restart;
+//   `WORKSPACE_NOT_OPEN`: another workspace is open; `PLAN_ALREADY_CONFIRMED`: another hash for a claimed plan;
+//   `INTERNAL`; a code with no outcome).
 import { AppError, isServerCode, type ErrorCode } from '../../api/errors'
 
 export type ApplyOutcome =
@@ -50,39 +58,6 @@ export type ApplyOutcome =
   | { readonly kind: 'not-saved'; readonly error: AppError | null; readonly changeId: string | null }
   | { readonly kind: 'stale'; readonly error: AppError }
   | { readonly kind: 'unknown'; readonly changeId: string | null }
-
-/** Refusals that prove nothing was saved (the module's comment). */
-const NOT_SAVED: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
-  'ACK_REQUIRED',
-  'ACK_UNEXPECTED',
-  'AGENT_CHANGE_LIMIT', // S1008: an AI app's apply past its changes per hour, before the claim; never the window's
-  'AGENT_NO_KEY', // S1008: an AI app's key revoked before the claim; never the window's
-  'AGENT_READ_ONLY', // S1008: an AI app's key set to Read only before the claim; never the window's
-  'CHANGE_NOT_SAVED',
-  'ENCRYPTED_FILE_NOT_EDITABLE',
-  'ENGINE_QUEUE_FULL',
-  'ENGINE_STOPPED',
-  'ENGINE_UNAVAILABLE',
-  'JOB_CANCELLED',
-  'MIRROR_UNAVAILABLE',
-  'PLAN_NOT_PROPOSED_BY_CALLER', // S0286: an AI caller's apply of another's plan; the window never gets it
-  'TRAIL_RECORD_UNREADABLE',
-  'TRAIL_UNAVAILABLE',
-  'UNPROMOTED_MUTATOR_ON_REAL_LEDGER',
-  'VALIDATION_FAILED',
-  'WORKSPACE_NOT_OPEN',
-  'WORKSPACE_NOT_READY',
-  'WORKSPACE_UNKNOWN',
-  'WRITE_REFUSED_CHECK_FAILED',
-])
-
-/** Refusals of a plan that no longer holds: nothing was saved, and a fresh preview cures them. */
-const STALE: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
-  'PREVIEW_STALE',
-  'PLAN_EXPIRED',
-  'PLAN_UNKNOWN',
-  'LEDGER_EXTERNALLY_CHANGED',
-])
 
 /** An apply's answer (`Applied`), read as data that may not be one: Saved only for `applied` with a change id. */
 export function outcomeOfAnswer(answer: unknown): ApplyOutcome {
@@ -94,19 +69,11 @@ export function outcomeOfAnswer(answer: unknown): ApplyOutcome {
   return { kind: 'unknown', changeId }
 }
 
-/** Whether a `WRITES_PAUSED` refusal names an earlier unfinished save (backend `WritesPausedDetails.reason`). */
-function earlierUnfinished(details: unknown): boolean {
-  return (
-    typeof details === 'object' && details !== null && (details as { reason?: unknown }).reason === 'earlier_unfinished'
-  )
-}
-
+/** A refusal by the server's `outcome` for it (the module's comment); anything else Cannot tell. */
 export function outcomeOfError(thrown: unknown): ApplyOutcome {
   if (!(thrown instanceof AppError)) return { kind: 'unknown', changeId: null }
-  if (STALE.has(thrown.code)) return { kind: 'stale', error: thrown }
-  if (NOT_SAVED.has(thrown.code)) return { kind: 'not-saved', error: thrown, changeId: null }
-  if (thrown.code === 'WRITES_PAUSED' && earlierUnfinished(thrown.details))
-    return { kind: 'not-saved', error: thrown, changeId: null }
+  if (thrown.outcome === 'stale') return { kind: 'stale', error: thrown }
+  if (thrown.outcome === 'not_saved') return { kind: 'not-saved', error: thrown, changeId: null }
   return { kind: 'unknown', changeId: null }
 }
 
@@ -121,22 +88,16 @@ export interface NoAnswer {
 }
 const LOST: NoAnswer = { kind: 'lost', error: null }
 
-/** Refusals of `changes.apply` the server says may pass on their own (the module's comment). */
-const PASSING: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
-  'ENGINE_QUEUE_FULL',
-  'ENGINE_STOPPED',
-  'ENGINE_UNAVAILABLE',
-  'MIRROR_UNAVAILABLE',
-  'WORKSPACE_NOT_READY',
-])
+/** A refusal the server says may pass on its own, of a code a save answers (the module's comment). */
+const mayPass = (e: AppError): boolean => e.retryable && e.outcome !== null
 
 /** A re-sent held plan's failure (the module's comment): no answer about the plan for anything the server did not
  * answer and for a refusal that may pass; stale only when it proves the plan was never claimed; every other refusal
  * Cannot tell. Its `Applied` answer is read by `recheckOfAnswer`. */
 export function recheckOfError(thrown: unknown): ApplyOutcome | NoAnswer {
   if (!(thrown instanceof AppError)) return LOST
-  if (!isServerCode(thrown.code) || PASSING.has(thrown.code)) return { kind: 'lost', error: thrown }
-  if (RECHECK_STALE.has(thrown.code)) return { kind: 'stale', error: thrown }
+  if (!isServerCode(thrown.code) || mayPass(thrown)) return { kind: 'lost', error: thrown }
+  if (thrown.outcome === 'stale' && RECHECK_STALE.has(thrown.code)) return { kind: 'stale', error: thrown }
   return { kind: 'unknown', changeId: null }
 }
 

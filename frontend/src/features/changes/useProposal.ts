@@ -34,14 +34,12 @@
 //   toast: "Not saved." with the reason, or "Finzytrack cannot tell whether this change was saved." with Open in
 //   Activity. A workspace switch waits for the save (ADR-0063), so its outcome is told the same way. A check of a held
 //   plan in flight when the caller leaves is told the same way, and the caller is never asked to propose again (`LEFT`).
-// - **The screens after a write** (S0280): an apply's answer names the version its run pinned at its start, so it tells
-//   the version tracker nothing new. After an outcome that may have written (Saved, Cannot tell) the flow asks the
-//   server the ledger's version now (`workspace.version`, the focus check's read): the API layer hands it to the
-//   tracker, which reads the workspace's screens again by its own rules (the Activity list after its pause). Nothing is
-//   invalidated here; a failed ask shows nothing (the next focus or ⌘R asks again).
+// - **The screens after a write** (S0280; S1057, BL-1043): after an outcome that may have written (Saved, Cannot tell)
+//   the flow calls the one refresh, `afterWrite` (`api/afterWrite.ts`), for `changes.apply` in the plan's workspace: a
+//   ledger write asks the ledger's version now, since the apply's answer names the version before the save, and the
+//   version tracker reads the screens again by its own rules. Nothing is invalidated here.
 // The caller's `settled` hears every attempt's end with the plan it is about (its draft keeps or clears its edits).
-// Refreshing the screens after a save is the version tracker's and the caller's (frontend/CLAUDE.md: a page never
-// invalidates ledger data itself).
+// Refreshing the screens after a save is `afterWrite`'s (frontend/CLAUDE.md: a page never invalidates data itself).
 // The actor is XState's own (`createActor`; EP-17 and ADR-0053 as amended by the owner, 2026-12-08), not `@xstate/vue`'s
 // `useMachine`: that one stops the actor when the caller unmounts, and a save in flight must still be told. This one
 // stops when the caller has left and no call is in flight.
@@ -59,6 +57,7 @@ import {
 import { routerKey } from 'vue-router'
 import { createActor } from 'xstate'
 
+import { useAfterWrite } from '../../api/afterWrite'
 import { useApi } from '../../api/client'
 import { AppError } from '../../api/errors'
 import type { Proposal } from '../../api/schemas'
@@ -151,6 +150,8 @@ export function activityLink(ws: string, changeId: string | null) {
 
 type Proposed = { readonly proposal: Proposal; readonly decision: Decision }
 
+const APPLY = '/api/w/{ws}/ops/changes.apply' as const
+
 /** How long the check waits before it re-sends a held plan whose first save still runs (about a second). */
 const RECHECK_EVERY_MS = 1000
 
@@ -158,6 +159,7 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource | U
   const kind: FlowKind = source.kind === 'undo' ? 'undo' : 'save'
   const words = flowWords(kind)
   const api = useApi()
+  const afterWrite = useAfterWrite()
   const router = inject(routerKey, null)
   const apple = useTablePort().apple
   let gone = false
@@ -179,16 +181,16 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource | U
   const applyOp = useMutation({
     mutationFn: (v: { ws: string; plan: Proposal; keys: string[] }) =>
       api.post(
-        '/api/w/{ws}/ops/changes.apply',
+        APPLY,
         { path: { ws: v.ws } },
         { plan_id: v.plan.plan_id, preview_hash: v.plan.preview_hash, acknowledged_error_keys: v.keys },
       ),
     meta: { errors: 'state' },
   })
 
-  /** Asks the ledger's version now (the module's comment): the tracker reads the screens again when it moved. */
-  function checkVersion(at: string): void {
-    api.get('/api/w/{ws}/ops/workspace.version', { path: { ws: at } }).catch(() => undefined)
+  /** The one refresh after an outcome that may have written (the module's comment). */
+  function refresh(at: string): void {
+    void afterWrite(APPLY, at)
   }
 
   /** The outcome told as a toast, for a caller that has left (no dialog to show it). */
@@ -304,12 +306,12 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource | U
           })
         }
         source.settled?.({ kind: 'saved', changeId: p.changeId }, p.shown.proposal)
-        checkVersion(p.shown.ws)
+        refresh(p.shown.ws)
       },
       settled: (_: unknown, p: SettledParams) => {
         if (gone) toastOutcome(p.outcome, p.shown)
         source.settled?.(p.outcome, p.shown.proposal)
-        if (p.outcome.kind === 'unknown') checkVersion(p.shown.ws)
+        if (p.outcome.kind === 'unknown') refresh(p.shown.ws)
       },
       wait: (_: unknown, p: WaitParams) => {
         clearTimeout(waiting)

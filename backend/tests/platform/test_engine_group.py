@@ -345,8 +345,38 @@ def group_members(pgid: int) -> list[tuple[int, str]]:
     return members
 
 
+ENDED_STATES = ("Z", "X")  # a zombie, and (Linux) a zombie being reaped: each closed its files before it became one
+
+
 def alive_members(pgid: int) -> list[tuple[int, str]]:
-    return [(pid, stat) for pid, stat in group_members(pgid) if not stat.startswith("Z")]
+    """The members of `pgid` that may still run or hold a file: every state but zombie and dead (BL-1005)."""
+    return [(pid, stat) for pid, stat in group_members(pgid) if not stat.startswith(ENDED_STATES)]
+
+
+def test_alive_members_counts_neither_a_zombie_nor_a_dead_member(monkeypatch: pytest.MonkeyPatch) -> None:
+    """BL-1005: on Linux a zombie that its parent (init, for a member whose parent died with the group) is reaping
+    reads `X` (dead) for a moment before it leaves `/proc`; it closed its files before it became a zombie. Both
+    sightings of "1 members outlived the drain" on CI were such a member (`[(11840, 'X')]`, `[(12967, 'X')]`). A
+    member in any other state (running, sleeping, in the kernel, stopped, exiting on macOS) still counts."""
+    listing = "\n".join(
+        [
+            "  100   100 Ss",  # the leader, alive
+            "  101   100 Z",  # a zombie
+            "  102   100 X",  # a reaped zombie not yet gone (Linux)
+            "  103   100 R+",
+            "  104   100 D",
+            "  105   100 T",
+            "  106   100 SE",  # macOS: exiting, its files may still be open
+            "  107   200 S",  # another group
+            "",
+        ]
+    )
+
+    def ps(*_: object, **__: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["/bin/ps"], 0, stdout=listing, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", ps)
+    assert alive_members(100) == [(100, "Ss"), (103, "R+"), (104, "D"), (105, "T"), (106, "SE")]
 
 
 SENTINEL = "import time; time.sleep(3600)"

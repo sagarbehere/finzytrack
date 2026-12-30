@@ -13,19 +13,22 @@
 import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 
 import type { CreatedAgentKey } from '../../api/schemas'
+import { useAfterWrite } from '../../api/afterWrite'
 import { useApi } from '../../api/client'
 import { AppError } from '../../api/errors'
+import { newRequestId } from '../../api/requestId'
 import DialogShell from '../../components/app/DialogShell.vue'
 import FormField from '../../components/app/FormField.vue'
 import { useFieldErrors } from '../../components/app/useFieldErrors'
 import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
-import { copyText } from '../../platform/clipboard'
+import { useClipboard } from '../../components/app/clipboard'
 import { useErrors } from '../errors'
 import { INITIAL, keyProblems, keyRequest, LEVELS, PER_HOUR_MOST, type KeyValues } from './keys'
 import { copyNote } from './view'
 
+const copyText = useClipboard()
 const open = defineModel<boolean>('open', { default: false })
 
 const FIELDS: readonly (keyof KeyValues)[] = ['name', 'may', 'perHour']
@@ -38,7 +41,9 @@ const form = useFieldErrors({
   paths: { perHour: '/per_hour' },
 })
 const errors = useErrors()
+const CREATE = '/api/ops/agents.keys.create' as const
 const api = useApi()
+const afterWrite = useAfterWrite()
 const busy = ref(false)
 const shown = ref<CreatedAgentKey | null>(null)
 const note = ref<string | null>(null)
@@ -71,8 +76,9 @@ async function create(): Promise<void> {
   if (attempt === null) return
   busy.value = true
   try {
-    const answer = await api.post('/api/app/agents/keys', {}, keyRequest(attempt.values))
+    const answer = await api.post(CREATE, {}, keyRequest(attempt.values, newRequestId()))
     shown.value = answer.data
+    void afterWrite(CREATE, null) // a config write: the answer is the new key (S1057)
     await nextTick()
     const el = copyKey.value?.$el as HTMLElement | undefined
     el?.focus()

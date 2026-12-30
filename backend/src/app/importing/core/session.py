@@ -10,7 +10,9 @@ call is applied whole or not at all, so a crash never leaves a session "reading"
 **The events:** `source_added` (a file read or rows staged: I4b, I6), `edited` (drafts.update, add_blank, a source
 removed or read again, suggestions filled, a revalidation that changed something: I6, I9), `proposed`
 (propose_commit, I8), `plan_gone` (the held plan is no longer in the plan store, `PLAN_UNKNOWN` or `PLAN_EXPIRED`:
-back to reviewing with "Preview again", JB-20), the plan's outcome as `changes.get` tells it (`applied`,
+back to reviewing with "Preview again", JB-20; constraint for I8, S1052: the session is marked `held` before the
+apply is sent, since `PLAN_UNKNOWN` says `unknown` after a restart, so only a session never applied may go back to
+reviewing; BL-1154), the plan's outcome as `changes.get` tells it (`applied`,
 `not_applied`, `outcome_unknown`; I8) and `discarded`. A `held` session refuses a discard, the window's too (there is
 no take-over: owner, 2026-12-12).
 

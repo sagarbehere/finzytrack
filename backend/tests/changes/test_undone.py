@@ -34,7 +34,7 @@ from app.changes.undone import undone_of
 from app.platform.callers import Caller
 from app.platform.trail import Newer, TrailPolicy, TrimFacts, trimmed
 from app.workspaces.applies import FileChange, Listed, Summary, summary_of
-from tests.platform.test_trail import pending
+from tests.platform.trail_support import pending
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22"), pytest.mark.op("changes.list")]
 
