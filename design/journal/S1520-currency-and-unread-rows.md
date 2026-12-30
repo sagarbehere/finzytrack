@@ -150,3 +150,6 @@ Built: `core.statement.not_compared`, called by `operations._read_tabular` while
 
 ## Retro
 - 2 verifier rounds, 1 red-team run, 1 fix round; findings 1H/2M/16L. Cheaper gate: the brief should have asked "has this fact been met before, and what was the answer there?": S1518's "no sum, no verdict" was in the file being edited, and the first build wrote a second mechanism beside it.
+
+## Landing
+- Verified heads: 081006de (fresh round, 0 High, 0 Medium); f3e777a5 closes its six Low findings with words, contracts, rows and tests. For the screen's slice (I10) to confirm with the owner: whether "not checked" stays after the unread lines are left out (Part A says it does; an agent's reading).
