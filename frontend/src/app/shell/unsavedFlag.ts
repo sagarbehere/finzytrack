@@ -8,7 +8,7 @@
 // keeps nothing and shows nothing (the behaviour before BL-0097, a stated limit), and never throws into the page.
 import { watch } from 'vue'
 
-import { hasUnsavedChanges } from '../../components/app/useUnsavedGuard'
+import { hasUnkeptEdits, hasUnsavedChanges } from '../../components/app/useUnsavedGuard'
 import type { Notices } from '../notices'
 import type { Storage } from '../../platform/storage'
 
@@ -51,7 +51,7 @@ export function useUnsavedFlag(storage: Storage, notices: Notices, workspace: ()
   // Written and removed only while a workspace is shown: edits dropped when a switch's or a quit's screen takes the
   // page were not discarded by the user, so their flag stays for the next start (S0202 verifier V4).
   watch(
-    () => [hasUnsavedChanges.value, workspace()] as const,
+    () => [hasUnsavedChanges.value || hasUnkeptEdits.value, workspace()] as const,
     ([dirty, name], [wasDirty]) => {
       if (name === null) return
       guarded(() => {

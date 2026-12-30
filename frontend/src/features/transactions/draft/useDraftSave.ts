@@ -1,0 +1,307 @@
+// The Transactions page's save (S1066, A-transactions TS18; B.2.3 "Saving", "Discard while a save is under way",
+// "The lifetime rule"; Part A "The draft and saving"): the kept draft (`keptStore.ts`, one per workspace for the
+// window's life, so a save's settle and the steps made during it outlive the page: leaving never asks, J-D2) and the
+// one window save (`useProposal`), joined:
+// - **Save** (⌘S anywhere on the page, the bar's Save; from an open cell after its edit is kept, R2-T8): the kept
+//   draft flushed and proposed by `{draft_id, expected_revision}`; the screen facts are the draft's (its rows' key
+//   digests, a step that reached rows off screen); the Proposal's `review_reasons` open the review (`decideSave`).
+// - **The settle**: whenever the flow rests (`mustSettle`) with steps sent, the page asks the server what became of
+//   the plan (owner, 2026-12-30: "Settle from this run's proof (Rec.)"); a Cannot tell keeps the steps locked while
+//   `useProposal` holds its plan, and the next Save checks it first.
+// - **Saved**: the toast is `useProposal`'s (its counts the Proposal's, B-J2); the "Last save" line is kept until the
+//   next save or until the page is left (A-J28); the focused row follows the server's pair (`remapKey`, R2-D7).
+// - **Discard…** (S.3, INV-16: asks first, focus on Cancel): while a save calls, disabled with its reason (R2-T6); while
+//   its outcome is unknown, only the steps not sent go ("2 steps are kept until …"); else the kept draft ends.
+import { computed, effectScope, onMounted, shallowRef, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
+
+import { useRouter } from 'vue-router'
+
+import { useApi, type Api } from '../../../api/client'
+import { activityRoute } from '../../../components/app/change/changeLink'
+import { KEYS } from '../../../components/app/keyActions'
+import { ariaKeys, keysText } from '../../../components/app/keyGroups'
+import { usePageKeys } from '../../../components/app/pageKeys'
+import type { SaveBarStep } from '../../../components/app/SaveBar.vue'
+import { useTablePort } from '../../../components/app/table/tablePort'
+import { useTimeZone } from '../../../components/app/timeZone'
+import { localClock } from '../../../domain/dates'
+import { nowMs } from '../../../platform/clock'
+import { setDraftDot } from '../../../components/app/draftDot'
+import { useConfirm } from '../../../components/app/useConfirm'
+import { showToast } from '../../../components/app/useToasts'
+import { useProposal, type ProposalFlow } from '../../changes'
+import { createKeptDraft, LOCKED, type KeptDraft, type KeptState } from './keptStore'
+import { formatCount } from '../../../domain/format'
+import { barWords, draftCount, heldKeys, lastSaveLine, mustSettle, remapKey, type BarWords } from './saveWords'
+
+const GET = '/api/w/{ws}/ops/transactions.drafts.get' as const
+const STAGE = '/api/w/{ws}/ops/transactions.drafts.stage' as const
+const SETTLE = '/api/w/{ws}/ops/transactions.drafts.settle' as const
+const DISCARD = '/api/w/{ws}/ops/transactions.drafts.discard' as const
+const PROPOSE = '/api/w/{ws}/ops/transactions.propose_changes' as const
+
+export const SAVE_RUNNING = 'A save is running. Wait for it to finish.'
+export const CANNOT_TELL_DRAFT =
+  'Finzytrack cannot tell whether this save went through. The edits it sent stay in your draft, locked, until it ' +
+  'knows. The next Save checks first, so nothing is saved twice.'
+export const UNSETTLED_DRAFT =
+  'Finzytrack cannot tell whether your last save went through. Check Activity, then discard the draft and make the ' +
+  'changes again.'
+export const SAVING = 'Saving…'
+export const CHECKING = 'Checking the last save…'
+/** R2-T6: Discard… while a save's outcome is unknown. */
+export const keptWords = (n: number): string =>
+  `${formatCount(n)} ${n === 1 ? 'step is' : 'steps are'} kept until Finzytrack knows whether ${n === 1 ? 'it was' : 'they were'} saved.`
+
+const stores = new Map<string, { kept: KeptDraft; loaded: boolean }>()
+
+/** The workspace's kept draft, one per window (its calls go to `ws`, INV-28). */
+export function keptDraftFor(api: Api, ws: string): { kept: KeptDraft; loaded: boolean } {
+  let held = stores.get(ws)
+  if (held === undefined) {
+    const kept = createKeptDraft({
+      get: async (cursor) =>
+        (await api.get(GET, { path: { ws }, query: cursor === null ? { limit: 500 } : { limit: 500, cursor } })).data,
+      stage: async (body) => (await api.post(STAGE, { path: { ws } }, body)).data,
+      settle: async (body) => (await api.post(SETTLE, { path: { ws } }, body)).data,
+      discard: async (body) => (await api.post(DISCARD, { path: { ws } }, body)).data,
+    })
+    effectScope(true).run(() => {
+      watch(
+        () => kept.state.value.draft.steps.length > 0,
+        (on) => {
+          setDraftDot(ws, on)
+        },
+      )
+    })
+    held = { kept, loaded: false }
+    stores.set(ws, held)
+  }
+  return held
+}
+
+export interface BarProps {
+  readonly stepsLabel: string
+  readonly summary: string
+  readonly steps: readonly SaveBarStep[]
+  readonly saveLabel: string
+  readonly saveKeys: { readonly text: string; readonly aria: string }
+  readonly saveDisabled: string | null
+  readonly reviewDisabled: string | null
+  readonly discardDisabled: string | null
+  readonly status: string | null
+  readonly statusTone: 'muted' | 'warning'
+  readonly action: { readonly label: string; readonly run: () => void } | null
+}
+
+export interface DraftSave {
+  readonly flow: ProposalFlow
+  readonly state: Readonly<ShallowRef<KeptState>>
+  readonly words: ComputedRef<BarWords>
+  readonly lastSave: Readonly<ShallowRef<{ readonly text: string; readonly changeId: string } | null>>
+  /** The bar's status line and its tone. */
+  readonly status: ComputedRef<{ readonly text: string; readonly tone: 'muted' | 'warning' } | null>
+  readonly saveDisabled: ComputedRef<string | null>
+  readonly reviewDisabled: ComputedRef<string | null>
+  readonly discardDisabled: ComputedRef<string | null>
+  /** The bottom bar's props (`SaveBar`), or null while the draft has no steps. */
+  readonly bar: ComputedRef<BarProps | null>
+  save(): void
+  review(): void
+  discard(): Promise<void>
+  undoStep(id: string): void
+}
+
+export function useDraftSave(
+  ws: string,
+  page: {
+    /** The key of the row focus is on, if any. */
+    readonly focused: () => string | null
+    /** Moves focus to the row with this key (after a save remapped it). */
+    readonly refocus: (key: string) => void
+    /** The page's root: ⌘S anywhere in it, a field included (Δ1). */
+    readonly root: Readonly<Ref<HTMLElement | null>>
+  },
+): DraftSave {
+  const api = useApi()
+  const held = keptDraftFor(api, ws)
+  const kept = held.kept
+  const confirm = useConfirm()
+  const zone = useTimeZone()
+  const port = useTablePort()
+  const router = useRouter()
+  const lastSave = shallowRef<{ text: string; changeId: string } | null>(null)
+
+  /** The plan just proposed: its `targets` pair each held row with the entry the save makes of it (the server's pairs
+   * only), so a changed row's new key digest counts as on screen. */
+  let lastPlan: Parameters<typeof heldKeys>[1] = null
+  const flow = useProposal(ws, {
+    propose: async () => {
+      const at = await kept.beginSave()
+      try {
+        return (lastPlan = (
+          await api.post(PROPOSE, { path: { ws } }, { draft_id: at.draft_id, expected_revision: at.expected_revision })
+        ).data)
+      } catch (e) {
+        void kept.settle() // a refused propose left the draft as it was; a lost one may have proposed it: ask
+        throw e
+      }
+    },
+    screen: () => ({
+      reachedOffScreen: kept.state.value.draft.steps.some((s) => s.reachedOffScreen),
+      heldKeys: heldKeys(kept.state.value.draft, lastPlan),
+    }),
+    settled: (outcome, proposal) => {
+      if (outcome.kind !== 'saved') return
+      lastSave.value = { text: lastSaveLine(proposal, localClock(nowMs(), zone())), changeId: outcome.changeId }
+      const at = page.focused()
+      const to = at === null ? null : remapKey(lastPlan ?? {}, at)
+      if (to !== null) page.refocus(to)
+    },
+  })
+
+  watch(
+    () =>
+      [
+        flow.state.value.tag,
+        flow.held.value,
+        flow.calling.value,
+        kept.state.value.sent.size,
+        kept.state.value.phase,
+      ] as const,
+    ([tag, isHeld, calling, sent, phase]) => {
+      if (sent > 0 && phase === 'ready' && mustSettle({ tag, held: isHeld, calling })) void kept.settle()
+    },
+  )
+
+  onMounted(() => {
+    if (held.loaded) return
+    held.loaded = true
+    void kept.load()
+  })
+
+  const words = computed(() => barWords(kept.state.value.draft))
+  const status = computed((): { text: string; tone: 'muted' | 'warning' } | null => {
+    const s = kept.state.value
+    const tag = flow.state.value.tag
+    if (s.phase === 'unsettled') return { text: s.problem ?? UNSETTLED_DRAFT, tone: 'warning' }
+    if (tag === 'checking' || s.phase === 'checking') return { text: CHECKING, tone: 'muted' }
+    if (flow.held.value) return { text: CANNOT_TELL_DRAFT, tone: 'warning' }
+    if (flow.calling.value) return { text: SAVING, tone: 'muted' }
+    if (s.problem !== null) return { text: s.problem, tone: 'warning' }
+    return null
+  })
+  const saveDisabled = computed(() => {
+    const s = kept.state.value
+    if (s.phase === 'unsettled' || s.phase === 'unreadable') return s.problem ?? UNSETTLED_DRAFT
+    if (s.phase === 'loading') return CHECKING
+    return null
+  })
+  const reviewDisabled = computed(
+    () =>
+      saveDisabled.value ??
+      (flow.held.value ? 'Save checks your last save first.' : flow.calling.value ? SAVE_RUNNING : null),
+  )
+  const discardDisabled = computed(() => (flow.calling.value ? SAVE_RUNNING : null))
+
+  async function discard(): Promise<void> {
+    if (discardDisabled.value !== null) return
+    const s = kept.state.value
+    if (flow.held.value) {
+      const unsent = s.unstaged.length
+      if (unsent === 0) {
+        showToast({
+          tone: 'info',
+          title: keptWords(s.sent.size),
+        })
+        return
+      }
+      const yes = await confirm({
+        title: 'Discard the steps not sent?',
+        body: `${formatCount(unsent)} ${unsent === 1 ? 'step' : 'steps'} will be lost. Your ledger has not been changed.`,
+        action: 'Discard',
+        destructive: true,
+      })
+      if (!yes) return
+      kept.dropUnsent()
+      showToast({
+        tone: 'info',
+        title: keptWords(s.sent.size),
+      })
+      return
+    }
+    const n = draftCount(s.draft)
+    const yes = await confirm({
+      title: 'Discard the draft?',
+      body:
+        `${words.value.stepsLabel} and ${formatCount(n)} changed ${n === 1 ? 'transaction' : 'transactions'} will ` +
+        'be lost. Your ledger has not been changed.',
+      action: `Discard ${formatCount(n)} ${n === 1 ? 'change' : 'changes'}`,
+      destructive: true,
+    })
+    if (!yes) return
+    const last = await kept.discard()
+    flow.discard()
+    if (last === 'unknown' || last === 'saved')
+      showToast({
+        tone: 'warning',
+        title: 'Draft discarded. Some of its changes may already be saved: check Activity.',
+      })
+  }
+
+  const SAVE_KEYS = {
+    text: keysText(KEYS.transactions.save, port.apple),
+    aria: ariaKeys(KEYS.transactions.save, port.apple),
+  }
+  const bar = computed((): BarProps | null => {
+    const s = kept.state.value
+    if (s.draft.steps.length === 0) return null
+    const w = words.value
+    const st = status.value
+    return {
+      ...w,
+      steps: [...s.draft.steps]
+        .reverse()
+        .map((x) => ({ id: x.id, label: x.label, undo: s.sent.has(x.id) ? LOCKED : null })),
+      saveKeys: SAVE_KEYS,
+      saveDisabled: saveDisabled.value,
+      reviewDisabled: reviewDisabled.value,
+      discardDisabled: discardDisabled.value,
+      status: st?.text ?? null,
+      statusTone: st?.tone ?? 'muted',
+      action:
+        st?.tone === 'warning' ? { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) } : null,
+    }
+  })
+
+  function save(): void {
+    const why = saveDisabled.value
+    if (why !== null) {
+      showToast({ tone: 'info', title: why })
+      return
+    }
+    flow.save()
+  }
+  usePageKeys([KEYS.transactions.save], save, page.root, [KEYS.transactions.save])
+
+  return {
+    flow,
+    bar,
+    state: kept.state,
+    words,
+    lastSave,
+    status,
+    saveDisabled,
+    reviewDisabled,
+    discardDisabled,
+    save,
+    review: () => {
+      if (reviewDisabled.value === null) flow.review()
+    },
+    discard,
+    undoStep: (id) => {
+      const why = kept.undoStep(id)
+      if (why !== null) showToast({ tone: 'info', title: why })
+    },
+  }
+}

@@ -70,6 +70,14 @@ export type TransactionPosting = Schemas['PostingItem']
  * the window's draft model, `features/transactions/draft/`). */
 export type StepInput = Schemas['StepInput']
 export type StepAnswer = Schemas['StepAnswer']
+/** The kept draft's calls (S1012, S1066: `transactions.drafts.*`). */
+export type DraftAnswer = Schemas['DraftAnswer']
+export type StageDraft = Schemas['StageDraft']
+export type Staged = Schemas['Staged']
+export type SettleDraft = Schemas['SettleDraft']
+export type DraftSettled = Schemas['DraftSettled']
+export type DiscardDraft = Schemas['DiscardDraft']
+export type DraftDiscarded = Schemas['DraftDiscarded']
 /** A transaction as a step read it: `(id, content_hash)` locates it, `key_digest` is the entry read (R2-T1). */
 export type HeldTarget = Schemas['HeldTarget']
 export type TargetsScope = Schemas['TargetsScope']

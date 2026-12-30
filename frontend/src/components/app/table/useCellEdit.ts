@@ -83,7 +83,7 @@ export function useCellEdit<B, L>(
     const e = editing.value
     if (e === null) return
     editing.value = null
-    if (how === 'cancel' || how === 'keep') void focus.focusSoon(e.blockId)
+    if (how === 'cancel' || how === 'keep' || how === 'save') void focus.focusSoon(e.blockId)
     else if (how === 'filter') {
       // R2-D1 (S1055): ⌘F keeps the edit, then goes to the filter bar; a table with none keeps focus on the cell
       if (props.focusFilter === null) void focus.focusSoon(e.blockId)
@@ -98,6 +98,8 @@ export function useCellEdit<B, L>(
     // S1058: the posting editor's change is kept whenever it gives one (it gives none for an unchanged posting)
     if (posting !== undefined) props.onCommit?.({ blockId: e.blockId, line, columnId: e.columnId, value, posting })
     else if (value !== e.original) props.onCommit?.({ blockId: e.blockId, line, columnId: e.columnId, value })
+    // R2-T8 (S1066): ⌘S and ⌘↵ keep the edit first (above), then save; a value its editor refuses never gets here
+    if (how === 'save') props.onSave?.()
   }
   return { startEdit, editDone }
 }

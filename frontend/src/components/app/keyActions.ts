@@ -141,6 +141,9 @@ export const KEYS = {
       alt('u'),
     ]),
     activity: act('transactions.activity', 'Show Activity', 'page', 'transactions', [alt('h')]),
+    /** S1066 (TS18; Δ1): the bottom bar's Save, from anywhere on the page, a field included; in an open cell its edit
+     * is kept first (R2-T8: the table's editors take it, with the review's ⌘↵, from `DataTable`'s `saveActions`). */
+    save: act('transactions.save', 'Save the draft', 'page', 'transactions', [mod('s')]),
   },
   /** The Activity list's page keys (`features/activity/ActivityPage.vue`; S-U2, S0294), on its table and menus. */
   activity: {

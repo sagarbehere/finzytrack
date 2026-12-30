@@ -11,7 +11,7 @@
 // - the keys `useKeyState` and `useTableKeys`; presses `useTablePointer`; rows in front `useNewRows`.
 // The composables are called in the order their watchers must run (S1049's journal, Brief): a change that triggers
 // several `pre` watchers runs them in the order they were made. The props are `props.ts`'s.
-import { useTemplateRef } from 'vue'
+import { provide, useTemplateRef } from 'vue'
 
 import { KEYS } from '../keyActions'
 import { keysText, useKeyRegistry } from '../keyGroups'
@@ -26,6 +26,7 @@ import RowMenu from './RowMenu.vue'
 import type { Selection } from './selection'
 import { useTablePort } from './tablePort'
 import { useCardLayout } from './useCardLayout'
+import { SAVE_ACTIONS } from './editorKeys'
 import { useCellEdit } from './useCellEdit'
 import { resizable, useColumnMenu } from './useColumnMenu'
 import { useColumnResize } from './useColumnResize'
@@ -65,6 +66,8 @@ const { dragging } = grip
 const blocks = useTableBlocks(props)
 const { kind, slow, updating, shown, indexById, heads, showing, treeFacts, domId } = blocks
 const cursor = useTableCursor(props, indexById, model)
+// S1066 (R2-T8): the page's save keys, for an open cell (keep its edit, then `onSave`)
+provide(SAVE_ACTIONS, () => (props.onSave === null ? [] : props.saveActions))
 const { cellMode, activeId, focusedId, tabStopId, activeHeader, activeColumn, tabLine, editing, menuOpen } = cursor
 const cards = useCardLayout(props, scroller, columns, () => heads.value, cellMode)
 const { cardMode, cardLines, rowIndexes, colCount } = cards
@@ -161,6 +164,11 @@ defineExpose({
   selection: selection.selection,
   activeCell: focus.activeCell,
   activateBlock: focus.activateBlock,
+  /** S1066 (R2-D7): the id of the block the table's cursor is on, or null; a save remaps it. */
+  activeBlockId: (): string | null => {
+    const i = cursor.activeIndex.value
+    return i === null ? null : (props.blocks[i]?.id ?? null)
+  },
   selectAll: selection.selectAll,
   clearSelection: selection.clearSelection,
   copy: keys.copy,

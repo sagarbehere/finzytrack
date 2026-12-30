@@ -15533,6 +15533,87 @@
       "description": "Read your draft of transaction changes: its steps in order, a page at a time, and its revision.\nUse for: read back the changes collected in a draft."
     },
     {
+      "name": "transactions.drafts.settle",
+      "mcp_name": "transactions_drafts_settle",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/transactions.drafts.settle",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Draft Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "draft_id"
+        ],
+        "title": "SettleDraft",
+        "type": "object"
+      },
+      "output": {
+        "description": "What the settle found (`LastSave` but `unknown`, which it refuses): `none` (the draft was not proposed: nothing\nchanged), `not_saved` (its plan never saved: the draft takes stages again), `saved` (its save landed: the draft\nand the steps it held are gone, `revision` null).",
+        "properties": {
+          "last_save": {
+            "enum": [
+              "none",
+              "saved",
+              "not_saved"
+            ],
+            "title": "Last Save",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "last_save",
+          "revision"
+        ],
+        "title": "DraftSettled",
+        "type": "object"
+      },
+      "errors": [
+        "DRAFT_HELD",
+        "DRAFT_UNKNOWN",
+        "DRAFT_UNREADABLE",
+        "DRAFT_UNSETTLED",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Settle your proposed draft of transaction changes by what this run knows of its plan's save: saved, its steps leave; never saved, it takes changes again. The ledger is not changed."
+    },
+    {
       "name": "transactions.drafts.stage",
       "mcp_name": "transactions_drafts_stage",
       "version": 1,

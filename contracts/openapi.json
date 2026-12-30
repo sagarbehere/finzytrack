@@ -8906,6 +8906,37 @@
         "title": "DraftSavedError",
         "type": "object"
       },
+      "DraftSettled": {
+        "description": "What the settle found (`LastSave` but `unknown`, which it refuses): `none` (the draft was not proposed: nothing\nchanged), `not_saved` (its plan never saved: the draft takes stages again), `saved` (its save landed: the draft\nand the steps it held are gone, `revision` null).",
+        "properties": {
+          "last_save": {
+            "enum": [
+              "none",
+              "saved",
+              "not_saved"
+            ],
+            "title": "Last Save",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "last_save",
+          "revision"
+        ],
+        "title": "DraftSettled",
+        "type": "object"
+      },
       "DraftStaleDetails": {
         "description": "The draft's revision now (S1012, A-transactions B.2.2 `transactions.drafts.stage`): the call named an older one,\nso another call changed the draft since the caller read it.",
         "properties": {
@@ -10732,6 +10763,22 @@
           "meta"
         ],
         "title": "Envelope[DraftDiscarded]",
+        "type": "object"
+      },
+      "Envelope_DraftSettled_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftSettled"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[DraftSettled]",
         "type": "object"
       },
       "Envelope_DraftsPage_": {
@@ -22002,6 +22049,28 @@
         "title": "SettingsChangedError",
         "type": "object"
       },
+      "SettleDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "draft_id"
+        ],
+        "title": "SettleDraft",
+        "type": "object"
+      },
       "SignInInput": {
         "additionalProperties": false,
         "description": "A mailbox sign-in as a rule names it: its server, port and user name (Q16).",
@@ -30054,6 +30123,57 @@
           }
         },
         "summary": "Read your draft of transaction changes: its steps in order, a page at a time, and its revision.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/transactions.drafts.settle": {
+      "post": {
+        "operationId": "transactions_drafts_settle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DraftSettled_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Settle your proposed draft of transaction changes by what this run knows of its plan's save: saved, its steps leave; never saved, it takes changes again. The ledger is not changed.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

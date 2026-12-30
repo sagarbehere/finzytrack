@@ -179,6 +179,7 @@ function specimenProposal(kind: ProposalCase, n = 1): Proposal {
     ack_required: false,
     breaks_reconciled: [] as Proposal['breaks_reconciled'],
     warnings: [] as Proposal['warnings'],
+    review_reasons: [] as Proposal['review_reasons'],
     expires_at: '2026-12-02T15:00:00Z',
   }
   const balanceError = {

@@ -31,6 +31,20 @@ const counts = (e: Entry): boolean => e.dirty.value && !e.discarded.value
 /** Some registered guard holds unsaved edits. */
 export const hasUnsavedChanges = computed(() => entries.value.some(counts))
 
+/** Edits a page keeps on this computer but could not keep yet (S1066: the Transactions draft's steps made while a save
+ * runs, which a proposed draft cannot take; owner, 2026-12-30). They ask nothing on leaving (J-D2: leaving never asks)
+ * and hold no `beforeunload`; only the lost-edits flag counts them, so a window closed before they are kept says so at
+ * the next start (`app/shell/unsavedFlag.ts`). By key, so a page sets and clears its own. */
+const unkept = shallowRef<ReadonlySet<string>>(new Set())
+export const hasUnkeptEdits = computed(() => unkept.value.size > 0)
+export function setUnkeptEdits(key: string, on: boolean): void {
+  if (unkept.value.has(key) === on) return
+  const next = new Set(unkept.value)
+  if (on) next.add(key)
+  else next.delete(key)
+  unkept.value = next
+}
+
 function onBeforeUnload(event: BeforeUnloadEvent): void {
   if (!hasUnsavedChanges.value) return
   event.preventDefault()

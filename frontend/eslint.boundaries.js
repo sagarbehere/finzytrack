@@ -11,7 +11,12 @@ import boundaries from 'eslint-plugin-boundaries'
 // Cross-feature edges, [from, to] by feature folder name. None exist in M0; each one is a reviewed decision.
 // S0280: Activity reaches the window's undo (`features/changes`' index: `requestUndo`, the disabled Undo's words), as
 // S0264 planned (`changes` reaches no other feature, so no cycle).
-export const FEATURE_EDGES = [['activity', 'changes']]
+// S1066 (A-transactions TS18; B.2.6 "The feature edges: `transactions → changes` (useProposal)"): the Transactions
+// page saves through the one window save (`features/changes`' index: `useProposal`, ProposalReview).
+export const FEATURE_EDGES = [
+  ['activity', 'changes'],
+  ['transactions', 'changes'],
+]
 
 const elements = [
   { type: 'app', pattern: 'src/app' },
