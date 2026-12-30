@@ -25,8 +25,11 @@ from typing import Any
 
 import pytest
 
+from app.domain.errors import DomainError
+from app.importing import operations
 from app.importing.core.session import fold_draft
 from app.platform import sessions, staged
+from app.platform.errors import ErrorCode, MirrorUnavailableDetails, error
 from app.platform.sessions import Answered, SessionStore, Unknown, View
 from tests.api.support import body
 from tests.importing.drafts_support import BLANK, CHECKING, FOOD, UPDATE, ByHand, Import, add, decide
@@ -253,6 +256,12 @@ def test_a_scope_has_no_place_for_a_lines_own_fields(hand: ByHand) -> None:
     line = hand.cash("2026-03-04", "-7.25")
     for change in ({"set": {"date": "2026-03-05"}}, {"set": {"amount": "1.00"}}, {"clear": ["date"]}, {"remove": True}):
         assert hand.refused(scope={"draft_ids": [line], **change})[0] == "VALIDATION_FAILED"
+
+
+def test_a_refusal_that_is_not_about_the_call_gets_no_place_in_it() -> None:
+    with pytest.raises(DomainError) as told, operations._told_at("/edits/0/set"):  # pyright: ignore[reportPrivateUsage]
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+    assert (told.value.code, told.value.issues) == ("MIRROR_UNAVAILABLE", ())
 
 
 def test_the_fold_never_changes_a_statements_own_fields() -> None:

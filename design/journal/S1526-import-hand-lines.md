@@ -103,6 +103,15 @@ Built: `import.add_blank`; in `import.drafts.update`'s `edits`, a line by hand's
 | V-6 | Low | d | The docstring of `FORMAT` was a format behind. Corrected. |
 | V-7 | Low | d | The guide's job for editing did not name splitting, completing or removing. Corrected. |
 
+- Round 2, fresh, head `40e287d4`: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low). Round 1's findings closed. 800 random sequences against its own model of the decisions, 250 of file lines against `ce38d39e`, 400 random stores; 27 mutants, 24 killed, two of the rest equivalent or unreachable.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| W-1 | Low | a | An edit's own `remove: 1` (not `true`) removes the whole line by hand. The same kind of fault as FR-2, so the owner is asked before a second fix |
+| W-2 | Low | b | A read that a call lands in can give one state's revision with the next one's lines; older than the slice but for `sessions.get`. BL-1572 |
+| W-3 | Low | d | A-import said every refusal of one edit of several names its place: worded as it is |
+| W-4 | Low | c | No test held that a refusal not about the call gets no place in it: `test_a_refusal_that_is_not_about_the_call_gets_no_place_in_it` |
+
 ## Data-safety red team
 - Run 1, head `c3d56acd`: PASS WITH FINDINGS (0 High, 0 Medium, 3 Low, and one older fault). 1,060 fuzz seeds with faults.
 
