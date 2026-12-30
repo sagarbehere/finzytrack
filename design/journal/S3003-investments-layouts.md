@@ -104,3 +104,6 @@ Four questions, each answered with its option A ("A for all").
 
 ## Self-mutation of the final code
 - 45 tried over the rule, the mark, the accounts named, the exchanges and the input, 40 killed; the 5 survivors (cash named at a bank holding only a deposit; a security only allowed counted as held; two accounts of several folios; the mark on an account typed checking; cash codes among an exchange's pairs) each got a test, then run again: 5 killed. The first hand-off's mutants are superseded with the code they changed.
+
+## The owner's answer on the mark (2026-12-30)
+Asked: "How should you mark an account as investment cash? The note goes on the line that opens the account in your ledger. A. `cash-position: USD` (recommended): Finzytrack already has this note, meaning 'the broker's statement lists this as cash'. It's what's built, and it adds nothing new to learn. B. A new account type, such as 'brokerage cash': the name is clearer, but every part of Finzytrack would have to learn it." Answer: "A".
