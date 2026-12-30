@@ -69,11 +69,17 @@ export function barWords(draft: Draft, hidden = 0): BarWords {
   }
 }
 
-/** "Last save: 3 transactions at 14:32." (A-J28); the count from the applied plan's entries (B-J2); `time` the clock
- * when the window learned the outcome, in the workspace's zone (`domain/dates.localClock`). */
+/** "Last save: 3 transactions at 14:32." (A-J28); the counts from the applied plan's entries (B-J2), in the saved
+ * toast's shape (Δ10; S1067 verifier round 2, V2-1): "Last save: 42 transactions, 2 deleted, at 14:32.", and "Last
+ * save: 2 transactions deleted at 14:32." when the save only deleted; `time` the clock when the window learned the
+ * outcome, in the workspace's zone (`domain/dates.localClock`). */
 export function lastSaveLine(p: Pick<Proposal, 'entries'>, time: string): string {
   if (p.entries === null) return `Last save at ${time}.`
-  return `Last save: ${plural(p.entries.length, 'transaction', 'transactions')} at ${time}.`
+  const deleted = p.entries.filter((e) => e.change === 'removed').length
+  const kept = p.entries.length - deleted
+  if (deleted === 0) return `Last save: ${plural(kept, 'transaction', 'transactions')} at ${time}.`
+  if (kept === 0) return `Last save: ${plural(deleted, 'transaction', 'transactions')} deleted at ${time}.`
+  return `Last save: ${plural(kept, 'transaction', 'transactions')}, ${formatCount(deleted)} deleted, at ${time}.`
 }
 
 type Targets = { readonly targets?: readonly PlanTarget[] | null }

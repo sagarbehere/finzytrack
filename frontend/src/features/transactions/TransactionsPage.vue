@@ -30,7 +30,7 @@
 //   selecting, moving and the column menu never touch the URL.
 // - **S1066 (TS18), S1067 (TS19a): the kept draft and editing** (`usePageDraft`, `draft/useDraftSave.ts`): the grid in
 //   cell mode, each kept edit a step; the bottom bar (`SaveBar`), ⌘S from anywhere (an open cell's edit kept first,
-//   R2-T8), the "Last save" line (A-J28); ⌘⌫, ⌥K, ⌥A, the ⋯'s Remove line, ⌘Z, Show changes, hidden draft rows (R2-D8).
+//   R2-T8), the "Last save" line (A-J28); ⌘⌫, ⌥K, ⌥A, the ⋯'s Remove posting, ⌘Z, Show changes, hidden draft rows (R2-D8).
 // Not yet: New transaction (TS19b); changed elsewhere (TS20); the bulk actions (TS21); the details panel (TS24); the
 // statuses the page has no facts for yet (reconciled, a category's confidence: TS34, TS36).
 import { CircleDot, Paperclip, TriangleAlert } from '@lucide/vue'
