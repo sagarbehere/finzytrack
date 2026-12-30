@@ -28,7 +28,13 @@
 //   to the row. The footer reads in plain words and its "N unbalanced" adds the "Unbalanced only" chip (R2-D35);
 //   amounts are neutral (R2-D42, J-D8). Only a settled filter or sort change makes a Back step (R2-D31, `useFilters`): ⌥U, the ⋯ menu,
 //   selecting, moving and the column menu never touch the URL.
-// Not yet: editing and the draft (TS14-TS20); the bulk actions (TS21); the details panel (TS24); the statuses the page
+// - **S1066 (TS18): saving the kept draft.** The draft kept on this computer (J-D2) is read back when the page opens and
+//   settled with the server before its steps unlock (`draft/useDraftSave.ts`, `draft/keptStore.ts`); while it has
+//   steps the bottom bar (`SaveBar`: the draft's line, its Steps with each one's Undo, Discard…, Review…, Save N
+//   transactions ⌘S) is pinned under the page; ⌘S saves from anywhere on the page, a field included, and from an open
+//   cell after its edit is kept (R2-T8); after a save "Last save: N transactions at 14:32. Show Activity" stays above
+//   the table until the next save or until the page is left (A-J28).
+// Not yet: making edits on this page (TS19, TS20); the bulk actions (TS21); the details panel (TS24); the statuses the page
 // has no facts for yet (changed elsewhere, reconciled, changed, a category's confidence: TS19, TS20, TS34, TS36).
 import { Paperclip, TriangleAlert } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -64,6 +70,10 @@ import { STATUS_KINDS } from './status'
 import { activityLinkOf, NO_KEY, rowLabelOf } from './showActivity'
 import { useNextUnbalanced } from './useNextUnbalanced'
 import { blockId, blockMaker, selectionLine, sortWords } from './view'
+import { useDraftSave } from './draft/useDraftSave'
+import SaveBar from '../../components/app/SaveBar.vue'
+import { changeRoute } from '../../components/app/change/changeLink'
+import { ProposalReview } from '../changes'
 
 const LIST = '/api/w/{ws}/ops/transactions.list' as const
 const TOTALS = '/api/w/{ws}/ops/transactions.totals' as const
@@ -223,10 +233,16 @@ const LEGEND = STATUS_KINDS
 /** Board 1's hint at the legend line's end (verifier F6): what is built of it. Its "Enter edit" and "o details" come
  * with editing (TS15) and the details panel (TS24, ⌥O since S0237). */
 const HELP_KEYS = keysText(KEYS.shell.help, port.apple)
+
+// --- Saving the kept draft (S1066, TS18) ----------------------------------------------------------------------------
+const pageRoot = useTemplateRef<HTMLElement>('pageRoot')
+const draftSave = useDraftSave(ws, { root: pageRoot })
+/** R2-T8, R2-D1: ⌘S and ⌘↵ in an open cell keep its edit, then save. */
+const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-3">
+  <div ref="pageRoot" class="flex min-h-0 flex-1 flex-col gap-3">
     <div>
       <div class="flex items-baseline gap-3">
         <h1 ref="heading" v-bind="HEADING">Transactions</h1>
@@ -273,6 +289,13 @@ const HELP_KEYS = keysText(KEYS.shell.help, port.apple)
         Clear selection <span class="text-muted-foreground text-xs">{{ CLEAR.text }}</span>
       </Button>
     </div>
+    <!-- A-J28: the last save, kept until the next save or until the page is left -->
+    <p v-if="draftSave.lastSave.value !== null" role="status" class="text-sm">
+      {{ draftSave.lastSave.value.text }}
+      <RouterLink :to="changeRoute(ws, draftSave.lastSave.value.changeId)" class="underline underline-offset-2">
+        Show Activity
+      </RouterLink>
+    </p>
     <p v-if="sortLine !== null" :id="SORT_HELP_ID" class="text-muted-foreground text-sm">{{ sortLine }}</p>
     <!-- ⌥U past the loaded rows (R2-T24): what it does now, Esc's visible button; then how it stopped, if it did -->
     <div class="flex items-center gap-3 text-sm empty:hidden">
@@ -307,6 +330,9 @@ const HELP_KEYS = keysText(KEYS.shell.help, port.apple)
           :escape-first="escapeFirst"
           :row-menu="rowMenu"
           :row-label="(r: TxnRow) => rowLabelOf(r.item)"
+          :on-save="draftSave.save"
+          :remap-focus="draftSave.remap"
+          :save-actions="CELL_SAVE"
           @selection-change="(s) => (selection = s)"
         >
           <template #empty>
@@ -349,5 +375,15 @@ const HELP_KEYS = keysText(KEYS.shell.help, port.apple)
         Checkbox, Status and # stay put when you scroll sideways · <Kbd>{{ HELP_KEYS }}</Kbd> all keys
       </p>
     </div>
+    <!-- Δ1: pinned to the window's bottom while the draft has steps (R2-D14: toasts stack above it) -->
+    <SaveBar
+      v-if="draftSave.bar.value !== null"
+      v-bind="draftSave.bar.value"
+      @save="draftSave.save"
+      @review="draftSave.review"
+      @discard="() => void draftSave.discard()"
+      @undo="draftSave.undoStep"
+    />
+    <ProposalReview :flow="draftSave.flow" />
   </div>
 </template>

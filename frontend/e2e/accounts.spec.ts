@@ -5,6 +5,9 @@
 // open Assets' Bank; Enter on Checking shows Transactions with the account and its sub-accounts up to the as-of day;
 // Back returns focus to the row. axe on the page. The filled states, the search, the toggle and the "incl." list are
 // the gallery flow's (`e2e/gallery/accountsPage.spec.ts`: the demo ledger has no closed account).
+// S2007 (A-accounts UI1c): ⌥O on Checking opens the details panel from the real `accounts.get`, `metadata.vocabulary`
+// and `transactions.list` (the contracts end to end: every answer decoded, no failed request); Esc gives focus back
+// to the row, ⌥O closes it.
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
@@ -60,4 +63,33 @@ test('[INV-33] ⌘4 draws the demo’s tree with its figures; Enter on Checking 
   expect(query['dateFrom']).toBeUndefined()
   await page.goBack()
   await expect(page.locator(':focus')).toContainText('Checking')
+})
+
+test('[INV-33] [CAP-ACCT-DRAWER] ⌥O on Checking opens its details panel from the real reads; Esc back to the row', async ({
+  page,
+}) => {
+  await openAccounts(page)
+  await page.getByRole('heading', { level: 1 }).focus()
+  await tabTo(page, 'Collapse all')
+  for (let i = 0; i < 6 && (await page.locator('tr.ft-line :focus').count()) === 0; i += 1)
+    await page.keyboard.press('Tab')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator(':focus')).toContainText('Checking')
+  await page.keyboard.press('Alt+KeyO')
+  const panel = page.locator('section[aria-labelledby]')
+  await expect(panel.getByRole('heading', { level: 2 })).toHaveText('Assets:Bank:Checking')
+  await expect(panel).toContainText(/Assets · open since \d{4}-\d{2}-\d{2}/)
+  await expect(panel).toContainText(/\d+ transactions?, /)
+  await expect(panel).toContainText('Allowed currencies')
+  await expect(panel).toContainText('Booking method')
+  await expect(panel.getByRole('button', { name: 'Show Transactions' })).toBeVisible()
+  await checkA11y(page)
+  await panel.getByRole('button', { name: 'Show Activity' }).focus()
+  await page.keyboard.press('Escape')
+  await expect(page.locator(':focus')).toContainText('Checking')
+  await page.keyboard.press('Alt+KeyO')
+  await expect(panel).toHaveCount(0)
 })

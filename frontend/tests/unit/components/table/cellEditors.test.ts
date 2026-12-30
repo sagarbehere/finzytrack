@@ -11,6 +11,7 @@ import { defineComponent, h, nextTick } from 'vue'
 
 import { createApi, installApi } from '../../../../src/api/client'
 import { createErrorSink } from '../../../../src/app/errors'
+import { KEYS } from '../../../../src/components/app/keyActions'
 import { createListServer, type ListServer } from '../../../../src/app/gallery/listServer'
 import { CELL_COLUMNS, HARNESS_WORKSPACE, makeBlocks } from '../../../../src/app/gallery/tableSpecimen'
 import { createAppQueryClient, installQueryClient } from '../../../../src/app/queryClient'
@@ -78,6 +79,8 @@ function setup(server: ListServer = createListServer({ count: 0, delay: 0, accou
   const api = createApi({ baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond })
   const commits: Commit[] = []
   const filtered: string[] = []
+  /** Each save, with how many edits were kept before it. */
+  const saves: number[] = []
   const Host = defineComponent({
     setup() {
       provideClipboard(() => Promise.resolve(true))
@@ -96,6 +99,8 @@ function setup(server: ListServer = createListServer({ count: 0, delay: 0, accou
             mode: 'cell',
             focusFilter: () => filtered.push('filter'),
             onCommit: (c: Commit) => commits.push(c),
+            onSave: () => saves.push(commits.length),
+            saveActions: [KEYS.transactions.save, KEYS.review.confirm],
           }),
         )
     },
@@ -112,7 +117,7 @@ function setup(server: ListServer = createListServer({ count: 0, delay: 0, accou
     },
   })
   mounted.push(w)
-  return { w, commits, filtered, server, client }
+  return { w, commits, filtered, saves, server, client }
 }
 
 const settle = async () => {
@@ -343,6 +348,37 @@ describe('Currency: existing commodities only', () => {
     await settle()
     await open('t0', 0, CURRENCY)
     expect(options()).toContain('EUR')
+  })
+})
+
+describe('R2-T8 (S1066): ⌘S and ⌘↵ in an open cell keep its edit first, then save', () => {
+  it('the edit is kept before the save; must not pass: a save that misses the open cell’s edit', async () => {
+    const { commits, saves } = setup()
+    await settle()
+    await open('t0', 0, FLAG, { key: '!' })
+    key(box(), 's', { metaKey: true })
+    await settle()
+    expect(commits).toEqual([{ blockId: 't0', line: null, columnId: 'flag', value: '!' }])
+    expect(saves).toEqual([1])
+    await open('t0', 0, CURRENCY, { key: 'u' })
+    type('usd')
+    await settle()
+    key(box(), 'Enter', { metaKey: true })
+    await settle()
+    expect(commits.at(-1)).toEqual({ blockId: 't0', line: 0, columnId: 'currency', value: 'USD' })
+    expect(saves).toEqual([1, 2])
+  })
+
+  it('a value its editor refuses stops the save and keeps the cell open', async () => {
+    const { commits, saves } = setup()
+    await settle()
+    await open('t0', 0, CURRENCY, { key: 'z' })
+    type('zzz-not-a-commodity')
+    await settle()
+    key(box(), 's', { metaKey: true })
+    await settle()
+    expect(commits).toEqual([])
+    expect(saves).toEqual([])
   })
 })
 

@@ -4,6 +4,7 @@
 // - it breaks a reconciled balance (`breaks_reconciled`), or
 // - it adds a new ledger error (`new_errors`, or `ack_required`: either one is enough, so a plan that says one and not
 //   the other still opens the review), or
+// - the server names a reason in the plan (`review_reasons`, B-J9, S1066: the plan's own reasons, seen by agents too), or
 // - it changes rows that are not on screen: the caller's draft says a step reached beyond the loaded pages, or a
 //   changed or removed entry's `key_digest` is not one the draft holds (an added entry is a row of the draft, so it is
 //   on screen), or the plan does not list its entries (`entries: null`), which cannot be checked.
@@ -30,11 +31,13 @@ export type ReviewReason =
   | { readonly kind: 'advice'; readonly count: number }
   /** It changes rows not on screen: `unseen` of its `total` entries, when the plan lists them (else null). */
   | { readonly kind: 'offscreen'; readonly total: number | null; readonly unseen: number | null }
+  /** The server names reasons in the plan itself (`review_reasons`, bound by its preview hash; B-J9, S1066). */
+  | { readonly kind: 'server'; readonly reasons: Proposal['review_reasons'] }
 
 export type Decision =
   { readonly kind: 'direct' } | { readonly kind: 'review'; readonly reasons: readonly ReviewReason[] }
 
-type Facts = Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled' | 'entries'>
+type Facts = Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled' | 'entries' | 'review_reasons'>
 type Warned = Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled'>
 
 /** The plan's new errors that are not a broken balance's own (the strip shows those). */
@@ -70,6 +73,7 @@ export function decideSave(p: Facts, screen: ScreenFacts): Decision {
     const unseen = p.entries.filter((e) => e.change !== 'added' && !screen.heldKeys.has(e.key_digest)).length
     if (unseen > 0 || screen.reachedOffScreen) reasons.push({ kind: 'offscreen', total: p.entries.length, unseen })
   }
+  if (p.review_reasons.length > 0) reasons.push({ kind: 'server', reasons: p.review_reasons })
   return reasons.length === 0 ? { kind: 'direct' } : { kind: 'review', reasons }
 }
 

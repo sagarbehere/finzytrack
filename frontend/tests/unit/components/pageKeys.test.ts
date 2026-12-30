@@ -209,3 +209,40 @@ describe('an action that throws', () => {
     expect(e.defaultPrevented).toBe(true)
   })
 })
+
+describe('S1066: an action a page names `inField` also runs from a field (⌘S, A-transactions Δ1)', () => {
+  function from(field: HTMLElement, inField: readonly (typeof KEYS.transactions.save)[]) {
+    const keys = createPageKeys()
+    const root = document.createElement('div')
+    root.append(field)
+    document.body.append(root)
+    const ran: string[] = []
+    keys.add({
+      actions: [KEYS.transactions.save, K.looks_right],
+      inField,
+      run: (a) => ran.push(a.id),
+      root: () => root,
+    })
+    return { keys, ran }
+  }
+  const pressOn = (target: Element, init: KeyboardEventInit) => {
+    const e = new KeyboardEvent('keydown', { cancelable: true, ...init })
+    Object.defineProperty(e, 'target', { value: target })
+    return e
+  }
+
+  it('⌘S from the search field saves; must not pass: another page key from a field', () => {
+    const input = document.createElement('input')
+    const { keys, ran } = from(input, [KEYS.transactions.save])
+    expect(keys.press(pressOn(input, { key: 's', code: 'KeyS', metaKey: true }), true)).toBe(true)
+    expect(keys.press(pressOn(input, { key: '®', code: 'KeyR', altKey: true }), true)).toBe(false)
+    expect(ran).toEqual(['transactions.save'])
+  })
+
+  it('without `inField`, a field keeps every key (BL-1048 unchanged)', () => {
+    const input = document.createElement('input')
+    const { keys, ran } = from(input, [])
+    expect(keys.press(pressOn(input, { key: 's', code: 'KeyS', metaKey: true }), true)).toBe(false)
+    expect(ran).toEqual([])
+  })
+})

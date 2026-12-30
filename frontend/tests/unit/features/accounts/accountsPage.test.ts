@@ -534,12 +534,16 @@ describe('[CAP-RECON-THROUGH] [INV-33] [INV-18] the reconciliation marker (S0337
     expect(detail()).toBeNull()
   })
 
-  it('the ⋯ menu offers Show Transactions and Show Activity; ⌥H shows Activity for the account and its sub-accounts', async () => {
+  it('the ⋯ menu offers Show Transactions, Details and Show Activity; ⌥H shows Activity for the account and its sub-accounts', async () => {
     const { w, router } = await page(createAccountsServer())
     await pointTo(w, 'Card')
     await press(w, { key: 'F10', shiftKey: true })
     const items = [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent.replace(/\s+/g, ' '))
-    expect(items.map((i) => i.replace(/[⌥⌘].*$|Enter$/, '').trim())).toEqual(['Show Transactions', 'Show Activity'])
+    expect(items.map((i) => i.replace(/[⌥⌘].*$|Enter$/, '').trim())).toEqual([
+      'Show Transactions',
+      'Details', // S2007
+      'Show Activity',
+    ])
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await settle()
     await pointTo(w, 'Card')
@@ -676,5 +680,385 @@ describe('[CAP-ACCT-TREE] the states say the design’s words (BL-0633)', () => 
     expect(text(w)).toContain('No accounts match.')
     expect(text(w)).toContain('Clear the search.')
     expect(text(w)).not.toContain('to see every account')
+  })
+})
+
+describe('[CAP-ACCT-DRAWER] [INV-02] [INV-33] the details panel (S2007, A-accounts UI1c; board 2)', () => {
+  const press = async (w: VueWrapper, init: KeyboardEventInit) => {
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', init)
+    await settle()
+  }
+  const pointTo = async (w: VueWrapper, segment: string) => {
+    const cell = rowNamed(w, segment)?.find('[role="gridcell"]')
+    cell?.element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await cell?.trigger('click')
+    await settle()
+  }
+  const expand = async (w: VueWrapper, segment: string) => {
+    await rowNamed(w, segment)?.find('.ft-tree-toggle').trigger('click')
+    await settle()
+  }
+  const ALT_O = { key: 'ø', code: 'KeyO', altKey: true }
+  const panel = (w: VueWrapper) => w.find('section[aria-labelledby]')
+  /** The panel's text, each text node apart (labels and values are separate elements). */
+  const panelText = (w: VueWrapper) => {
+    if (!panel(w).exists()) return null
+    const walker = document.createTreeWalker(panel(w).element, NodeFilter.SHOW_TEXT)
+    const parts: string[] = []
+    for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) parts.push(n.textContent ?? '')
+    return parts.join(' ').replace(/\s+/g, ' ').trim()
+  }
+  /** Past the panel's pause (150 ms) and its reads. */
+  const follow = async () => {
+    await new Promise((r) => setTimeout(r, 200))
+    await settle()
+    await settle()
+  }
+
+  it('⌥O on Checking opens board 2’s panel: balance, count, reconciliation, checks, details, notes, documents, links', async () => {
+    const { w, server } = await page(createAccountsServer())
+    await expand(w, 'Bank')
+    await pointTo(w, 'Checking')
+    expect(panel(w).exists()).toBe(false)
+    await press(w, ALT_O)
+    await settle()
+    const t = panelText(w) ?? ''
+    expect(panel(w).find('h2').text()).toBe('Assets:Bank:Checking')
+    expect(t).toContain('Assets · open since 2019-01-01')
+    expect(t).toMatch(
+      /Balance at the end of \d{4}-\d{2}-\d{2} \(EUR\) Balance 6,835\.00 Cleared 6,880\.00 Pending −45\.00/,
+    )
+    expect(t).toContain('298 transactions, 2019-01-02 to 2026-11-29')
+    expect(t).toContain(`Reconciliation (EUR) ✕ The check at the end of 2026-11-30 ${FAILS}`)
+    expect(t).toContain(
+      'Your check says 6,992.00 To agree, your ledger needs +157.00 Last agreed at the end of 2026-10-31',
+    )
+    // I2, must not pass: the ledger's figure is never worked out from the check and its difference
+    expect(t).not.toContain('Your ledger has')
+    expect(t).toContain('Balance checks (EUR)')
+    expect(t).toContain('End of 2026-11-30 6,992.00 needs +157.00')
+    expect(t).toContain('End of 2026-10-31 padded 12.00 from Equity:Adjustments 5,000.00 agrees')
+    expect(t).toContain('Show all 14')
+    expect(t).toContain('Allowed currencies EUR Booking method The ledger’s default (STRICT)')
+    // I3, must not pass: a bank key grouped by its name; every key the vocabulary does not recognise is as written
+    expect(t).toContain('Other details description Main household account. account_number …7731')
+    expect(t).not.toContain('Bank details')
+    expect(t).toContain('2026-11-02 Card replaced; the new card ends 4410.')
+    expect(t).toContain('checking-2026-11.pdf')
+    expect(t).toContain('2026-09-30.checking-2026-09.pdf · found in the documents folder')
+    expect(t).toContain('Show Transactions · Show Activity')
+    // the actions a write needs are disabled, each with its reason
+    for (const label of ['Add balance check…', 'Add note…', 'Attach file…', 'Find the difference: Reconcile…']) {
+      const b = panel(w)
+        .findAll('button')
+        .find((x) => x.text() === label)
+      expect(b?.attributes('disabled'), label).toBeDefined()
+    }
+    expect(t).toContain('Not available yet.')
+    for (const name of ['Edit Details', 'Edit Other details'])
+      expect(panel(w).find(`button[aria-label="${name}"]`).attributes('disabled'), name).toBeDefined()
+    // the count is what Show Transactions lists: the account and its sub-accounts up to the as-of day
+    const count = server.reads.filter((r) => r.path === 'transactions.list')
+    expect(count.map((r) => r.query['direction']).sort()).toEqual(['asc', 'desc'])
+    for (const r of count) {
+      expect(r.query).toMatchObject({ account: 'Assets:Bank:Checking', account_match: 'subtree', limit: '1' })
+      expect(r.query['date_to']).toBe(server.lastBalances()?.['as_of'])
+      expect(r.query['date_from']).toBeUndefined()
+    }
+    // focus stays on the row
+    expect(document.activeElement?.closest('tr')?.getAttribute('aria-label')).toMatch(/^Assets:Bank:Checking, /)
+  })
+
+  it('Show all lists every check read; the panel follows the focused row after its pause; ⌥O closes it', async () => {
+    const { w } = await page(createAccountsServer())
+    await expand(w, 'Bank')
+    await pointTo(w, 'Checking')
+    await press(w, ALT_O)
+    const all = panel(w)
+      .findAll('button')
+      .find((b) => b.text() === 'Show all 14')
+    await all?.trigger('click')
+    await settle()
+    expect((panelText(w) ?? '').match(/End of \d{4}-\d{2}-\d{2}/g)).toHaveLength(14)
+    await press(w, { key: 'ArrowDown' })
+    expect(panel(w).find('h2').text()).toBe('Assets:Bank:Checking') // not before the pause
+    await follow()
+    expect(panel(w).find('h2').text()).toBe('Assets:Bank:Savings')
+    expect(panelText(w)).not.toContain('Show all 14')
+    await press(w, ALT_O)
+    expect(panel(w).exists()).toBe(false)
+  })
+
+  it('opens from the ⋯ menu’s Details; nothing follows while it is closed', async () => {
+    const { w, server } = await page(createAccountsServer())
+    await pointTo(w, 'Cash')
+    await follow()
+    expect(server.reads.some((r) => r.path === 'accounts.get')).toBe(false)
+    await press(w, { key: 'F10', shiftKey: true })
+    const details = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) =>
+      i.textContent.startsWith('Details'),
+    )
+    details?.click()
+    await settle()
+    await settle()
+    expect(panel(w).find('h2').text()).toBe('Assets:Cash')
+    expect(panelText(w)).toContain('12 transactions, 2026-01-05 to 2026-12-10')
+    // no check and no bank ids: no Reconciliation; the checks section offers its add
+    expect(panelText(w)).not.toContain('Reconciliation')
+    expect(panelText(w)).toContain('Balance checks Add balance check…')
+    expect(panelText(w)).toContain('No other details.')
+  })
+
+  it('a fixed deposit: Never reconciled, the investment keys with the vocabulary’s labels (board 2)', async () => {
+    const { w } = await page(createAccountsServer())
+    await expand(w, 'India')
+    await pointTo(w, 'FD')
+    await press(w, ALT_O)
+    await settle()
+    const t = panelText(w) ?? ''
+    expect(t).toContain('Balance at the end of')
+    expect(t).toContain('(INR) Balance 1,50,000.00')
+    expect(t).toContain('Reconciliation ○ Never reconciled')
+    expect(t).toContain(
+      'Investment details Account type CD or fixed deposit Interest rate 7.10% Matures on 2027-03-31 Interest income account Income:Interest:FD',
+    )
+    await press(w, { key: 'ArrowDown' })
+    await follow()
+    const s = panelText(w) ?? ''
+    expect(s).toContain('Account type fd (not one of Finzytrack’s values)')
+    expect(s).toContain('Matures on 2027-03-31 (not used for this account)')
+  })
+
+  it('a parent says its own postings and its hidden closed accounts, with Show closed accounts (MR2-7)', async () => {
+    const { w, router } = await page(createAccountsServer())
+    await pointTo(w, 'Bank')
+    await press(w, ALT_O)
+    await settle()
+    const t = panelText(w) ?? ''
+    expect(t).toContain('Includes 5.00 EUR posted to Assets:Bank itself.')
+    expect(t).toContain('Includes 12.40 EUR in 1 closed account: Assets:Bank:OldSavings.')
+    await panel(w)
+      .findAll('button')
+      .find((b) => b.text() === 'Show closed accounts')
+      ?.trigger('click')
+    await settleUrl()
+    expect(router.currentRoute.value.query['closed']).toBe('shown')
+    expect(panelText(w)).not.toContain('closed account:')
+  })
+
+  it('the account’s read failing alone keeps the tree and says so in the panel, with Try again', async () => {
+    const server = createAccountsServer()
+    const { w } = await page(server)
+    server.failDetail(5)
+    await pointTo(w, 'Cash')
+    await press(w, ALT_O)
+    await settle()
+    await settle()
+    expect(panelText(w)).toContain('Could not read this account.')
+    expect(rowNamed(w, 'Cash')).toBeDefined()
+    expect(toastEntries.value).toEqual([])
+    server.failDetail(0)
+    await panel(w)
+      .findAll('button')
+      .find((b) => b.text() === 'Try again')
+      ?.trigger('click')
+    await settle()
+    await settle()
+    expect(panelText(w)).toContain('No other details.')
+  })
+
+  it('Esc in the panel gives focus back to its row and keeps it open; ⌥O in it closes it', async () => {
+    const { w } = await page(createAccountsServer())
+    await pointTo(w, 'Cash')
+    await press(w, ALT_O)
+    await settle()
+    const link = panel(w)
+      .findAll('button')
+      .find((b) => b.text() === 'Show Activity')
+    ;(link?.element as HTMLElement).focus()
+    await link?.trigger('keydown', { key: 'Escape' })
+    await settle()
+    expect(panel(w).exists()).toBe(true)
+    expect(document.activeElement?.closest('tr')?.getAttribute('aria-label')).toMatch(/^Assets:Cash, /)
+    await link?.trigger('keydown', ALT_O)
+    await settle()
+    expect(panel(w).exists()).toBe(false)
+  })
+
+  // --- S2007 fix round 1 (verifier round 1: V1-V6; the verifier's repros A1b-A4 adopted) ---------------------------
+  it('V1: balances failing alone: the panel says so with Try again, never "Nothing in this period"; no count', async () => {
+    const server = createAccountsServer()
+    server.failBalances(100)
+    const { w } = await page(server)
+    await settleUrl()
+    await pointTo(w, 'Assets')
+    await press(w, ALT_O)
+    await settle()
+    await settle()
+    const t = panelText(w) ?? ''
+    expect(t).toContain('Could not read the balances. Try again')
+    expect(t).not.toContain('Nothing')
+    expect(t).not.toContain('transactions,')
+    expect(server.reads.some((r) => r.path === 'transactions.list')).toBe(false)
+    server.failBalances(0)
+    await panel(w)
+      .findAll('button')
+      .find((b) => b.text() === 'Try again')
+      ?.trigger('click')
+    await settle()
+    await settle()
+    expect(panelText(w)).toMatch(/Balance 16,902\.40 EUR/)
+  })
+
+  it('V1, V2: balances and marks still being read: the panel says so, never nothing', async () => {
+    const { w } = await page(createAccountsServer({ balancesDelay: 5000, marksDelay: 5000 }))
+    await pointTo(w, 'Assets')
+    await expand(w, 'Bank')
+    await pointTo(w, 'Checking')
+    await press(w, ALT_O)
+    await settle()
+    const t = panelText(w) ?? ''
+    expect(t).toContain('Reading the balances…')
+    expect(t).toContain('Reconciliation Reading the reconciliation status…')
+    expect(t).not.toContain('Nothing')
+    expect(t).not.toContain('Never reconciled')
+  })
+
+  it('V2: the reconciliation status failing: the section says so with Try again, never Never reconciled (A3)', async () => {
+    const server = createAccountsServer()
+    server.failMarks(100)
+    const { w } = await page(server)
+    await settleUrl()
+    await expand(w, 'India')
+    await pointTo(w, 'FD')
+    await press(w, ALT_O)
+    await settle()
+    await settle()
+    const t = panelText(w) ?? ''
+    expect(t).toContain('Reconciliation Could not read the reconciliation status. Try again')
+    expect(t).not.toContain('Never reconciled')
+    server.failMarks(0)
+    await panel(w)
+      .findAll('button')
+      .find((b) => b.text() === 'Try again')
+      ?.trigger('click')
+    await settle()
+    await settle()
+    expect(panelText(w)).toContain('Reconciliation ○ Never reconciled')
+  })
+
+  it('V3: a period total’s count is the period’s: date_from is the period’s start', async () => {
+    const { w, server } = await page(createAccountsServer())
+    await pointTo(w, 'Expenses')
+    await press(w, ALT_O)
+    await settle()
+    const count = server.reads.filter((r) => r.path === 'transactions.list')
+    expect(count).toHaveLength(2)
+    for (const r of count) {
+      expect(r.query).toMatchObject({ account: 'Expenses', account_match: 'subtree' })
+      expect(r.query['date_from']).toBe(server.lastBalances()?.['period_from'])
+      expect(r.query['date_from']).toMatch(/^\d{4}-01-01$/)
+    }
+    expect(panelText(w)).toMatch(/Total from \d{4}-01-01 to/)
+  })
+
+  it('V4: × on a panel whose row is no longer drawn gives focus to the tree, never the body (A2)', async () => {
+    const { w } = await page(createAccountsServer())
+    await expand(w, 'Bank')
+    await pointTo(w, 'Checking')
+    await press(w, ALT_O)
+    const collapse = w.findAll('button').find((b) => b.text() === 'Collapse all')
+    await collapse?.trigger('click')
+    await settle()
+    expect(rowNamed(w, 'Checking')).toBeUndefined()
+    const x = panel(w).find('button[aria-label="Close the details panel"]')
+    ;(x.element as HTMLElement).focus()
+    await x.trigger('click')
+    await settle()
+    expect(panel(w).exists()).toBe(false)
+    expect(document.activeElement).not.toBe(document.body)
+    expect((w.element as HTMLElement).contains(document.activeElement)).toBe(true)
+  })
+
+  it('V4: Show closed accounts pressed from the keyboard keeps focus in the panel (A4)', async () => {
+    const { w } = await page(createAccountsServer())
+    await pointTo(w, 'Bank')
+    await press(w, ALT_O)
+    const b = panel(w)
+      .findAll('button')
+      .find((x) => x.text() === 'Show closed accounts')
+    ;(b?.element as HTMLElement).focus()
+    await b?.trigger('click')
+    await settleUrl()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(panel(w).element.contains(document.activeElement)).toBe(true)
+  })
+
+  it('V5: the count failing alone says so', async () => {
+    const server = createAccountsServer()
+    const { w } = await page(server)
+    server.failSpan(10)
+    await pointTo(w, 'Cash')
+    await press(w, ALT_O)
+    await settle()
+    await settle()
+    expect(panelText(w)).toContain('Could not count the transactions.')
+    expect(panelText(w)).toContain('Balance 50.00')
+  })
+
+  it('V6: board 2’s last agreed date names its pad', async () => {
+    const { w } = await page(createAccountsServer())
+    await expand(w, 'Bank')
+    await pointTo(w, 'Checking')
+    await press(w, ALT_O)
+    await settle()
+    expect(panelText(w)).toContain('Last agreed at the end of 2026-10-31, with a pad of 12.00')
+  })
+
+  // --- S2007 round 2 (confirming check: V8, V9; the verifier's B1, B2 adopted) ------------------------------------
+  it('V8, V9: a newer period read: the older figure is never worded under the new heading; the heading keeps the basis', async () => {
+    const server = createAccountsServer({ balancesDelay: 300 })
+    const { w, router } = await page(server)
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    await pointTo(w, 'Expenses')
+    await press(w, ALT_O)
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(panelText(w)).toContain('Total 22,662.35')
+    await router.push(`/w/${WS}/accounts?dateFrom=2026-01-01&dateTo=2026-06-30`)
+    await settle()
+    const during = panelText(w) ?? ''
+    expect(during).toContain('Total from 2026-01-01 to 2026-06-30 Reading the balances…')
+    expect(during).not.toContain('22,662.35')
+    expect(during).not.toContain('transactions,')
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(panelText(w)).toContain('Total from 2026-01-01 to 2026-06-30 (EUR) Total 22,662.35')
+  })
+
+  it('V8: a newer period’s read failing: the panel says so, not the older figure (B2)', async () => {
+    const server = createAccountsServer()
+    const { w, router } = await page(server)
+    await pointTo(w, 'Expenses')
+    await press(w, ALT_O)
+    await settle()
+    server.failBalances(100)
+    await router.push(`/w/${WS}/accounts?dateFrom=2026-01-01&dateTo=2026-06-30`)
+    await settle()
+    await settle()
+    const t = panelText(w) ?? ''
+    expect(t).toContain('Total from 2026-01-01 to 2026-06-30 Could not read the balances.')
+    expect(t).not.toContain('22,662.35')
+  })
+
+  it('the × closes the panel and gives focus back to its row', async () => {
+    const { w } = await page(createAccountsServer())
+    await pointTo(w, 'Cash')
+    await press(w, ALT_O)
+    await panel(w).find('button[aria-label="Close the details panel"]').trigger('click')
+    await settle()
+    expect(panel(w).exists()).toBe(false)
+    expect(document.activeElement?.closest('tr')?.getAttribute('aria-label')).toMatch(/^Assets:Cash, /)
   })
 })

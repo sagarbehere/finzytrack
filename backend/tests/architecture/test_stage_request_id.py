@@ -20,6 +20,9 @@ from typing import Any
 import pytest
 
 from app.main import REGISTRY
+from app.platform.callers import Caller
+from app.platform.sessions import Answered
+from app.platform.sessions import Step as SessionCall
 from tests.api.support import body, client, create_app
 from tests.changes.list_operation_support import CLAUDE, ListRig, cid, listed
 from tests.importing.session_support import WINDOW, SessionRig, uid
@@ -130,6 +133,26 @@ def _draft_discard(tmp: Path) -> Case:
     return Case(_post(rig.container, "transactions.drafts.discard"), {"draft_id": draft_id}, lambda: None, rig.files)
 
 
+class _FreePlans:
+    """This run's plan store as the settle asks it: the draft's plan was let go unconfirmed (proved never saved)."""
+
+    def release_plan(self, _key: str, _plan_id: str) -> str:
+        return "free"
+
+
+def _draft_settle(tmp: Path) -> Case:
+    rig = DraftRig(tmp)
+    # a proposed draft whose plan this run proves never saved (S1066): the first settle opens it again; a fresh settle
+    # of the open draft answers `none`, the repeat the first's `not_saved` (an open draft's settle writes nothing,
+    # round 1 V9, so only a proposed one makes this case)
+    draft_id = rig.staged(append=[step()])["draft_id"]
+    call = SessionCall("proposed", lambda v: {"revision": v.revision}, plan_id="plan-s", body="propose:plan-s")
+    assert isinstance(rig.store.stage(Caller("window"), draft_id, uid(), call, 1), Answered)
+    ws = rig.container.containers[K]
+    object.__setattr__(ws, "applies", _FreePlans())
+    return Case(_post(rig.container, "transactions.drafts.settle"), {"draft_id": draft_id}, lambda: None, rig.files)
+
+
 CASES: dict[str, Callable[[Path], Case]] = {
     "import.drafts.update": _update,  # S1516
     "import.parse_file": _parse_file,  # S1500
@@ -139,6 +162,7 @@ CASES: dict[str, Callable[[Path], Case]] = {
     "changes.mark_reviewed": _mark_reviewed,
     "transactions.drafts.stage": _draft_stage,
     "transactions.drafts.discard": _draft_discard,
+    "transactions.drafts.settle": _draft_settle,
 }
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
@@ -165,6 +189,7 @@ LISTED = [
     "import.sessions.discard",
     "import.stage_rows",
     "transactions.drafts.discard",
+    "transactions.drafts.settle",
     "transactions.drafts.stage",
 ]
 
@@ -190,6 +215,7 @@ def test_only_the_named_stages_are_outside_the_answer_book() -> None:
         "import.sessions.discard",
         "import.stage_rows",
         "transactions.drafts.discard",
+        "transactions.drafts.settle",
         "transactions.drafts.stage",
     ],
 )

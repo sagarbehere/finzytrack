@@ -317,6 +317,7 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
     assert [op.name for op in REGISTRY.ops if op.kind == "stage"] == [
         "transactions.drafts.stage",  # S1012
         "transactions.drafts.discard",
+        "transactions.drafts.settle",  # S1066
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
         "import.parse_file",  # S1500

@@ -55,10 +55,14 @@ def test_the_chart_rows() -> None:
     assert CHART.to("proposed", "staged") is None
     assert CHART.to("proposed", "proposed") == "proposed"
     assert CHART.to("proposed", "discarded") == "discarded"
+    # S1066 (TS18; owner, 2026-12-30, "Settle from this run's proof (Rec.)"): a settle opens a proposed draft again
+    # only on this run's proof its plan never saved ("reopened"); on an open draft it changes nothing ("settled")
+    assert CHART.to("proposed", "reopened") == "open"
+    assert CHART.to("open", "settled") == "open"
     assert CHART.ends == frozenset({"discarded"})
     assert CHART.held == frozenset()  # held is asked of the plan's save, never a state (`app.transactions.propose`)
     for state in CHART.states():
-        for event in ("staged", "discarded", "proposed", "applied"):
+        for event in ("staged", "discarded", "proposed", "applied", "reopened", "settled"):
             expected = {
                 ("new", "staged"),
                 ("open", "staged"),
@@ -66,6 +70,8 @@ def test_the_chart_rows() -> None:
                 ("open", "proposed"),
                 ("proposed", "proposed"),
                 ("proposed", "discarded"),
+                ("proposed", "reopened"),
+                ("open", "settled"),
             }
             assert (CHART.to(state, event) is not None) == ((state, event) in expected)
 

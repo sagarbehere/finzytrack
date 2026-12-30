@@ -141,10 +141,10 @@ export function nextSort(current: SortState | null, key: string, first: 'asc' | 
   return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
 }
 
-/** The editor's own keys (S0237; B.1.5 "In an editor"): null for every other key, which stays in the editor. The
+/** The editor's own keys (S0237; B.1.5 "In an editor"; S1066: the page's save keys it is given): null for every other key, which stays in the editor. The
  * moving keys take no ⌘ or Ctrl; ⌘F (S1055) is the table's filter chord on the platform. `keep` is no key: a picker's
  * pick by pointer keeps the edit where it is (S1055). */
-export type EditorExit = 'down' | 'right' | 'left' | 'cancel' | 'filter' | 'keep'
+export type EditorExit = 'down' | 'right' | 'left' | 'cancel' | 'filter' | 'keep' | 'save'
 const E = KEYS.editor
 const EXITS: readonly (readonly [KeyAction, EditorExit])[] = [
   [E.down, 'down'],
@@ -152,9 +152,11 @@ const EXITS: readonly (readonly [KeyAction, EditorExit])[] = [
   [E.left, 'left'],
   [E.cancel, 'cancel'],
 ]
-export function editorKey(e: GridKeyFacts, apple = true): EditorExit | null {
+export function editorKey(e: GridKeyFacts, apple = true, save: readonly KeyAction[] = []): EditorExit | null {
   if (e.isComposing) return null
   if (actionFor(e, [KEYS.table.filter], apple) !== null) return 'filter'
+  // S1066 (R2-T8, R2-D1): the page's save keys, which the table is given (`saveActions`): keep the edit, then save
+  if (save.length > 0 && actionFor(e, save, apple) !== null) return 'save'
   const found = actionFor(
     e,
     EXITS.map(([a]) => a),

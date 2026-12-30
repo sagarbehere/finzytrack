@@ -292,9 +292,13 @@ jobs:
     # the lanes; serial times from the `-v` log's stamps; runners differ up to about 1.8 times): each file's slowest
     # run, summed per shard (an upper bound: the parts' slowest runs are not one run), with the slowest of the runs in
     # brackets: changes 21.9 (19.3), accounts 21.1 (20.9), transactions 20.7 (19.8), api with two importing parser
-    # files 21.6 (18.6), importing with query 21.6 (20.2), platform with ai and agents 21.9 (20.5), mcp-recipes 21.2
+    # files 21.6 (18.6), platform with ai and agents 21.9 (20.5), mcp-recipes 21.2
     # (19.1), transactions-list with workspaces and metadata 21.6 (19.5), api-callers with architecture 21.6 (19.5),
     # large-files (`test_reconcile_status.py`, `test_apply_operation.py`) with mirror 21.1 (17.8), rest 9.5 (8.3).
+    # S1524: twelve, as `importing` with query took 41.9 of its 60 minutes on lane/import at e3b3eb2c (40.6 of tests).
+    # S1522 since made its tests cheaper: that run's times per file, cut by what S1522 measured on the
+    # five files it names, give importing with query about 14 and importing-operations (the files whose tests call the
+    # operations through an app) about 14. Estimates, not yet runs.
     # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
     # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one
     # shard, and that a file named is a test file). Each runner adds setup before its tests (checkout, uv sync, the
@@ -315,7 +319,9 @@ jobs:
           - shard: api
             paths: tests/api tests/importing/test_parse_match.py tests/importing/test_parse_tabular.py --ignore=tests/api/test_callers.py
           - shard: importing
-            paths: tests/importing tests/query --ignore=tests/importing/test_parse_match.py --ignore=tests/importing/test_parse_tabular.py
+            paths: tests/importing tests/query --ignore=tests/importing/test_parse_match.py --ignore=tests/importing/test_parse_tabular.py --ignore=tests/importing/test_stage_rows.py --ignore=tests/importing/test_parse_file.py --ignore=tests/importing/test_drafts_update.py --ignore=tests/importing/test_import_currency.py --ignore=tests/importing/test_session_operations.py --ignore=tests/importing/test_drafts_decide.py --ignore=tests/importing/test_drafts_totals.py --ignore=tests/importing/test_drafts_needs.py --ignore=tests/importing/test_caller_rename.py --ignore=tests/importing/test_one_app_per_test.py
+          - shard: importing-operations
+            paths: tests/importing/test_stage_rows.py tests/importing/test_parse_file.py tests/importing/test_drafts_update.py tests/importing/test_import_currency.py tests/importing/test_session_operations.py tests/importing/test_drafts_decide.py tests/importing/test_drafts_totals.py tests/importing/test_drafts_needs.py tests/importing/test_caller_rename.py tests/importing/test_one_app_per_test.py
           - shard: platform
             paths: tests/platform tests/ai tests/agents
           - shard: mcp-recipes

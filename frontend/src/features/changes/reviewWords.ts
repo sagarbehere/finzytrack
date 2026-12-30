@@ -34,8 +34,21 @@ export function reasonLine(r: ReviewReason): string {
         `This save changes ${plural(r.total, 'transaction', 'transactions')}, and ${formatCount(r.unseen)} of ` +
         `them ${r.unseen === 1 ? 'is' : 'are'} not on screen.`
       )
+    case 'server':
+      return r.reasons.map(serverReasonLine).join(' ')
   }
 }
+
+type ServerReason = Proposal['review_reasons'][number]
+/** The words of each reason the server names in the plan (`review_reasons`; B-J9, S1066), as its summary says them;
+ * a kind the contract adds fails the type check here until it has its words. */
+const SERVER_REASONS: { readonly [K in ServerReason['kind']]: (count: number) => string } = {
+  drops_import_key: (n) =>
+    n === 1
+      ? '1 deleted transaction came from an import: importing that statement again may bring it back.'
+      : `${formatCount(n)} deleted transactions came from an import: importing that statement again may bring them back.`,
+}
+const serverReasonLine = (r: ServerReason): string => SERVER_REASONS[r.kind](r.count)
 
 /** How many warnings one press accepts: each broken balance and each other new ledger error once (`warningsOf`, the
  * count the why-lines and ChangeView say too). */
@@ -204,6 +217,8 @@ function undoReasonLine(r: ReviewReason): string {
         : `This undo has ${formatCount(r.count)} pieces of advice to read first.`
     case 'offscreen':
       return 'This undo changes transactions that are not on screen.'
+    case 'server':
+      return r.reasons.map(serverReasonLine).join(' ')
   }
 }
 

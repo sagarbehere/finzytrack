@@ -5,7 +5,9 @@
 // - The header checkbox's state (v0.3's 5.2; S0233).
 // - **S1045:** "Select all N matching" (the whole read, bound to its read key), Clear, and `keepLoaded(ids)` (fix round
 //   1, V1): after the ledger changed and the held pages were read again, selected blocks no longer among them are let
-//   go, with "Selection updated: the ledger changed." (or "cleared").
+//   go, with "Selection updated: the ledger changed." (or "cleared"). S1066: a block a save rewrote follows its new id
+//   by the page's `remapFocus` (the server's pairs only), an exclusion of "all matching" too, said nothing when none
+//   was let go.
 // Every change is emitted (`selectionChange`) and empties the status line.
 import { computed, ref, shallowRef, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
 
@@ -70,10 +72,12 @@ export function useTableSelection<B, L>(
       setSelection(clear(selection.value))
     },
     keepLoaded(loaded) {
-      const { selection: next, dropped } = keepLoaded(selection.value, loaded)
+      const { selection: next, dropped } = keepLoaded(selection.value, loaded, props.remapFocus)
+      if (next === selection.value) return
+      // S1066 round 2 (V2-2): rows a save rewrote follow their new ids even when none was dropped (said nothing then)
+      setSelection(next)
       if (dropped === 0) return
       const empty = !next.all && next.ids.size === 0
-      setSelection(next)
       status.value = empty ? 'Selection cleared: the ledger changed.' : 'Selection updated: the ledger changed.'
     },
   }

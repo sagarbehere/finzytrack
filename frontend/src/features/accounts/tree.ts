@@ -187,13 +187,13 @@ function rowOf(a: AccountItem, input: TreeInput): AccountRow {
 }
 
 /** An amount at the commodity's display precision with no code ("1,234.50"; INR in lakh). */
-function bareAmount(units: Money, commodity: string, precision: ReadonlyMap<string, number>): string {
+export function bareAmount(units: Money, commodity: string, precision: ReadonlyMap<string, number>): string {
   const digits = precision.get(commodity) ?? 0
   return formatAmount(units, groupingFor(commodity), { minDecimals: digits })
 }
 
 /** An amount with its code at the commodity's display precision ("1,234.50 EUR"; INR in lakh). */
-function amountText(units: Money, commodity: string, precision: ReadonlyMap<string, number>): string {
+export function amountText(units: Money, commodity: string, precision: ReadonlyMap<string, number>): string {
   return `${bareAmount(units, commodity, precision)} ${commodity}`
 }
 
@@ -337,16 +337,16 @@ export function inclNotes(input: NotesInput): Map<string, InclNote> {
 }
 
 /** Amounts by commodity: an account's own postings, or a closed account's money. */
-type OwnUnits = readonly { readonly commodity: string; readonly units: Money }[]
+export type OwnUnits = readonly { readonly commodity: string; readonly units: Money }[]
 
 /** An account's own postings in each commodity where they are not zero (none on an account with no sub-accounts). */
-function ownOf(f: AccountBalance): OwnUnits {
+export function ownOf(f: AccountBalance): OwnUnits {
   return f.commodities.flatMap((c) =>
     c.own_units === null || signOf(c.own_units) === 0 ? [] : [{ commodity: c.commodity, units: c.own_units }],
   )
 }
 
-type ClosedItem = NonNullable<AccountBalance['in_closed']>['items'][number]
+export type ClosedItem = NonNullable<AccountBalance['in_closed']>['items'][number]
 type Units = ClosedItem['units']
 
 function nearestDrawn(
@@ -358,7 +358,11 @@ function nearestDrawn(
   return null
 }
 
-function unitsText(units: OwnUnits, precision: ReadonlyMap<string, number>, operating: readonly string[]): string {
+export function unitsText(
+  units: OwnUnits,
+  precision: ReadonlyMap<string, number>,
+  operating: readonly string[],
+): string {
   return commodityOrder(
     units.map((u) => u.commodity),
     operating,
@@ -374,7 +378,7 @@ const accountsWord = (n: number) => (n === 1 ? '1 closed account' : `${String(n)
 
 /** The closed part of a row's words: the server's sum when the row's share is every closed account below it, one
  * account's own figure, else the count alone; a sum that is all zero is said as accounts still holding money. */
-function closedWords(
+export function closedWords(
   items: readonly ClosedItem[],
   figure: AccountBalance,
   precision: ReadonlyMap<string, number>,

@@ -2,82 +2,34 @@
 // name, the workspace, the pages with their shortcut hints and Settings, the resize edge; the top bar; the main
 // region. Its boot states (board `BootInShell.dc.html`) show inside it with the menu inactive. The answer of
 // `GET /api/boot` comes through the real API layer over a fake fetch.
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createMemoryHistory } from 'vue-router'
 
-import App from '../../../../src/App.vue'
 import type { BootData } from '../../../../src/api/schemas'
-import { installShellApp } from '../../../../src/app/install'
 import { bootAnswers, openingAnswer, readyAfterUndoAnswer, readyAnswer, recoveringAnswer } from '../../fixtures/boot'
-import { quitAnswers, switchAnswers } from '../../fixtures/switch'
+import { fakeServer, held, mountShell as mountOver, routes, unmountAll } from '../switch/shell'
 
 /** Each request takes the next answer (the last repeats): a boot answer, 'fail' (no answer from the server) or
  * 'hang' (no answer yet). */
 type Answer = BootData | 'fail' | 'hang'
 
-function fetchAnswering(answers: Answer[]): typeof fetch {
-  let i = 0
-  return (input) => {
-    const url = input instanceof Request ? input.url : String(input)
-    const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
-    const answer = (data: unknown) => Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }))
-    // No switch and no quit: the shell waits for both before it is active (S0195 round 1, V2).
-    if (url.endsWith('/api/switch')) return answer(switchAnswers.IDLE)
-    if (url.endsWith('/api/app/quiesce')) return answer(quitAnswers.IDLE)
-    // the band's read of the AI changes that need a look: none (S1027, UX-2: a failed one would show a line)
-    if (url.includes('/ops/changes.list?')) {
-      const ws = /\/api\/w\/([^/]+)\//.exec(url)?.[1] ?? null
-      const version = `1/sha256:${'a'.repeat(64)}`
-      const data = { items: [], next_cursor: null, prev_cursor: null, total: 0, total_changes: 0, set_aside: 0 }
-      const listMeta = { ...meta, workspace_id: ws, ledger_version: version }
-      return Promise.resolve(
-        new Response(JSON.stringify({ data: { ...data, clients: [], clients_more: 0 }, meta: listMeta }), {
-          status: 200,
-        }),
-      )
-    }
-    if (!url.endsWith('/api/boot')) return Promise.reject(new Error(`unexpected ${url}`))
-    const data = answers[Math.min(i, answers.length - 1)]
-    i += 1
-    if (data === 'fail') return Promise.reject(new TypeError('Failed to fetch'))
-    if (data === 'hang') return new Promise<Response>(() => undefined)
-    return answer(data)
-  }
+/** The Accounts page's reads, which these tests do not look at (S1068: named, so any other unanswered read fails). */
+const ACCOUNTS_READS = ['accounts.list', 'accounts.balances', 'reconcile.status'].map(
+  (op) => `GET /api/w/aaaaaaaaaaaaaaaa/ops/${op}`,
+)
+
+/** The shell over the unit fake server (S1068: its rule that every read is answered), the boot answering `answers`;
+ * the switch and the quit idle, as the shell waits for both before it is active (S0195 round 1, V2). */
+async function mountShell(answers: Answer[], path = '/accounts') {
+  const boot = answers.map((a) => (a === 'fail' ? new TypeError('Failed to fetch') : a === 'hang' ? held() : a))
+  const server = fakeServer(routes({ 'GET /api/boot': boot }), ACCOUNTS_READS)
+  return mountOver(server, path)
 }
 
 // Every app a test mounts is unmounted after it (S0197 landing): a shell left mounted keeps its effects, and a late
 // answer to one of its reads could set the next test's window title ("Accounts - Finzytrack" under "Starting").
-const mounted: { unmount(): void }[] = []
-
-async function mountShell(answers: Answer[], path = '/accounts') {
-  const history = createMemoryHistory()
-  const wrapper = mount(App, {
-    attachTo: document.body,
-    global: {
-      plugins: [
-        {
-          install: (app) => {
-            installShellApp(app, {
-              api: { baseUrl: 'http://127.0.0.1:1', token: null, fetch: fetchAnswering(answers) },
-              history,
-              apple: true,
-            })
-          },
-        },
-      ],
-    },
-  })
-  mounted.push(wrapper)
-  const router = wrapper.vm.$router
-  await router.push(path)
-  await flushPromises()
-  return wrapper
-}
-
 afterEach(() => {
-  for (const w of mounted.splice(0)) w.unmount()
-  document.body.innerHTML = ''
+  unmountAll()
 })
 
 describe('[CAP-UI-NAV] [INV-33] the shell', () => {
