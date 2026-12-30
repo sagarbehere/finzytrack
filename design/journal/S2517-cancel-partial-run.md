@@ -76,3 +76,6 @@
 
 ## Retro
 - 1 verifier round, findings 0H/1M/7L; one simplification by the owner between the build and the review. Cheaper gate: the simplify option (the window alone decides) was named in the first brief as an open question and built round instead; asked before the code, it would have saved the covering rule, its 48 mutants and its removal. And a rule that rests on another layer ("the window aborts") is checked in that layer's code before it is written down: the shared client could not do it.
+
+## Landing
+- Reviewed head: c668184f (one round, verifier and edge red team together: PASS WITH FINDINGS, 0 High, 1 Medium, 7 Low); 7d213020 closes all eight with tests, words and rows, no product code but three docstrings.
