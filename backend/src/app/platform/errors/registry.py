@@ -1128,12 +1128,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,  # the two pads are the same the next time
             # S2006 fix round 2 (owner, 2026-12-30: "option 2"): the change touches a pad that another pad of the
             # account matches by date and source, before or after it; Beancount's fills cannot say which pad is which
+            # verifier round 3, V3-4: true for both cases (a twin exists now; the change would make one)
             message=(
-                "Another pad of this account has the same date and source, so Finzytrack cannot tell the two apart."
-                " Nothing was changed."
+                "Two pads of this account have, or would have, the same date and source, so Finzytrack cannot tell"
+                " them apart. Nothing was changed."
             ),
             data_safe=True,  # refused before any plan was made: nothing was written
-            next_step="Give one of the two pads another date or source first (the details name the ones they share).",
+            next_step=(
+                "Choose another day or source, or change the other pad first (the details name the date and source)."
+            ),
             details=PadAmbiguousDetails,
             see=None,
         ),

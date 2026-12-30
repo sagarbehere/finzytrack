@@ -10,8 +10,10 @@ from __future__ import annotations
 import datetime
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Final
 
 __all__ = [
+    "NO_NEXT_DAY",
     "CheckRef",
     "NewPad",
     "PadRef",
@@ -27,6 +29,10 @@ __all__ = [
 def day_after(day: str) -> str:
     """The date of a check that states the balance at the end of `day` (ADR-0028)."""
     return (datetime.date.fromisoformat(day) + datetime.timedelta(days=1)).isoformat()
+
+
+NO_NEXT_DAY: Final = "the check is dated the next day, and this day has none"
+"""The field message for a check asked at the end of the calendar's last day (`day_after_or_none` is None)."""
 
 
 def day_after_or_none(day: str) -> str | None:

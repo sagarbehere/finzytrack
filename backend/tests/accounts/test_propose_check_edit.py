@@ -631,6 +631,19 @@ def test_a_change_to_a_pad_that_has_a_twin_is_refused_and_one_that_leaves_it_pla
     ok(twin.delete({"target": target(), "with_pad": False}))
 
 
+@pytest.mark.op("reconcile.propose_check_delete")
+@pytest.mark.error_code("PAD_AMBIGUOUS")
+def test_a_twin_no_file_holds_is_counted_too(tmp_path: Path) -> None:
+    """Verifier round 3, V3-1: a plugin's pad (no file holds it, no key digest) with P1's date and source is a twin all
+    the same: Beancount's fills name it by the same three, so removing or deleting P1 is refused; an amount edit
+    plans."""
+    plugin_twin = EditRig(tmp_path, pads=[{**pad_row(80, "Assets:Bank", "P1b"), "key_digest": None}, *PADS])
+    assert refusal(plugin_twin.edit({"target": target(), "pad": "remove"}))[:2] == (422, "PAD_AMBIGUOUS")
+    assert refusal(plugin_twin.delete({"target": target(), "with_pad": True}))[:2] == (422, "PAD_AMBIGUOUS")
+    assert plugin_twin.previews.orders == []
+    ok(plugin_twin.edit({"target": target(), "set": {"number": "6940"}}))
+
+
 @pytest.mark.op("reconcile.propose_check_edit")
 @pytest.mark.error_code("PAD_AMBIGUOUS")
 def test_a_change_that_gives_the_own_pad_another_pads_date_and_source_is_refused(tmp_path: Path) -> None:

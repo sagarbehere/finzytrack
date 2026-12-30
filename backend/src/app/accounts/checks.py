@@ -67,14 +67,13 @@ names is refused `ACCOUNT_UNKNOWN` (INV-15), though Beancount's own check would 
 
 from __future__ import annotations
 
-import datetime
 import hashlib
 from collections.abc import Sequence
 from typing import Any, Final, Self
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.builders.balance import add_request, day_after, day_before
+from app.builders.balance import NO_NEXT_DAY, add_request, day_after, day_after_or_none, day_before
 from app.domain.check_scale import at_scale, check_scale
 from app.domain.errors import DomainError, Issue
 from app.domain.securities import is_security, pad_fills_beyond, pad_refusal
@@ -167,9 +166,8 @@ class ProposeCheck(BaseModel, frozen=True, extra="forbid"):
     @field_validator("day_end")
     @classmethod
     def _has_next_day(cls, day: str) -> str:
-        if datetime.date.fromisoformat(day) == datetime.date.max:
-            msg = "the check is dated the next day, and this day has none"
-            raise ValueError(msg)
+        if day_after_or_none(day) is None:
+            raise ValueError(NO_NEXT_DAY)
         return day
 
     @field_validator("amounts")

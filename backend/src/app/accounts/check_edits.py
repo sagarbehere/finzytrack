@@ -81,6 +81,7 @@ from app.accounts.checks import (
     when_agrees,
 )
 from app.builders.balance import (
+    NO_NEXT_DAY,
     CheckRef,
     NewPad,
     PadRef,
@@ -244,10 +245,12 @@ def _editable(pad: PadOf) -> PadRef:
 def _distinct(reader: Reader, was: PadId | None, now: PadId | None) -> None:
     """Fix round 2 (owner, 2026-12-30: "option 2"; red team RT2-1, RT2-2, verifier V2-1): a fill names its pad by date,
     account and source alone, so a change that touches the own pad is refused when another pad of the account has the
-    own pad's date and source before the change (`was`: any pad but itself) or after it (`now`, when it differs: any
-    pad at all); step 5 could not tell their fills apart. A change that leaves the own pad as it is never comes here:
-    the pad stays the one Beancount pairs and a twin stays unused, so every fill keeps its pad."""
-    for pad, itself in ((was, 1), (None if now == was else now, 0)):
+    own pad's date and source before the change (`was`: any pad but itself) or after it (`now`: any pad at all, a
+    plugin's included); step 5 could not tell their fills apart. Only a change that touches the own pad comes here, so
+    `now` always differs from `was` (another date or source, or None for a removal or delete). A change that leaves
+    the own pad as it is never comes here: the pad stays the one Beancount pairs and a twin stays unused, so every
+    fill keeps its pad."""
+    for pad, itself in ((was, 1), (now, 0)):
         if pad is None:
             continue
         date, account, source = pad
@@ -471,7 +474,7 @@ def propose_check_edit(ctx: OpContext, inp: ProposeCheckEdit) -> Proposal:
     new_day_end = inp.set.day_end or day_end
     new_date = t.date if inp.set.day_end is None else day_after_or_none(inp.set.day_end)
     if new_date is None:
-        raise _field("/set/day_end", "the check is dated the next day, and this day has none")
+        raise _field("/set/day_end", NO_NEXT_DAY)
     facts = _facts(reader, account, check.commodity, new_date)
     number = check.amount if inp.set.number is None else _scaled(inp.set.number, check.commodity, facts)
     number_changes = number != check.amount  # the same digits and scale: `130.0` and `130.00` are two tolerances
