@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -728,16 +729,21 @@ def test_every_line_lists_its_candidates_by_the_spec(
     shape: str,
 ) -> None:
     # never silently new, no pairing: each line's list is the spec's, whatever the other lines'
-    lines = [line(a, d, p, *ks) for d, a, ks, p, _f, _w in lines_spec]
+    lines = [replace(line(a, d, p, *ks), mark=1 << i) for i, (d, a, ks, p, _f, _w) in enumerate(lines_spec)]
     files = None if shape == "none" else [f for *_rest, f, _w in lines_spec]
     windows = [w for *_rest, w in lines_spec] if shape == "windows" else None
     posts = [
         post(a, d, "P", *([] if lg else ks), legacy=tuple(ks) if lg else (), other_leg_keyed=o, currency=c)
         for d, a, ks, o, lg, c in posts_spec
     ]
+    posts = [replace(c, mark=1 << (100 + j)) for j, c in enumerate(posts)]
     t = Thresholds(window_days=window)
     got = find(lines, posts, files=files, thresholds=t, windows=windows)
     assert [_seen(g) for g in got] == _spec(lines, files, posts, t, windows)
+    every = _spec(lines, files, posts, t, windows, listed=100)  # S1517: `mark` covers those not listed too
+    marks = {("ledger", j): c.mark for j, c in enumerate(posts)} | {("session", j): x.mark for j, x in enumerate(lines)}
+    marked = [None if e is None else sum(marks[str(s[0]), int(str(s[1]))] for s in e[0]) for e in every]
+    assert [None if g is None else g.mark for g in got] == marked
     for i, g in enumerate(got):
         for s in g.candidates if g else ():
             other = posts[s.target].payee if s.against == "ledger" else lines[s.target].payee

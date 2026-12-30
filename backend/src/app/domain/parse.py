@@ -2,9 +2,10 @@
 reader on the kernel parsers"; `design/specs/verticals/A-import.md` F6 and B.7 slice I1).
 
 One amount parser and one date parser for every source the import reads (a rule's CSV cells now; spreadsheet cells,
-OFX and an agent's `import.stage_rows` rows later), so every source reads every sign form alike. Each returns the
-value or an `Unreadable` whose message quotes nothing of the text: the reason may reach an agent, which never gets a
-file's own text back (A-import T15).
+OFX), so every file reads every sign form alike. (An AI app's `import.stage_rows` rows are read here
+too, an amount taken only when it is a plain number, since nobody states a decimal mark: `app.importing.staging`.) Each
+returns the value or an `Unreadable` whose message quotes nothing of the text: the reason may reach an agent, which
+never gets a file's own text back (A-import T15).
 
 **Amounts** (`parse_amount`): the number as written, exact (`Decimal` from its digits, never a float) and with its
 written scale (`"1,234.50"` is `1234.50`, INV-06). The rule names the decimal mark (`.` or `,`); the other marks

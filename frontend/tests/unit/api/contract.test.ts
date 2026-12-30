@@ -129,6 +129,7 @@ describe('[S0046] the generated API types', () => {
       | 'ANCHOR_NOT_OPEN'
       | 'ANCHOR_WRONG_CURRENCY'
       | 'CURRENCY_NEEDED' // S1509 (BL-1500): Import's CSV, XLS and XLSX by rule
+      | 'CURRENCY_UNKNOWN' // S1520: import.parse_file and import.stage_rows (A-import B.2)
       | 'RULE_NONE_FITS'
       | 'RULE_SEVERAL_FIT'
       | 'RULE_UNKNOWN'
@@ -136,6 +137,11 @@ describe('[S0046] the generated API types', () => {
       | 'COLUMNS_NOT_CONFIRMED'
       | 'SOURCE_UNKNOWN' // S1500 fix round 1 (V-7): import.drafts.list's source id
       | 'DRAFT_UNKNOWN' // S1012: the Transactions drafts (A-transactions B.2.2)
+      | 'SESSION_STALE' // S1516: import.drafts.update (A-import B.2)
+      | 'IMPORT_LINE_UNKNOWN'
+      | 'SEVERAL_CATEGORIES'
+      | 'SIGN_CONTRADICTS_BALANCE' // S1518: import.stage_rows (A-import B.2)
+      | 'SOURCE_COMPLETE'
       | 'DRAFT_STALE'
       | 'DRAFTS_FULL'
       | 'DRAFT_UNREADABLE'

@@ -51,10 +51,13 @@ session is `Unknown`. **A create's repeat** is found in the sessions of the very
 and conversation, never the name, since S1006), never another thread's. **The revision** rises by one per applied
 call; a call naming another `expected_revision` is `Stale`. **The owner** (the snapshot's `owner`, a line's `by`, an
 ended record's `owner`) is written as the caller codec's object (`app.platform.callers.caller_json`, the trail's shape;
-S1035). **Formats** (shared-layer §2.8): this build writes the session file in format 3 (`FORMAT`; S1515: a source as
-its segments) and reads format 2, whose source is one drafts file (its one segment, under the same name), and format 1,
-whose owner is a list, `[kind, client, conversation, key]` (S1006) or three items with no key (before it). An earlier
-format's snapshot is written as format 3 by the session's next call before that call writes anything else, so an older
+S1035). **Formats** (shared-layer §2.8): this build writes the session file in format 5 (`FORMAT`; S1517: a
+decision on an import's line; S1516, format 4: an import's texts and categories: an edit may hold operations an earlier
+build does not know, so that build finds the session not there, never without those edits) and reads formats 4 and 3
+(S1515: a source as its segments), of the same shape, format 2, whose source is one drafts
+file (its one segment, under the same name), and format 1, whose owner is a list, `[kind, client, conversation, key]`
+(S1006) or three items with no key (before it). An earlier
+format's snapshot is written as format 5 by the session's next call before that call writes anything else, so an older
 build finds a later format, never a line it cannot read. A line and an ended record carry no format and are read by
 the shape of their owner (a list is format 1's) and source. A snapshot of a higher format that
 holds the envelope every format keeps (an integer `format`, its folder's `id`, the store's `family`) is a later
@@ -169,9 +172,11 @@ ANSWERS: Final = "answers"
 ENDED: Final = ".ended"
 ENDED_KEPT: Final = 256
 """How many ended sessions of a family keep their ending call's answer for a repeat (the oldest goes first)."""
-FORMAT: Final = 3
-"""The session file's format this build writes (S1515: a source as its segments; format 2, S1035: the owner as the
-caller codec's object); it reads 1 to 3, and a higher one by its envelope as a later build's (`_newer`)."""
+FORMAT: Final = 5
+"""The session file's format this build writes. A new kind of edit raises it, whatever the family (S1516; shared-layer
+§2.8): 5, S1517's decisions; 4, S1516's texts and categories. Format 3, S1515: a source as its segments, the whole lines
+counted; format 2, S1035: the owner as the caller codec's object. It reads 1 to 4, and a higher one by its envelope as a
+later build's (`_newer`)."""
 SEGMENT_CHARGE: Final = 1 << 16
 """What each segment past a source's first counts toward the fold, in bytes: a source appended to in any batches costs
 at most this much rewriting per batch, and at the 64 MiB bound a session holds about a thousand segments at most."""
@@ -1603,12 +1608,7 @@ def _view(raw: Any, session_id: str, family: str) -> View:
         raise Unreadable
     snap: dict[str, Any] = raw  # pyright: ignore[reportUnknownVariableType]
     fmt = snap.get("format")
-    if (
-        type(fmt) is not int
-        or fmt not in (1, 2, FORMAT)
-        or snap.get("id") != session_id
-        or snap.get("family") != family
-    ):
+    if type(fmt) is not int or not 1 <= fmt <= FORMAT or snap.get("id") != session_id or snap.get("family") != family:
         raise Unreadable
     plan = snap.get("plan")
     sources = snap.get("sources")
@@ -1682,8 +1682,8 @@ def _unbroken(f: BinaryIO, v: View, last: _Line | None, end: int, *, counted: bo
     `Unreadable` (S1515 RT-2: a log emptied, or short of whole lines, never reads as a session with fewer edits). O(1):
     those lines are the `unfolded` bytes before `end`, so a line lost anywhere among them moves their start off the line
     the snapshot says is first. A session with no sources is asked for its last line only: nothing in it is folded, and
-    each whole read of it finds a gap (`_streamed`, `_lines`). An earlier format counted other bytes there (`counted`
-    false): its lines are read one by one and counted, until its next call writes this format."""
+    each whole read of it finds a gap (`_streamed`, `_lines`). Formats 1 and 2 counted other bytes there; an earlier
+    format is not `counted`: its lines are read one by one and counted, until its next call writes this format."""
     first = v.folded_through + 1
     if v.revision < first:
         return v

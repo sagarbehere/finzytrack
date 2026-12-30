@@ -96,7 +96,8 @@ def test_an_ofx_file_is_read_into_a_new_import_with_its_facts_and_lines(rig: Ses
     assert (first["row"], first["date"], first["payee"]) == (1, "2026-03-04", "CORNER BAKERY")
     assert first["anchor"] == {"account": "Assets:Bank:Checking", "amount": "-12.50", "currency": "EUR"}
     assert first["other"] == [{"account": None, "amount": "12.50", "currency": "EUR"}]
-    assert (first["reference"], first["flag"], first["status"]) == ("F-1", "*", {"needs": ["category"], "match": None})
+    assert (first["reference"], first["flag"]) == ("F-1", "*")
+    assert first["status"] == {"needs": ["category"], "match": None, "decision": None, "reopened": None}
     assert first["keys"] == ["v1:ofx:F-1"]  # I5: the line's import key (S1510)
     assert first["source_id"] == source["source_id"]
     assert len({d["draft_id"] for d in page["items"]}) == 3
@@ -340,7 +341,7 @@ def test_a_stop_while_the_drafts_are_written_applies_nothing(
 
     real = operations.NewSource
 
-    def stopping(source_id: str, meta: Any, drafts: Any) -> NewSource:
+    def stopping(source_id: str, meta: Any, drafts: Any, append: bool) -> NewSource:
         def later() -> Iterator[Any]:
             first = True
             for d in drafts:
@@ -349,7 +350,7 @@ def test_a_stop_while_the_drafts_are_written_applies_nothing(
                 first = False
                 yield d
 
-        return real(source_id, meta, later())
+        return real(source_id, meta, later(), append)
 
     monkeypatch.setattr(operations, "NewSource", stopping)
     out = parse(rig, write(tmp_path, ofx(*LINES)))

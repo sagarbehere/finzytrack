@@ -135,12 +135,18 @@ class ErrorCode(StrEnum):
     ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
     ANCHOR_WRONG_CURRENCY = "ANCHOR_WRONG_CURRENCY"
     CURRENCY_NEEDED = "CURRENCY_NEEDED"
+    CURRENCY_UNKNOWN = "CURRENCY_UNKNOWN"
     RULE_NONE_FITS = "RULE_NONE_FITS"
     RULE_SEVERAL_FIT = "RULE_SEVERAL_FIT"
     RULE_UNKNOWN = "RULE_UNKNOWN"
     RULE_INVALID = "RULE_INVALID"
     COLUMNS_NOT_CONFIRMED = "COLUMNS_NOT_CONFIRMED"
     SOURCE_UNKNOWN = "SOURCE_UNKNOWN"
+    SESSION_STALE = "SESSION_STALE"
+    IMPORT_LINE_UNKNOWN = "IMPORT_LINE_UNKNOWN"
+    SEVERAL_CATEGORIES = "SEVERAL_CATEGORIES"
+    SIGN_CONTRADICTS_BALANCE = "SIGN_CONTRADICTS_BALANCE"
+    SOURCE_COMPLETE = "SOURCE_COMPLETE"
     DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
     DRAFT_STALE = "DRAFT_STALE"
     DRAFTS_FULL = "DRAFTS_FULL"
@@ -360,6 +366,29 @@ class ImportTooLargeDetails:
     """An import's byte bound (S1510 fix round 2; owner, 2026-12-27: "Same 64 MiB cap (Rec.)"), in bytes."""
 
     bound: int
+
+
+@dataclass(frozen=True, slots=True)
+class SessionStaleDetails:
+    """The import's revision now (S1516, A-import B.2 `import.drafts.update`): the call named another one."""
+
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class ImportLinesDetails:
+    """The import's lines a refusal is about (S1516): the first 100 by `draft_id`, and how many there are."""
+
+    draft_ids: tuple[str, ...]
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class SignContradictsBalanceDetails:
+    """What contradicts the sign an AI app declared (S1518, A-import B.2 `import.stage_rows`): the opening or the
+    closing balance, by what the statement calls it, or the rows, which lead from one to the other only turned round."""
+
+    contradicted_by: Literal["opening", "closing", "rows"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -587,6 +616,16 @@ class CurrencyNeededDetails:
     """No currency was given, the rule states none and the account's `open` lists not exactly one (S1509)."""
 
     account: str
+
+
+@dataclass(frozen=True, slots=True)
+class CurrencyUnknownDetails:
+    """A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
+    lists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
+    rule or the file). The code itself is not here: it may be any text."""
+
+    account: str
+    stated_in: Literal["request", "rule", "file"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1691,7 +1730,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.SESSION_HELD,
             ErrorClass.CONFLICT,
             retryable=True,  # once the outcome is known
-            message="This import cannot be discarded while its save has no known outcome.",
+            message="This import cannot be changed or discarded while its save has no known outcome.",
             data_safe=True,  # nothing was changed
             next_step="Wait until Finzytrack knows whether the save happened, then try again.",
             details=None,
@@ -1735,9 +1774,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.IMPORT_TOO_LARGE,
             ErrorClass.CONFLICT,
             retryable=False,  # until the import is saved or discarded
-            message="This import has reached its size limit of 64 MB, so this file was not added.",
+            # S1516: said of a file and of an edit alike
+            message="This import has reached its size limit of 64 MB, so nothing was added or changed.",
             data_safe=True,  # nothing was changed
-            next_step="Save or discard this import first, then read the file into a new import.",
+            next_step="Save or discard this import first, then go on in a new import.",
             details=ImportTooLargeDetails,
         ),
         # S1500 (A-import Flow 1 step 2; CAP-IMP-OFX-DETECT): no account was given and none holds the file's id
@@ -1780,7 +1820,11 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="This account does not take the statement's currency.",
             data_safe=True,  # nothing was read into an import
-            next_step="Choose the account this statement is for, or add the currency to this account's open first.",
+            next_step=(
+                "Check the code where it is stated, the parsing rule's default_currency included: a space around it or "
+                "a small letter makes it another code. If it is right, choose the account this statement is for, or "
+                "add the currency to this account's open first."
+            ),
             details=AnchorWrongCurrencyDetails,
             see="accounts_list",
         ),
@@ -1793,6 +1837,25 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was read into an import
             next_step="Name the statement's currency, or add default_currency to the parsing rule, and read it again.",
             details=CurrencyNeededDetails,
+        ),
+        # S1520 (BL-1564; owner, 2026-12-30): the account's `open` lists no currency, so the books or ISO 4217 decide
+        ErrorSpec(
+            ErrorCode.CURRENCY_UNKNOWN,
+            ErrorClass.INVALID,
+            retryable=False,
+            message=(
+                "Your ledger does not have the statement's currency code, and it is not one of the ISO 4217 codes "
+                "Finzytrack knows."
+            ),
+            data_safe=True,  # nothing was read into an import
+            next_step=(
+                "Check the code where it is stated: it is compared exactly, so euros are EUR, never eur, with no space "
+                "around it. A code of your own, such as reward points, must be in your ledger first: add a commodity "
+                "line for it, or list it on an account's open. The list of your commodities does not show a code that "
+                "only an account's open, an option or a custom line names, though it is taken."
+            ),
+            details=CurrencyUnknownDetails,
+            see="commodities_list",
         ),
         # S1509 (A-import Flow 1 step 2, IC1): no parsing rule fits the file
         ErrorSpec(
@@ -1852,7 +1915,65 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="This import holds no file with that source id.",
             data_safe=True,  # a read
-            next_step="Use a source_id from this import's files, or leave it out to list every line.",
+            next_step="Use a source_id from this import's files, or leave it out.",
+            details=None,
+        ),
+        # S1516 (A-import B.2, T3): the import's owner changed it since this caller read it (a second tab, a lost
+        # answer). No save answers these three, so none states an outcome (S1052)
+        ErrorSpec(
+            ErrorCode.SESSION_STALE,
+            ErrorClass.CONFLICT,
+            retryable=True,  # after reading the import again
+            message="This import changed since you read it, so it was not changed now.",
+            data_safe=True,  # nothing was changed
+            next_step="Read the import again, then send your change with its new revision.",
+            details=SessionStaleDetails,
+            see="import_drafts_list",
+        ),
+        # S1516: a line named in a change is not in the import (`DRAFT_UNKNOWN` speaks of a draft of changes)
+        ErrorSpec(
+            ErrorCode.IMPORT_LINE_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This import does not hold some of the lines you named, so nothing was changed.",
+            data_safe=True,  # nothing was changed
+            next_step="List the import's lines and use their ids.",
+            details=ImportLinesDetails,
+            see="import_drafts_list",
+        ),
+        # S1516 (E11): which posting is the category is not guessed
+        ErrorSpec(
+            ErrorCode.SEVERAL_CATEGORIES,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Some of these lines are split over several categories, so nothing was changed.",
+            data_safe=True,  # nothing was changed
+            next_step="Send the change again without these lines.",
+            details=ImportLinesDetails,
+        ),
+        # S1518 (T13, JA-9; owner, 2026-12-29: "Ask what the statement says (recommended)"): judged by what is stated,
+        # never by the account's type. No save answers these two, so neither states an outcome (S1052)
+        ErrorSpec(
+            ErrorCode.SIGN_CONTRADICTS_BALANCE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="The plus and minus of these rows do not fit the statement's balances, so nothing was added.",
+            data_safe=True,  # nothing was staged
+            next_step=(
+                "Compare them with the statement. With sign as_ledger a balance you owe is negative, with flip it is "
+                "positive, and the rows follow the same convention. If earlier batches had the wrong sign, discard "
+                "the import and send the statement again."
+            ),
+            details=SignContradictsBalanceDetails,
+        ),
+        # S1518 (E4): a statement whose balances were checked over all its rows, or a file Finzytrack read
+        ErrorSpec(
+            ErrorCode.SOURCE_COMPLETE,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="This statement is complete, so it takes no more rows and nothing was added.",
+            data_safe=True,  # nothing was staged
+            next_step="Leave out source_id to add the rows as a statement of their own.",
             details=None,
         ),
         # S1012 (A-transactions B.2.2, shared-layer §2.8): no draft of this caller has that id (never there, discarded,
