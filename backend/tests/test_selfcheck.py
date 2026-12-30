@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from app import selfcheck
+from app.mirror.run_apart import NoAnswer
 from app.mirror.schema_only import Unchecked
 
 REPO = Path(__file__).resolve().parents[1].parent
@@ -407,3 +408,16 @@ def test_a_sql_check_child_that_does_not_answer_is_the_reports_error(monkeypatch
     error = selfcheck.sql_child_error()
     assert error is not None
     assert error.startswith("sql child: ")
+
+
+def test_a_run_child_that_does_not_answer_is_the_reports_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S2514: a dashboard's statements run in a child of the same interpreter, on another entry."""
+
+    def silent(*_: object, **__: object) -> NoAnswer:
+        return NoAnswer("failed")
+
+    monkeypatch.setattr(selfcheck.RunSql, "query", silent)
+    error = selfcheck.sql_child_error()
+    assert error is not None
+    assert error.startswith("sql child: ")
+    assert "NoAnswer" in error

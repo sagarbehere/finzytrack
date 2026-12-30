@@ -114,7 +114,11 @@ def _run(requests: Requests) -> None:
     runner = QueryRunner(sys.argv[1], never_silent=True)
     _send("ready")
     for at, sql, params, rows, room in requests:
-        match runner.run_user_sql(UserSql(sql), params, max_rows=rows, max_result_bytes=room):
+        try:
+            answered = runner.run_user_sql(UserSql(sql), params, max_rows=rows, max_result_bytes=room)
+        except UnicodeDecodeError as e:  # SQLite's own message, with a text of the statement's that is not UTF-8
+            answered = QueryRefused("invalid", e.object.decode("utf-8", "replace"))
+        match answered:
             case QueryRows() as got:
                 _send(at, "columns", got.columns)
                 for batch in _batches(got.rows):

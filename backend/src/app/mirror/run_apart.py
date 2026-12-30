@@ -11,6 +11,12 @@ statement the gate prepared whole and allowed (`prepare_apart`), never a text.
 is doing, and the next statement gets a new one; so is a run whose workspace closed or whose app quits. The app's own
 reads and `query.sql` keep their heap: a run has its own.
 
+**What an answer costs while it crosses.** The rows are counted as Python holds them, and a line of JSON can be much
+larger: six bytes for a control character, and four bytes a character of the whole line once one character of it is past
+U+FFFF. Measured (Linux x86-64), one row of 63 such texts of 250,000 bytes, within 64 MiB: 510 MB more in the sidecar,
+535 MB in the child; plain letters, 90 MB more. **Stated limit**: a child taken over could send one line of
+`longest_line` bytes (97 MB) of nested lists, which Python reads into about 2.5 GB before any rule here sees it.
+
 **What comes back is not trusted** (`_read`): `[place, "columns", [name, …]]`, then `[place, "rows", [[cell, …], …]]` as
 often as needed, then `[place, "end", cap, count]`; or one `refused` or `unavailable`. Each line has a bounded length
 and is read strictly: its place, its kind, as many cells as columns, only what SQLite holds (a whole number of 64 bits,

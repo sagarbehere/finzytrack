@@ -2,11 +2,14 @@
 2026-12-30): the runner's answers and its confinement, unchanged; the process's bounds; and what comes back, held to
 exactly what our own side sends: anything else is no answer, never an empty one or a part."""
 
+# ruff: noqa: S608 (fixed texts, joined here)
+
 from __future__ import annotations
 
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -43,7 +46,7 @@ def mirror(tmp_path: Path) -> Path:
 
 
 def numbers(n: int, cells: str = "x") -> str:
-    return f"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < {n}) SELECT {cells} FROM n"  # noqa: S608 (a test's text)
+    return f"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < {n}) SELECT {cells} FROM n"
 
 
 # -- the same runner ---------------------------------------------------------------------------------------------------
@@ -136,7 +139,7 @@ def test_a_text_too_long_for_printf_is_an_error_never_a_missing_row(mirror: Path
     """RT2-H2: SQLite's own answers NULL, and the row that met it left the figure with nothing said."""
     make_long(mirror, "n" * 200_000)
     text = (
-        f"SELECT count(*) AS n FROM m_postings WHERE {function}('%s%s', transaction_narration, transaction_narration)"  # noqa: S608
+        f"SELECT count(*) AS n FROM m_postings WHERE {function}('%s%s', transaction_narration, transaction_narration)"
     )
     sql = f"{text} NOT LIKE '%Rent%'"
     silent = QueryRunner(str(mirror)).run_user_sql(UserSql(sql))
@@ -176,6 +179,46 @@ def test_a_statement_past_its_time_costs_the_next_one_nothing(mirror: Path, monk
         assert ask(run, ONE_STEP, until=time.monotonic() + 0.5) == NoAnswer("timeout")  # the run's own end
     assert len(started) == 2  # the last had no statement after it
     assert all(p.returncode is not None for p in started)
+    assert failures(log) == []
+
+
+def test_a_child_that_waited_is_still_watched(mirror: Path) -> None:
+    """V3-F3: between two statements it has no time of its own, and the next one's is kept all the same."""
+    with RunSql(str(mirror), SqlChildren(), time.monotonic) as run:
+        assert ask(run, "SELECT 1 AS n") == QueryRows(("n",), ((1,),), None)
+        child = run._child  # pyright: ignore[reportPrivateUsage]
+        threading.Event().wait(0.2)  # several looks of the keeper's (`TICK_S`)
+        started = time.monotonic()
+        assert ask(run, ONE_STEP, timeout_s=0.5) == NoAnswer("timeout")
+        assert time.monotonic() - started < SOON
+        assert child is not None
+        assert child.why == "timeout"  # the child that waited, not another
+
+
+NOT_UTF8 = "CAST(x'24ff' AS TEXT)"
+
+
+@pytest.mark.parametrize(
+    ("sql", "says"),
+    [
+        (f"SELECT json_extract('{{}}', {NOT_UTF8})", "bad JSON path: '$\ufffd'"),
+        (f"SELECT value FROM json_each('[1]', {NOT_UTF8})", "bad JSON path: '$\ufffd'"),
+        (f"SELECT {NOT_UTF8} AS a", "Could not decode to UTF-8 column 'a'"),
+        (f"SELECT group_concat({NOT_UTF8})", "Could not decode to UTF-8 column"),
+        (f"SELECT json({NOT_UTF8})", "malformed JSON"),
+    ],
+)
+def test_a_text_that_is_not_utf8_is_the_statements_own_mistake(mirror: Path, sql: str, says: str) -> None:
+    """RT3-L2: SQLite quotes it in its message, which then is no text either; the child ended, and the card said "try
+    again"."""
+    log = RecordingLog()
+    with RunSql(str(mirror), SqlChildren(log=log), time.monotonic) as run:
+        got = ask(run, sql)
+        assert isinstance(got, QueryRefused)
+        assert (got.reason, says in got.message) == ("invalid", True)
+        child = run._child  # pyright: ignore[reportPrivateUsage]
+        assert ask(run, 'SELECT 1 AS "\u0001न"') == QueryRows(("\u0001न",), ((1,),), None)
+        assert run._child is child  # pyright: ignore[reportPrivateUsage]
     assert failures(log) == []
 
 
