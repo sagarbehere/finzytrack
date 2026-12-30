@@ -92,7 +92,7 @@ The same backend can later run in hosted mode under a hosted user root (ADR-0041
 
 ### 2.0 Two processes (ADR-0054)
 
-The Python backend is two programs (the main sidecar also starts one short-lived child of its own code for a recipe check's SQL, `mirror/prepare_apart.py`, which ends before the check returns). Where this document names `ledger.*` or the build half of `mirror` (row builders, DDL, generation publish), that code runs in the **ledger engine**; the main sidecar reaches it only through the `EnginePort` (§2.3) and reads the published mirror itself.
+The Python backend is two programs (the main sidecar also starts short-lived children of its own code for a recipe's SQL, `mirror/apart.py`: one for a check's, one for a dashboard run's; each ends before its call returns, at its time, when its workspace closes, when the app quits, and with the sidecar however that ends). Where this document names `ledger.*` or the build half of `mirror` (row builders, DDL, generation publish), that code runs in the **ledger engine**; the main sidecar reaches it only through the `EnginePort` (§2.3) and reads the published mirror itself.
 
 | Process | Holds | Licence of the combined program |
 |---|---|---|
@@ -228,11 +228,16 @@ backend/src/app/
     schema_only.py the build's schema-only database: user SQL prepared, never run, under query.py's
                  own confine, for the recipe checker's stage 6 (S2504, B-core B.2, B.3; [RR-F1]);
                  as `EXPLAIN <sql>`, so whole; a run may run only a `Passed` (S2512)
-    prepare_apart.py stage 6's statements prepared on schema_only.py in a short-lived child process
-                 (this interpreter, `-I -B`) with its own SQLite heap and a time per statement and per
-                 check: SQLite bounds no prepare, and its heap limit is process-wide (S2504 fix round 1);
-                 SqlChildren, the user container's: at most 4 children at once, failures logged;
-                 on a thread of half the stack the sidecar's own threads have (S2514)
+    apart.py     one child process for a recipe's SQL (this interpreter, `-I -B`), and the thread beside
+                 it that ends it whatever SQLite is doing: at its time, at the workspace's close, at the
+                 quit; it ends with the sidecar too (its input's end; on Windows also `windows_job`'s Job
+                 Object); SqlChildren, the user container's: at most 4 of checks at once, failures logged
+                 (S2504 fix round 1; S2514 fix round 2)
+    apart_child.py what runs in it, on a thread with a stack of its own
+    prepare_apart.py a check's statements (stage 6) prepared there on schema_only.py, in a heap of 16 MiB
+                 and a time per statement and per check: SQLite bounds no prepare
+    run_apart.py a dashboard run's statements run there with query.py's runner on the pinned generation,
+                 one child for a run; what it answers is read strictly, or is no answer (S2514)
     ddl_gen.py   GENERATED from contracts/mirror-ddl.sql: the DDL schema_only.py builds from
   workspaces/    KERNEL. The workspace format and the open/switch machinery (ADR-0017 to ADR-0021, ADR-0063).
     format/      manifest models, per-file markers, assess_workspace, assess_portability,
@@ -345,8 +350,8 @@ backend/src/app/
                  another dashboard), `usecases/store.py` (the store's reads over the folder port),
                  `adapters/folder.py` (`.finzytrack/dashboards/`'s regular files), `dashboards.list` and
                  `dashboards.get` (scope `config`), the checks cached in `workspaces/recipe_cache.py`. Built
-                 (S2514, BC6a): `usecases/run.py` (one run: only a statement the gate passed reaches the
-                 QueryRunner), `core/frames.py` (a query's typed columns), `core/drawn.py` (stage 5) and
+                 (S2514, BC6a): `usecases/run.py` (one run: only a statement the gate passed runs, in
+                 `mirror/run_apart.py`'s process), `core/frames.py` (a query's typed columns), `core/drawn.py` (stage 5) and
                  `run_operation.py` (`dashboards.run`, the window's alone until BC6c). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
@@ -641,7 +646,7 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | The boot's state (`app.boot.sequence.Boot`, S0173) | `UserContainer` | one published state (`Recovering`, then one `Ended`) and one boot thread, which ends once the boot's recover-all has answered and the target is probed | replaced once at the boot's end; registered in `platform/state_registry.py` |
 | "Copy to workspace…" item carried across a switch | `UserContainer` | at most one item (a dashboard, rule or theme file's text) | ADR-0063, ADR-0021 amendment; dropped when the user cancels or after the target adds it or declines. **Cut** with CAP-WS-COPY-ITEM (owner, 2026-12-17, L-Workspaces Q6: "Cut both (Recommended)"; S1026): never built |
 | Recipe checks (`RecipeCache`) | `WorkspaceContainer` (S2505, `app.workspaces.recipe_cache`) | at most 512 checks and 8 MiB of the recipe bytes they were read from, LRU | `dashboards.list` and `get`'s checks of the workspace's and the pack's dashboard files, keyed by (file sha256, catalog version); a check that depends on the machine's load is never kept; dropped with its container at a switch (B-core B.3); registered in `platform/state_registry.py` |
-| Dashboard run places (`RunPlaces`) | `WorkspaceContainer` (S2514, `app.workspaces.run_places`) | 2 runs at once | `dashboards.run`: a place is given back when its run ends, whatever ended it; a third run is refused `RUN_BUSY`, never queued; dropped with its container at a switch; registered in `platform/state_registry.py` |
+| Dashboard run places (`RunPlaces`) | `WorkspaceContainer` (S2514, `app.workspaces.run_places`) | 2 runs at once | `dashboards.run`: a place is given back when its run ends, whatever ended it; each has one child process for its SQL (256 MiB of SQLite heap); a third run is refused `RUN_BUSY`, never queued; dropped with its container at a switch; registered in `platform/state_registry.py` |
 | Recipe memo | `WorkspaceContainer` | configurable bytes, LRU | Keyed per node on the generation (for nodes that read the ledger), the node's spec hash, the resolved values of the parameters it depends on, today, the Profile and catalog versions and its input frames' content hashes; single-flight; dropped with its generation (ADR-0029; B-core B.7) |
 | Categorizer model handle | `WorkspaceContainer`; persisted per `ledger_version` in the cache dir | 1 per ws | L4-13 |
 | Import sessions (and Reconcile's, `reconcile-sessions/`) | disk, `local/<key>/import-sessions/`, read per call, never held (S0307, `app.platform.sessions`) | per caller and family, declared once in `app.platform.staged` (the window one import, an AI client four); never evicted, never deleted by age (A-import D9); the ending answers of the last 256 ended sessions of a family (`.ended/`, a few hundred bytes each) | ADR-0027; ends only at commit or discard |
