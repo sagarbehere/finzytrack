@@ -175,6 +175,8 @@ def test_money_not_counted_is_named_with_its_commodities() -> None:
         # a bank's money beside its fixed deposit: the bank is listed
         acct("Assets:IN:Kaveri:Everyday", ("institution", "Kaveri"), held=("INR",)),
         acct("Assets:US:Harbor:Late", held=("USD",), opened=date(2026, 12, 13)),
+        acct("Assets:US:Harbor:Today", held=("USD",), opened=DAY),  # opened on the day itself
+        acct("Assets:US:Harbor:Cd", ("account-type", "cd"), held=("USD", "VOO")),  # typed a deposit, holds a security
     ]
     found = investment_accounts(accounts, DAY, marks, ("USD",), tree(accounts))
     asked = may_hold_cash(accounts, DAY, found, tree(accounts))
@@ -187,9 +189,11 @@ def test_money_not_counted_is_named_with_its_commodities() -> None:
         "Assets:MarkedBank": ("EUR",),
         "Assets:US:Chase": ("USD",),  # listed through its marked account
         "Assets:US:Harbor:All": ("EUR", "USD"),
+        "Assets:US:Harbor:Cd": ("USD",),
         "Assets:US:Harbor:Half": ("EUR",),
         "Assets:US:Harbor:Settlement": ("USD",),
         "Assets:US:Harbor:Sweep": ("USD",),
+        "Assets:US:Harbor:Today": ("USD",),
     }
     assert (asked["Assets:US:Harbor:All"], asked["Assets:Loose"]) == (HARBOR, None)
     assert asked.keys().isdisjoint(

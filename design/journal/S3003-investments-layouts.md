@@ -158,3 +158,10 @@ Built after the options note above (option A).
 - Tests first: 2 failed before the code (the cash of two accounts was already right: its test kills the two mutants instead). Self-mutation on the changed condition, with the reviewer's two survivors: 11 tried, 11 killed.
 
 R3-5, as the review gave it (the orchestrator's correction): the operation's summary says "cash per currency or fund", and B.2's `metadata.vocabulary` names `cash-position` beside `folio` for `many`.
+
+## Last review, round 4, and landing
+- Head b1ba38f4: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). 73 random real-engine ledgers against the reviewer's own Beancount sums, about 53,000 rows, no difference; the merge of S3004 done again.
+- R4-1 (Low): two mutants of `may_hold_cash` survived (`>=` for `>` on the opening day; `cd` and `bond` left out like bank types). Both cases are now in `test_money_not_counted_is_named_with_its_commodities`; both mutants, put in by hand, fail it. No product code changed.
+
+## Retro
+- 4 review rounds, 3 fix rounds. The first design worked layouts and cash out from the shape of accounts; every round found another shape. The owner's answers replaced each guess by a stated fact (the mark) or by `unclear`, and the figures have not been wrong since. Cheaper gate: ask the owner about each inference in the design pass, before the slice.
