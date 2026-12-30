@@ -72,6 +72,7 @@
 | V8 | Low | e | Read in asyncio's Windows code, not seen: BL-2525, and `test_client_left.py::test_a_client_that_resets_its_connection_is_no_fault_in_the_log`, which CI's Windows job runs and so settles. |
 
 - A fifth survivor in the verifier's log, a place given back without waking the ones that wait, is equivalent: they look every 50 ms, so it costs that time and no answer.
+- After it (Linux, at 526cef23, after which only this line changed): the API, operations and architecture tests, and the run's, its places' and its process's: 3,454 passed, none skipped; the scripts' meta-tests, 1,440 run, 4 skipped; pyright, ruff, the import contracts, deptry, the generated contracts, the check scripts and the privacy scan of the slice's commits are green. Product code changed in three docstrings only.
 
 ## Retro
 - 1 verifier round, findings 0H/1M/7L; one simplification by the owner between the build and the review. Cheaper gate: the simplify option (the window alone decides) was named in the first brief as an open question and built round instead; asked before the code, it would have saved the covering rule, its 48 mutants and its removal. And a rule that rests on another layer ("the window aborts") is checked in that layer's code before it is written down: the shared client could not do it.
