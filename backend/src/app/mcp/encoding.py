@@ -44,7 +44,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass
-from types import MappingProxyType, UnionType
+from types import UnionType
 from typing import Any, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
@@ -322,11 +322,14 @@ TRUSTED_DETAILS: Final = frozenset(
 """The free-text details an agent gets as they are: values of ours, most of which it passes back."""
 
 
-OUR_FIELDS: Final[Mapping[tuple[str, str], frozenset[str]]] = MappingProxyType(
+OUR_FIELDS: Final = frozenset(
     {
         # S2520 (B-core B.3, [RR-F14]): an issue goes out as its code, our template and the marked values of its holes,
         # as `dashboards.validate`'s do; `suggestion` is a key of our own models or catalog
-        ("RECIPE_INVALID", "issues"): frozenset({"severity", "code", "template", "suggestion"}),
+        ("RECIPE_INVALID", "issues", "severity"),
+        ("RECIPE_INVALID", "issues", "code"),
+        ("RECIPE_INVALID", "issues", "template"),
+        ("RECIPE_INVALID", "issues", "suggestion"),
     }
 )
 """Of a detail that is a list of records: the fields whose texts are ours. Every other field is wrapped."""
@@ -376,7 +379,7 @@ def _agent_details(code: str, details: object) -> tuple[dict[str, Any] | None, b
         if (code, f.name) in TRUSTED_DETAILS or _closed(hints.get(f.name)):
             out[f.name] = _plain(value)
             continue
-        ours = OUR_FIELDS.get((code, f.name), frozenset())
+        ours = frozenset(inner for of, name, inner in OUR_FIELDS if (of, name) == (code, f.name))
         out[f.name] = _records(_plain(value), ours) if ours else _deep(_plain(value))
         wrapped = wrapped or out[f.name] != _plain(value)
     return out, wrapped

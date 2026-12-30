@@ -820,7 +820,9 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
                 assert f'{{"untrusted": "{mark}"}}' not in text, (spec.code, name)
             else:
                 bare = text.replace(f'{{"untrusted": "{mark}"}}', "")
-                for ours in OUR_FIELDS.get((spec.code, name), ()):  # S2520: an issue's own words, bare by their key
+                for ours in (
+                    inner for of, field, inner in OUR_FIELDS if (of, field) == (spec.code, name)
+                ):  # S2520: an issue's own words, bare by their key
                     bare = bare.replace(f'"{ours}": "{mark}"', "")
                 assert mark not in bare, (spec.code, name, text)
                 assert mark in text, (spec.code, name)
@@ -943,8 +945,8 @@ def test_a_text_block_over_one_text_piece_holds_the_same_json() -> None:
 def test_S2520_the_bare_fields_of_a_record_are_exactly_an_issues_own_words() -> None:
     """The population test above reads `OUR_FIELDS` itself, so this pins it: `args`, `path`, `widget` and `step`, which
     repeat the recipe, are never among them."""
-    ours = {("RECIPE_INVALID", "issues"): {"severity", "code", "template", "suggestion"}}
-    assert ours == OUR_FIELDS
+    bare = ("severity", "code", "template", "suggestion")
+    assert frozenset(("RECIPE_INVALID", "issues", field) for field in bare) == OUR_FIELDS
 
 
 def test_the_trusted_details_are_exactly_ids_and_digests_of_ours() -> None:

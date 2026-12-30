@@ -45,7 +45,8 @@ class AgentLimits:
     answer_bytes: int = 1024 * 1024
 
 
-MARK: Final = len('{"untrusted":}')
+MARK: Final = 14
+"""The bytes a mark adds to a text: `{"untrusted":}`."""
 ISSUES_PART: Final = 8
 """One part in this many is the most the cards' issues take, unless each has one only; the dashboard's as much."""
 OPTIONS_PART: Final = 4

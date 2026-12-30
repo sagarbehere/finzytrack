@@ -60,5 +60,6 @@
 - New regexes: `registry.GROUP` (one word, on our own declarations; no input reaches it).
 - Contracts: `dashboards.run` offered to agents, its `issues_total`, the codes `LEDGER_ERRORS` and `STALE`, words.
 - Deviations: `steps` tables counted in `QueryLimits` is BC16's now; `BUSY` keeps its general sentence.
+- The async-edge review list (`tests/architecture/test_async_edge.py`): `StreamingResponse` in the MCP route is now `_Answer`, whose two calls on the loop are an in-memory flag and Starlette's own constructor.
 - **Untested here**: Windows and macOS (nothing is skipped there); a real AI app (Claude Desktop), by hand.
 - **Stated limits**: a cancel an AI app only announces does not reach the run (BL-2526); a parameter list's read asks no stop (BL-2524); an AI app's run takes one of the workspace's two run places for at most 60 s.

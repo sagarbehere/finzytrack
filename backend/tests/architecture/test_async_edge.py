@@ -128,9 +128,9 @@ REVIEWED: dict[tuple[str, str], str] = {
         "makes the coroutine the task runs (`McpServer.handle`: its parsing and its run are on the worker pool)"
     ),
     ("app.api.mcp_route:mcp_router.mcp", "work.add_done_callback"): MEMORY,
-    ("app.api.mcp_route:mcp_router.mcp", "StreamingResponse"): (
-        "wraps the stream (keep-alive spaces, the answer's bytes, its signature made on a worker thread)"
-    ),
+    ("app.api.mcp_route:mcp_router.mcp", "asyncio.Event"): "S2520: made in memory, set when the response is over",
+    ("app.api.mcp_route:_Answer.__init__", "super().__init__"): "keeps the stream and the media type (no wait)",
+    ("app.api.mcp_route:_Answer.__call__", "self._over.set"): "S2520: a flag in memory (an `asyncio.Event`)",
     ("app.api.mcp_route:mcp_router.mcp.streamed", "work.result"): "a finished task's outcome, in memory",
     ("app.api.mcp_route:mcp_router.mcp.streamed", "signature.encode"): "64 hexadecimal characters to bytes",
     ("app.mcp.server:McpServer.handle", "partial"): MEMORY,
