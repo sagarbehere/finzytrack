@@ -30587,7 +30587,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named. No values, costs or gains.",
+        "summary": "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency or fund, holdings with exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named. No values, costs or gains.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

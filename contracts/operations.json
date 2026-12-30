@@ -12211,7 +12211,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named. No values, costs or gains.\nUse for: see what you hold at the end of a day, grouped by where each account is held or by kind, with exact units.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
+      "description": "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency or fund, holdings with exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named. No values, costs or gains.\nUse for: see what you hold at the end of a day, grouped by where each account is held or by kind, with exact units.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
       "name": "investments.layouts",

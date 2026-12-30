@@ -156,3 +156,5 @@ Built after the options note above (option A).
 | R3-5 | Low | The words of the rule corrected in I-investments §1, ADR-0026, ADR-0028, the docstrings and the field, which now says that accounts typed checking or savings are not listed |
 
 - Tests first: 2 failed before the code (the cash of two accounts was already right: its test kills the two mutants instead). Self-mutation on the changed condition, with the reviewer's two survivors: 11 tried, 11 killed.
+
+R3-5, as the review gave it (the orchestrator's correction): the operation's summary says "cash per currency or fund", and B.2's `metadata.vocabulary` names `cash-position` beside `folio` for `many`.

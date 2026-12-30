@@ -773,7 +773,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named. No values, costs or gains. */
+        /** What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency or fund, holdings with exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named. No values, costs or gains. */
         get: operations["investments_holdings"];
         put?: never;
         post?: never;

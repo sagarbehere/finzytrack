@@ -6,9 +6,9 @@ money of their own ([PD]: no value, cost total, gain or price figure).
   (the default): one section per institution, by the `institution` fact only (`app.domain.institution`, the one
   resolver), in name order, then **"Not grouped yet"** (`not_grouped`) for the investment accounts with no fact; each
   with its accounts, where its fact is written (`written_on`; `common_parent` when one account above all of them
-  carries it), its cash per currency, its holdings (one row per account and commodity) and its deposits. By **kind**
-  ([OMR-4]): first the institutions' cash, then one section per holding kind (the commodity's `asset-class`, its
-  written value folded) in [R3-D26]'s order (ETF, Mutual fund, Stock, Bond, Treasury bill, CD, I Bond, Money
+  carries it), its cash per currency or fund, its holdings (one row per account and commodity) and its deposits. By
+  **kind** ([OMR-4]): first the institutions' cash, then one section per holding kind (the commodity's `asset-class`,
+  its written value folded) in [R3-D26]'s order (ETF, Mutual fund, Stock, Bond, Treasury bill, CD, I Bond, Money
   market, Gold, Other; a deposit by its `account-type`, `cd` or `bond`), any other written value after them in
   name order, then "Kind not set" (`kind` null); each row names its institution. Which accounts are investments,
   and their units, are `app.domain.investments.holdings`' (D1's atom over every posting on or before the day).
@@ -443,9 +443,9 @@ HOLDINGS = Op(
     scope="ledger",
     summary=(
         "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account"
-        " above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact"
-        " units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named."
-        " No values, costs or gains."
+        " above it; those with none as not grouped) or by kind: each section's cash per currency or fund, holdings with"
+        " exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and"
+        " named. No values, costs or gains."
     ),
     input=HoldingsInput,
     output=Holdings,
