@@ -107,3 +107,10 @@ Four questions, each answered with its option A ("A for all").
 
 ## The owner's answer on the mark (2026-12-30)
 Asked: "How should you mark an account as investment cash? The note goes on the line that opens the account in your ledger. A. `cash-position: USD` (recommended): Finzytrack already has this note, meaning 'the broker's statement lists this as cash'. It's what's built, and it adds nothing new to learn. B. A new account type, such as 'brokerage cash': the name is clearer, but every part of Finzytrack would have to learn it." Answer: "A".
+
+## Fresh review, round 2, and the owner's choices (2026-12-30)
+- Head bc279633: PASS WITH FINDINGS (0 High, 4 Medium, 6 Low). R2-1: `cash-position: FALSE` (any text) marks an account. R2-2: money in an account that holds a security counts without a mark. R2-3: `holding` or `mixed` though an unused account does not fit. R2-4: the key cannot name both a currency and a sweep fund. R2-5: two holdings sold for a third in one transaction read `exchanged`. R2-6 to R2-10: tests and words.
+- Options note: the owner was asked, with an option to remove the rule. Each question was answered with its option A ("A for all").
+  1. Asked: "When an account that holds investments also has money in it, does that money count as investment cash without a mark? A. No, only with the mark (recommended): one simple rule. You'd mark each brokerage account once, and unmarked money is listed. B. Yes, unless it's marked as checking or savings. C. Yes, as now."
+  2. Asked: "How should an account say that both its dollars and its money market fund are cash? A. Allow a list, such as `cash-position: "USD SPAXX"` (recommended): you can remove one without losing the other. B. Let the fund replace the currency."
+  3. Asked: "How should I handle two more cases in the rule that works out how accounts are arranged? One suggests an arrangement that an unused account doesn't fit. The other says 'unclear' when it needn't. A. Fix the wrong suggestion and accept the extra 'unclear' (recommended). B. Fix both. C. Remove the rule: you choose once for each institution, and Finzytrack saves it in your ledger."
