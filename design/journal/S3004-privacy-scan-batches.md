@@ -98,3 +98,7 @@ The batches use less CPU time and about a third of the processes, so a large pus
 
 ## Retro
 - Build about 130 min, most of it waiting for a heavy slot; findings: the verifier's, after its round. Cheaper gate: none, the refused push was the first of that size. Process checks: privacy scan 0 catch / 2 false positive (planted test lines, split at run time).
+
+## Fresh verifier, round 2, and the owner's choice (2026-12-30)
+- Head a6d37d39: FAIL for one High that is older than the slice (the base has it too), 3 Low. The round's own fixes hold and no finding was lost against the base's one pass. V2-1 (High): detect-secrets' transformers hand its detectors only the `key = value` lines of an INI-shaped text (comments and section names never reach them), and a hit our rules excuse turns off its second, eager pass. V2-2 to V2-4 (Low).
+- Options note: the owner was asked, with an option to remove the change. Asked: "How should I close that gap in the privacy check? A. Land the new check now, and close the gap as its own piece right after (recommended): the new check misses nothing the old one caught, and the investments push can go ahead. The gap stays open a little longer, as it has since October. B. Close the gap first, then land everything together. C. Take out my change and go back to the old check: the least code, but big pushes would keep running out of time." Answer: "A and A" (the first A is this question's).
