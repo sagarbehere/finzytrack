@@ -490,6 +490,11 @@ def test_a_baseline_that_cannot_be_read_refuses_and_never_reads_as_no_fill(
 ) -> None:
     """INV-22, as the guard's (S0238's rule): an unreadable generation is its own outcome, never "filled nothing
     before", which would advise every fill as new or, worse, none."""
-    monkeypatch.setattr(Reader, "padding_of", lambda self, account: MirrorUnavailable("not_a_mirror", "test"))
+
+    def unreadable(self: Reader, account: str) -> MirrorUnavailable:
+        del self, account
+        return MirrorUnavailable("not_a_mirror", "test")
+
+    monkeypatch.setattr(Reader, "padding_of", unreadable)
     rig.previews.answer = kept(pads=(fill(),))
     assert refusal(rig.delete({"target": target(), "with_pad": False}))[:2] == (503, "MIRROR_UNAVAILABLE")

@@ -171,11 +171,13 @@ def _target(reader: Reader, t: CheckTargetInput) -> CheckTarget:
     found = reader.check_targets(t.account, t.date, t.key_digest)
     if isinstance(found, MirrorUnavailable):
         raise unavailable(found)
-    if not found:
-        raise error(ErrorCode.TARGET_CHANGED, TargetsDetails(()))
-    if len(found) > 1:
-        raise error(ErrorCode.TARGET_AMBIGUOUS, TargetsDetails(()))
-    return found[0]
+    match found:
+        case ():
+            raise error(ErrorCode.TARGET_CHANGED, TargetsDetails(()))
+        case (one,):
+            return one
+        case _:
+            raise error(ErrorCode.TARGET_AMBIGUOUS, TargetsDetails(()))
 
 
 def _own_pad(account: str, check: CheckTarget) -> PadOf | None:
