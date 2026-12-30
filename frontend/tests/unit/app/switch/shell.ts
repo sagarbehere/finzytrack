@@ -9,6 +9,7 @@ import App from '../../../../src/App.vue'
 import type { BootData, QuitData, SwitchData, WorkspacesData } from '../../../../src/api/schemas'
 import { installShellApp } from '../../../../src/app/install'
 import { readyAnswer } from '../../fixtures/boot'
+import { OPEN_READ_OPS, OPEN_READS, type OpenRead } from '../../fixtures/openReads'
 import { quitAnswers as Q, switchAnswers as S } from '../../fixtures/switch'
 import { workspacesAnswers as W } from '../../fixtures/workspaces'
 
@@ -18,8 +19,9 @@ export type Body =
   | QuitData
   | WorkspacesData
   | { ledger_version: string }
+  | (typeof OPEN_READS)[OpenRead] // the shell's reads at every open (S1068), as a workspace with nothing to show
+  | ((typeof OPEN_READS)['changes.list'] & { ledger_version: string })
   | { total: number; errors: object[] } // the load errors (S0207): their text fields are branded in the types
-  | { draft: null; damaged: string[] } // no kept draft (S1066's sidebar dot; S1068)
   | { status: number; error: object }
 
 interface Sent {
@@ -106,18 +108,16 @@ export function fakeServer(routes: Record<string, Answer[]>, unanswered: readonl
   return { fetch, sent, urls, posts, gets, unknown }
 }
 
-/** An Activity list with no change (`changes.list`), as the sidecar answers an empty trail, at ledger version `v`. */
-const noChanges = (v: string) => ({
-  items: [],
-  next_cursor: null,
-  prev_cursor: null,
-  total: 0,
-  total_changes: 0,
-  set_aside: 0,
-  clients: [],
-  clients_more: 0,
-  ledger_version: `1/sha256:${v.repeat(64)}`,
-})
+/** The shell's reads at every open of workspace `ws` (S1068: one list with the e2e specs'), each answered as a
+ * workspace with nothing to show; the Activity list at the ledger version `1/sha256:<v×64>` (the fake's meta reads it
+ * from the body, S0206). */
+const openReads = (ws: string, v: string): Record<string, Answer[]> =>
+  Object.fromEntries(
+    OPEN_READ_OPS.map((op): [string, Answer[]] => [
+      `GET /api/w/${ws}/ops/${op}`,
+      [op === 'changes.list' ? { ...OPEN_READS[op], ledger_version: `1/sha256:${v.repeat(64)}` } : OPEN_READS[op]],
+    ]),
+  )
 
 export function routes(over: Record<string, Answer[]>): Record<string, Answer[]> {
   return {
@@ -128,17 +128,17 @@ export function routes(over: Record<string, Answer[]>): Record<string, Answer[]>
     // the focus check of the fixtures' workspaces (S0206): their ledger never changes here
     'GET /api/w/aaaaaaaaaaaaaaaa/ops/workspace.version': [{ ledger_version: `1/sha256:${'a'.repeat(64)}` }],
     'GET /api/w/bbbbbbbbbbbbbbbb/ops/workspace.version': [{ ledger_version: `1/sha256:${'b'.repeat(64)}` }],
-    // the load errors of the fixtures' workspaces (S0207): none
-    'GET /api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors': [{ total: 0, errors: [] }],
-    'GET /api/w/bbbbbbbbbbbbbbbb/ops/ledger.errors': [{ total: 0, errors: [] }],
-    // the band's read of the AI changes that need a look (S0257): none. Since S1027 (UX-2) a failed read shows a line
-    'GET /api/w/aaaaaaaaaaaaaaaa/ops/changes.list': [noChanges('a')],
-    'GET /api/w/bbbbbbbbbbbbbbbb/ops/changes.list': [noChanges('b')],
-    // the sidebar dot's read of the window's kept draft (S1066, J-D2): none, as the sidecar answers it (S1068)
-    'GET /api/w/aaaaaaaaaaaaaaaa/ops/transactions.drafts.get': [{ draft: null, damaged: [] }],
-    'GET /api/w/bbbbbbbbbbbbbbbb/ops/transactions.drafts.get': [{ draft: null, damaged: [] }],
+    // the shell's reads at every open (S0207, S0257, S1066; S1068: one list)
+    ...openReads('aaaaaaaaaaaaaaaa', 'a'),
+    ...openReads('bbbbbbbbbbbbbbbb', 'b'),
     ...over,
   }
+}
+
+/** Fails when the shell asked `server` a route it has no answer for, outside the test's `unanswered` (S1068). */
+export function assertAnswered(server: { unknown: readonly string[] }): void {
+  if (server.unknown.length > 0)
+    throw new Error(`routes the fake server does not answer: ${[...new Set(server.unknown)].join(', ')}`)
 }
 
 const mounted: { unmount(): void }[] = []
@@ -148,7 +148,7 @@ export function unmountAll(): void {
   document.body.innerHTML = ''
 }
 
-export async function mountShell(server: ReturnType<typeof fakeServer>) {
+export async function mountShell(server: ReturnType<typeof fakeServer>, path = '/assistant') {
   const wrapper = mount(App, {
     attachTo: document.body,
     global: {
@@ -168,11 +168,10 @@ export async function mountShell(server: ReturnType<typeof fakeServer>) {
   mounted.push(wrapper)
   // after the test's own afterEach (S1068): every route the shell asked has a fake answer
   onTestFinished(() => {
-    if (server.unknown.length > 0)
-      throw new Error(`routes the fake server does not answer: ${[...new Set(server.unknown)].join(', ')}`)
+    assertAnswered(server)
   })
-  // a page that reads nothing yet (S0329: Accounts, the page these tests opened, now reads the ledger)
-  await wrapper.vm.$router.push('/assistant')
+  // by default a page that reads nothing yet (S0329: Accounts, the page these tests opened, now reads the ledger)
+  await wrapper.vm.$router.push(path)
   await settle()
   return wrapper
 }

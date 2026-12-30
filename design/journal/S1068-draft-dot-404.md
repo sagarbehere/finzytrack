@@ -36,3 +36,21 @@
 - Self-mutation: not applicable (test harness only; no check guarding ledger data, finance, real-data privacy or security).
 - Population: the specs that serve their own workspaces are exactly those that call `noLoadErrors` (grep: `boot`, `switch`, `switcher`, `driveNotices`); all run in every app project. The whole Playwright suite, every project, runs at the hand-off head (gate lines below).
 - New regexes: none (the helper's path regex is the one its two other routes use).
+
+## Verifier
+- Round 1, head 49014edc: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low), 20 wall minutes. The key claim held: the product answers "no draft" with 200; the 404 was `WORKSPACE_UNKNOWN` for the fixture workspaces.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | c | `shell.test.ts` mounted the App over its own fake that silently rejected unknown URLs. Fixed: it and `toasts.test.ts` (the same shape) now mount over `fakeServer` with its rule, the Accounts page's reads named as unanswered. |
+| V2 | Low | c | The guard had no test of its own (mutant M2 survived). Fixed: `openReads.test.ts` "a read the fake server has no answer for fails the test, named" and "a route the test names as unanswered is not one". |
+| Q | — | c | The verifier asked to tie the e2e helper to the unit fake (third break of this class: S0207, S0257, S1068). Done: one list, `tests/unit/fixtures/openReads.ts`, read by `e2e/loadErrors.ts` and the unit fake's `routes()`; `openReads.test.ts` checks the shell's reads at an open are exactly that list. |
+
+## Decisions, fix round 1
+- (agent) The list holds each per-open read's "nothing to show" answer by operation name; the unit fake adds the ledger version only to `changes.list`'s answer, as before (S0206's meta trick), so no other answer changed.
+- (agent) The inventory test runs first in its file: the draft dot reads once per workspace per window (module state), so a later test of the file would not see that read. The guard tests remove `ledger.errors`, which the shell reads at every open.
+- (agent) `toasts.test.ts` keeps its live boot, switch and quit answers (its tests change them mid-test) and hands every other route to `fakeServer`; with the rule on, it showed the switch test's Business Accounts reads, now named.
+- (agent) Must-not-pass, by hand: with `transactions.drafts.get` taken out of the shared list, all three `openReads.test.ts` tests fail, naming the route.
+
+## Retro
+- Build 60 min, fix 30 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: one list of the shell's per-open reads, checked by a unit test, would have caught it at S1066's push. Process checks: e2e harness problem check 1 catch / 0 false positive (in CI); owner touches: 0.
