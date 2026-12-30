@@ -119,7 +119,7 @@ Built: the currency rule in `operations._check_anchor` (the one function; `impor
 ## Hand-off, fix round 1
 Built: `core.statement.not_compared`, called by `operations._read_tabular` while a row is unread; `balances_not_checked` in both operations' answers; the days beside an unread row removed (`_beside`, `_own_end`, `_chain_end`, the kept unread rows, `unread_row`). Product code of the slice against 094e6607: 202 lines added and 33 removed at a2412b2d, 173 and 48 now; the check's own file, 84 and 13 then, 16 and 4 now.
 
-- **Seen failing on a2412b2d, before any code** (its own source): 12 cases, among them every file of the reviewers. Most of the others failed first on the missing field `balances_not_checked`, so the mutants stand for them. `test_a_day_of_many_lines_costs_what_its_lines_do` passed there by its margin on that run; without the fix it fails under the mutants below.
+- **Seen failing on a2412b2d** (its own source; `app.__file__` checked): 14 cases, 12 of them before any code was written. Most of the balance cases fail there first on the missing field `balances_not_checked`, so the mutants stand for them. The cost test passed there once, on a loaded machine, and failed when run again: measured apart, the costs of 4,000 and 1,000 lines are 14 to 18 to one there, 4 to one now, and the test's bound is 9.
 - **A file read whole answers as at 094e6607:** the verifier's generator (300,000 random files with no unread row: any order inside a day, empty and unreadable balance cells, misread amounts, printed balances) gives one digest on both, bfe44b42f287b824.
 - **Checks and their must-not-pass tests** (`tests/importing/test_parse_tabular.py`):
 
@@ -130,6 +130,6 @@ Built: `core.statement.not_compared`, called by `operations._read_tabular` while
   | Nothing said where there is nothing to check | `test_a_file_with_no_balance_to_check_says_nothing_of_one` |
   | An answer kept by an earlier build | `test_stage_rows.py`, `test_a_repeat_of_a_file_read_before_its_answer_named_unchecked_balances_is_answered` |
 - **Mutants:** 15 on the changed lines. 13 killed at first; the two survivors (a read row with an empty balance cell; a balance only a printed row states) got two more files in the first test and are killed.
-- **Tests changed because the behaviour did:** the tests of the removed days are gone with them; `test_statement.py` is 094e6607's again, less the test named in the first hand-off and with the cost test.
+- **Tests changed because the behaviour did:** the tests of the removed days are gone with them; `test_statement.py` is 094e6607's again, less the test named in the first hand-off and with the cost test. The hand-made answer of `tests/mcp/test_encoder.py` has the new field.
 - **Contracts:** `balances_not_checked` on `import.parse_file` too; `unread_row` is gone; the words of the totals' `opening` and `closing`, and of the two currency refusals.
 - **New regexes:** none. **Population:** none claimed.

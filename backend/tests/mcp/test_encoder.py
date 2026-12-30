@@ -454,7 +454,10 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
     parsed = Wrapping.of(Parsed).wrap(
         plain(
             Parsed.model_validate(
-                {"session_id": "x", "session_revision": 1, "source": facts, "drafts_page": drafts_raw}
+                {
+                    **{"session_id": "x", "session_revision": 1, "source": facts, "drafts_page": drafts_raw},
+                    "balances_not_checked": {"unread_rows": 1, "message": "1 row was not read."},
+                }
             )
         )
     )
