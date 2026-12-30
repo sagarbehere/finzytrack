@@ -36,3 +36,10 @@ None.
 - Seen, not traced: the full frontend run printed two `ECONNREFUSED 127.0.0.1:3000` traces from a child process and passed. Most of the tests this merge brings print none when run by folder; whether the lane printed them before the merge was not checked.
 - Not run: the rest of the backend suite, the engine suite, the oracle tests, the shell's checks and Playwright. The push gate runs all of these but Playwright, which CI runs.
 - New regexes: none. Checks added: none. Population: none claimed.
+
+## Verifier
+- Round 1 (Light), head 1ec9b17b: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). The merge done again with `git merge-tree`; 17,897 backend test IDs, every absent one explained; 309 test files, each in one Windows shard.
+
+| ID | Severity | Disposition |
+|---|---|---|
+| V1 | Low | The two `ECONNREFUSED 127.0.0.1:3000` traces of the frontend's unit run also print on `next` at c269a20f: not from this merge. A child process prints them and no test fails; left to `next`. |
