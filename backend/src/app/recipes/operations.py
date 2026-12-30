@@ -43,6 +43,7 @@ from typing import Annotated, Any, Final, Literal, Self, cast
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
 
 from app.content.shipped_gen import manifest, pack
+from app.mirror.apart import SqlChildren
 from app.ops.context import OpContext
 from app.ops.fields import Untrusted
 from app.ops.op import Op
@@ -152,12 +153,13 @@ def issue_out(found: Issue) -> RecipeIssue:
     )
 
 
-def store_of(ctx: OpContext) -> Store:
-    """This call's view of the workspace's dashboards (`TOO_MANY_DASHBOARDS` past the folder's bound)."""
+def store_of(ctx: OpContext, children: SqlChildren | None = None) -> Store:
+    """This call's view of the workspace's dashboards (`TOO_MANY_DASHBOARDS` past the folder's bound). `children`, for a
+    call with a stop of its own (a run); else its checks stop when the workspace's open ends."""
     where = ctx.ws.folder()
     folder = NoFolder() if where is None else DashboardsFolder(where, MAX_RECIPE_BYTES)
     try:
-        children = ctx.app.sql_children.until(ctx.stopped)
+        children = children or ctx.app.sql_children.until(ctx.stopped)
         return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, children)
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_DASHBOARDS) from None

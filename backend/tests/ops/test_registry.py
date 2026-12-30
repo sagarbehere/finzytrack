@@ -675,3 +675,7 @@ def test_s2517_a_run_that_callers_share_does_not_stop_for_one_of_them() -> None:
     declared = op(input=NoInput, joined=True, stops_when_left=True)
     assert "a joined operation's run is every caller's" in problems(declared)
     Registry((op(stops_when_left=True),))
+
+
+def test_s2517_the_products_operations_that_stop_when_their_client_leaves() -> None:
+    assert {(one.name, one.kind) for one in REGISTRY.ops if one.stops_when_left} == {("dashboards.run", "query")}

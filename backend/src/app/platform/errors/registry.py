@@ -186,6 +186,7 @@ class ErrorCode(StrEnum):
     PARAM_UNKNOWN = "PARAM_UNKNOWN"
     RUN_DEADLINE = "RUN_DEADLINE"
     RUN_BUSY = "RUN_BUSY"
+    RUN_CANCELLED = "RUN_CANCELLED"
     INTERNAL = "INTERNAL"
 
 
@@ -1749,6 +1750,16 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Finzytrack is already running two dashboards.",
             data_safe=True,  # refused before anything started
             next_step="Wait a moment, then try again.",
+            details=None,
+        ),
+        # S2517 (B-core B.7, BC6b): said of a whole run, never of a card
+        ErrorSpec(
+            ErrorCode.RUN_CANCELLED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # the newer run's answer takes its place
+            message="A newer run of this dashboard took the place of this one, so it was stopped.",
+            data_safe=True,  # a read: nothing is written
+            next_step="Use the newer run's answer.",
             details=None,
         ),
         # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,

@@ -8930,8 +8930,34 @@
         "idempotent": true
       },
       "input": {
+        "$defs": {
+          "RunView": {
+            "additionalProperties": false,
+            "description": "Where the answer is shown: `id`, made by the caller, is one place on one screen, which shows one dashboard; `run`\ncounts its runs up. A run ends the earlier runs of its view whose cards it covers: without `widgets` it covers every\none of them, and with `widgets` those whose cards are among its own. The ended ones answer `RUN_CANCELLED`.",
+            "properties": {
+              "id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "title": "Id",
+                "type": "string"
+              },
+              "run": {
+                "maximum": 9223372036854775807,
+                "minimum": 0,
+                "title": "Run",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "run"
+            ],
+            "title": "RunView",
+            "type": "object"
+          }
+        },
         "additionalProperties": false,
-        "description": "The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run\n(`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own\n(`widget_params`, by the card's id); `check_only` for the issues alone.",
+        "description": "The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run\n(`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own\n(`widget_params`, by the card's id); `check_only` for the issues alone; `view`, where the answer is shown (without\nit the run ends no other, and no other ends it).",
         "properties": {
           "id": {
             "anyOf": [
@@ -9042,6 +9068,17 @@
             "default": false,
             "title": "Check Only",
             "type": "boolean"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RunView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "title": "RunInput",
@@ -9609,6 +9646,7 @@
         "RECIPE_INVALID",
         "RECIPE_TOO_LARGE",
         "RUN_BUSY",
+        "RUN_CANCELLED",
         "RUN_DEADLINE",
         "TOO_MANY_DASHBOARDS",
         "VALIDATION_FAILED",
