@@ -70,6 +70,7 @@ from typing import Any, Final, Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from app.accounts.operations import NAME_MAX, DirectiveRef, PadFill
+from app.builders.balance import day_before
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import CheckRow, MarkPage, Step, Subtree, Through
 from app.ops.context import OpContext, unavailable
@@ -180,10 +181,6 @@ def _day_after(date: str) -> str | None:
     return None if day == dt.date.max else (day + dt.timedelta(days=1)).isoformat()
 
 
-def _day_before(date: str) -> str:
-    return (dt.date.fromisoformat(date) - dt.timedelta(days=1)).isoformat()
-
-
 def _ref(account: str, check: CheckRow) -> DirectiveRef | None:
     if check.key_digest is None:
         return None
@@ -218,14 +215,14 @@ def commodity_mark(account: str, commodity: str, checks: tuple[CheckRow, ...], p
     return CommodityMark(
         commodity=commodity,
         state=state,
-        reconciled_through=None if through is None else _day_before(through.check.date),
+        reconciled_through=None if through is None else day_before(through.check.date),
         through_account=None if through is None else through.account,
         through_check=None if through is None else _through_check(through),
         newest_failing=None
         if newest is None or newest.off_by is None
         else FailingCheck(
             target=_ref(account, newest),
-            day_end=_day_before(newest.date),
+            day_end=day_before(newest.date),
             expected=newest.amount,
             off_by=newest.off_by,
         ),

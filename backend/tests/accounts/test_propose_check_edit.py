@@ -176,17 +176,24 @@ def kept(pads: tuple[PreviewPad, ...] = (), errors: tuple[PreviewError, ...] = (
 
 
 class EditRig(Rig):
-    def __init__(self, tmp: Path) -> None:
+    def __init__(
+        self,
+        tmp: Path,
+        *,
+        ledger: list[T] = LEDGER,
+        assertions: list[dict[str, Any]] = ASSERTIONS,
+        pads: list[dict[str, Any]] = PADS,
+    ) -> None:
         super().__init__(
             tmp,
-            LEDGER,
+            ledger,
             parents=PARENTS,
             extra={
                 "m_accounts": ACCOUNTS,
                 "m_commodities": COMMODITIES,
                 "m_ledger_options": [{"key": "operating_currency", "value_json": '["EUR"]'}],
-                "m_balance_assertions": ASSERTIONS,
-                "m_pad_directives": PADS,
+                "m_balance_assertions": assertions,
+                "m_pad_directives": pads,
             },
         )
         self.previews = FakePreviews(answer=kept())
@@ -238,8 +245,8 @@ def test_an_amount_edit_sends_the_check_with_its_tuple_and_keeps_its_own_pad(rig
         "account": "Assets:Bank",
         "check": C1,  # the guard's tuple read from the generation ([T15])
         "new": {"date": "2024-02-01", "number": "6940.00"},  # at EUR's scale (Finance meaning 8)
-        "pad": P1,  # Beancount's pairing, by place
-        "new_pad": {"date": "2024-01-31", "source": PAD},  # kept as it is
+        "pad": None,  # its own pad kept as it is: not sent, so not touched (V3)
+        "new_pad": None,
     }
 
 
@@ -452,6 +459,143 @@ def test_a_day_change_onto_a_day_with_a_check_of_the_commodity_is_advice(rig: Ed
     assert advice["message"] == (
         "This account already has a balance check of EUR at the end of 2024-02-29. Saving adds a second one."
     )
+
+
+# ---- what the pads no longer fill (M4; verifier and red team round 1, F1, F5, V1, V3) -------------------------------
+
+SHARED_USD = check_row(120, "2024-02-01", "Assets:Bank", "7.00", "USD", "C8", PAD)
+"""C8: a USD check on C1's day, which P1 fills too (Beancount's pad fills the first check of each commodity)."""
+
+
+@pytest.fixture
+def shared(tmp_path: Path) -> EditRig:
+    """The ledger with P1 also filling C8 by +7.00 USD."""
+    return EditRig(
+        tmp_path,
+        ledger=[*LEDGER, padding("2024-01-31", 90, "Assets:Bank", "7.00", 120, "USD")],
+        assertions=[*ASSERTIONS, SHARED_USD],
+    )
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_a_fill_the_plan_no_longer_has_is_advice(rig: EditRig) -> None:
+    """F1: P3, the parent's pad, filled C3 by +5.00 EUR before; in Beancount's padding of the plan it fills nothing. A
+    fill that is gone is a fill that differs (owner, 2026-12-30: "Any fill that is new or different ... is shown"):
+    Assets:Parent no longer holds the +5.00 EUR, and only this advice says so."""
+    rig.previews.answer = kept(pads=())
+    answer = ok(rig.edit({"target": target("C3", "Assets:Parent:Kid"), "set": {"number": "6.00"}}))["data"]
+    (advice,) = answer["new_errors"]
+    assert (advice["type"], advice["advice"], advice["account"], advice["date"]) == (
+        "EarlierPadFills",
+        True,
+        "Assets:Parent",
+        "2024-01-31",
+    )
+    assert advice["message"] == (
+        "After this change, the pad of the parent account Assets:Parent, dated 2024-01-31 from Equity:Adjustments,"
+        " no longer adds +5.00 EUR to Assets:Parent itself for the EUR balance check of Assets:Parent:Kid at the end"
+        " of 2024-01-31."
+    )
+    assert answer["ack_required"] is True
+    rig.previews.orders.clear()
+    gone = ok(rig.delete({"target": target("C3", "Assets:Parent:Kid"), "with_pad": False}))["data"]["new_errors"]
+    assert [e["type"] for e in gone] == ["EarlierPadFills"]  # a parent's pad is never the deleted check's own
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_a_fill_that_only_changes_its_amount_is_advised_once(rig: EditRig) -> None:
+    """The same pad filling the same check with another amount is one change, named by its new amount."""
+    kid = "Assets:Parent:Kid"
+    more = PreviewPad("2024-01-31", "Assets:Parent", PAD, "6.00", "EUR", kid, "2024-02-01", False, False)
+    rig.previews.answer = kept(pads=(more,))
+    errors = ok(rig.edit({"target": target("C3", "Assets:Parent:Kid"), "set": {"number": "6.00"}}))["data"]
+    assert [("+6.00 EUR" in e["message"], "no longer" in e["message"]) for e in errors["new_errors"]] == [(True, False)]
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_a_pad_that_moves_from_one_check_to_another_is_said_both_ways(rig: EditRig) -> None:
+    """P3 no longer fills C3 and fills C6 instead: the new fill and the one gone are two changes, both advised."""
+    to_c6 = PreviewPad("2024-01-31", "Assets:Parent", PAD, "1.00", "EUR", "Assets:Parent", "2024-02-01", False, False)
+    rig.previews.answer = kept(pads=(to_c6,))
+    errors = ok(rig.edit({"target": target("C3", "Assets:Parent:Kid"), "set": {"number": "6.00"}}))["data"]
+    assert [("no longer" in e["message"], e["type"]) for e in errors["new_errors"]] == [
+        (False, "EarlierPadFills"),
+        (True, "EarlierPadFills"),
+    ]
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_the_own_pad_moved_still_filling_the_other_commoditys_check_is_not_also_said_gone(shared: EditRig) -> None:
+    """C1 moved earlier: its pad moves with it and still fills C8 (USD) by the same amount. That fill moves to the pad's
+    new day, so it is advised as the plan's (a stated limit); it is not also advised as gone."""
+    own = PreviewPad("2024-01-19", "Assets:Bank", PAD, "30.00", "EUR", "Assets:Bank", "2024-01-20", True, True)
+    usd = PreviewPad("2024-01-19", "Assets:Bank", PAD, "7.00", "USD", "Assets:Bank", "2024-02-01", True, False)
+    shared.previews.answer = kept(pads=(own, usd))
+    errors = ok(shared.edit({"target": target(), "set": {"day_end": "2024-01-19"}}))["data"]["new_errors"]
+    assert [(e["type"], "no longer" in e["message"]) for e in errors] == [("PadFillsMore", False)]
+
+
+@pytest.mark.op("reconcile.propose_check_delete")
+def test_only_the_checks_own_pads_fill_of_it_is_asked_when_a_parents_pad_fills_it_too(tmp_path: Path) -> None:
+    """Beancount walks each pad's account on its own, so a check can be filled by its own pad and a parent's pad at
+    once. Deleting C3 takes both fills away: its own (P5, asked) is silent, the parent's (P3) is advised."""
+    both = EditRig(
+        tmp_path,
+        ledger=[*LEDGER, padding("2024-01-31", 195, "Assets:Parent:Kid", "2.00", 200)],
+        pads=[*PADS, pad_row(195, "Assets:Parent:Kid", "P5")],
+    )
+    both.previews.answer = kept(pads=())
+    errors = ok(both.delete({"target": target("C3", "Assets:Parent:Kid"), "with_pad": False}))["data"]["new_errors"]
+    assert [(e["account"], "no longer adds +5.00 EUR" in e["message"]) for e in errors] == [("Assets:Parent", True)]
+
+
+@pytest.mark.op("reconcile.propose_check_delete")
+def test_deleting_a_check_with_its_pad_names_what_else_the_pad_no_longer_fills(shared: EditRig) -> None:
+    """F5: P1 fills C1 (EUR) and C8 (USD) on the same day. Deleting C1 with its pad takes C1's fill away (asked) and
+    C8's too (not asked): the advice names the USD check the pad no longer fills."""
+    shared.previews.answer = kept(pads=())
+    (advice,) = ok(shared.delete({"target": target(), "with_pad": True}))["data"]["new_errors"]
+    assert advice["message"] == (
+        "After this change, the pad of Assets:Bank, dated 2024-01-31 from Equity:Adjustments, no longer adds +7.00 USD"
+        " to meet the USD balance check at the end of 2024-01-31."
+    )
+    shared.previews.orders.clear()
+    still = PreviewPad("2024-01-31", "Assets:Bank", PAD, "7.00", "USD", "Assets:Bank", "2024-02-01", False, False)
+    shared.previews.answer = kept(pads=(still,))
+    assert ok(shared.delete({"target": target(), "with_pad": False}))["data"]["new_errors"] == []
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_removing_the_pad_names_what_else_it_no_longer_fills(shared: EditRig) -> None:
+    shared.previews.answer = kept(pads=())
+    errors = ok(shared.edit({"target": target(), "pad": "remove"}))["data"]["new_errors"]
+    assert ["+7.00 USD" in e["message"] and "no longer" in e["message"] for e in errors] == [True]
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+def test_the_moved_own_pad_filling_another_commodity_on_the_new_day_is_advice(rig: EditRig) -> None:
+    """V1 (red team F2): only the own pad's fill of the edited check's own commodity is what was asked."""
+    own = PreviewPad("2024-02-14", "Assets:Bank", PAD, "30.00", "EUR", "Assets:Bank", "2024-02-15", True, True)
+    usd = PreviewPad("2024-02-14", "Assets:Bank", PAD, "7.00", "USD", "Assets:Bank", "2024-02-15", True, False)
+    rig.previews.answer = kept(pads=(own, usd))
+    errors = ok(rig.edit({"target": target(), "set": {"day_end": "2024-02-14"}}))["data"]["new_errors"]
+    assert [(e["type"], "+7.00 USD" in e["message"]) for e in errors] == [("PadFillsMore", True)]
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+@pytest.mark.error_code("TARGET_NOT_EDITABLE")
+def test_a_pad_the_edit_leaves_as_it_is_is_not_sent_so_a_plugins_pad_does_not_block_it(tmp_path: Path) -> None:
+    """V3, F4: a pad no file holds (a plugin's) cannot be changed, but an edit that keeps it as it is (the amount
+    only) does not touch it and plans; the engine is sent no pad to find (nor a twin to find twice)."""
+    plugin = EditRig(tmp_path, pads=[{**PADS[0], "key_digest": None}, *PADS[1:]])
+    ok(plugin.edit({"target": target(), "set": {"number": "6940"}}))
+    assert (plugin.sent()["pad"], plugin.sent()["new_pad"]) == (None, None)
+    plugin.previews.orders.clear()
+    for change in ({"set": {"day_end": "2024-02-14"}}, {"pad": "remove"}, {"pad": {"source": "Equity:Old"}}):
+        assert refusal(plugin.edit({"target": target(), **change}))[1] == "TARGET_NOT_EDITABLE"
+    assert refusal(plugin.delete({"target": target(), "with_pad": True}))[1] == "TARGET_NOT_EDITABLE"
+    assert plugin.previews.orders == []
+    ok(plugin.delete({"target": target(), "with_pad": False}))
 
 
 def test_the_baseline_is_the_padding_of_the_pads_on_the_account_and_above_it(rig: EditRig) -> None:

@@ -74,7 +74,7 @@ from typing import Any, Final, Self
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.builders.balance import add_request, day_after
+from app.builders.balance import add_request, day_after, day_before
 from app.domain.check_scale import at_scale, check_scale
 from app.domain.errors import DomainError, Issue
 from app.domain.securities import is_security, pad_fills_beyond, pad_refusal
@@ -182,7 +182,7 @@ class ProposeCheck(BaseModel, frozen=True, extra="forbid"):
 
     def check_date(self) -> str:
         """The `balance` entry's date: the day after `day_end` (ADR-0028)."""
-        return (datetime.date.fromisoformat(self.day_end) + datetime.timedelta(days=1)).isoformat()
+        return day_after(self.day_end)
 
     def accounts(self) -> list[str]:
         return [self.account] if self.pad_from is None else [self.account, self.pad_from]
@@ -254,11 +254,6 @@ ADVICE_EARLIER: Final = "EarlierPadFills"
 
 def signed(amount: str) -> str:
     return amount if amount.startswith("-") else f"+{amount}"
-
-
-def day_before(day: str) -> str:
-    """The day whose end a check dated `day` confirms (ADR-0028; conventions §1 names a check by it)."""
-    return (datetime.date.fromisoformat(day) - datetime.timedelta(days=1)).isoformat()
 
 
 def pad_advice(

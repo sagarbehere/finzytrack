@@ -826,7 +826,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Propose deleting a balance check, and with with_pad its own pad. The target is a check's target from accounts_get. Nothing is written: the answer is a plan with its diff, any new ledger errors (a check its pad no longer fills) and Finzytrack's advice (what a kept pad then fills). changes_apply applies it. */
+        /** Propose deleting a balance check, and with with_pad its own pad. The target is a check's target from accounts_get. Nothing is written: the answer is a plan with its diff, any new ledger errors (a check its pad no longer fills) and Finzytrack's advice (what a pad then fills, or no longer fills). changes_apply applies it. */
         post: operations["reconcile_propose_check_delete"];
         delete?: never;
         options?: never;

@@ -13404,7 +13404,7 @@
         "WRITE_REFUSED_CHECK_FAILED",
         "WRITE_REFUSED_UNINTENDED_CHANGE"
       ],
-      "description": "Propose deleting a balance check, and with with_pad its own pad. The target is a check's target from accounts_get. Nothing is written: the answer is a plan with its diff, any new ledger errors (a check its pad no longer fills) and Finzytrack's advice (what a kept pad then fills). changes_apply applies it.\nUse for: delete a balance check, with or without its pad.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
+      "description": "Propose deleting a balance check, and with with_pad its own pad. The target is a check's target from accounts_get. Nothing is written: the answer is a plan with its diff, any new ledger errors (a check its pad no longer fills) and Finzytrack's advice (what a pad then fills, or no longer fills). changes_apply applies it.\nUse for: delete a balance check, with or without its pad.\nNot for: record a balance check: what a statement says an account held at the end of a day (use reconcile_propose_check)."
     },
     {
       "name": "reconcile.propose_check_edit",

@@ -171,6 +171,73 @@ def test_deleting_a_padded_check_but_keeping_its_pad_advises_what_the_pad_fills_
 
 
 @pytest.mark.op("reconcile.propose_check_edit")
+def test_a_fill_that_stays_as_it_was_is_silent(copy: main.UserContainer) -> None:
+    """Verifier round 1, V4: two padded checks; the later one's amount edited. The earlier pad's fill is the same in
+    the generation's padding and the plan's (the mirror's text and the engine's agree), so nothing is advised: neither
+    as new nor as gone."""
+    key = key_of(copy)
+    add(copy, key, "2026-10-15", balance(copy, key, "2026-10-15") + Decimal("60.00"), pad=True)
+    add(copy, key, "2026-10-31", balance(copy, key, "2026-10-31") + Decimal("25.50"), pad=True)
+    figure = balance(copy, key, "2026-10-31")
+    edit = {"target": target_of(copy, key, "2026-10-31"), "set": {"number": f"{figure + 1}"}}
+    plan = call(copy, "reconcile.propose_check_edit", key, edit).envelope.data
+    assert [e for e in plan.new_errors if e.advice] == []
+
+
+PARENT_PAD = (
+    "\n2023-12-01 open Assets:Bank\n"
+    "2023-12-01 open Assets:Bank:Wallet\n"
+    "2023-12-01 open Equity:Other\n"
+    '2026-10-01 * "Bureau" "cash"\n'
+    "  Assets:Bank:Wallet  5.00 EUR\n"
+    "  Equity:Other  -5.00 EUR\n"
+    "2026-10-14 pad Assets:Bank Equity:Other\n"
+    "2026-10-16 balance Assets:Bank:Wallet  7.00 EUR\n"
+)
+"""A pad on the account above the checked one, written by hand (Finzytrack offers none on a parent), which also fills
+a EUR check, so it stays used whatever happens to a USD check (red team round 1's a9 on the demo)."""
+
+
+@pytest.fixture
+def parent_padded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[main.UserContainer]:
+    container = marked(tmp_path, monkeypatch, lambda root: root + PARENT_PAD.encode())
+    try:
+        yield container
+    finally:
+        stopped(container)
+
+
+def units(user: main.UserContainer, key: str, account: str, day: str) -> Decimal:
+    page = call(user, "accounts.balances", key, {"as_of": day, "limit": 1000}).envelope.data
+    item = next(i for i in page.items if i.name == account)
+    return next(Decimal(c.units) for c in item.commodities if c.commodity == "USD")
+
+
+@pytest.mark.op("reconcile.propose_check_delete")
+def test_deleting_a_check_a_parents_pad_filled_advises_the_fill_that_goes(parent_padded: main.UserContainer) -> None:
+    """F1, through Beancount: the parent's pad fills the Checking check by minus the Savings balance (Beancount
+    compares a check with the pad's whole subtree and books the difference on the parent). Delete the check: the
+    fill is gone, so Assets:Bank changes by that amount, and Beancount says nothing (the pad still fills the EUR
+    check, so it is not unused). The advice says so, and the save asks for it."""
+    user = parent_padded
+    key = key_of(user)
+    savings = units(user, key, "Assets:Bank:Savings", "2026-10-15")
+    assert savings != 0
+    add(user, key, "2026-10-15", balance(user, key, "2026-10-15"), pad=False)  # agrees; the parent's pad fills it
+    plan = call(
+        user, "reconcile.propose_check_delete", key, {"target": target_of(user, key, "2026-10-15"), "with_pad": False}
+    ).envelope.data
+    advice = [e for e in plan.new_errors if e.advice]
+    assert [(e.type, e.account, str(e.date)) for e in advice] == [("EarlierPadFills", "Assets:Bank", "2026-10-14")]
+    assert str(advice[0].message) == (
+        "After this change, the pad of the parent account Assets:Bank, dated 2026-10-14 from Equity:Other, no longer"
+        f" adds {-savings:+.2f} USD to Assets:Bank itself for the USD balance check of {BANK} at the end of 2026-10-15."
+    )
+    assert [e for e in plan.new_errors if not e.advice] == []  # Beancount itself reports nothing
+    assert plan.ack_required is True
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
 def test_a_stale_reference_is_target_changed(copy: main.UserContainer) -> None:
     key = key_of(copy)
     figure = balance(copy, key, "2026-10-31")

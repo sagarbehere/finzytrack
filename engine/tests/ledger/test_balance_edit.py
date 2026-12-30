@@ -336,6 +336,71 @@ def test_deleting_the_check_that_used_up_a_pad_reports_the_pads_new_fill(tmp_pat
     assert out.new_errors == ()  # Beancount says nothing: the failing check now passes and the unused pad is used
 
 
+PARENT_USED_UP = (
+    'option "operating_currency" "EUR"\n'
+    "2024-01-01 open Assets:Bank\n"
+    "2024-01-01 open Assets:Bank:Checking\n"
+    "2024-01-01 open Equity:Adjustments\n"
+    "2024-01-01 open Income:Salary\n"
+    '2024-01-05 * "Employer" "pay"\n'
+    "  Assets:Bank:Checking  100.00 EUR\n"
+    "  Income:Salary  -100.00 EUR\n"
+    "2024-01-31 pad Assets:Bank Equity:Adjustments\n"
+    "2024-02-01 balance Assets:Bank:Checking  100.00 EUR\n"
+    "2024-03-01 balance Assets:Bank:Checking  150.00 EUR\n"
+)
+"""The inbox example with the pad on the account above (verifier round 1, V2)."""
+
+
+def test_deleting_the_check_that_used_up_a_parents_pad_reports_the_parents_new_fill(tmp_path: Path) -> None:
+    root, current = write(tmp_path, main=PARENT_USED_UP)
+    asked = {"account": "Assets:Bank:Checking", "check": check_ref(current), "pad": None}
+    out = ok(prepare(root, current, asked, delete=True))
+    assert out.pads == (
+        pads.Fill(
+            D(2024, 1, 31), "Assets:Bank", PAD, "50.00", "EUR", "Assets:Bank:Checking", D(2024, 3, 1), False, False
+        ),
+    )
+
+
+PARENT_TWO_COMMODITIES = (
+    'option "operating_currency" "EUR"\n'
+    "2024-01-01 open Assets:Bank\n"
+    "2024-01-01 open Assets:Bank:Checking\n"
+    "2024-01-01 open Assets:Bank:Savings\n"
+    "2024-01-01 open Equity:Adjustments\n"
+    "2024-01-01 open Income:Salary\n"
+    '2024-01-05 * "Employer" "pay"\n'
+    "  Assets:Bank:Checking  100.00 EUR\n"
+    "  Assets:Bank:Savings  10.00 EUR\n"
+    "  Assets:Bank:Savings  5.00 USD\n"
+    "  Income:Salary  -110.00 EUR\n"
+    "  Income:Salary  -5.00 USD\n"
+    "2024-01-10 pad Assets:Bank Equity:Adjustments\n"
+    "2024-01-20 balance Assets:Bank:Savings  7.00 USD\n"
+    "2024-02-01 balance Assets:Bank:Checking  100.00 EUR\n"
+)
+"""Red team round 1's a9: the parent's pad fills the Savings USD check (+2.00 USD) and the Checking EUR check (-10.00
+EUR: Beancount compares a check with the pad's whole subtree, 110.00 EUR)."""
+
+
+def test_deleting_a_check_a_parents_pad_filled_leaves_only_the_pads_other_fills(tmp_path: Path) -> None:
+    """F1's facts, from Beancount: after the delete the parent's pad still fills the USD check, so Beancount reports
+    no unused pad and no new error, and its -10.00 EUR fill is simply gone from the plan's padding. Only the sidecar's
+    comparison with the generation's padding (`app.accounts.check_edits`) can say so."""
+    root, current = write(tmp_path, main=PARENT_TWO_COMMODITIES)
+    before = [e for e in entries(current) if isinstance(e, port.Balance)]
+    assert len(before) == 2
+    asked = {"account": "Assets:Bank:Checking", "check": check_ref(current), "pad": None}
+    out = ok(prepare(root, current, asked, delete=True))
+    assert out.pads == (
+        pads.Fill(
+            D(2024, 1, 10), "Assets:Bank", PAD, "2.00", "USD", "Assets:Bank:Savings", D(2024, 1, 20), False, False
+        ),
+    )
+    assert out.new_errors == ()
+
+
 def test_a_pad_on_an_account_above_is_watched_and_one_beside_is_not(tmp_path: Path) -> None:
     root, current = write(tmp_path, main=PADDED)
     made = balance_edit.produce_delete(se.Snapshot(current), delete_req(current, account="Assets:Bank"), root)

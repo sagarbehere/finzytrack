@@ -11,7 +11,8 @@ every key present, no other key):
 `check` names the target: the `balance` of `account` whose key digest (`entry_keys.digest` of the entry as parsed, the
 mirror's `balance_assertions.key_digest`) is `key_digest`, with the reconciled-balance guard's tuple (its date, its
 number as written and its commodity; A-accounts [T15]). `pad` names the check's own pad as the sidecar read it from
-Beancount's pairing (a `pad` of `account`, its digest, date and source), or null when it has none. `new` is the check's
+Beancount's pairing (a `pad` of `account`, its digest, date and source) when the change touches it, or null (none, or
+one left as it is, which the sidecar does not send: S2006 round 1, V3). `new` is the check's
 date and number after the edit (the date already the day after the end it states, ADR-0028; the number already at the
 commodity's scale: the producer writes what it is sent), `new_pad` the pad after it (null: none).
 

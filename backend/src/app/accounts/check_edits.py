@@ -31,20 +31,33 @@ Each plans and answers a `Proposal`; it writes nothing (INV-13). In order, on on
    is new or different is beyond what was asked, except the check's own pad filling the edited check; S2000's owner
    picks apply: a security refuses (`PAD_NOT_OFFERED {pads_security}` for a pad the plan writes,
    `EARLIER_PAD_FILLS_SECURITY` for any other) and no plan is kept; any other fill is advice naming it
-   (`PadFillsMore` for a pad the plan writes, `EarlierPadFills` for another). A day change onto a day that has a check
-   of the commodity already is `BalanceCheckExists` advice (`checks.same_day_advice`).
+   (`PadFillsMore` for a pad the plan writes, `EarlierPadFills` for another). **A fill that is gone** (the
+   generation's padding has it, the plan's has no fill of that pad, commodity and check; red team round 1, F1) is
+   advice too, `EarlierPadFills` ("… no longer adds …"), except the check's own pad's fill of the check as it was; it
+   is never refused, a security's included (taking a fill away creates nothing). The check's own pad counts as one pad
+   before and after the edit, so a fill it keeps after a move is not also counted gone. A day change onto a day that
+   has a check of the commodity already is `BalanceCheckExists` advice (`checks.same_day_advice`).
 6. **The answer**: the kept plan's Proposal with the summary in Finzytrack's own words and A-accounts D6 (a)'s line:
    until AC8 the review cannot list a check or a pad, so it says so and shows the file change (`entries` is null).
 
+**The own pad is sent to the engine only when the change touches it** (moved, re-sourced, removed or deleted): a
+pad kept as it is is never found, so a plugin's pad (no file holds it) or one written twice alike does not block an
+amount edit (verifier round 1, V3; red team F4).
+
 **Stated limits.** A pad Beancount reports unused stays when its check is deleted (it belongs to no check; its error
-stays as it was). A check whose own pad no file holds (a plugin's) cannot have that pad touched (`TARGET_NOT_EDITABLE`).
-A check of a commodity whose amount is written as an expression cannot have its number changed (`TARGET_NOT_EDITABLE`);
-its day can.
+stays as it was). A check whose own pad no file holds (a plugin's) cannot have that pad moved, changed or deleted
+(`TARGET_NOT_EDITABLE`); nor can one written twice alike (`TARGET_AMBIGUOUS`). A check of a commodity whose amount is
+written as an expression cannot have its number changed (`TARGET_NOT_EDITABLE`); its day can. An account whose name
+is not in Unicode's NFC form is refused by the engine's name rule (`text_rules.name_safe`; `VALIDATION_FAILED`, as
+`account.edit` refuses it; red team round 1, F3).
+When the own pad moves, its fill of a check of another commodity moves with it to the pad's new day, and that fill is
+advised as the plan's (`PadFillsMore`): the padding entry is dated the pad's day, so it is a different fill.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -196,6 +209,15 @@ def _no_pad_of_its_own(path: str, account: str, check: CheckTarget) -> DomainErr
     )
 
 
+type PadId = tuple[str, str, str]
+"""A pad as a fill names it: its date, account and source."""
+OWN: Final = "the check's own pad"
+
+
+def _pad_id(account: str, pad: PadOf | None) -> PadId | None:
+    return None if pad is None else (pad.date, account, pad.source)
+
+
 def _editable(pad: PadOf) -> PadRef:
     if pad.key_digest is None:  # no file holds it (a plugin's)
         raise error(ErrorCode.TARGET_NOT_EDITABLE, TargetsDetails(()))
@@ -213,6 +235,29 @@ def changed_fills(
     (`before`: the pad's date, account and source, the amount and commodity, the check's account and date), except
     the ones `asked` (the check's own pad filling the edited check)."""
     return [f for f in pads if _fill_key(f) not in before and not asked(f)]
+
+
+def _which(pad: PadId, commodity: str, check_account: str, check_date: str, own: PadId | None) -> tuple[object, ...]:
+    """Which fill an entry is, whatever its amount: the pad (the check's own counted as one pad before and after the
+    edit, which may move it or change its source), the commodity and the check."""
+    return (OWN if pad == own else pad, commodity, check_account, check_date)
+
+
+def lost_fills(
+    pads: tuple[PreviewPad, ...],
+    before: frozenset[PaddingEntry],
+    own: tuple[PadId | None, PadId | None],
+    asked: Callable[[PaddingEntry], bool],
+) -> list[PaddingEntry]:
+    """S2006's M4, the other half (red team round 1, F1): the generation's padding entries that the plan's padding has
+    no fill for at all (the same pad, commodity and check; a fill whose amount changed is `changed_fills`'), except the
+    ones `asked` (the check's own pad filling the edited or deleted check). `own` is the check's own pad before and
+    after the change (None: none), so a fill the own pad keeps after a move is never counted gone."""
+    was, now = own
+    after = {_which((f.pad_date, f.account, f.source), f.commodity, f.check_account, f.check_date, now) for f in pads}
+    return [
+        e for e in sorted(before) if _which((e[0], e[1], e[2]), e[4], e[5], e[6], was) not in after and not asked(e)
+    ]
 
 
 def fill_advice(
@@ -250,26 +295,78 @@ def fill_advice(
     return tuple(out)
 
 
+def gone_advice(gone: list[PaddingEntry]) -> tuple[PreviewError, ...]:
+    """Each fill the change takes away, as advice in true words: never refused, even of a security (removing a pad's
+    fill creates nothing; the module's step 5)."""
+    out: list[PreviewError] = []
+    for e in gone:
+        pad_date, account, source, number, commodity, check_account, check_date = e
+        amount = f"{signed(number)} {commodity}"
+        end = day_before(check_date)
+        if check_account != account:  # a parent's pad: Beancount booked it on the parent
+            words = (
+                f"After this change, the pad of the parent account {account}, dated {pad_date} from {source}, no"
+                f" longer adds {amount} to {account} itself for the {commodity} balance check of {check_account} at"
+                f" the end of {end}."
+            )
+        else:
+            words = (
+                f"After this change, the pad of {account}, dated {pad_date} from {source}, no longer adds {amount} to"
+                f" meet the {commodity} balance check at the end of {end}."
+            )
+        out.append(advice_entry(ADVICE_EARLIER, (*e, "gone"), words, account, pad_date))
+    return tuple(out)
+
+
+@dataclass(frozen=True, slots=True)
+class Asked:
+    """What a change asks of the pads (step 5's exceptions): the check's own pad before and after it (None: none),
+    and the check it fills before (its date) and after (its date; None: deleted), of the check's commodity."""
+
+    account: str
+    commodity: str
+    own: tuple[PadId | None, PadId | None]
+    dates: tuple[str, str | None]
+
+    def now(self, f: PreviewPad) -> bool:
+        """The own pad after the change filling the edited check: what the edit asks for."""
+        _, pad = self.own
+        date = self.dates[1]
+        return (
+            pad is not None
+            and date is not None
+            and (f.pad_date, f.account, f.source) == pad
+            and (f.check_account, f.check_date, f.commodity) == (self.account, date, self.commodity)
+        )
+
+    def was(self, e: PaddingEntry) -> bool:
+        """The own pad before the change filling the check as it was: what the change takes away as asked."""
+        pad, _ = self.own
+        pad_date, pad_account, source, _, commodity, check_account, check_date = e
+        return (
+            pad is not None
+            and (pad_date, pad_account, source) == pad
+            and (check_account, check_date, commodity) == (self.account, self.dates[0], self.commodity)
+        )
+
+
 def _advise(
-    reader: Reader,
-    operating: tuple[str, ...],
-    account: str,
-    asked: Callable[[PreviewPad], bool],
-    same_day: tuple[PreviewError, ...],
+    reader: Reader, operating: tuple[str, ...], asked: Asked, same_day: tuple[PreviewError, ...]
 ) -> Callable[[tuple[PreviewPad, ...]], tuple[PreviewError, ...] | DomainError]:
     def advise(pads: tuple[PreviewPad, ...]) -> tuple[PreviewError, ...] | DomainError:
         """Step 5 on Beancount's padding of the plan, against the pinned generation's own (fail closed)."""
-        before = reader.padding_of(account)  # the pads on it or above it: the engine's `watch`
+        before = reader.padding_of(asked.account)  # the pads on it or above it: the engine's `watch`
         if isinstance(before, MirrorUnavailable):
             return error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(unavailable(before).answer))
-        changed = changed_fills(pads, before, asked)
+        changed = changed_fills(pads, before, asked.now)
+        gone = gone_advice(lost_fills(pads, before, asked.own, asked.was))
         if not changed:
-            return same_day
+            return (*same_day, *gone)
         marks = reader.currency_marks([f.commodity for f in changed])
         if isinstance(marks, MirrorUnavailable):
             return error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(unavailable(marks).answer))
         advised = fill_advice(changed, marks, operating)
-        return advised if isinstance(advised, DomainError) else (*same_day, *advised)
+        return advised if isinstance(advised, DomainError) else (*same_day, *advised, *gone)
 
     return advise
 
@@ -364,12 +461,15 @@ def propose_check_edit(ctx: OpContext, inp: ProposeCheckEdit) -> Proposal:
             pad_words = "move its pad"
     else:
         new_pad = None
-    pad_ref = None if own is None else _editable(own)
     pad_changes = (None if own is None else (own.date, own.source)) != (
         None if new_pad is None else (new_pad.date, new_pad.source)
     )
     if not (day_changes or number_changes or pad_changes):
         raise error(ErrorCode.NOTHING_TO_CHANGE)
+    # A pad the edit leaves as it is is not sent, so never touched: a plugin's (no file holds it) or one written
+    # twice alike does not block an amount edit (verifier round 1, V3; red team F4).
+    pad_ref = _editable(own) if own is not None and pad_changes else None
+    sent_pad = new_pad if pad_changes else None
     if new_pad is not None:
         _pad_rules(reader, account, new_pad.source, check.commodity, facts)
     generation = pinned.number
@@ -378,13 +478,12 @@ def propose_check_edit(ctx: OpContext, inp: ProposeCheckEdit) -> Proposal:
     summary = _describe_edit(day_end, new_day_end, number_changes, pad_words)
     same_day = same_day_advice(account, new_day_end, facts.existing) if day_changes else ()
 
-    def asked(f: PreviewPad) -> bool:
-        """The check's own pad after the edit filling the edited check: what the edit asks for."""
-        return (
-            new_pad is not None
-            and (f.pad_date, f.account, f.source) == (new_pad.date, account, new_pad.source)
-            and (f.check_account, f.check_date, f.commodity) == (account, new_date, check.commodity)
-        )
+    asked = Asked(
+        account,
+        check.commodity,
+        (_pad_id(account, own), None if new_pad is None else (new_pad.date, account, new_pad.source)),
+        (t.date, new_date),
+    )
 
     def guard(errors: tuple[PreviewError, ...]) -> tuple[BrokenBalance, ...] | DomainError:
         refused = when_agrees(ctx.caller, account, new_date, errors)
@@ -394,12 +493,12 @@ def propose_check_edit(ctx: OpContext, inp: ProposeCheckEdit) -> Proposal:
     kept = ctx.ws.preview(
         generation,
         EDIT_MUTATOR,
-        edit_request(account, ref, new_date, number, pad_ref, new_pad),
+        edit_request(account, ref, new_date, number, pad_ref, sent_pad),
         ai=is_ai_caller(ctx.caller),
         binding=_binding(ctx, EDIT_NAME, inp.reason, summary),
         guard=guard,
         kinds=lambda names: account_kinds(names, reader.account_kinds),
-        advise=_advise(reader, facts.operating, account, asked, same_day),
+        advise=_advise(reader, facts.operating, asked, same_day),
     )
     return _keep(kept, summary)
 
@@ -418,6 +517,8 @@ def propose_check_delete(ctx: OpContext, inp: ProposeCheckDelete) -> Proposal:
     if generation is None:
         raise error(ErrorCode.INTERNAL)
     pad = " and its pad" if pad_ref is not None else ""
+    was = _pad_id(t.account, own)
+    asked = Asked(t.account, check.commodity, (was, None if pad_ref is not None else was), (t.date, None))
     summary = f"Delete the balance check at the end of {day_before(t.date)}{pad}. {NOT_LISTED}"
 
     def guard(errors: tuple[PreviewError, ...]) -> tuple[BrokenBalance, ...] | DomainError:
@@ -432,7 +533,7 @@ def propose_check_delete(ctx: OpContext, inp: ProposeCheckDelete) -> Proposal:
         binding=_binding(ctx, DELETE_NAME, inp.reason, summary),
         guard=guard,
         kinds=lambda names: account_kinds(names, reader.account_kinds),
-        advise=_advise(reader, facts.operating, t.account, lambda _: False, ()),
+        advise=_advise(reader, facts.operating, asked, ()),
     )
     return _keep(kept, summary)
 
@@ -509,7 +610,8 @@ PROPOSE_CHECK_DELETE = Op(
     summary=(
         "Propose deleting a balance check, and with with_pad its own pad. The target is a check's target from"
         " accounts_get. Nothing is written: the answer is a plan with its diff, any new ledger errors (a check its pad"
-        " no longer fills) and Finzytrack's advice (what a kept pad then fills). changes_apply applies it."
+        " no longer fills) and Finzytrack's advice (what a pad then fills, or no longer fills). changes_apply applies"
+        " it."
     ),
     input=ProposeCheckDelete,
     output=Proposal,
