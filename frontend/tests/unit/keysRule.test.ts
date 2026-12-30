@@ -172,6 +172,7 @@ const NATIVE: Record<string, number> = {
   'components/app/DateField.vue': 2,
   'components/app/MoneyInput.vue': 1,
   'components/app/PageTabs.vue': 2,
+  'components/app/SaveBar.vue': 1, // S1066 round 1 (V8): the Steps popover's ↑ ↓ (roving focus)
   'components/app/accounts/AccountCombobox.vue': 6,
   'components/app/editors/CellCombobox.vue': 2,
   'components/app/editors/ChipsCellEditor.vue': 1,
