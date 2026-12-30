@@ -21,7 +21,7 @@ Seven files conflicted; no product source did.
 | `design/backlog.md` | every row of both sides |
 | `contracts/openapi.json`, `frontend/src/api/generated/openapi.ts` | generated again |
 
-- **S1063's rule on the lane's tests:** seven imports of a test module, in five modules. What they share stands in `tests/importing/drafts_support.py` (`Import`, `add`, `decide`) and `stage_rows_support.py` (`Rows` and its balances), moved as it was; `parse_file`'s helpers come from `next`'s `parse_file_support.py`.
+- **S1063's rule on the lane's tests:** ten imports of a test module, in five modules. What they share stands in `tests/importing/drafts_support.py` (`Import`, `add`, `decide`) and `stage_rows_support.py` (`Rows` and its balances), moved as it was; `parse_file`'s helpers come from `next`'s `parse_file_support.py`.
 - **`ci.yml` is `next`'s, unchanged.** The `importing` shard now also runs the lane's `test_drafts_update.py`, `test_drafts_decide.py`, `test_drafts_totals.py` and `test_stage_rows.py`; its time is read from this push's CI, and it is split again if it passes about 25 minutes (S1065's growth rule).
 
 ## Inferences
@@ -31,3 +31,13 @@ None.
 - Files both sides changed that git merged alone, read by hand where they are code: `mcp/jobs.py`, `errors/registry.py` (both sides' entries side by side).
 - Run on the merge: `tests/importing`, `platform`, `mcp`, `ops`, `api`, `architecture`, `query`, `recipes` (11,361 passed, 14 skipped); ruff, pyright, `lint-imports`, the six check scripts, S1063's and the shards' meta-tests. The whole gate runs at the push.
 - New regexes: none. Population: none claimed.
+
+## Verifier
+- Round 1, head 5cfb9846: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). Attacks: 5 (git's own merge made again and compared; both sides' collected test ids: 16,286 and 17,418 into 17,797, the seven absent all renamed; `next`'s new rules on the lane's three operations; a mutant on formats 3 and 4, killed; each of 303 test files in exactly one CI shard).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | The journal counted seven moved imports; there are ten. Corrected above. |
+
+## Retro
+- 1 verifier round, findings 0H/0M/1L. Cheaper gate: S1063's meta-test already lists the imports; count from its output, not from a search.
