@@ -17,3 +17,19 @@
 
 ## Inferences
 None.
+
+## Hand-off
+- Run on the merge, 8781c3eb: the backend's importing, recipes, mirror, ops, mcp, api, architecture and transactions tests (9,087 passed, 2 skipped); the scripts' meta-tests (1,440, 4 skipped); ruff, pyright on three platforms and `lint-imports`; the generated files. The rest runs at the push.
+- New regexes: none. Population: none claimed.
+
+## Verifier
+- Round 1 (Light), head 8781c3eb: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). The merge done again; 18,406 backend test IDs, all 25 absent ones explained; 317 test files, each in one Windows shard; the shard times recomputed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | `ENGINEERING.md` and the `slice` skill still state the old broad-review cadence, which IMP-0150 replaced on `next`. Not this merge's: told to orchestrator A |
+
+- Watched on the push's run: the Windows shards `changes` and `api-callers` took 29.2 and 26.8 minutes on `next` at bf6fd30d, 23.9 and 17.9 on the lane before.
+
+## Retro
+- Build 40 min, fix 0 min, 1 verifier round, findings 0H/0M/1L. Cheaper gate: none; the finding is `next`'s.
