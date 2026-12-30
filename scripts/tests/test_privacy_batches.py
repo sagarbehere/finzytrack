@@ -85,6 +85,9 @@ if "TRAILING" in words:
 if "FLOOD" in words:
     print("x" * 3_000_000, flush=True)
     time.sleep(90)
+if "NOISE" in words:
+    print("x" * 3_000_000, file=sys.stderr, flush=True)
+    time.sleep(90)
 if "GARBAGE" in words:
     out = out[:-1]
 if "EMPTY" in words:
@@ -117,6 +120,7 @@ FAILURES = {
     "TRAILING": "unreadable",
     "LATE": "exit 120",
     "FLOOD": "of output",
+    "NOISE": "of output",
 }
 
 
@@ -749,6 +753,17 @@ class EveryFileRead(unittest.TestCase):
                  "scan._get_lines_from_file = lines")
         r = self.run_as(fails, "--no-verify", files={"a.py": "x\n", "b.py": "x\n"})
         self.assertEqual((r.returncode, set(json.loads(r.stdout)["read"])), (0, {"a.py"}), r.stderr)
+
+    def test_the_digest_is_of_the_handle_the_tool_reads(self) -> None:
+        # The file is replaced as soon as it is opened once: a second open, for the digest or for the lines, would
+        # see the other text, and the digest would not be of what was scanned.
+        swaps = ("import builtins, os\nreal = builtins.open\ndef once(name, *a, **k):\n    f = real(name, *a, **k)\n"
+                 "    if name == 'a.py':\n        with real('new', 'w') as g:\n            g.write('x = 1')\n"
+                 "        os.replace('new', 'a.py')\n    return f\nbuiltins.open = once")
+        r = self.run_as(swaps, "--no-verify", files={"a.py": self.SECRET})
+        out = json.loads(r.stdout)
+        self.assertEqual(out["read"], {"a.py": hashlib.sha256(self.SECRET.encode()).hexdigest()}, r.stderr)
+        self.assertEqual(set(out["results"]), {"a.py"})
 
     def test_it_refuses_to_run_with_verification_on(self) -> None:
         # Texts without any token: nothing could be sent even if it ran.

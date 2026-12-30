@@ -96,9 +96,18 @@ The batches use less CPU time and about a third of the processes, so a large pus
 - Equality at the shipped size, the refused range again: the same 2,780 hits, none missing, none more, and the same findings (0). 758 s for the whole check at load 7 to 14 (602 s before the round, at 9 to 11; the digests cost little, the load differs). All tracked files: 135 s at load 19. Commits of 1 to 60 files: 0.32 to 1.74 s against one pass's 0.30 to 1.69 s, run in turn.
 - New regexes: none.
 
-## Retro
-- Build about 130 min, most of it waiting for a heavy slot; findings: the verifier's, after its round. Cheaper gate: none, the refused push was the first of that size. Process checks: privacy scan 0 catch / 2 false positive (planted test lines, split at run time).
-
 ## Fresh verifier, round 2, and the owner's choice (2026-12-30)
 - Head a6d37d39: FAIL for one High that is older than the slice (the base has it too), 3 Low. The round's own fixes hold and no finding was lost against the base's one pass. V2-1 (High): detect-secrets' transformers hand its detectors only the `key = value` lines of an INI-shaped text (comments and section names never reach them), and a hit our rules excuse turns off its second, eager pass. V2-2 to V2-4 (Low).
 - Options note: the owner was asked, with an option to remove the change. Asked: "How should I close that gap in the privacy check? A. Land the new check now, and close the gap as its own piece right after (recommended): the new check misses nothing the old one caught, and the investments push can go ahead. The gap stays open a little longer, as it has since October. B. Close the gap first, then land everything together. C. Take out my change and go back to the old check: the least code, but big pushes would keep running out of time." Answer: "A and A" (the first A is this question's).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | High | c | Older than the slice: comments, section names and some values of INI-shaped texts, and unquoted secrets beside an excused hit, are not found. BL-3010, by the owner's choice; `proven_scan.py` and GATES.md no longer claim more than the reading |
+| V2-2 | Low | c | An OSError inside a detector is swallowed while the digest stays: a stated limit. The surviving mutant (the digest from another open than the tool's) is killed by `test_the_digest_is_of_the_handle_the_tool_reads` |
+| V2-3 | Low | d | The refusal without `--no-verify` holds for the normal scan of files only: a stated limit; the scan uses no other mode |
+| V2-4 | Low | c | Nothing tested that stderr counts in the 64 MB bound: the `NOISE` case of `OneBatchFails` does |
+
+- "Decisions, fix round 1" above says "the scan passes only when that equals the digest of what it wrote": still so, and it proves the reading alone (BL-3010). No behaviour changed after a6d37d39: tests, words and the row. Mutants on the two tests: 3 of 3 killed.
+
+## Retro
+- Build about 130 min, most of it waiting for a heavy slot, fix about 75 min, 2 verifier rounds, findings 2H/0M/7L. Cheaper gate: a test that asks a third-party scanner to prove it read each file and each line, at S0016, would have found both Highs. Process checks: privacy scan 0 catch / 3 false positive (two planted test lines, split at run time; the BL-3010 row's prose, reworded); scanner-files meta-test 1 catch / 0 false positive (`proven_scan.py` not in `SCANNER_FILES`)

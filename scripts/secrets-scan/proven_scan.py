@@ -2,7 +2,9 @@
 
 `scripts/privacy_scan.py` runs this in the pinned environment with detect-secrets' arguments. The output is the
 tool's JSON with one more key, `read`: {file: SHA-256 of the bytes the tool read from it}. A file is in it only when
-the tool itself opened it, got its lines and scanned them to the end. detect-secrets 1.5.0 does not say so: a file it
+the tool itself opened it and took lines from it. That proves the reading, not that every line reached a detector:
+detect-secrets hands its detectors only the `key = value` lines of a text that reads as INI (BL-3010). Stated limit:
+an OSError raised inside a detector is swallowed by the tool too (`scan_file`), and the digest stays. detect-secrets 1.5.0 does not say so: a file it
 cannot open, cannot decode or no longer finds is left out with exit 0 and nothing on stderr. Its `-v` log is no
 proof: it writes "Checking file" before it reads, and a pool process that is spawned (macOS, Windows) imports the tool
 afresh with that log off.
@@ -16,7 +18,9 @@ One more thing `scan_files` does here: each pool process gets the command line's
 switches `is_non_text_file` on again (`Settings.configure_filters` restores the default filters), so with two or more
 files a `.svg`, `.css` or `.lock` file was not read under its own suffix, whatever `--disable-filter` said.
 
-It refuses to run without `--no-verify`: a found value must never be sent to its vendor.
+It refuses to scan files without `--no-verify`: a found value must never be sent to its vendor. Stated limit: only the
+normal scan of files is held so, the one `privacy_scan.py` runs; the tool's other modes (`--string`,
+`--only-allowlisted`, `audit`) do not pass here.
 """
 
 from __future__ import annotations
