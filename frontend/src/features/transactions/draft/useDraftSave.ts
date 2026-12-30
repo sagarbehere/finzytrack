@@ -40,23 +40,23 @@ const SETTLE = '/api/w/{ws}/ops/transactions.drafts.settle' as const
 const DISCARD = '/api/w/{ws}/ops/transactions.drafts.discard' as const
 const PROPOSE = '/api/w/{ws}/ops/transactions.propose_changes' as const
 
-export const SAVE_RUNNING = 'A save is running. Wait for it to finish.'
-export const CANNOT_TELL_DRAFT =
+const SAVE_RUNNING = 'A save is running. Wait for it to finish.'
+const CANNOT_TELL_DRAFT =
   'Finzytrack cannot tell whether this save went through. The edits it sent stay in your draft, locked, until it ' +
   'knows. The next Save checks first, so nothing is saved twice.'
-export const UNSETTLED_DRAFT =
+const UNSETTLED_DRAFT =
   'Finzytrack cannot tell whether your last save went through. Check Activity, then discard the draft and make the ' +
   'changes again.'
-export const SAVING = 'Saving…'
-export const CHECKING = 'Checking the last save…'
+const SAVING = 'Saving…'
+const CHECKING = 'Checking the last save…'
 /** R2-T6: Discard… while a save's outcome is unknown. */
-export const keptWords = (n: number): string =>
+const keptWords = (n: number): string =>
   `${formatCount(n)} ${n === 1 ? 'step is' : 'steps are'} kept until Finzytrack knows whether ${n === 1 ? 'it was' : 'they were'} saved.`
 
 const stores = new Map<string, { kept: KeptDraft; loaded: boolean }>()
 
 /** The workspace's kept draft, one per window (its calls go to `ws`, INV-28). */
-export function keptDraftFor(api: Api, ws: string): { kept: KeptDraft; loaded: boolean } {
+function keptDraftFor(api: Api, ws: string): { kept: KeptDraft; loaded: boolean } {
   let held = stores.get(ws)
   if (held === undefined) {
     const kept = createKeptDraft({
@@ -80,7 +80,7 @@ export function keptDraftFor(api: Api, ws: string): { kept: KeptDraft; loaded: b
   return held
 }
 
-export interface BarProps {
+interface BarProps {
   readonly stepsLabel: string
   readonly summary: string
   readonly steps: readonly SaveBarStep[]

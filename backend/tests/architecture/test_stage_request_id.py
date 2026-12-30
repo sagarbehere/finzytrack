@@ -106,6 +106,13 @@ def _draft_discard(tmp: Path) -> Case:
     return Case(_post(rig.container, "transactions.drafts.discard"), {"draft_id": draft_id}, lambda: None, rig.files)
 
 
+def _draft_settle(tmp: Path) -> Case:
+    rig = DraftRig(tmp)
+    # a fresh settle of the open draft answers the next revision; the repeat answers the first's (S1066)
+    draft_id = rig.staged(append=[step()])["draft_id"]
+    return Case(_post(rig.container, "transactions.drafts.settle"), {"draft_id": draft_id}, lambda: None, rig.files)
+
+
 CASES: dict[str, Callable[[Path], Case]] = {
     "import.parse_file": _parse_file,  # S1500
     "import.sessions.discard": _discard,
@@ -113,6 +120,7 @@ CASES: dict[str, Callable[[Path], Case]] = {
     "changes.mark_reviewed": _mark_reviewed,
     "transactions.drafts.stage": _draft_stage,
     "transactions.drafts.discard": _draft_discard,
+    "transactions.drafts.settle": _draft_settle,
 }
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
@@ -137,6 +145,7 @@ LISTED = [
     "import.parse_file",
     "import.sessions.discard",
     "transactions.drafts.discard",
+    "transactions.drafts.settle",
     "transactions.drafts.stage",
 ]
 
@@ -160,6 +169,7 @@ def test_only_the_named_stages_are_outside_the_answer_book() -> None:
         "import.parse_file",
         "import.sessions.discard",
         "transactions.drafts.discard",
+        "transactions.drafts.settle",
         "transactions.drafts.stage",
     ],
 )

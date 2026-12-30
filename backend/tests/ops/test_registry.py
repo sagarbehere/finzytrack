@@ -402,6 +402,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "transactions.add",
         "transactions.drafts.discard",  # S1012
         "transactions.drafts.get",  # S1012
+        "transactions.drafts.settle",  # S1066
         "transactions.drafts.stage",  # S1012
         "transactions.get",  # S1013
         "transactions.list",

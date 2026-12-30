@@ -410,10 +410,10 @@ def _settled(last_save: LastSave, v: View) -> dict[str, Any]:
     return {"last_save": last_save, "revision": None if last_save == "saved" else v.revision}
 
 
-SETTLE_EVENTS: Final[dict[str, tuple[str, LastSave]]] = {
-    "free": ("reopened", "not_saved"),
-    "applied": ("discarded", "saved"),
-}
+SETTLE_EVENTS: Final[tuple[tuple[str, tuple[str, LastSave]], ...]] = (
+    ("free", ("reopened", "not_saved")),
+    ("applied", ("discarded", "saved")),
+)
 """What a settle does for each plan answer this run proves (`release_plan`); `in_flight` and `unknown` are refused."""
 
 
@@ -435,7 +435,7 @@ def _settle(ctx: OpContext, inp: SettleDraft) -> DraftSettled:
             raise error(ErrorCode.DRAFT_HELD, DraftDetails(inp.draft_id))
         if save == "unknown":
             raise error(ErrorCode.DRAFT_UNSETTLED, DraftDetails(inp.draft_id))
-        event, last = ("settled", "none") if save is None else SETTLE_EVENTS[save]
+        event, last = ("settled", "none") if save is None else dict(SETTLE_EVENTS)[save]
         call = Call(event, partial(_settled, last), plan_id=None, body=request_digest(inp))
         out = store.stage(owner, inp.draft_id, inp.request_id, call)
     except Unreadable:

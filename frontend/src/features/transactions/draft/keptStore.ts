@@ -48,10 +48,10 @@ export interface KeptIO {
 export const LOCKED = 'This row is being saved.'
 export const NOT_KEPT = 'An edit is not kept on this computer yet. Finzytrack tries again with your next change.'
 export const UNREADABLE = 'Your kept draft cannot be read by this version of Finzytrack. Discard it to start again.'
-export const ENDED_ELSEWHERE = 'Your draft was saved or discarded in another window. Check Activity.'
-export const NOTHING_TO_SAVE = 'The draft has no changes to save.'
+const ENDED_ELSEWHERE = 'Your draft was saved or discarded in another window. Check Activity.'
+const NOTHING_TO_SAVE = 'The draft has no changes to save.'
 
-export type KeptPhase = 'loading' | 'checking' | 'ready' | 'unsettled' | 'unreadable'
+type KeptPhase = 'loading' | 'checking' | 'ready' | 'unsettled' | 'unreadable'
 
 export interface KeptState {
   readonly phase: KeptPhase
@@ -90,7 +90,7 @@ export interface KeptDraft {
   stop(): void
 }
 
-export class SaveRefused extends Error {}
+class SaveRefused extends Error {}
 
 const EMPTY: KeptState = {
   phase: 'ready',
