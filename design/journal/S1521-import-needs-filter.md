@@ -67,3 +67,36 @@ Built: `needs` on `import.drafts.list`, `needs` in `import.drafts.totals`, `filt
 - **Tests changed because the behaviour did:** the totals' set of keys, and the encoder's example of the totals, have `needs`.
 - **Seen while building:** the tests of `import.drafts.*` build the app anew at every call, which is most of their time: the new file took 170 s of test time so and 6 s with one app kept per test (its `OneApp`). The same change in `tests/transactions/support.py` and `session_support.py` would shorten the Windows import group.
 - **Population:** none claimed. **New regexes:** none.
+
+## Verifier
+- Round 1, head 17174eed: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | e | RT-L4, below. |
+| V2 | Low | c | The test's `review` left out a line flagged, never decided, whose candidate went. `test_a_line_flagged_and_never_decided_stays_under_review_when_its_candidate_goes`. |
+| V3 | Low | c | No test held a filtered page's `session_revision`. `test_a_pages_revision_is_never_later_than_its_lines`. |
+| V4 | Low | d | BL-1567 asked what the spec already said (Flow 1 step 3 and "Finance meaning": "Possible duplicate" is not `duplicate`). The row is corrected and holds the owner's answer; Flow 1 step 3 follows it. |
+
+## Data-safety red team
+- Run 1, head 17174eed: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low). Among its attacks: the full list of candidates against the digest, over 75,000 random changes.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-L1 | Low | a | A candidate past the five listed whose id the bank now repeats left the decision standing. Fixed: the mark holds the matcher's answer (`test_a_candidate_past_the_five_listed_whose_id_the_bank_now_repeats_opens_the_decision_again`). |
+| RT-L2 | Low | a | Every count is 0 while unread rows still block the save. Said in `filters_of`, B.2 and the fields' texts; the totals give each file's `unread_rows`; I8's row has the must-not-pass test. |
+| RT-L3 | Low | b | `filters_of` trusted the stored flags. Fixed: `shown_status` derives both from the match, the decision and the postings (`test_a_flag_a_writer_forgot_clears_nothing`). |
+| RT-L4 | Low | e | The other leg's key entered the mark of a candidate with a key of its own, and opened a decision though nothing changed. Fixed with RT-L1 (`test_another_legs_key_opens_nothing_where_the_matcher_does_not_read_it`). |
+
+## Decisions, fix round 1
+- **The mark is made from the matcher's own answer** (agent): `app.domain.match` adds to a line's sum, beside each candidate's own mark, a digest of what it finds that candidate by. A candidate that shares an id is always read, so its `_evidence` goes in as answered; a transfer's other half is one fact of the candidate, in the prefix sums; what is left (`same_details`, `nearby`) follows from the candidate's date and payee, which its own mark stands for. Import adds no fact of its own any more. Rejected: a second patch in Import for the repeated id, which would work the matcher's rule out twice.
+- **A candidate's ids left its own mark** (agent): an id the line shares is in the matcher's answer; one it does not share says nothing of the line and opened decisions for nothing. S1517's R4 is held at the line's mark now (`test_a_lines_mark_tells_a_ledger_candidates_ids_apart`).
+- **`review` and `category` are derived in `shown_status`**, not only in `filters_of` (agent), so a line's `needs` and the filter it is under cannot differ. The stored flags stand beside them: nothing else tells a line that was flagged and lost its candidate undecided, and JB-10's category that is no longer open will be such a flag.
+- **`unread_rows` comes from what each source already keeps** (agent; `buckets.counts.rejected`, over all its batches). When "Leave these out" for a file's unread rows exists (S1515, G2), it must be told apart there.
+
+## Hand-off, fix round 1
+- **The red team's comparison again** (its `fuzz_mark.py`, seeds 1 to 3, 25,000 changes each): 34,426 changes of a fact, no decision left standing; no change of a fact, no decision opened. Before the ids left the marks, 3,057 were opened for nothing.
+- **Checks and their must-not-pass tests:** the two tables; the mark against the spec's own list, both ways and across examples: `tests/domain/test_match.py`, `test_every_line_lists_its_candidates_by_the_spec`; the unread rows: `test_drafts_totals.py`, `test_rows_that_could_not_be_read_are_told_beside_counts_of_nothing_left_to_do`.
+- **Mutants:** 17 on the mark, the derived flags, the unread rows and the page's revision. 16 killed at first; the survivor, a digest that does not say whose evidence it is, got a test (`test_a_lines_mark_tells_which_candidate_is_the_transfers_other_half`) and is killed.
+- **Tests changed because the behaviour did:** the mark's two unit tests of S1517 and S1521 are asked through the matcher; the totals' examples have `unread_rows`.
+- **New regexes:** none. **Population:** none claimed.

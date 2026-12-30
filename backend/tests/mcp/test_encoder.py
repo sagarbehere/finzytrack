@@ -498,6 +498,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                     "source_id": "s1",
                     "account": hostile,
                     "currency": "EUR",
+                    "unread_rows": 0,
                     "all_lines": money,
                     "to_save": money,
                     "opening": None,

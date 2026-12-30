@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from app.importing.core.session import filters_of, shown_status
 from app.platform.sessions import SessionStore, StoppedRead, Unreadable
 from tests.importing.drafts_support import FOOD, Import, add, decide
 from tests.importing.ofx_files import trn
@@ -40,6 +41,8 @@ FILTERS = ("review", "category", "duplicate", "left_out")
 
 
 def _review(line: Any) -> bool:
+    """But a line flagged once whose candidates went away undecided, which no fact of the answer tells: a test of its
+    own, `test_a_line_flagged_and_never_decided_stays_under_review_when_its_candidate_goes`."""
     s = line["status"]
     return s["decision"] is None and (s["match"] is not None or s["reopened"] is not None)
 
@@ -121,21 +124,50 @@ def test_each_filter_lists_and_counts_what_a_brute_force_list_does(rig: SessionR
     assert counts["counts"]["left_out"] == counts["needs"]["left_out"]
 
 
-def test_a_line_opened_again_with_no_candidate_left_needs_review_and_is_no_duplicate(tmp_path: Path) -> None:
-    """F2: the ledger entry it was decided about is gone when the next file comes."""
+def one_twin_that_goes(tmp_path: Path) -> tuple[SessionRig, Import]:
+    """One line with one candidate, a ledger entry that `swap(GEN2)` takes away."""
     twin = T("2026-03-04", "SHOP 0", "", (P("Assets:Bank:Checking", "-1.00"), P(FOOD, "1.00")))
     folders = tmp_path / "rig", tmp_path / "other"
     for folder in folders:
         folder.mkdir()
     rig = SessionRig(folders[0], [*LEDGER, twin], ACCOUNTS, META)
     (rig.folder / GEN2).write_bytes((SessionRig(folders[1], LEDGER, ACCOUNTS, META).folder / GEN2).read_bytes())
-    imp = Import(rig, tmp_path, *bank(1))
+    return rig, Import(rig, tmp_path, *bank(1))
+
+
+def test_a_line_opened_again_with_no_candidate_left_needs_review_and_is_no_duplicate(tmp_path: Path) -> None:
+    """F2: the ledger entry it was decided about is gone when the next file comes."""
+    rig, imp = one_twin_that_goes(tmp_path)
     assert paged(imp, 5, needs="duplicate") == imp.ids
     decide(imp, 0, "keep")
     assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="duplicate")) == ([], imp.ids)
     rig.swap(GEN2)
     add(imp, "b.ofx", ofx(trn("-77.00", "ALONE", "20260304", "Y-1")))
     assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="duplicate")) == (imp.ids, [])
+
+
+def test_a_line_flagged_and_never_decided_stays_under_review_when_its_candidate_goes(tmp_path: Path) -> None:
+    """V2: a file never clears a flag (S1510 RT2-3). Must not pass: the line gone from `review`, or from its count."""
+    rig, imp = one_twin_that_goes(tmp_path)
+    rig.swap(GEN2)
+    add(imp, "b.ofx", ofx(trn("-77.00", "ALONE", "20260304", "Y-1")))
+    status = imp.lines()[0]["status"]
+    assert (status["match"], status["decision"], status["reopened"]) == (None, None, None)
+    assert (paged(imp, 5, needs="review"), paged(imp, 5, needs="duplicate")) == (imp.ids, [])
+    counts = rig.get("import.drafts.totals", session_id=imp.id)["data"]
+    assert (counts["needs"]["review"], counts["counts"]["to_decide"]) == (1, 1)
+
+
+@pytest.mark.parametrize("account", [None, FOOD])
+@pytest.mark.parametrize("match", [None, {"candidates": []}])
+@pytest.mark.parametrize("stored", [[], ["category"], ["review"], ["category", "review"]])
+def test_a_flag_a_writer_forgot_clears_nothing(account: str | None, match: Any, stored: list[str]) -> None:
+    """RT-L3: with a candidate and no decision, `review`; with a posting without an account, `category`. Must not pass:
+    a line the Save gate would let through because no `needs` was written."""
+    draft = {"draft_id": "d", "other": [{"account": account}], "status": {"needs": stored, "match": match}}
+    want = {n for n, on in (("category", account is None), ("review", match is not None)) if on} | set(stored)
+    assert filters_of(draft) - {"duplicate"} == want
+    assert set(shown_status(draft)["needs"]) == want  # what the line says and what it is listed under
 
 
 @pytest.mark.parametrize("needs", FILTERS)
@@ -265,6 +297,28 @@ def test_a_read_that_stops_or_meets_damage_lists_nothing(
 
     monkeypatch.setattr(SessionStore, "drafts", failed)
     assert refusal(rig.request(LIST, session_id=imp.id, needs="review"))[1] == code
+
+
+def test_a_pages_revision_is_never_later_than_its_lines(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V3: a decision that lands before the lines are read. Must not pass: the lines before it under the revision after
+    it, with which a caller would decide on what it never saw; the other way round its call is `SESSION_STALE`."""
+    imp, real = Import(rig, tmp_path, *LINES), SessionStore.drafts
+    before, landed = imp.revision, list[bool]()
+
+    def around_a_decision(*a: Any, **k: Any) -> Any:
+        if landed:
+            return real(*a, **k)
+        landed.append(True)
+        lines = real(*a, **k)
+        decide(imp, 0, "leave_out")
+        return lines
+
+    monkeypatch.setattr(SessionStore, "drafts", around_a_decision)
+    got = page(imp, needs="category")
+    assert ([x["draft_id"] for x in got["items"]], got["session_revision"]) == (imp.ids, before)
+    assert imp.revision == before + 1
 
 
 def test_an_import_discarded_while_it_is_read_is_gone_never_empty(

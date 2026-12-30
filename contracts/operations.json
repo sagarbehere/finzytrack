@@ -9938,7 +9938,7 @@
       "output": {
         "$defs": {
           "FilterCounts": {
-            "description": "How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several.",
+            "description": "How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several. Lines only: a\nrow that could not be read is no line and is in none of these counts (`unread_rows` of its file).",
             "properties": {
               "review": {
                 "title": "Review",
@@ -9967,7 +9967,7 @@
             "type": "object"
           },
           "LineCounts": {
-            "description": "Every line of the import, each in one count.",
+            "description": "Every line of the import, each in one count. Lines only: a row that could not be read is no line and is in none\nof these counts (`unread_rows` of its file).",
             "properties": {
               "to_decide": {
                 "description": "Flagged and not decided, or flagged again since.",
@@ -10035,6 +10035,11 @@
                 "type": "string",
                 "x-ft-type": "UntrustedText"
               },
+              "unread_rows": {
+                "description": "How many rows of the statement could not be read. They are no lines, so no count and no sum here holds them, and they must be settled before the import can be saved: 0 to review and 0 without a category do not mean that it is ready. `source.buckets.rejected` of `import.parse_file` and `import.stage_rows` lists them.",
+                "title": "Unread Rows",
+                "type": "integer"
+              },
               "all_lines": {
                 "$ref": "#/$defs/SourceAmounts",
                 "description": "Every line of the file, those left out included, as its statement adds up."
@@ -10079,6 +10084,7 @@
               "source_id",
               "account",
               "currency",
+              "unread_rows",
               "all_lines",
               "to_save",
               "opening",

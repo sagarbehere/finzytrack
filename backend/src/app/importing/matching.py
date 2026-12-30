@@ -109,9 +109,10 @@ def stated_keys(lines: Sequence[Line], currency: str, before: Sequence[Item]) ->
 
 
 def _mark(*facts: Any) -> int:
-    """A candidate's `mark`: a digest of what names it, of its ids and, for a ledger posting, of whether it is another
-    account's transfer (BL-1557), so another one, or one that says something else, is another (S1517 fix round 1: a
-    line's `status.match` keeps their sum, which covers those past the five listed)."""
+    """A candidate's `mark`: a digest of what names it, so another one is another (S1517 fix round 1). A line's
+    `status.match` keeps their sum with what the matcher finds each by, its shared ids among them, which covers those
+    past the five listed (`app.domain.match`). What the matcher says of a candidate is never worked out here a second
+    time: an id the line does not share, or a transfer's fact it does not read, changes no mark (S1521 fix round 1)."""
     return int.from_bytes(hashlib.sha256(canonical(facts).encode()).digest())
 
 
@@ -119,7 +120,7 @@ def line_items(
     lines: Sequence[Line], keys: Sequence[tuple[str, ...]], currency: str, draft_ids: Sequence[str]
 ) -> list[Item]:
     return [
-        Item(x.date, x.amount, currency, _payee(_text(x.payee), _text(x.narration)), k, _mark(d, k))
+        Item(x.date, x.amount, currency, _payee(_text(x.payee), _text(x.narration)), k, _mark(d))
         for x, k, d in zip(lines, keys, draft_ids, strict=True)
     ]
 
@@ -161,7 +162,6 @@ def candidates(rows: Iterable[MatchRow], anchor: str, currency: str) -> list[tup
         elsewhere = isinstance(source, str) and source != anchor and source in row.legs  # DR-4: a leg is there
         mine: frozenset[str] = frozenset() if elsewhere else legacy
         payee = _payee(_text(row.payee) if row.payee is not None else "", _text(row.narration))
-        other_half = row.other_leg_keyed or (elsewhere and bool(legacy))
         cand = Candidate(
             date.fromisoformat(row.date),
             Decimal(row.amount),  # exact: the mirror's amount text as written
@@ -169,8 +169,8 @@ def candidates(rows: Iterable[MatchRow], anchor: str, currency: str) -> list[tup
             payee,
             own | mine,
             mine - own,
-            other_half,
-            _mark(row.transaction_id, row.content_hash, row.amount, sorted(own), sorted(mine), other_half),
+            row.other_leg_keyed or (elsewhere and bool(legacy)),
+            _mark(row.transaction_id, row.content_hash, row.amount),
         )
         out.append((row, cand))
     return out
@@ -203,7 +203,7 @@ def earlier_line(draft: Mapping[str, Any]) -> Earlier:
         anchor["currency"],
         _payee(text.get("payee") or "", text.get("narration") or ""),
         keys,
-        _mark(draft["draft_id"], keys),
+        _mark(draft["draft_id"]),
     )
     status: Mapping[str, Any] = draft.get("status") or {}
     rest = {k: v for k, v in status.items() if k != "match"}

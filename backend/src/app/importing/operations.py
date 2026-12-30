@@ -1538,6 +1538,14 @@ class SourceTotals(BaseModel, frozen=True):
     source_id: str
     account: Untrusted
     currency: Untrusted
+    unread_rows: int = Field(
+        description=(
+            "How many rows of the statement could not be read. They are no lines, so no count and no sum here holds "
+            "them, and they must be settled before the import can be saved: 0 to review and 0 without a category do "
+            "not mean that it is ready. `source.buckets.rejected` of `import.parse_file` and `import.stage_rows` "
+            "lists them."
+        )
+    )
     all_lines: SourceAmounts = Field(
         description="Every line of the file, those left out included, as its statement adds up."
     )
@@ -1564,7 +1572,8 @@ class SourceTotals(BaseModel, frozen=True):
 
 
 class LineCounts(BaseModel, frozen=True):
-    """Every line of the import, each in one count."""
+    """Every line of the import, each in one count. Lines only: a row that could not be read is no line and is in none
+    of these counts (`unread_rows` of its file)."""
 
     to_decide: int = Field(description="Flagged and not decided, or flagged again since.")
     left_out: int
@@ -1572,7 +1581,8 @@ class LineCounts(BaseModel, frozen=True):
 
 
 class FilterCounts(BaseModel, frozen=True):
-    """How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several."""
+    """How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several. Lines only: a
+    row that could not be read is no line and is in none of these counts (`unread_rows` of its file)."""
 
     review: int
     category: int
@@ -1612,6 +1622,7 @@ def _totals(ctx: OpContext, inp: SessionRef) -> DraftsTotals:
                 source_id=s.source_id,
                 account=facts["anchor_account"],
                 currency=facts["currency"],
+                unread_rows=sum(facts["buckets"]["counts"]["rejected"].values()),
                 all_lines=SourceAmounts(**money),
                 to_save=SourceAmounts(**amounts(x for x in own if x.count == "to_save")),
                 opening=opening,

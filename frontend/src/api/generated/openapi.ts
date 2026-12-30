@@ -5997,7 +5997,8 @@ export interface components {
         FileUnreadableWhy: "not_local" | "not_absolute" | "missing" | "not_a_file" | "link_out" | "extension" | "unreadable" | "changed";
         /**
          * FilterCounts
-         * @description How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several.
+         * @description How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several. Lines only: a
+         *     row that could not be read is no line and is in none of these counts (`unread_rows` of its file).
          */
         FilterCounts: {
             /** Category */
@@ -6754,7 +6755,8 @@ export interface components {
         LedgerUnavailableReason: "folder_missing" | "not_a_folder" | "not_a_workspace" | "ledger_missing" | "ledger_not_a_file" | "ledger_elsewhere" | "unreadable";
         /**
          * LineCounts
-         * @description Every line of the import, each in one count.
+         * @description Every line of the import, each in one count. Lines only: a row that could not be read is no line and is in none
+         *     of these counts (`unread_rows` of its file).
          */
         LineCounts: {
             /** Left Out */
@@ -10140,6 +10142,11 @@ export interface components {
             source_id: string;
             /** @description The lines counted in `to_save` only. */
             to_save: components["schemas"]["SourceAmounts"];
+            /**
+             * Unread Rows
+             * @description How many rows of the statement could not be read. They are no lines, so no count and no sum here holds them, and they must be settled before the import can be saved: 0 to review and 0 without a category do not mean that it is ready. `source.buckets.rejected` of `import.parse_file` and `import.stage_rows` lists them.
+             */
+            unread_rows: number;
         };
         /** SourceUnknownError */
         SourceUnknownError: {

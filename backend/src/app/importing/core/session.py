@@ -100,16 +100,23 @@ def match_digest(match: Any) -> str:
 def shown_status(draft: Mapping[str, Any]) -> dict[str, Any]:
     """A draft's status as every answer and count reads it: its stored one, with the `decision` that holds (or null)
     and, once the line's candidates were others than those it was made about, `reopened`, what was decided then. A line
-    kept needs no review, one left out needs nothing, and one opened again needs review."""
+    kept needs no review, one left out needs nothing, and one opened again needs review. A flag a writer forgot is no
+    clearance (S1521 fix round 1, RT-L3): a line with a candidate and no decision needs review, and one with a posting
+    without an account needs a category, whatever its stored `needs` say; a stored flag stands beside them (a line
+    flagged once whose candidates went away undecided; a category no longer open)."""
     status: Mapping[str, Any] = draft["status"]
     made: Mapping[str, Any] | None = draft.get("decision")
     holds = made is not None and made["match"] == match_digest(status["match"])
     decision = made["decision"] if made is not None and holds else None
     reopened = made["decision"] if made is not None and not holds else None
-    needs = [n for n in status["needs"] if n != "review"]
+    held: list[str] = [*status["needs"]]
+    others: list[Mapping[str, Any]] = draft.get("other") or []
+    if "category" not in held and any(p.get("account") is None for p in others):
+        held.insert(0, "category")
+    needs = [n for n in held if n != "review"]
     if decision == "leave_out":
         needs = []
-    elif decision is None and (reopened is not None or "review" in status["needs"]):
+    elif decision is None and (reopened is not None or status["match"] is not None or "review" in held):
         needs.append("review")
     return {**status, "needs": needs, "decision": decision, "reopened": reopened}
 
@@ -118,7 +125,9 @@ def filters_of(draft: Mapping[str, Any]) -> frozenset[Filter]:
     """The filters a line is under, over `shown_status`: `review` (flagged and not decided), `category` (a posting
     without an account), `duplicate` (it has a candidate, decided or not) and `left_out`. A line left out needs nothing,
     so it is under neither of the first two. The one place that says so: the filter, the chips' counts and the footer's
-    counts all read it, so no line is counted and not listed (S1521; the Save gate, I8, reads it too)."""
+    counts all read it, so no line is counted and not listed (S1521; the Save gate, I8, reads it too). **Of lines
+    only:** a row of a file that could not be read is no line, is under no filter, and still blocks Save (A-import Part
+    A item 1), so no line under `review` or `category` never means that an import can be saved."""
     status = shown_status(draft)
     under: set[Filter] = set(status["needs"])
     if status["match"] is not None:

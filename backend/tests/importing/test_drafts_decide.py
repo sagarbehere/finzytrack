@@ -14,12 +14,14 @@ deciding a line; another caller's import; a decision lost to a fold or read past
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.domain.match import ID_SCAN
+from app.domain.match import ID_SCAN, Item, find
 from app.domain.text import UntrustedText
 from app.importing.core.session import fold_draft, shown_status
 from app.importing.matching import candidates
@@ -264,6 +266,12 @@ def _bank(day: str, payee: str, amount: str = "-12.50", key: str | None = None) 
     return T(day, payee, "", (P("Assets:Bank:Checking", amount, meta=meta), P("Expenses:Food", amount[1:])))
 
 
+def _half(i: int) -> T:
+    """The bakery's amount and day, as the other half of a transfer another statement wrote."""
+    legs = (P("Assets:Bank:Checking", "-12.50"), P(FOOD, "12.50", meta={"import-key": f"v1:ofx:S-{i}"}))
+    return T("2026-03-04", f"MOVE {i}", "", legs)
+
+
 def _on(tmp: Path, before: list[T], after: list[T]) -> tuple[SessionRig, Import]:
     """An import of the bakery alone, its ledger `before`; `after` is what `swap(GEN2)` publishes."""
     rig, other = tmp / "rig", tmp / "other"
@@ -313,17 +321,8 @@ def test_a_candidate_past_the_five_listed_that_becomes_a_transfer_opens_the_deci
     Must not pass: the decision made when it was only near."""
 
     def crowd(meta: dict[str, Any]) -> list[T]:
-        half = "Assets:Bank:Checking"
-        listed = [
-            T(
-                "2026-03-04",
-                f"MOVE {i}",
-                "",
-                (P(half, "-12.50"), P(FOOD, "12.50", meta={"import-key": f"v1:ofx:S-{i}"})),
-            )
-            for i in range(5)
-        ]
-        return [*listed, T("2026-03-06", "SIXTH", "", (P(half, "-12.50"), P(FOOD, "12.50", meta=meta)))]
+        sixth = (P("Assets:Bank:Checking", "-12.50"), P(FOOD, "12.50", meta=meta))
+        return [*(_half(i) for i in range(5)), T("2026-03-06", "SIXTH", "", sixth)]
 
     rig, imp = _on(tmp_path, crowd({}), crowd({"import-key": "v1:ofx:S-9"}))
     decide(imp, 0, "leave_out")
@@ -335,6 +334,39 @@ def test_a_candidate_past_the_five_listed_that_becomes_a_transfer_opens_the_deci
     add(imp, "b.ofx", HAT)
     assert status(imp)["match"] == match  # nothing listed tells it
     assert said(imp) == (["category", "review"], None, "leave_out")
+
+
+def test_a_candidate_past_the_five_listed_whose_id_the_bank_now_repeats_opens_the_decision_again(
+    tmp_path: Path,
+) -> None:
+    """S1521 RT-L1: another entry gives the sixth's id with `~dup1`, so "same id" says less than it did. Must not pass:
+    the decision made on the id alone."""
+    listed = [_half(i) for i in range(5)]
+    sixth = _bank("2026-03-06", "SIXTH", key="v1:ofx:F-1")
+    rig, imp = _on(
+        tmp_path, [*listed, sixth], [*listed, sixth, _bank("2026-03-10", "OTHER", "-44.00", "v1:ofx:F-1~dup1")]
+    )
+    decide(imp, 0, "leave_out")
+    match = status(imp)["match"]
+    assert (match["total"], [c["evidence"] for c in match["candidates"]]) == (6, ["transfer"] * 5)
+    rig.swap(GEN2)
+    add(imp, "a.ofx", SHOES)
+    assert status(imp)["match"] == match  # nothing listed tells it
+    assert said(imp) == (["category", "review"], None, "leave_out")
+
+
+def test_another_legs_key_opens_nothing_where_the_matcher_does_not_read_it(tmp_path: Path) -> None:
+    """S1521 V1, RT-L4: an entry with a key of its own is no transfer's other half, whatever its other leg gains."""
+
+    def entry(meta: dict[str, Any]) -> list[T]:
+        own = P("Assets:Bank:Checking", "-12.50", meta={"import-key": "v1:ofx:OWN-1"})
+        return [T("2026-03-04", "MOVE", "", (own, P(FOOD, "12.50", meta=meta)))]
+
+    rig, imp = _on(tmp_path, entry({}), entry({"import-key": "v1:ofx:S-9"}))
+    decide(imp, 0, "leave_out")
+    rig.swap(GEN2)
+    add(imp, "a.ofx", SHOES)
+    assert said(imp) == ([], "leave_out", None)
 
 
 def test_a_decision_among_more_candidates_than_are_read_is_opened_by_the_next_file(
@@ -503,38 +535,18 @@ def test_a_repeat_decides_nothing_again(imp: Import) -> None:
     assert body(imp.rig.post(UPDATE, payload))["error"]["code"] == "REQUEST_ID_REUSED"
 
 
-def test_a_ledger_candidates_mark_tells_its_ids_apart() -> None:
-    """Fresh round R4. Must not pass: an entry that gains, loses or changes a bank's id and keeps its mark."""
+def test_a_lines_mark_tells_a_ledger_candidates_ids_apart() -> None:
+    """S1517's fresh round R4, and S1521 fix round 1: read through the matcher, whose answer the mark holds. Must not
+    pass: an entry that gains, loses or changes an id the line shares and leaves the line's mark."""
+    line = Item(date(2026, 1, 2), Decimal("-12.50"), "USD", "Shop", ("v1:ofx:F-1", "v1:upi:R-1"))
 
     def mark(meta: str | None) -> int:
         row = MatchRow("t1", "h1", "2026-01-02", None, UntrustedText("Shop"), "-12.50", meta, None, False)
         ((_, found),) = candidates([row], "Assets:Bank", "USD")
-        return found.mark
+        (listing,) = find([line], [found])
+        assert listing is not None
+        return listing.mark
 
-    metas = (None, '{"import-key": "v1:ofx:F-1"}', '{"import-key": "v1:ofx:F-2"}')
-    assert len({mark(m) for m in metas}) == len(metas)
-    assert mark(metas[1]) == mark(metas[1])
-
-
-def test_a_ledger_candidates_mark_tells_a_transfers_other_half_apart() -> None:
-    """BL-1557: by another account's key on another leg, or by a legacy id its `source_account` gives to that leg."""
-
-    def mark(*, keyed: bool, source: str) -> int:
-        tmeta = f'{{"ofx_id": "F-1", "source_account": "{source}"}}' if source else None
-        row = MatchRow(
-            "t1",
-            "h1",
-            "2026-01-02",
-            None,
-            UntrustedText("Shop"),
-            "-12.50",
-            None,
-            tmeta,
-            keyed,
-            frozenset({"Assets:Two"}),
-        )
-        ((_, found),) = candidates([row], "Assets:Bank", "USD")
-        return found.mark
-
-    near = mark(keyed=False, source="")
-    assert mark(keyed=True, source="") == mark(keyed=False, source="Assets:Two") != near
+    shared = ("v1:ofx:F-1", "v1:upi:R-1", "v1:ofx:F-1 v1:upi:R-1")
+    assert mark(None) not in {mark(f'{{"import-key": "{ids}"}}') for ids in shared}
+    assert mark('{"import-key": "v1:ofx:F-2"}') == mark(None)  # an id the line does not have says nothing of it
