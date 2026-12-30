@@ -93,7 +93,7 @@ LIVE_TXNS: dict[str, dict[str, Any]] = {
     "metadata_vocabulary": {"workspace": K},
     "reconcile_status": {"workspace": K},
     "investments_holdings": {"workspace": K, "as_of": "2026-12-31"},  # S3001
-    "investments_layouts": {"workspace": K, "as_of": "2026-12-31", "kind": "broker"},  # S3003
+    "investments_layouts": {"workspace": K, "kind": "broker"},  # S3003
     "investments_get": {"workspace": K, "commodity": "VTI", "as_of": "2026-12-31"},  # S3001
     # S1013: the hostile transaction by its id and content hash (`tests.transactions.support.rows_of`' digest)
     "transactions_get": {

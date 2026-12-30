@@ -250,17 +250,14 @@ class Reader:
         return self._read(read)
 
     def layouts(
-        self, day: date, choose: Callable[[listing.HoldingsFacts], tuple[Sequence[str], Sequence[str]]]
+        self, choose: Callable[[listing.HoldingsFacts], Sequence[str]]
     ) -> listing.LayoutRows | MirrorUnavailable:
-        """S3003 (I-investments D3): the facts of `holdings`, then, for the accounts `choose` picks from them, the
-        postings on or before `day` of the first and the exchanges of the second, and the ledger's plugin lines, all
-        read on one connection to one generation."""
+        """S3003 (I-investments D3): the facts of `holdings`, the exchanges in the accounts `choose` picks from them,
+        and the ledger's plugin lines, all read on one connection to one generation."""
 
         def read(m: OpenMirror) -> listing.LayoutRows:
             facts = listing.holdings_facts(m.con)
-            balances, exchanged = choose(facts)
-            postings = listing.unit_postings(m.con, day, balances)
-            return listing.LayoutRows(facts, postings, listing.exchanges(m.con, exchanged), listing.plugin_lines(m.con))
+            return listing.LayoutRows(facts, listing.exchanges(m.con, choose(facts)), listing.plugin_lines(m.con))
 
         return self._read(read)
 

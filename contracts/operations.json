@@ -12127,9 +12127,29 @@
             ],
             "title": "Section",
             "type": "object"
+          },
+          "UnmarkedCash": {
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "institution": {
+                "title": "Institution",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "account",
+              "institution"
+            ],
+            "title": "UnmarkedCash",
+            "type": "object"
           }
         },
-        "description": "What you hold at the end of `as_of`, in sections (the module's docstring).",
+        "description": "What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: money accounts at\nan institution that also holds your securities, not counted in any section because their `open` carries no\n`cash-position`; marking one (its currency, or its sweep fund) counts it, an `account-type` of checking or savings\nsays it is not investment cash.",
         "properties": {
           "as_of": {
             "title": "As Of",
@@ -12150,12 +12170,20 @@
             },
             "title": "Sections",
             "type": "array"
+          },
+          "cash_not_marked": {
+            "items": {
+              "$ref": "#/$defs/UnmarkedCash"
+            },
+            "title": "Cash Not Marked",
+            "type": "array"
           }
         },
         "required": [
           "as_of",
           "group_by",
-          "sections"
+          "sections",
+          "cash_not_marked"
         ],
         "title": "Holdings",
         "type": "object"
@@ -12167,7 +12195,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "What you hold at the end of a day, grouped by the institution each account is held at (its institution metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by kind: each section's cash per currency, its holdings with their exact units, and its deposits. No values, costs or gains.\nUse for: see what you hold at the end of a day, grouped by where each account is held or by kind, with exact units.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
+      "description": "What you hold at the end of a day, grouped by the institution each account is held at (its institution metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by kind: each section's cash per currency, its holdings with their exact units, and its deposits. Money accounts not marked as investment cash (cash-position) are left out and named. No values, costs or gains.\nUse for: see what you hold at the end of a day, grouped by where each account is held or by kind, with exact units.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
       "name": "investments.layouts",
@@ -12185,14 +12213,8 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "The day, and one institution or one kind of them.",
+        "description": "One institution, or one kind of them.",
         "properties": {
-          "as_of": {
-            "description": "Read the accounts and their cash at the end of this day (YYYY-MM-DD).",
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-            "title": "As Of",
-            "type": "string"
-          },
           "institution": {
             "anyOf": [
               {
@@ -12225,14 +12247,25 @@
             "title": "Kind"
           }
         },
-        "required": [
-          "as_of"
-        ],
         "title": "LayoutsInput",
         "type": "object"
       },
       "output": {
         "$defs": {
+          "Cash": {
+            "enum": [
+              "marked",
+              "not_marked"
+            ],
+            "type": "string"
+          },
+          "Check": {
+            "enum": [
+              "one_commodity",
+              "no_unused"
+            ],
+            "type": "string"
+          },
           "InstitutionLayout": {
             "description": "How one institution's accounts are kept: `kind` is null when only some of its accounts carry a folio.",
             "properties": {
@@ -12295,7 +12328,7 @@
             "type": "string"
           },
           "LayoutAccount": {
-            "description": "One account the layout was read from: its folios, the securities it has held on any date (not its cash\nposition, nor I Bonds), and whether it is a cash-only account.",
+            "description": "One account the layout was read from: its folios, the securities it has held on any date (not its cash\nposition, nor I Bonds), and its `cash` when it holds only money: marked by `cash-position`, or not (null: an account\nfor securities).",
             "properties": {
               "account": {
                 "title": "Account",
@@ -12317,22 +12350,28 @@
                 "title": "Securities",
                 "type": "array"
               },
-              "cash_only": {
-                "title": "Cash Only",
-                "type": "boolean"
+              "cash": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Cash"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "account",
               "folios",
               "securities",
-              "cash_only"
+              "cash"
             ],
             "title": "LayoutAccount",
             "type": "object"
           },
           "LedgerPlugin": {
-            "description": "One of the ledger's `plugin` lines, its configuration as written (null: none).",
+            "description": "One of the ledger's `plugin` lines, its configuration as written (null: none), and the checks it runs:\n`one_commodity` (an account holds one commodity) and `no_unused` (every account is used).",
             "properties": {
               "name": {
                 "title": "Name",
@@ -12349,11 +12388,19 @@
                   }
                 ],
                 "title": "Config"
+              },
+              "checks": {
+                "items": {
+                  "$ref": "#/$defs/Check"
+                },
+                "title": "Checks",
+                "type": "array"
               }
             },
             "required": [
               "name",
-              "config"
+              "config",
+              "checks"
             ],
             "title": "LedgerPlugin",
             "type": "object"
@@ -12367,10 +12414,11 @@
               "securities_beside_cash",
               "several_securities",
               "one_security_each",
-              "one_security_with_cash",
-              "not_enough",
               "folio_on_some",
               "exchanged",
+              "cash_elsewhere",
+              "cash_not_marked",
+              "not_enough",
               "no_accounts",
               "all_one_way",
               "several_ways",
@@ -12381,11 +12429,6 @@
         },
         "description": "The layout asked for, the reason, each institution it was read from in name order, and the ledger's `plugin`\nlines that check how accounts are kept (the module's docstring).",
         "properties": {
-          "as_of": {
-            "title": "As Of",
-            "type": "string",
-            "x-ft-type": "CivilDate"
-          },
           "layout": {
             "$ref": "#/$defs/Layout"
           },
@@ -12408,7 +12451,6 @@
           }
         },
         "required": [
-          "as_of",
           "layout",
           "why",
           "institutions",
@@ -12424,7 +12466,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "How the ledger keeps an institution's investment accounts, or those of every broker or fund house: one account for everything (account), securities with cash apart (account_and_cash), one for all its folios (institution), one per holding (holding), in several ways (mixed), or not clear from the ledger (unclear); none: no such accounts. Lists the accounts it was read from, and the plugin lines that limit how accounts are kept.\nUse for: find out how the ledger keeps a broker's or fund house's accounts: one for everything, cash apart, or one per folio or holding."
+      "description": "How the ledger keeps an institution's investment accounts, or those of every broker or fund house: one account for everything (account), securities with cash apart (account_and_cash), one for all its folios (institution), one per holding (holding), in several ways (mixed), or not clearly shown by the ledger (unclear: ask the user); none: no such accounts. Lists the accounts it was read from, and the plugin lines that limit how accounts are kept.\nUse for: find out how the ledger keeps a broker's or fund house's accounts: one for everything, cash apart, or one per folio or holding."
     },
     {
       "name": "ledger.errors",

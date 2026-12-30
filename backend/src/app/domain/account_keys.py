@@ -229,7 +229,7 @@ KEYS: Final[tuple[AccountKey, ...]] = (
         ("cash-position",),
         "assets",
         "Counted as cash",
-        "Used for: a fund your broker's statement lists as cash, such as a sweep fund.",
+        "Used for: marking your broker's cash. The currency, or the sweep fund, its statement lists as cash.",
         "commodity",
     ),
     AccountKey(

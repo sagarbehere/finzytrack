@@ -2,8 +2,8 @@
 investment" and "An institution's cash account", Finance meaning 1; BL-3001; `app.domain.investments.holdings`).
 
 Spec: a security account (its own `open` names a security or it has a posting in one, on any date), else a deposit
-(`account-type` cd or bond), else an institution's cash account (only money, no bank id, no `account-type` checking or
-savings, can hold something, its institution one a security account belongs to); nothing by name (INV-15); only
+(`account-type` cd or bond), else investment cash: only money, and marked so by a `cash-position` on its own `open`
+(owner, 2026-12-30: "Only if you mark it as cash for investments (recommended)"); nothing by name (INV-15); only
 accounts opened by the day. Units: every posting at cost or not, folded by D1's atom, summed exactly per commodity.
 """
 
@@ -15,7 +15,7 @@ from decimal import Decimal
 import pytest
 
 from app.domain.institution import Institution
-from app.domain.investments.holdings import AccountFacts, Investment, investment_accounts, units_held
+from app.domain.investments.holdings import AccountFacts, Investment, cash_not_marked, investment_accounts, units_held
 from app.domain.investments.lots import AtCost
 
 pytestmark = [pytest.mark.cap("CAP-INV-HOLDINGS-VIEW"), pytest.mark.inv("INV-15")]
@@ -37,10 +37,11 @@ def acct(
 
 ACCOUNTS = [
     acct("Assets:US:Harbor", ("institution", "Harbor")),  # the parent's added `open`: holds nothing
-    acct("Assets:US:Harbor:Cash", held=("USD",)),
+    acct("Assets:US:Harbor:Cash", ("cash-position", "USD"), held=("USD",)),
+    acct("Assets:US:Harbor:Settlement", held=("USD",)),  # money at Harbor, not marked: not counted, but named
     acct("Assets:US:Harbor:VOO", held=("VOO",)),
     acct("Assets:US:Harbor:New", currencies=("FXAIX",)),  # allows a security, nothing posted yet
-    acct("Assets:US:Harbor:Sweep", ("ofx-bank-id", "991 992"), held=("USD",)),  # a bank id: Accounts'
+    acct("Assets:US:Harbor:Sweep", ("ofx-bank-id", "991 992"), held=("USD",)),  # a bank id, not marked
     acct("Assets:US:Harbor:Checking", ("account-type", " Checking "), held=("USD",)),  # Accounts'
     acct("Assets:US:Chase", ("institution", "Chase"), held=("USD",)),  # cash at an institution with no security
     acct("Assets:IN:Kaveri:FD-2027-03", ("institution", "Kaveri"), ("account-type", "CD"), held=("INR",)),
@@ -82,16 +83,52 @@ def test_a_row_mark_wins_over_the_codes_look() -> None:
     }
 
 
-def test_a_cash_account_needs_an_institution_that_holds_a_security() -> None:
-    # must-not-pass: a bank's account (bank id, or checking/savings) in a broker's section; cash of an institution
-    # with no security listed
+def test_money_is_investment_cash_only_where_the_account_is_marked() -> None:
+    # must-not-pass: everyday money at the broker's institution counted among the holdings, whatever it looks like
     got = investment_accounts(ACCOUNTS, DAY, {"USD": True, "INR": True}, ("USD",), tree(ACCOUNTS))
-    for name in ("Assets:US:Harbor:Sweep", "Assets:US:Harbor:Checking", "Assets:US:Chase", "Assets:IN:Kaveri:Savings"):
+    for name in (
+        "Assets:US:Harbor:Settlement",
+        "Assets:US:Harbor:Sweep",
+        "Assets:US:Harbor:Checking",
+        "Assets:US:Chase",
+    ):
         assert name not in got
-    # the same cash account is one once its institution holds a security, and not before it opened
-    assert "Assets:US:Harbor:Cash" in got
+    # the mark decides alone: with a bank id, before the first posting, with no institution or no security beside it
+    marked = [
+        acct("Assets:A", ("cash-position", " SPAXX "), ("account_number", "1"), held=("USD",)),
+        acct("Assets:B", ("cash-position", "USD"), ("institution", "B")),
+    ]
+    assert investment_accounts(marked, DAY, {"USD": True}, ("USD",), tree(marked)) == {
+        "Assets:A": Investment("cash", None),
+        "Assets:B": Investment("cash", Institution("B", "Assets:B")),
+    }
+    # an empty mark names nothing; a deposit marked too is a deposit; a security account stays one
+    others = [
+        acct("Assets:A", ("cash-position", " "), held=("USD",)),
+        acct("Assets:B", ("cash-position", "USD"), ("account-type", "cd"), held=("USD",)),
+        acct("Assets:C", ("cash-position", "USD"), held=("USD", "VOO")),
+    ]
+    found = investment_accounts(others, DAY, {"USD": True, "VOO": False}, ("USD",), tree(others))
+    assert {n: i.role for n, i in found.items()} == {"Assets:B": "deposit", "Assets:C": "security"}
+    # none counts before it opened
     later = investment_accounts(ACCOUNTS, date(2019, 12, 31), {"USD": True}, ("USD",), tree(ACCOUNTS))
     assert later == {}
+
+
+def test_the_money_accounts_not_counted_are_named() -> None:
+    marks = {"USD": True, "INR": True, "VOO": False}
+    found = investment_accounts(ACCOUNTS, DAY, marks, ("USD",), tree(ACCOUNTS))
+    # at an institution holding a security: not one whose type says checking or savings, not the parent that holds
+    # nothing, not a bank's (no security there), nor an account with no institution
+    assert cash_not_marked(ACCOUNTS, DAY, found, tree(ACCOUNTS)) == {
+        "Assets:US:Harbor:Settlement": HARBOR,
+        "Assets:US:Harbor:Sweep": HARBOR,
+    }
+    later = acct("Assets:US:Harbor:X", held=("USD",), opened=date(2026, 12, 13))
+    assert cash_not_marked([*ACCOUNTS, later], DAY, found, tree([*ACCOUNTS, later])).keys() == {
+        "Assets:US:Harbor:Settlement",
+        "Assets:US:Harbor:Sweep",
+    }
 
 
 def p(account: str, units: str, commodity: str = "VOO", cost: str | None = None, on: str = "2024-03-04") -> AtCost:

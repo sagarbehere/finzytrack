@@ -8,11 +8,11 @@ never used is there with its list; a merger's two postings stand in one transact
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import pytest
 
+from app.investments.layouts import CHECKS
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import HoldingsFacts
 from app.mirror.reader import Reader
@@ -57,12 +57,12 @@ def test_what_the_layouts_read_takes_from_a_real_load(tmp_path: Path) -> None:
     (books / "more.beancount").write_text(INCLUDED, encoding="utf-8")
     securities = "Assets:Broker:Securities"
 
-    def choose(facts: HoldingsFacts) -> tuple[list[str], list[str]]:
-        return [securities], [securities]
+    def choose(facts: HoldingsFacts) -> list[str]:
+        return [securities]
 
     with publishing(books, "main.beancount", tmp_path) as path:
         reader = Reader(path)
-        read = reader.layouts(date(2025, 1, 2), choose)
+        read = reader.layouts(choose)
         assert not isinstance(read, MirrorUnavailable), read
         errors = reader.ledger_errors(10)
         assert not isinstance(errors, MirrorUnavailable), errors
@@ -75,4 +75,41 @@ def test_what_the_layouts_read_takes_from_a_real_load(tmp_path: Path) -> None:
     cash = next(a for a in read.facts.accounts if a.name == "Assets:Broker:Cash")
     assert (cash.currencies, cash.held) == (("USD",), ())
     assert read.exchanges == ((securities, "OLDCO", "NEWCO"),)
-    assert {p.commodity for p in read.postings} == {"OLDCO", "NEWCO"}  # the day cut leaves out VOO's purchase
+
+
+def errors_with(plugin: str, tmp_path: Path) -> tuple[str, set[str]]:
+    books = tmp_path / "source"
+    books.mkdir()
+    text = PLAIN.replace("PLUGIN", plugin)
+    (books / "main.beancount").write_text(text, encoding="utf-8")
+    with publishing(books, "main.beancount", tmp_path) as path:
+        read = Reader(path).layouts(lambda _: [])
+        errors = Reader(path).ledger_errors(10)
+    assert not isinstance(read, MirrorUnavailable), read
+    assert not isinstance(errors, MirrorUnavailable), errors
+    ((line),) = read.plugins
+    return line.name, {e.error_type for e in errors.errors}
+
+
+PLAIN = """\
+plugin "PLUGIN"
+2020-01-01 commodity USD
+2020-01-01 commodity EUR
+2020-01-01 open Assets:Both
+2020-01-01 open Assets:Never
+2020-01-01 open Equity:Opening
+2024-01-02 * "two commodities in one account"
+  Assets:Both  1 USD
+  Assets:Both  1 EUR
+  Equity:Opening  -1 USD
+  Equity:Opening  -1 EUR
+"""
+
+
+@pytest.mark.parametrize("plugin", ["beancount.plugins.pedantic", "beancount.plugins.auto"])
+def test_the_bundle_runs_the_checks_it_is_read_as(plugin: str, tmp_path: Path) -> None:
+    """Owner, 2026-12-30 (BL-3006): `pedantic` is read as running both checks. Both report under it in a real load,
+    and neither under Beancount's other bundle; `engine/tests/ledger/test_bundled_plugins.py` looks at every one."""
+    name, errors = errors_with(plugin, tmp_path)
+    reported = {"OneCommodityError": "one_commodity", "UnusedAccountError": "no_unused"}
+    assert {reported[e] for e in errors if e in reported} == set(CHECKS.get(name, ()))

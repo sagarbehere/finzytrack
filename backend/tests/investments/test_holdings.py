@@ -65,7 +65,7 @@ def account(
 
 ACCOUNTS = [
     account(HARBOR, "2019-03-01", institution="Harbor"),  # the brokerage parent's `open`, holding only the fact
-    account(CASH, currencies=["USD"]),
+    account(CASH, currencies=["USD"], facts={"cash-position": "USD"}),  # marked as investment cash
     account(VOO, booking="FIFO"),
     account(FXAIX),
     account(OLD),
@@ -78,7 +78,7 @@ ACCOUNTS = [
     account(SAVINGS, institution="Kaveri", facts={"account-type": "savings"}),
     account(FOLIO, institution="Lotus Mutual Fund", folio="99887766"),
     account(K401),
-    account(TEAK_CASH, institution="Teak Investing"),
+    account(TEAK_CASH, institution="Teak Investing", facts={"cash-position": "USD"}),
     account(TEAK_AAPL, institution="Teak Investing"),
     account("Assets:US:Chase:Checking", institution="Chase", account_number="1234"),
     account("Equity:Opening"),
@@ -293,8 +293,8 @@ def test_no_section_comes_from_a_name(tmp_path: Path) -> None:
     not_grouped = sections[-1]
     assert not_grouped["not_grouped"] is True
     assert {(VOO, "VOO"), (FXAIX, "FXAIX"), (K401, "HTF2050")} <= set(units(not_grouped))
-    # Harbor's cash account is no investment without an institution that holds a security
-    assert CASH not in not_grouped["accounts"]
+    # Harbor's cash account is marked: it stays an investment account, and is grouped with nothing by its name
+    assert CASH in not_grouped["accounts"]
     every = [h for s in sections for h in s["holdings"]]
     assert len(every) == len({(h["account"], h["commodity"]) for h in every}) == 5
 
@@ -327,6 +327,25 @@ def test_a_one_account_broker_holds_securities_and_cash_in_one_account(tmp_path:
     assert juniper["accounts"] == [broker]
     assert units(juniper) == {(broker, "VOO"): "3"}  # a padded unit with no cost counts (BL-3001)
     assert [(c["commodity"], c["units"]) for c in juniper["cash"]] == [("USD", "200.00")]
+
+
+def test_money_not_marked_is_left_out_and_named(tmp_path: Path) -> None:
+    """Owner, 2026-12-30 (BL-3003): "Only if you mark it as cash for investments (recommended)". Must-not-pass: an
+    unmarked account's balance in a section's cash, or left out with nothing said."""
+    unmarked = [{**a, "metadata_json": account(CASH)["metadata_json"]} if a["name"] == CASH else a for a in ACCOUNTS]
+    rig = rig_of(tmp_path, accounts=unmarked)
+    for group_by in ("institution", "kind"):
+        data = rig.get("investments.holdings", as_of="2026-12-12", group_by=group_by)["data"]
+        assert data["cash_not_marked"] == [{"account": CASH, "institution": "Harbor"}]
+        assert all(CASH not in s["accounts"] for s in data["sections"])
+        assert "Harbor" not in {c["institution"] for s in data["sections"] for c in s["cash"]}
+    assert rig_of(tmp_path / "m").get("investments.holdings", as_of="2026-12-12")["data"]["cash_not_marked"] == []
+    # a closed one is named only with the closed accounts
+    closed = [{**a, "close_date": "2026-12-11"} if a["name"] == CASH else a for a in unmarked]
+    rig = rig_of(tmp_path / "c", accounts=closed)
+    for sold, names in (("false", []), ("true", [CASH])):
+        data = rig.get("investments.holdings", as_of="2026-12-12", include_sold=sold)["data"]
+        assert [c["account"] for c in data["cash_not_marked"]] == names
 
 
 def test_an_input_not_of_its_form_is_refused(tmp_path: Path) -> None:
@@ -439,6 +458,12 @@ def test_a_sold_out_account_holds_none(tmp_path: Path) -> None:
     assert get(rig, commodity="VTI", as_of="2025-03-31")["accounts"] == [
         {"account": OLD, "units": "3", "institution": "Harbor"}
     ]
+
+
+@pytest.mark.op("investments.get")
+def test_an_accounts_institution_is_its_stated_fact_whether_or_not_it_is_an_investment(tmp_path: Path) -> None:
+    got = get(rig_of(tmp_path), commodity="INR", as_of="2026-12-12", account=SAVINGS)
+    assert [(a["account"], a["institution"]) for a in got["accounts"]] == [(SAVINGS, "Kaveri")]
 
 
 @pytest.mark.op("investments.get")

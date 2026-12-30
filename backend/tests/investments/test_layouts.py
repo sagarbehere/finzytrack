@@ -7,14 +7,13 @@ is synthetic, its rows as the build writes them; `test_layouts_real_engine.py` r
 from __future__ import annotations
 
 import json
-import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from app.platform.errors import ErrorCode
-from tests.transactions.support import GEN1, P, Rig, T, refusal
+from tests.transactions.support import P, Rig, T, refusal
 
 pytestmark = [
     pytest.mark.op("investments.layouts"),
@@ -22,7 +21,6 @@ pytestmark = [
     pytest.mark.inv("INV-15"),
 ]
 
-DAY = "2026-12-12"
 HARBOR = "Assets:US:Harbor"
 TEAK = "Assets:US:Teak"
 LOTUS = "Assets:IN:Lotus:Folio-11"
@@ -45,7 +43,7 @@ def account(name: str, opened: str = "2020-01-01", currencies: list[str] | None 
 
 ACCOUNTS = [
     account(HARBOR, institution="Harbor"),
-    account(f"{HARBOR}:Cash", currencies=["USD"]),
+    account(f"{HARBOR}:Cash", currencies=["USD"], cash_position="USD"),
     account(f"{HARBOR}:Securities"),
     account(TEAK, institution="Teak Investing"),
     account(LOTUS, institution="Lotus Mutual Fund", folio="11"),
@@ -72,7 +70,7 @@ TXNS = [
     put("2024-01-06", LOTUS, "10", "FLEXI"),
     put("2024-01-07", "Assets:US:TreasuryDirect", "100", "IB-2024-03"),
     put("2024-01-08", "Assets:Loose", "1", "BND"),
-    T("2026-12-13", None, "out", (P(TEAK, "-100.00", "USD"), P("Equity:Opening", "100.00", "USD"))),
+    put("2024-01-09", TEAK, "1", "BND"),
 ]
 
 
@@ -100,14 +98,13 @@ def rig_of(
     )
 
 
-def layouts(rig: Rig, as_of: str = DAY, **params: str) -> dict[str, Any]:
-    return rig.get("investments.layouts", as_of=as_of, **params)["data"]
+def layouts(rig: Rig, **params: str) -> dict[str, Any]:
+    return rig.get("investments.layouts", **params)["data"]
 
 
 def test_one_institution_with_the_accounts_it_was_read_from(tmp_path: Path) -> None:
     got = layouts(rig_of(tmp_path), institution=" Harbor ")
     assert got == {
-        "as_of": DAY,
         "layout": "account_and_cash",
         "why": "securities_beside_cash",
         "institutions": [
@@ -117,12 +114,12 @@ def test_one_institution_with_the_accounts_it_was_read_from(tmp_path: Path) -> N
                 "layout": "account_and_cash",
                 "why": "securities_beside_cash",
                 "accounts": [
-                    {"account": f"{HARBOR}:Cash", "folios": [], "securities": [], "cash_only": True},
+                    {"account": f"{HARBOR}:Cash", "folios": [], "securities": [], "cash": "marked"},
                     {
                         "account": f"{HARBOR}:Securities",
                         "folios": [],
                         "securities": ["VOO", "VTI"],
-                        "cash_only": False,
+                        "cash": None,
                     },
                 ],
             }
@@ -131,13 +128,15 @@ def test_one_institution_with_the_accounts_it_was_read_from(tmp_path: Path) -> N
     }
 
 
-def test_the_cash_of_the_as_of_day_decides_row_eight(tmp_path: Path) -> None:
-    rig = rig_of(tmp_path)
-    before = layouts(rig, institution="Teak Investing")
-    assert (before["layout"], before["why"]) == ("account", "one_security_with_cash")
-    # its cash left on 2026-12-13: at the end of that day nothing says it is one account for everything
-    after = layouts(rig, "2026-12-13", institution="Teak Investing")
-    assert (after["layout"], after["why"]) == ("unclear", "not_enough")
+def test_money_not_marked_is_named_and_the_layout_unclear(tmp_path: Path) -> None:
+    # must-not-pass: one account said to hold everything while money sits in another (owner, BL-3003, BL-3007)
+    accounts = [{**a, "metadata_json": None} if a["name"] == f"{HARBOR}:Cash" else a for a in ACCOUNTS]
+    got = layouts(rig_of(tmp_path, accounts=accounts), institution="Harbor")
+    assert (got["layout"], got["why"]) == ("unclear", "cash_not_marked")
+    assert [(a["account"], a["cash"]) for a in got["institutions"][0]["accounts"]] == [
+        (f"{HARBOR}:Cash", "not_marked"),
+        (f"{HARBOR}:Securities", None),
+    ]
 
 
 def test_an_institution_with_nothing_to_read_or_not_in_the_ledger(tmp_path: Path) -> None:
@@ -181,18 +180,18 @@ def test_an_exchange_in_one_transaction_is_flagged_not_read_as_a_merger(tmp_path
     # bought beside it, in a transaction of its own: two holdings in one account
     bought = [*kept, put("2025-01-02", both, "3", "BND")]
     got = layouts(rig_of(tmp_path / "b", bought, accounts), institution="Harbor")
-    assert (got["layout"], got["why"]) == ("account", "several_securities")
+    assert (got["layout"], got["why"]) == ("unclear", "not_enough")
     # two buys in one transaction exchange nothing; nor does a move to another account
     buys = T("2025-01-02", None, "buys", (P(both, "1", "VOO"), P(both, "3", "BND")))
     got = layouts(rig_of(tmp_path / "c", [*kept, buys], accounts), institution="Harbor")
-    assert got["why"] == "several_securities"
+    assert got["why"] == "not_enough"
     apart = T("2025-01-02", None, "merger", (P(both, "-2", "VOO"), P(f"{HARBOR}:VTI", "3", "VTI")))
     got = layouts(rig_of(tmp_path / "d", [*kept, apart], accounts), institution="Harbor")
     assert (got["layout"], got["why"]) == ("holding", "one_security_each")
     # the two sides in two transactions, or in two accounts, are no exchange inside this account
     sold = T("2025-01-01", None, "sale", (P(both, "-2", "VOO"), P("Equity:Opening", "2", "VOO")))
     got = layouts(rig_of(tmp_path / "e", [*bought, sold], accounts), institution="Harbor")
-    assert got["why"] == "several_securities"
+    assert got["why"] == "not_enough"
     moved = T("2025-02-02", None, "out", (P(both, "-2", "VOO"), P(f"{HARBOR}:VTI", "3", "BND")))
     got = layouts(rig_of(tmp_path / "f", [*bought, moved], accounts), institution="Harbor")
     assert got["why"] == "several_securities"
@@ -202,8 +201,13 @@ def test_the_two_plugins_as_the_ledger_writes_them(tmp_path: Path) -> None:
     lines = [["beancount.plugins.auto", None], [ONE_COMMODITY, "Assets:Broker:.*"], [NO_UNUSED, None]]
     got = layouts(rig_of(tmp_path, opts=options(lines)), institution="Harbor")
     assert got["plugins"] == [
-        {"name": ONE_COMMODITY, "config": "Assets:Broker:.*"},
-        {"name": NO_UNUSED, "config": None},
+        {"name": ONE_COMMODITY, "config": "Assets:Broker:.*", "checks": ["one_commodity"]},
+        {"name": NO_UNUSED, "config": None, "checks": ["no_unused"]},
+    ]
+    # Beancount's strict bundle runs both under its own name (owner, 2026-12-30, BL-3006: "Yes (recommended)")
+    got = layouts(rig_of(tmp_path / "p", opts=options([["beancount.plugins.pedantic", None]])), institution="Harbor")
+    assert got["plugins"] == [
+        {"name": "beancount.plugins.pedantic", "config": None, "checks": ["one_commodity", "no_unused"]}
     ]
 
 
@@ -221,28 +225,18 @@ def test_the_two_plugins_as_the_ledger_writes_them(tmp_path: Path) -> None:
 )
 def test_a_plugin_option_not_as_the_build_writes_it_is_not_a_mirror(tmp_path: Path, opts: list[dict[str, str]]) -> None:
     # must-not-pass: "no plugin" answered because the row could not be read
-    status, code, _ = refusal(rig_of(tmp_path, opts=opts).request("investments.layouts", as_of=DAY, kind="broker"))
-    assert (status, code) == (503, ErrorCode.MIRROR_UNAVAILABLE.value)
-
-
-def test_a_bad_amount_is_not_a_mirror(tmp_path: Path) -> None:
-    rig = rig_of(tmp_path)
-    con = sqlite3.connect(rig.folder / GEN1)
-    con.execute("UPDATE m_postings SET amount = '1e3' WHERE account = ?", (TEAK,))
-    con.commit()
-    con.close()
-    status, code, _ = refusal(rig.request("investments.layouts", as_of=DAY, institution="Teak Investing"))
+    status, code, _ = refusal(rig_of(tmp_path, opts=opts).request("investments.layouts", kind="broker"))
     assert (status, code) == (503, ErrorCode.MIRROR_UNAVAILABLE.value)
 
 
 def test_an_input_not_of_its_form_is_refused(tmp_path: Path) -> None:
     rig = rig_of(tmp_path)
     for params in (
-        {"as_of": DAY},
-        {"as_of": DAY, "institution": "Harbor", "kind": "broker"},
-        {"as_of": DAY, "institution": "  "},
-        {"as_of": DAY, "kind": "bank"},
-        {"kind": "broker"},
+        {},
+        {"institution": "Harbor", "kind": "broker"},
+        {"institution": "  "},
+        {"kind": "bank"},
+        {"kind": "broker", "as_of": "2026-12-12"},
     ):
         status, code, _ = refusal(rig.request("investments.layouts", **params))
         assert (status, code) == (422, ErrorCode.VALIDATION_FAILED.value), params

@@ -13,7 +13,9 @@ money of their own ([PD]: no value, cost total, gain or price figure).
   name order, then "Kind not set" (`kind` null); each row names its institution. Which accounts are investments,
   and their units, are `app.domain.investments.holdings`' (D1's atom over every posting on or before the day).
   Sold holdings (units 0), deposits paid out (balance 0) or closed, and accounts closed by the day are left out
-  unless `include_sold`.
+  unless `include_sold`. Money is counted only in a security account or in one marked by `cash-position` (owner,
+  2026-12-30, BL-3003); the money accounts of a listed broker that are not marked are named in `cash_not_marked`,
+  their balances in no section.
 - **`investments.get`** (ledger, query): one commodity at the end of `as_of`: its name, kind, price source and
   metadata as written; each Assets account holding it (or the one asked) with its units and institution; **its lots**
   (D1's atom, `app.domain.investments.lots`: the positions held at cost); and its newest five price lines on or before
@@ -35,8 +37,15 @@ from typing import Any, Final, Literal
 from pydantic import BaseModel, Field
 
 from app.domain import account_keys
-from app.domain.institution import Institution
-from app.domain.investments.holdings import AccountFacts, Investment, investment_accounts, meta_value, units_held
+from app.domain.institution import Institution, institution_of
+from app.domain.investments.holdings import (
+    AccountFacts,
+    Investment,
+    cash_not_marked,
+    investment_accounts,
+    meta_value,
+    units_held,
+)
 from app.domain.investments.lots import lots_of
 from app.domain.money import exact_context, plain
 from app.domain.securities import is_security
@@ -60,6 +69,7 @@ __all__ = [
     "Holdings",
     "HoldingsInput",
     "Section",
+    "UnmarkedCash",
     "account_facts",
     "marks_of",
     "metadata",
@@ -184,12 +194,21 @@ class Section(BaseModel, frozen=True):
     deposits: list[DepositRow]
 
 
+class UnmarkedCash(BaseModel, frozen=True):
+    account: Untrusted
+    institution: Untrusted
+
+
 class Holdings(BaseModel, frozen=True):
-    """What you hold at the end of `as_of`, in sections (the module's docstring)."""
+    """What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: money accounts at
+    an institution that also holds your securities, not counted in any section because their `open` carries no
+    `cash-position`; marking one (its currency, or its sweep fund) counts it, an `account-type` of checking or savings
+    says it is not investment cash."""
 
     as_of: CivilDate
     group_by: Literal["institution", "kind"]
     sections: list[Section]
+    cash_not_marked: list[UnmarkedCash]
 
 
 # -- investments.holdings ----------------------------------------------------------------------------------------------
@@ -212,11 +231,15 @@ def marks_of(facts: HoldingsFacts) -> dict[str, bool]:
     return {code: c.is_currency for code, c in facts.commodities.items()}
 
 
+def _closed(facts: HoldingsFacts, day: dt.date) -> set[str]:
+    return {a.name for a in facts.accounts if a.close_date is not None and a.close_date <= day}
+
+
 def _investments(facts: HoldingsFacts, day: dt.date, include_sold: bool) -> dict[str, Investment]:
     found = investment_accounts(
         (account_facts(a) for a in facts.accounts), day, marks_of(facts), facts.operating, facts.parent
     )
-    closed = {a.name for a in facts.accounts if a.close_date is not None and a.close_date <= day}
+    closed = _closed(facts, day)
     return {n: i for n, i in found.items() if include_sold or n not in closed}
 
 
@@ -380,7 +403,21 @@ def holdings(ctx: OpContext, inp: HoldingsInput) -> Holdings:
     facts, postings = read
     rows = _Rows(facts, day, inp.include_sold, units_held(postings))
     sections = _by_institution(rows) if inp.group_by == "institution" else _by_kind(rows)
-    return Holdings(as_of=inp.as_of, group_by=inp.group_by, sections=sections)
+    closed = _closed(facts, day)
+    every = investment_accounts(
+        (account_facts(a) for a in facts.accounts), day, marks_of(facts), facts.operating, facts.parent
+    )
+    unmarked = cash_not_marked((account_facts(a) for a in facts.accounts), day, every, facts.parent)
+    return Holdings(
+        as_of=inp.as_of,
+        group_by=inp.group_by,
+        sections=sections,
+        cash_not_marked=[
+            UnmarkedCash(account=name, institution=where.name)
+            for name, where in unmarked.items()
+            if inp.include_sold or name not in closed
+        ],
+    )
 
 
 HOLDINGS = Op(
@@ -391,8 +428,8 @@ HOLDINGS = Op(
     summary=(
         "What you hold at the end of a day, grouped by the institution each account is held at (its institution"
         " metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by"
-        " kind: each section's cash per currency, its holdings with their exact units, and its deposits. No values,"
-        " costs or gains."
+        " kind: each section's cash per currency, its holdings with their exact units, and its deposits. Money accounts"
+        " not marked as investment cash (cash-position) are left out and named. No values, costs or gains."
     ),
     input=HoldingsInput,
     output=Holdings,
@@ -481,9 +518,7 @@ def get_holding(ctx: OpContext, inp: GetHolding) -> HoldingDetails:
         raise unavailable(prices)
     row: CommodityFacts | None = facts.commodities.get(code)
     meta = () if row is None else metadata(row.meta)
-    institutions = investment_accounts(
-        (account_facts(a) for a in facts.accounts), day, marks_of(facts), facts.operating, facts.parent
-    )
+    named = {a.name: v for a in facts.accounts if (v := meta_value(metadata(a.meta), ("institution",))) is not None}
     units = units_held(postings)
     return HoldingDetails(
         commodity=code,
@@ -493,7 +528,9 @@ def get_holding(ctx: OpContext, inp: GetHolding) -> HoldingDetails:
         price_source=meta_value(meta, _spellings("fetch-symbol")),
         metadata=[MetaItem(key=k, value=v) for k, v in meta],
         accounts=[
-            AccountUnits(account=a, units=plain(n), institution=_institution_name(institutions.get(a)))
+            AccountUnits(
+                account=a, units=plain(n), institution=_institution_name(institution_of(a, named, facts.parent))
+            )
             for (a, _), n in units.items()
             if n != 0
         ],
@@ -514,8 +551,8 @@ def get_holding(ctx: OpContext, inp: GetHolding) -> HoldingDetails:
     )
 
 
-def _institution_name(inv: Investment | None) -> str | None:
-    return None if inv is None or inv.institution is None else inv.institution.name
+def _institution_name(where: Institution | None) -> str | None:
+    return None if where is None else where.name
 
 
 GET = Op(

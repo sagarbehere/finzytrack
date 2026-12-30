@@ -93,3 +93,8 @@ each line) and the import's lines; revalidation checks it again against the whol
 so a number changes which element a kept line is written with, never which line is left out. Since S1510 fix round 5
 ("Show, don't pair (Rec.)") an element with `~dup<n>` is never a shared id at all, and a plain id the call sees with a
 `~dup<n>` is one the bank repeats, so it is never `identical` evidence.
+
+## Amendment (2026-12-30): `cash-position` marks investment cash (S3003, BL-3003)
+The owner, asked whether a money account under an institution that also holds a brokerage is investment cash, answered option A: "Only if you mark it as cash for investments (recommended): everyday money never shows up among your holdings by mistake, but you'd have to mark real brokerage cash accounts once". No new key: `cash-position` (amendment of 2026-12-15, item 3) already names "a commodity the broker's statement lists as cash", and a currency is such a commodity. So:
+1. An account holding only money is investment cash exactly when its own `open` carries `cash-position`; for plain brokerage cash its value is the currency (`cash-position: USD`), for a sweep fund the fund, as before.
+2. A cash account Finzytrack opens at a broker carries it.

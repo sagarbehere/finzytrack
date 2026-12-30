@@ -773,7 +773,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What you hold at the end of a day, grouped by the institution each account is held at (its institution metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by kind: each section's cash per currency, its holdings with their exact units, and its deposits. No values, costs or gains. */
+        /** What you hold at the end of a day, grouped by the institution each account is held at (its institution metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by kind: each section's cash per currency, its holdings with their exact units, and its deposits. Money accounts not marked as investment cash (cash-position) are left out and named. No values, costs or gains. */
         get: operations["investments_holdings"];
         put?: never;
         post?: never;
@@ -790,7 +790,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How the ledger keeps an institution's investment accounts, or those of every broker or fund house: one account for everything (account), securities with cash apart (account_and_cash), one for all its folios (institution), one per holding (holding), in several ways (mixed), or not clear from the ledger (unclear); none: no such accounts. Lists the accounts it was read from, and the plugin lines that limit how accounts are kept. */
+        /** How the ledger keeps an institution's investment accounts, or those of every broker or fund house: one account for everything (account), securities with cash apart (account_and_cash), one for all its folios (institution), one per holding (holding), in several ways (mixed), or not clearly shown by the ledger (unclear: ask the user); none: no such accounts. Lists the accounts it was read from, and the plugin lines that limit how accounts are kept. */
         get: operations["investments_layouts"];
         put?: never;
         post?: never;
@@ -3278,6 +3278,8 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /** @enum {string} */
+        Cash: "marked" | "not_marked";
         /**
          * CashRow
          * @description Money held at the day in one currency, summed over `accounts` (an institution's cash accounts and the money in
@@ -3983,6 +3985,8 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /** @enum {string} */
+        Check: "one_commodity" | "no_unused";
         /**
          * CheckAmount
          * @description What the statement says the account held of one commodity, with its sign as the ledger stores it (MR14:
@@ -6155,13 +6159,18 @@ export interface components {
         };
         /**
          * Holdings
-         * @description What you hold at the end of `as_of`, in sections (the module's docstring).
+         * @description What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: money accounts at
+         *     an institution that also holds your securities, not counted in any section because their `open` carries no
+         *     `cash-position`; marking one (its currency, or its sweep fund) counts it, an `account-type` of checking or savings
+         *     says it is not investment cash.
          */
         Holdings: {
             /** As Of */
             as_of: string & {
                 readonly __ftBrand: 'CivilDate';
             };
+            /** Cash Not Marked */
+            cash_not_marked: components["schemas"]["UnmarkedCash"][];
             /**
              * Group By
              * @enum {string}
@@ -6510,15 +6519,15 @@ export interface components {
         /**
          * LayoutAccount
          * @description One account the layout was read from: its folios, the securities it has held on any date (not its cash
-         *     position, nor I Bonds), and whether it is a cash-only account.
+         *     position, nor I Bonds), and its `cash` when it holds only money: marked by `cash-position`, or not (null: an account
+         *     for securities).
          */
         LayoutAccount: {
             /** Account */
             account: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
-            /** Cash Only */
-            cash_only: boolean;
+            cash: components["schemas"]["Cash"] | null;
             /** Folios */
             folios: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -6532,10 +6541,6 @@ export interface components {
          *     lines that check how accounts are kept (the module's docstring).
          */
         Layouts: {
-            /** As Of */
-            as_of: string & {
-                readonly __ftBrand: 'CivilDate';
-            };
             /** Institutions */
             institutions: components["schemas"]["InstitutionLayout"][];
             layout: components["schemas"]["Layout"];
@@ -6689,9 +6694,12 @@ export interface components {
         };
         /**
          * LedgerPlugin
-         * @description One of the ledger's `plugin` lines, its configuration as written (null: none).
+         * @description One of the ledger's `plugin` lines, its configuration as written (null: none), and the checks it runs:
+         *     `one_commodity` (an account holds one commodity) and `no_unused` (every account is used).
          */
         LedgerPlugin: {
+            /** Checks */
+            checks: components["schemas"]["Check"][];
             /** Config */
             config: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -11054,6 +11062,17 @@ export interface components {
             /** Rejected */
             rejected: number;
         };
+        /** UnmarkedCash */
+        UnmarkedCash: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Institution */
+            institution: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
         /**
          * UnpromotedDetails
          * @description The mutator that is not promoted yet (ADR-0014): its changes are saved only in a test copy.
@@ -11177,7 +11196,7 @@ export interface components {
             fields: components["schemas"]["FieldItem"][];
         };
         /** @enum {string} */
-        Why: "folios_in_one_account" | "folio_on_several_accounts" | "account_per_folio" | "several_and_single" | "securities_beside_cash" | "several_securities" | "one_security_each" | "one_security_with_cash" | "not_enough" | "folio_on_some" | "exchanged" | "no_accounts" | "all_one_way" | "several_ways" | "none_counted";
+        Why: "folios_in_one_account" | "folio_on_several_accounts" | "account_per_folio" | "several_and_single" | "securities_beside_cash" | "several_securities" | "one_security_each" | "folio_on_some" | "exchanged" | "cash_elsewhere" | "cash_not_marked" | "not_enough" | "no_accounts" | "all_one_way" | "several_ways" | "none_counted";
         /**
          * WorkspaceEntry
          * @description A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`
@@ -13177,9 +13196,7 @@ export interface operations {
     };
     investments_layouts: {
         parameters: {
-            query: {
-                /** @description Read the accounts and their cash at the end of this day (YYYY-MM-DD). */
-                as_of: string;
+            query?: {
                 /** @description One institution: its name as the ledger writes it. */
                 institution?: string | null;
                 /** @description Every institution of a kind instead: fund_house (its accounts carry a folio) or broker. */

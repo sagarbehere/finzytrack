@@ -9,11 +9,13 @@
   itself: its sub-accounts are listed, each with its holdings;
 - **deposit**: else, an account whose `account-type` is `cd` or `bond` (spaces trimmed, case folded, as
   `app.domain.account_keys` compares values);
-- **cash** (an institution's cash account): else, an account holding only money that names no bank id
-  (`account_number`, `ofx-bank-id`) and no `account-type` checking or savings, whose institution
-  (`app.domain.institution`) is one some security account belongs to, and that can hold something: its `open` names
-  its currencies or it has a posting (the `open` Finzytrack adds on a parent to hold only the `institution`, with no
-  currency list, is none). A bank's own accounts stay on Accounts.
+- **cash** (investment cash): else, an account the user marked so: its own `open` carries a `cash-position` (ADR-0026
+  (3): the commodity the broker's statement lists as cash: the currency itself, `cash-position: USD`, or a sweep
+  fund). Owner, 2026-12-30 (BL-3003): "Only if you mark it as cash for investments (recommended): everyday money
+  never shows up among your holdings by mistake, but you'd have to mark real brokerage cash accounts once". Nothing
+  else makes money investment cash (not its institution, a missing bank id or a missing `account-type`), and nothing
+  else on the account unmakes it. The money accounts of an institution with a security account that are not marked,
+  and whose `account-type` does not say checking or savings, are `cash_not_marked`: left out, and named to the user.
 Only accounts opened on or before the day count (an account opened later holds nothing yet).
 
 **Units at the end of a day** (Finance meaning 1; BL-3001): Beancount's inventory of the account, built by D1's atom,
@@ -40,12 +42,13 @@ from app.domain.money import exact_context
 from app.domain.securities import is_security
 
 __all__ = [
-    "BANK_ID_KEYS",
     "BANK_TYPES",
     "DEPOSIT_TYPES",
     "AccountFacts",
     "Investment",
     "Role",
+    "cash_not_marked",
+    "cash_position",
     "folded",
     "investment_accounts",
     "meta_value",
@@ -54,8 +57,6 @@ __all__ = [
 
 type Role = Literal["security", "deposit", "cash"]
 
-BANK_ID_KEYS: Final = ("account_number", "ofx-bank-id")
-"""The `open` keys that name a bank account (ADR-0026; `app.mirror.listing.BANK_ID_KEYS`, the same two)."""
 DEPOSIT_TYPES: Final = ("cd", "bond")
 """The `account-type` values of a deposit (I-investments §1; ADR-0026)."""
 BANK_TYPES: Final = ("checking", "savings")
@@ -87,6 +88,11 @@ def meta_value(meta: Iterable[tuple[str, str | None]], spellings: Sequence[str])
     return next((v for k, v in meta if k in spellings and v is not None), None)
 
 
+def cash_position(meta: Iterable[tuple[str, str | None]]) -> str | None:
+    """The commodity an account's own `cash-position` names, spaces around it trimmed (None: not marked, or empty)."""
+    return (meta_value(meta, ("cash-position",)) or "").strip() or None
+
+
 def folded(value: str | None) -> str | None:
     """A metadata value as `app.domain.account_keys` compares it: spaces around it trimmed, case folded."""
     return None if value is None else value.strip().casefold()
@@ -105,28 +111,38 @@ def investment_accounts(
     every = list(accounts)
     facts = {a.name: v for a in every if (v := meta_value(a.meta, ("institution",))) is not None}
     out: dict[str, Investment] = {}
-    maybe_cash: list[tuple[str, Institution]] = []
     for a in every:
         if a.opened > day:
             continue
         where = institution_of(a.name, facts, parent)
         codes = (*(a.currencies or ()), *a.held)
-        kind = folded(meta_value(a.meta, ("account-type",)))
         if any(is_security(c, marks, operating) for c in codes):
             out[a.name] = Investment("security", where)
-        elif kind in DEPOSIT_TYPES:
+        elif folded(meta_value(a.meta, ("account-type",))) in DEPOSIT_TYPES:
             out[a.name] = Investment("deposit", where)
-        elif (
-            where is not None
-            and (a.currencies or a.held)
-            and kind not in BANK_TYPES
-            and meta_value(a.meta, BANK_ID_KEYS) is None
-        ):
-            maybe_cash.append((a.name, where))
-    with_security = {i.institution.name for i in out.values() if i.role == "security" and i.institution is not None}
-    for name, where in maybe_cash:
-        if where.name in with_security:
-            out[name] = Investment("cash", where)
+        elif cash_position(a.meta) is not None:
+            out[a.name] = Investment("cash", where)
+    return dict(sorted(out.items()))
+
+
+def cash_not_marked(
+    accounts: Iterable[AccountFacts],
+    day: date,
+    found: Mapping[str, Investment],
+    parent: Mapping[str, str | None],
+) -> dict[str, Institution]:
+    """The money accounts left out of `found` (`investment_accounts` of the same accounts and day) that may be an
+    institution's cash, by name (the module's rule): the user marks them, or says by their type that they are not."""
+    every = list(accounts)
+    facts = {a.name: v for a in every if (v := meta_value(a.meta, ("institution",))) is not None}
+    brokers = {i.institution.name for i in found.values() if i.role == "security" and i.institution is not None}
+    out: dict[str, Institution] = {}
+    for a in every:
+        where = institution_of(a.name, facts, parent)
+        if where is None or where.name not in brokers or a.name in found or a.opened > day:
+            continue
+        if (a.currencies or a.held) and folded(meta_value(a.meta, ("account-type",))) not in BANK_TYPES:
+            out[a.name] = where
     return dict(sorted(out.items()))
 
 

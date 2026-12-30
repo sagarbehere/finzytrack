@@ -2654,12 +2654,10 @@ class PluginLine:
 
 @dataclass(frozen=True, slots=True)
 class LayoutRows:
-    """What `investments.layouts` reads, of one generation: the facts of `holdings_facts`, the postings on or before
-    the day of the accounts asked (`unit_postings`), the exchanges in the accounts asked (`exchanges`), and the
-    ledger's plugin lines (`plugin_lines`)."""
+    """What `investments.layouts` reads, of one generation: the facts of `holdings_facts`, the exchanges in the
+    accounts asked (`exchanges`), and the ledger's plugin lines (`plugin_lines`)."""
 
     facts: HoldingsFacts
-    postings: tuple[AtCost, ...]
     exchanges: tuple[tuple[str, str, str], ...]
     plugins: tuple[PluginLine, ...]
 
