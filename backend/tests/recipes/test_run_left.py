@@ -102,6 +102,38 @@ def test_a_window_that_drops_a_run_and_asks_again_at_once_is_answered(
             assert statuses(answer(new)) == ["ok", "ok"]
 
 
+def test_a_run_whose_client_left_is_waited_for_however_long_it_takes_to_end(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Must not pass: its place taken before it ended, or the new run refused while that place is on its way back."""
+    started = record_children(monkeypatch)
+    rig.ws.runs._wait_s = 0.0  # pyright: ignore[reportPrivateUsage]
+    ends = threading.Event()
+    real = RunSql.__exit__
+
+    def slowly(self: RunSql, *args: Any) -> None:
+        assert ends.wait(SOON)
+        real(self, *args)
+
+    monkeypatch.setattr(RunSql, "__exit__", slowly)
+    with served(create_app(lambda: rig.container)) as address:
+        old, other = (socket.create_connection(address, timeout=DEADLINE) for _ in range(2))
+        with old, other:
+            for client in (old, other):
+                client.sendall(ask(PATH, {"document": SLOW}))
+            assert wait_until(lambda: len(started) == 4)
+            assert rig.refused(QUICK)[1]["code"] == "RUN_BUSY"  # two work, and nobody told them to stop
+            old.close()
+            held = rig.ws.runs._held  # pyright: ignore[reportPrivateUsage]
+            assert wait_until(lambda: any(told() for told in held))
+            new, got = in_thread(lambda: rig.run(QUICK))
+            new.join(0.5)
+            assert got == []
+            ends.set()
+            new.join(SOON)
+            assert [one["status"] for one in got[0]["widgets"]] == ["ok", "ok"]
+
+
 def test_quick_changes_leave_the_last_one_answered_and_nothing_at_work(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
