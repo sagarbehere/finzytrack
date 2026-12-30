@@ -22,6 +22,7 @@ from collections.abc import Callable
 from datetime import date, time, timedelta
 from decimal import Decimal
 from itertools import permutations
+from pathlib import Path
 from random import Random
 from types import FrameType
 from typing import Any
@@ -30,9 +31,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+import app
 from app.domain.parse import Unreadable
 from app.domain.text import UntrustedText
-from app.importing.core import statement
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
 from app.importing.core.statement import (
     AFTER_LAST_BALANCE,
@@ -787,15 +788,18 @@ def test_a_break_comes_before_the_reason_of_a_row_carried_after_it() -> None:
     assert [(b.row, b.reason) for b in s.breaks] == [(2, None), (3, why)]
 
 
+APP = str(Path(app.__file__).parent)
+
+
 def steps(call: Callable[[], object]) -> int:
-    """The lines of Python that `call` runs in the statement module: the same number on every machine, however busy
-    (S1527; a ratio of CPU times read 11.4 for a linear pass on a loaded Windows runner). It does not see work done
-    inside one built-in call, such as a slice's copy."""
+    """The lines of Python that `call` runs in the app (its sums run in another module): the same number on every
+    machine, however busy (S1527; a ratio of CPU times read 11.4 for a linear pass on a loaded Windows runner). It does
+    not see work done inside one built-in call, such as a slice's copy."""
     ran = 0
 
     def trace(frame: FrameType, event: str, _arg: object) -> Any:
         nonlocal ran
-        if frame.f_code.co_filename != statement.__file__:
+        if not frame.f_code.co_filename.startswith(APP):
             return None
         ran += event == "line"
         return trace
