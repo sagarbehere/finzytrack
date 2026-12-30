@@ -29,7 +29,9 @@ Rules (design/process/PROCESS.md, "Privacy gate"):
                 blob whatever its name (BL-0035); a 64-hex value under a `sha256` or `checksum` key is a hash
                 pin, and `'sha256-<44 base64 ending in =>'` (quotes included) a CSP hash source (S0169). A mark or pin excuses a hit only on its own line under every numbering detect-secrets may
                 use, so in a YAML file with a NEL, LINE or PARAGRAPH SEPARATOR above the value it may not excuse:
-                put the mark on a line of its own there (fails closed by design, S0016) If the tool cannot run, the scan fails (exit 2), never passes
+                put the mark on a line of its own there (fails closed by design, S0016). The tool runs in batches,
+                several at once, each with a hang limit that grows with its size (S3004); if any batch cannot run,
+                is stuck or answers something unreadable, the scan fails (exit 2), never passes
   home-path     a real home directory (/Users/<name>, /home/<name>, /Volumes/<name>, ~<name>/, C:\\Users\\<name>)
   live-data-path the name of the owner's live data folder
   denylist      a literal from the owner's denylist (kept OUTSIDE the repo)
@@ -40,20 +42,25 @@ committed. A line containing `privacy-scan: allow <rule>` suppresses that rule o
 every suppression is visible in review.
 
 Matches are printed redacted. Exit status: 0 clean, 1 findings, 2 usage or internal error (including a
-Python older than 3.12, or detect-secrets unable to run).
+Python older than 3.12, or detect-secrets unable to run), 128 and the signal's number when a signal stopped it.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
-import tempfile
 import re
+import shutil
+import signal
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -410,6 +417,7 @@ def statement_excerpts(path: str, text: str) -> list[Finding]:
 
 
 SECRETS_ENV = Path(__file__).resolve().parent / "secrets-scan"
+PROVEN_SCAN = SECRETS_ENV / "proven_scan.py"  # detect-secrets' command line, which also says what it read
 # A pin in a lockfile or pin file: a 64-hex value under a key named exactly `sha256` or `checksum`. The key
 # must start at a word boundary, so `api_secret_sha256` is not a pin.
 HASH_PIN = re.compile(r"""(?<![\w-])["']?(?:sha256|checksum)["']?\s*[:=]\s*["']([0-9a-f]{64})["']""")
@@ -445,44 +453,192 @@ def _label(key) -> str:
     return f"{key[0]} (blob {key[1][:12]})" if isinstance(key, tuple) else key
 
 
-def detect_secrets(texts: dict) -> dict:
+# S3004 (owner, 2026-12-30: "yes, change the privacy check that way"): detect-secrets runs in batches, several at once,
+# each with a hang limit of its own; the one 300 s limit over everything a push adds refused a large push for its size.
+# A file's load is its characters and LINE_LOAD for each line, since the tool's time grows with both (S3004's journal:
+# about 5 CPU seconds per million of load over this repository's files, at most 9 in any shape tried). A batch holds at
+# most BATCH_FILES files (so its command line stays far below Windows' 32,767 characters) and BATCH_LOAD of load; a
+# larger file is a batch of its own. A scan of at most BATCH_FILES files and ONE_RUN_LOAD is one batch. The limit,
+# LIMIT_BASE_S and LIMIT_LOAD_S per million of load, is over ten times what files of ordinary lines need. Two things
+# reach it: a stuck batch, and a line of some hundred thousand spaces or similar, on which the tool's own patterns take
+# time that grows with the square of the line's length (S3004's journal; the one-pass scan refused it too). The scan is
+# then refused, and the user breaks up that line.
+LINE_LOAD = 15
+BATCH_FILES, BATCH_LOAD, ONE_RUN_LOAD = 200, 1_000_000, 4_000_000
+LIMIT_BASE_S, LIMIT_LOAD_S = 300.0, 120.0
+POLL_S = 0.02
+OUTPUT_MAX = 64_000_000  # bytes a batch may write; some 200,000 hits, far past any text that could pass
+STEP_MAX_S = 5.0  # a longer step of the wait loop is a pause of the scan itself (the heavy gate's watchdog, a sleep)
+
+
+def text_load(text: str) -> int:
+    return len(text) + LINE_LOAD * (text.count("\n") + text.count("\r"))
+
+
+def batches(loads: dict[str, int], max_files: int | None = None, max_load: int | None = None) -> list[list[str]]:
+    """The names, in order, in groups of at most `max_files` and `max_load` together; a larger one is alone."""
+    max_files, max_load = max_files or BATCH_FILES, max_load or BATCH_LOAD
+    groups: list[list[str]] = []
+    total = 0
+    for name, load in loads.items():
+        if not groups or len(groups[-1]) >= max_files or total + load > max_load:
+            groups.append([])
+            total = 0
+        groups[-1].append(name)
+        total += load
+    return groups
+
+
+def batch_limit(load: int) -> float:
+    """Seconds after which a batch of this load is stuck."""
+    return LIMIT_BASE_S + LIMIT_LOAD_S * load / 1_000_000
+
+
+def batch_workers() -> int:
+    """How many batches run at once: the heavy-run gate's worker count when it gives one (FT_HEAVY_WORKERS). Outside a
+    slot, as in the pre-push hook's range scan, the share a slot would give (`heavy_gate.workers`: a third of the
+    cores), since pushes and agents share the machine; every core in CI, where nothing else runs."""
+    given = os.environ.get("FT_HEAVY_WORKERS", "")
+    if given.isascii() and given.isdigit() and int(given) > 0:
+        return int(given)
+    cpus = os.cpu_count()
+    if os.environ.get("CI") == "true":
+        return cpus or 1
+    try:
+        import heavy_gate  # noqa: PLC0415
+    except (ImportError, SystemExit):  # Windows has no gate
+        return max(1, (cpus or 1) // 3)
+    return heavy_gate.workers(cpus)
+
+
+def end_tree(proc: subprocess.Popen) -> None:
+    """End a batch and every process it started, at once."""
+    if sys.platform == "win32":  # no process groups there: by the tree's parent links
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False)
+    else:
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # nothing of it is left
+            os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+
+
+class Batch:
+    """One detect-secrets run over some of the scan's files, in a folder and a process group of its own."""
+
+    def __init__(self, label: str, files: dict[str, str], folder: Path, cores: list[str]) -> None:
+        """Start it. `files`: {generated name: text}. The tool's output goes to files, so no pipe can fill."""
+        load = sum(map(text_load, files.values()))
+        self.label, self.names, self.folder = label, frozenset(files), folder
+        self.spent, self.limit = 0.0, batch_limit(load)
+        cmd = ["uv", "run", "--project", str(SECRETS_ENV), "--locked", "--quiet", "python", str(PROVEN_SCAN), *cores, "scan",
+               "--no-verify", *(arg for f in DS_DISABLED_FILTERS for arg in ("--disable-filter", f)), "--", *files]
+        self.out, self.err = folder.with_suffix(".out"), folder.with_suffix(".err")
+        self.written: dict[str, str] = {}  # file -> SHA-256 of its bytes, which the tool must have read
+        try:
+            folder.mkdir()
+            for name, text in files.items():
+                data = text.encode("utf-8")
+                (folder / name).write_bytes(data)
+                self.written[name] = hashlib.sha256(data).hexdigest()
+            with self.out.open("wb") as out, self.err.open("wb") as err:
+                # PYTHONUTF8: under a non-UTF-8 locale detect-secrets would skip a file it cannot decode, silently
+                self.proc = subprocess.Popen(cmd, cwd=folder, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                             env={**os.environ, "PYTHONUTF8": "1"}, start_new_session=True)
+        except (OSError, UnicodeEncodeError) as e:
+            raise ToolError(f"detect-secrets {label} could not start: {e}") from e
+
+    def ended(self, step: float) -> bool:
+        """It ended; `step` seconds passed since the last look. ToolError past its limit or OUTPUT_MAX."""
+        if self.out.stat().st_size + self.err.stat().st_size > OUTPUT_MAX:
+            raise ToolError(f"detect-secrets {self.label} wrote over {OUTPUT_MAX // 1_000_000} MB of output")
+        if self.proc.poll() is not None:
+            return True
+        self.spent += step
+        if self.spent > self.limit:
+            raise ToolError(f"detect-secrets {self.label} is stuck: no end after {self.spent:.0f} s, its limit "
+                            "(a line of hundreds of thousands of spaces or similar does this too: break it up)")
+        return False
+
+    def hits(self) -> dict[str, list[tuple[int, str]]]:
+        """{name: [(line, hashed_secret)]} of a batch that ended; ToolError unless it ended well, is readable and
+        read every file, each under its own name and with the bytes written for it."""
+        if self.proc.returncode != 0:
+            said = self.err.read_text(encoding="utf-8", errors="replace").strip()[-500:]
+            said = said or "it said nothing (as when the temporary folder's disk is full)"
+            raise ToolError(f"detect-secrets {self.label} failed (exit {self.proc.returncode}): {said}")
+        try:
+            output = json.loads(self.out.read_text(encoding="utf-8"))
+            results, read = output["results"], dict(output["read"])
+            hits = {name: [(r["line_number"], r["hashed_secret"]) for r in found] for name, found in results.items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            raise ToolError(f"detect-secrets {self.label}: output unreadable: {type(e).__name__}: {str(e)[:200]}") from e
+        if unknown := (set(hits) | set(read)) - self.names:
+            raise ToolError(f"detect-secrets {self.label} reported unknown files: {sorted(unknown)[:3]}")
+        if unread := [name for name, digest in self.written.items() if read.get(name) != digest]:
+            raise ToolError(f"detect-secrets {self.label} did not read {len(unread)} of its files as written: {unread[:3]}")
+        return hits
+
+    def clear(self) -> None:
+        shutil.rmtree(self.folder)
+        self.out.unlink()
+        self.err.unlink()
+
+
+def run_batches(files: dict[str, tuple[object, str]], texts: dict, stop: threading.Event) -> dict:
+    """Every file's hits, {name: [(line, hashed_secret)]}. The first batch that cannot run, or `stop`, is a ToolError
+    for the whole scan; whichever way this ends, no batch and no temporary file is left."""
+    loads = {name: text_load(texts[key]) for name, (key, _) in files.items()}
+    one = len(loads) <= BATCH_FILES and sum(loads.values()) <= ONE_RUN_LOAD
+    groups = [list(loads)] if one else batches(loads)
+    # One batch (a commit's few files) lets detect-secrets share its files among the cores itself.
+    cores = ["--cores", "1"] if len(groups) > 1 else []
+    workers = batch_workers()
+    hits: dict[str, list[tuple[int, str]]] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        running: list[Batch] = []
+        try:
+            started, last = 0, time.monotonic()
+            while started < len(groups) or running:
+                if stop.is_set():
+                    raise ToolError("detect-secrets was stopped before it ended")
+                while started < len(groups) and len(running) < workers:
+                    group = groups[started]
+                    started += 1
+                    label = f"batch {started} of {len(groups)} ({len(group)} files, from {_label(files[group[0]][0])})"
+                    running.append(Batch(label, {n: texts[files[n][0]] for n in group}, Path(tmp) / f"{started}", cores))
+                stop.wait(POLL_S)
+                now = time.monotonic()
+                step, last = min(now - last, STEP_MAX_S), now
+                for batch in list(running):
+                    if batch.ended(step):
+                        hits.update(batch.hits())
+                        running.remove(batch)
+                        batch.clear()
+        finally:
+            for batch in running:
+                end_tree(batch.proc)
+    return hits
+
+
+def detect_secrets(texts: dict, stop: threading.Event | None = None) -> dict:
     """{path: [(line, hashed_secret, suffix scanned as)]} from detect-secrets over the given texts. Each text is
-    written to the temporary folder under generated names, never under its own path, so no path can leave the
-    folder or be read as an option (EP-30). detect-secrets' rules depend on the file type, and neither choice
+    written to a temporary folder under generated names, never under its own path, so no path can leave the
+    folder or be read as an option (EP-30), and the tool must prove it read each of them (`proven_scan.py`). detect-secrets' rules depend on the file type, and neither choice
     finds everything (YAML scalars and unquoted values only as `.txt`; Go or C keywords only under their own
     suffix), so every text is scanned twice: as `blob00000.txt` and as `blob00000-t<suffix>`, and the findings
-    are united."""
+    are united. The files are scanned in batches (`run_batches`): detect-secrets reads each file on its own, so
+    the hits are one run's over all of them. Setting `stop` ends the scan with a ToolError."""
     if not texts:
         return {}
-    names: dict[str, tuple[str, str]] = {}
+    files: dict[str, tuple[object, str]] = {}
     for i, path in enumerate(texts):
-        names[f"blob{i:05d}.txt"] = (path, ".txt")
+        files[f"blob{i:05d}.txt"] = (path, ".txt")
         if suffix(_path(path)) != ".txt":
-            names[f"blob{i:05d}-t{suffix(_path(path))}"] = (path, suffix(_path(path)))
-    with tempfile.TemporaryDirectory() as tmp:
-        for name, (path, _) in names.items():
-            (Path(tmp) / name).write_text(texts[path], encoding="utf-8", newline="")
-        filters = [arg for f in DS_DISABLED_FILTERS for arg in ("--disable-filter", f)]
-        cmd = ["uv", "run", "--project", str(SECRETS_ENV), "--locked", "--quiet", "detect-secrets", "scan",
-               "--no-verify", *filters, "--", *names]
-        try:
-            # PYTHONUTF8: under a non-UTF-8 locale detect-secrets would skip a file it cannot decode, silently
-            env = {**os.environ, "PYTHONUTF8": "1"}
-            proc = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, timeout=300, env=env)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise ToolError(f"detect-secrets could not run: {e}") from e
-        if proc.returncode != 0:
-            raise ToolError(f"detect-secrets failed: {proc.stderr.strip()[-500:]}")
-        try:
-            results = json.loads(proc.stdout)["results"]
-        except (ValueError, KeyError) as e:
-            raise ToolError(f"detect-secrets output unreadable: {e}") from e
-        if not set(results) <= set(names):
-            raise ToolError(f"detect-secrets reported unknown files: {sorted(set(results) - set(names))[:3]}")
-    out: dict[str, list[tuple[int, str, str]]] = {}
-    for name, found in results.items():
-        path, as_suffix = names[name]
-        out.setdefault(path, []).extend((r["line_number"], r["hashed_secret"], as_suffix) for r in found)
+            files[f"blob{i:05d}-t{suffix(_path(path))}"] = (path, suffix(_path(path)))
+    hits = run_batches(files, texts, stop or threading.Event())
+    out: dict = {}
+    for name, (path, as_suffix) in files.items():
+        if name in hits:
+            out.setdefault(path, []).extend((line, hashed, as_suffix) for line, hashed in hits[name])
     return out
 
 
@@ -570,10 +726,20 @@ def tracked_files() -> list[str]:
 def alongside_detect_secrets(texts: dict, work):
     """(`work()`, detect-secrets' hits over `texts`), detect-secrets running in a thread while `work()` runs (S0105,
     BL-0080): the same texts and the same rules as one after the other, in about the time of the longer one. An error
-    of either is raised, as before."""
+    of either is raised, as before; an error of `work()` or a stop signal, which only the main thread gets, ends the
+    batches first (S3004)."""
+    stop = threading.Event()
     with ThreadPoolExecutor(1) as pool:
-        hits = pool.submit(detect_secrets, texts)
-        return work(), hits.result()
+        try:
+            hits = pool.submit(detect_secrets, texts, stop)
+            done = work()
+            # Never a wait without an end: a signal that lands just before one is seen only after it.
+            while not wait([hits], timeout=0.2).done:
+                pass
+            return done, hits.result()
+        except BaseException:
+            stop.set()
+            raise
 
 
 def run(paths: list[str], reader, denylist: list[str]) -> tuple[list[Finding], list[str]]:
@@ -654,7 +820,9 @@ def run_range(spec: str, denylist: list[str]) -> tuple[list[Finding], list[str],
 def run_message(label: str, message: str, denylist: list[str]) -> list[Finding]:
     """A commit or tag message, everything above git's scissors line (`git commit -v` puts the diff below it)."""
     message = message.split("# ------------------------ >8 ------------------------", 1)[0]
-    return scan_text(label, message, denylist) + entropy_findings({label: for_entropy(message)})
+    texts = {label: for_entropy(message)}
+    findings, hits = alongside_detect_secrets(texts, lambda: scan_text(label, message, denylist))
+    return findings + entropy_findings(texts, hits)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -747,5 +915,33 @@ def report(findings: list[Finding], binaries: list[str], count: int, denylist: l
     return 1 if findings else 0
 
 
+class Stopped(BaseException):
+    """A stop signal (its number)."""
+
+
+def raise_on_stop_signals() -> None:
+    """SIGTERM, SIGINT and SIGHUP raise Stopped in the main thread, once, so the scan ends its batches on the way out:
+    each is in a process group of its own, which neither a terminal nor the check timer (`gate_timer.stop_group`)
+    reaches (S3004). A second signal does not interrupt that, however close it follows: `seen` is read before it is
+    written, so a handler that a second signal interrupts still raises, or the second one has. Stated limit: after a
+    SIGKILL of the scan alone, its batches run to their own end and its temporary folder stays."""
+    seen: list[int] = []
+
+    def handler(signum: int, _frame: object) -> None:
+        if seen:
+            return
+        seen.append(signum)
+        raise Stopped(signum)
+
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        if hasattr(signal, name):  # Windows has no SIGHUP
+            signal.signal(getattr(signal, name), handler)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    raise_on_stop_signals()
+    try:
+        sys.exit(main())
+    except Stopped as e:
+        print("privacy-scan: stopped by a signal; nothing was passed", file=sys.stderr)
+        sys.exit(128 + e.args[0])
