@@ -44,12 +44,20 @@ Each plans and answers a `Proposal`; it writes nothing (INV-13). In order, on on
 pad kept as it is is never found, so a plugin's pad (no file holds it) or one written twice alike does not block an
 amount edit (verifier round 1, V3; red team F4).
 
+**Two pads Finzytrack cannot tell apart** (fix round 2; owner, 2026-12-30: "option 2"; red team RT2-1, RT2-2,
+verifier V2-1): Beancount's fills name a pad by its date, account and source alone. A change that touches the own pad
+(moves, re-sources, removes, adds or deletes it) is refused, `PAD_AMBIGUOUS` naming the date and source, when another
+pad of the account has the own pad's date and source before the change, or the date and source the change gives it;
+otherwise step 5 would take that pad's fills for the own pad's (a twin taking over a removed pad's fills unseen, an
+unchanged fill said gone). It runs after step 4's rules. A change that leaves the own pad as it is still plans: the
+pad stays the one Beancount pairs (the later of the two) and a twin stays unused, so every fill keeps its pad.
+
 **Stated limits.** A pad Beancount reports unused stays when its check is deleted (it belongs to no check; its error
 stays as it was). A check whose own pad no file holds (a plugin's) cannot have that pad moved, changed or deleted
-(`TARGET_NOT_EDITABLE`); nor can one written twice alike (`TARGET_AMBIGUOUS`). A check of a commodity whose amount is
-written as an expression cannot have its number changed (`TARGET_NOT_EDITABLE`); its day can. An account whose name
-is not in Unicode's NFC form is refused by the engine's name rule (`text_rules.name_safe`; `VALIDATION_FAILED`, as
-`account.edit` refuses it; red team round 1, F3).
+(`TARGET_NOT_EDITABLE`); nor can one that shares its date and source with another pad of the account
+(`PAD_AMBIGUOUS`). A check of a commodity whose amount is written as an expression cannot have its number changed
+(`TARGET_NOT_EDITABLE`); its day can. An account whose name is not in Unicode's NFC form is refused by the
+engine's name rule (`text_rules.name_safe`; `VALIDATION_FAILED`, as `account.edit` refuses it; red team round 1, F3).
 When the own pad moves, its fill of a check of another commodity moves with it to the pad's new day, and that fill is
 advised as the plan's (`PadFillsMore`): the padding entry is dated the pad's day, so it is a different fill.
 """
@@ -72,7 +80,15 @@ from app.accounts.checks import (
     signed,
     when_agrees,
 )
-from app.builders.balance import CheckRef, NewPad, PadRef, day_after, day_before, delete_request, edit_request
+from app.builders.balance import (
+    CheckRef,
+    NewPad,
+    PadRef,
+    day_after_or_none,
+    day_before,
+    delete_request,
+    edit_request,
+)
 from app.domain.check_scale import at_scale, check_scale
 from app.domain.errors import DomainError, Issue
 from app.domain.securities import is_security, pad_refusal
@@ -91,6 +107,7 @@ from app.platform.errors import (
     EarlierPadFillsSecurityDetails,
     ErrorCode,
     MirrorUnavailableDetails,
+    PadAmbiguousDetails,
     PadNotOfferedDetails,
     TargetsDetails,
     error,
@@ -222,6 +239,23 @@ def _editable(pad: PadOf) -> PadRef:
     if pad.key_digest is None:  # no file holds it (a plugin's)
         raise error(ErrorCode.TARGET_NOT_EDITABLE, TargetsDetails(()))
     return PadRef(pad.date, pad.key_digest, pad.source)
+
+
+def _distinct(reader: Reader, was: PadId | None, now: PadId | None) -> None:
+    """Fix round 2 (owner, 2026-12-30: "option 2"; red team RT2-1, RT2-2, verifier V2-1): a fill names its pad by date,
+    account and source alone, so a change that touches the own pad is refused when another pad of the account has the
+    own pad's date and source before the change (`was`: any pad but itself) or after it (`now`, when it differs: any
+    pad at all); step 5 could not tell their fills apart. A change that leaves the own pad as it is never comes here:
+    the pad stays the one Beancount pairs and a twin stays unused, so every fill keeps its pad."""
+    for pad, itself in ((was, 1), (None if now == was else now, 0)):
+        if pad is None:
+            continue
+        date, account, source = pad
+        count = reader.pad_count(account, date, source)
+        if isinstance(count, MirrorUnavailable):
+            raise unavailable(count)
+        if count > itself:
+            raise error(ErrorCode.PAD_AMBIGUOUS, PadAmbiguousDetails(date, account, source))
 
 
 def _fill_key(f: PreviewPad) -> PaddingEntry:
@@ -434,10 +468,10 @@ def propose_check_edit(ctx: OpContext, inp: ProposeCheckEdit) -> Proposal:
     check = _target(reader, t)
     own = _own_pad(account, check)
     day_end = day_before(t.date)
-    if inp.set.day_end == "9999-12-31":
-        raise _field("/set/day_end", "the check is dated the next day, and this day has none")
     new_day_end = inp.set.day_end or day_end
-    new_date = day_after(new_day_end) if inp.set.day_end is not None else t.date
+    new_date = t.date if inp.set.day_end is None else day_after_or_none(inp.set.day_end)
+    if new_date is None:
+        raise _field("/set/day_end", "the check is dated the next day, and this day has none")
     facts = _facts(reader, account, check.commodity, new_date)
     number = check.amount if inp.set.number is None else _scaled(inp.set.number, check.commodity, facts)
     number_changes = number != check.amount  # the same digits and scale: `130.0` and `130.00` are two tolerances
@@ -472,18 +506,16 @@ def propose_check_edit(ctx: OpContext, inp: ProposeCheckEdit) -> Proposal:
     sent_pad = new_pad if pad_changes else None
     if new_pad is not None:
         _pad_rules(reader, account, new_pad.source, check.commodity, facts)
+    was, now = _pad_id(account, own), None if new_pad is None else (new_pad.date, account, new_pad.source)
+    if pad_changes:
+        _distinct(reader, was, now)
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
         raise error(ErrorCode.INTERNAL)
     summary = _describe_edit(day_end, new_day_end, number_changes, pad_words)
     same_day = same_day_advice(account, new_day_end, facts.existing) if day_changes else ()
 
-    asked = Asked(
-        account,
-        check.commodity,
-        (_pad_id(account, own), None if new_pad is None else (new_pad.date, account, new_pad.source)),
-        (t.date, new_date),
-    )
+    asked = Asked(account, check.commodity, (was, now), (t.date, new_date))
 
     def guard(errors: tuple[PreviewError, ...]) -> tuple[BrokenBalance, ...] | DomainError:
         refused = when_agrees(ctx.caller, account, new_date, errors)
@@ -512,12 +544,14 @@ def propose_check_delete(ctx: OpContext, inp: ProposeCheckDelete) -> Proposal:
     if inp.with_pad and own is None:
         raise _no_pad_of_its_own("/with_pad", t.account, check)
     pad_ref = _editable(own) if inp.with_pad and own is not None else None
+    was = _pad_id(t.account, own)
+    if pad_ref is not None:
+        _distinct(reader, was, None)
     facts = _facts(reader, t.account, check.commodity, t.date)
     generation = pinned.number
     if generation is None:
         raise error(ErrorCode.INTERNAL)
     pad = " and its pad" if pad_ref is not None else ""
-    was = _pad_id(t.account, own)
     asked = Asked(t.account, check.commodity, (was, None if pad_ref is not None else was), (t.date, None))
     summary = f"Delete the balance check at the end of {day_before(t.date)}{pad}. {NOT_LISTED}"
 
@@ -543,6 +577,7 @@ _ERRORS: Final = (
     ErrorCode.TARGET_AMBIGUOUS,
     ErrorCode.TARGET_NOT_EDITABLE,
     ErrorCode.NOTHING_TO_CHANGE,
+    ErrorCode.PAD_AMBIGUOUS,
     ErrorCode.PAD_NOT_OFFERED,
     ErrorCode.EARLIER_PAD_FILLS_SECURITY,
     ErrorCode.MIRROR_UNAVAILABLE,
@@ -580,6 +615,7 @@ PROPOSE_CHECK_EDIT = Op(
         ErrorCode.TARGET_AMBIGUOUS,
         ErrorCode.TARGET_NOT_EDITABLE,
         ErrorCode.NOTHING_TO_CHANGE,
+        ErrorCode.PAD_AMBIGUOUS,
         ErrorCode.PAD_NOT_OFFERED,
         ErrorCode.EARLIER_PAD_FILLS_SECURITY,
         ErrorCode.MIRROR_UNAVAILABLE,

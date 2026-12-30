@@ -11428,6 +11428,7 @@
                 "NOT_SHIPPED": "#/components/schemas/NotShippedError",
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
+                "PAD_AMBIGUOUS": "#/components/schemas/PadAmbiguousError",
                 "PAD_NOT_OFFERED": "#/components/schemas/PadNotOfferedError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
@@ -11539,6 +11540,9 @@
               },
               {
                 "$ref": "#/components/schemas/EarlierPadFillsSecurityError"
+              },
+              {
+                "$ref": "#/components/schemas/PadAmbiguousError"
               },
               {
                 "$ref": "#/components/schemas/CheckDoesNotAgreeError"
@@ -16670,6 +16674,104 @@
           "last_change"
         ],
         "title": "OutsideFile",
+        "type": "object"
+      },
+      "PadAmbiguousDetails": {
+        "description": "The date, account and source two pads share (S2006 fix round 2, `reconcile.propose_check_edit` and `_delete`;\nowner, 2026-12-30: \"option 2\"): Beancount's fills name a pad by these three only, so Finzytrack cannot tell which\nof the two fills a check once the change touches one of them (red team RT2-1, RT2-2; verifier V2-1).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "pad_date": {
+            "title": "Pad Date",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pad_date",
+          "account",
+          "source"
+        ],
+        "title": "PadAmbiguousDetails",
+        "type": "object"
+      },
+      "PadAmbiguousError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PAD_AMBIGUOUS",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/PadAmbiguousDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "PadAmbiguousError",
         "type": "object"
       },
       "PadFill": {

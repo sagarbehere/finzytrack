@@ -63,6 +63,7 @@ class ErrorCode(StrEnum):
     EDIT_SENT_TO_ADD = "EDIT_SENT_TO_ADD"
     PAD_NOT_OFFERED = "PAD_NOT_OFFERED"
     EARLIER_PAD_FILLS_SECURITY = "EARLIER_PAD_FILLS_SECURITY"
+    PAD_AMBIGUOUS = "PAD_AMBIGUOUS"
     CHECK_DOES_NOT_AGREE = "CHECK_DOES_NOT_AGREE"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
@@ -666,6 +667,17 @@ class EarlierPadFillsSecurityDetails:
 
 
 @dataclass(frozen=True, slots=True)
+class PadAmbiguousDetails:
+    """The date, account and source two pads share (S2006 fix round 2, `reconcile.propose_check_edit` and `_delete`;
+    owner, 2026-12-30: "option 2"): Beancount's fills name a pad by these three only, so Finzytrack cannot tell which
+    of the two fills a check once the change touches one of them (red team RT2-1, RT2-2; verifier V2-1)."""
+
+    pad_date: str
+    account: str
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
 class ChangeNotSettledDetails:
     """The change whose outcome is not known (S0267, `changes.propose_undo`): the change asked for, an undo of it, or
     a later change to its files (a save still running, or one a crash left unsettled)."""
@@ -1108,6 +1120,21 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Change or remove that pad first (the details name its date and source), then record the check.",
             details=EarlierPadFillsSecurityDetails,
+            see=None,
+        ),
+        ErrorSpec(
+            ErrorCode.PAD_AMBIGUOUS,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the two pads are the same the next time
+            # S2006 fix round 2 (owner, 2026-12-30: "option 2"): the change touches a pad that another pad of the
+            # account matches by date and source, before or after it; Beancount's fills cannot say which pad is which
+            message=(
+                "Another pad of this account has the same date and source, so Finzytrack cannot tell the two apart."
+                " Nothing was changed."
+            ),
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Give one of the two pads another date or source first (the details name the ones they share).",
+            details=PadAmbiguousDetails,
             see=None,
         ),
         ErrorSpec(

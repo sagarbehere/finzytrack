@@ -270,3 +270,70 @@ def test_on_a_real_ledger_the_unpromoted_delete_is_refused_and_nothing_is_writte
         assert ledger_bytes(tmp_path / "Demo") == before
     finally:
         stopped(user)
+
+
+TWINS = """option "operating_currency" "EUR"
+2024-01-01 commodity EUR
+2024-01-01 commodity USD
+2024-01-01 open Assets:Bank:Checking
+2024-01-01 open Equity:Adj
+2024-01-01 open Equity:Other
+2024-01-01 open Income:Salary
+2024-01-05 * "pay"
+  Assets:Bank:Checking  100.00 EUR
+  Assets:Bank:Checking  10.00 USD
+  Income:Salary  -100.00 EUR
+  Income:Salary  -10.00 USD
+2024-01-20 pad Assets:Bank:Checking Equity:Adj
+  memo: "first"
+2024-01-20 pad Assets:Bank:Checking Equity:Adj
+  memo: "second"
+2024-02-01 balance Assets:Bank:Checking  150.00 EUR
+2024-02-28 pad Assets:Bank:Checking Equity:Other
+2024-03-01 balance Assets:Bank:Checking  17.00 USD
+"""
+"""Red team round 2's rigs on one ledger: two pads of the checking account dated 2024-01-20 from Equity:Adj (another
+memo, so another digest; Beancount pairs the later one with the EUR check and reports the first unused), and a pad
+dated 2024-02-28 from Equity:Other filling the USD check."""
+
+
+@pytest.fixture
+def twins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[main.UserContainer]:
+    container = marked(tmp_path, monkeypatch, lambda _root: TWINS.encode())
+    try:
+        yield container
+    finally:
+        stopped(container)
+
+
+def eur_target(user: main.UserContainer, key: str) -> dict[str, Any]:
+    checks = call(user, "accounts.get", key, {"account": BANK}).envelope.data.checks.items
+    (found,) = [c for c in checks if c.commodity == "EUR"]
+    assert found.target is not None
+    return found.target.model_dump(mode="json")
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+@pytest.mark.error_code("PAD_AMBIGUOUS")
+def test_pads_finzytrack_cannot_tell_apart_are_refused_through_beancount(twins: main.UserContainer) -> None:
+    """Fix round 2 (owner, 2026-12-30: "option 2"): removing the EUR check's pad, or deleting it with the check, would
+    hand its fill to the twin unseen (RT2-2, V2-1); moving the check to the end of 2024-02-28 with its pad from
+    Equity:Other would give it the USD pad's date and source (RT2-1). Each is refused before planning; an amount
+    edit leaves the pad as it is and plans with no advice (the own pad fills the new difference; the twin stays
+    unused; the USD fill is as it was)."""
+    key = key_of(twins)
+    t = eur_target(twins, key)
+    refused_changes: list[tuple[str, dict[str, Any]]] = [
+        ("reconcile.propose_check_edit", {"target": t, "pad": "remove"}),
+        ("reconcile.propose_check_delete", {"target": t, "with_pad": True}),
+        (
+            "reconcile.propose_check_edit",
+            {"target": t, "set": {"day_end": "2024-02-28"}, "pad": {"source": "Equity:Other"}},
+        ),
+    ]
+    for op, args in refused_changes:
+        with pytest.raises(DomainError) as refused:
+            call(twins, op, key, args)
+        assert refused.value.code == ErrorCode.PAD_AMBIGUOUS, args
+    plan = call(twins, "reconcile.propose_check_edit", key, {"target": t, "set": {"number": "160.00"}}).envelope.data
+    assert [e for e in plan.new_errors if e.advice] == []

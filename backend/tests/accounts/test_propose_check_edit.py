@@ -141,11 +141,11 @@ ASSERTIONS = [
 ]
 
 
-def pad_row(line: int, acc: str, name: str) -> dict[str, Any]:
+def pad_row(line: int, acc: str, name: str, date: str = "2024-01-31", source: str = PAD) -> dict[str, Any]:
     return {
-        "date": "2024-01-31",
+        "date": date,
         "account": acc,
-        "source_account": PAD,
+        "source_account": source,
         "metadata_json": meta(line),
         "key_digest": digest(name),
     }
@@ -596,6 +596,76 @@ def test_a_pad_the_edit_leaves_as_it_is_is_not_sent_so_a_plugins_pad_does_not_bl
     assert refusal(plugin.delete({"target": target(), "with_pad": True}))[1] == "TARGET_NOT_EDITABLE"
     assert plugin.previews.orders == []
     ok(plugin.delete({"target": target(), "with_pad": False}))
+
+
+# ---- two pads Finzytrack cannot tell apart (fix round 2; owner, 2026-12-30: "option 2") -----------------------------
+
+
+def twin_of_p1(tmp_path: Path) -> EditRig:
+    """P1b: a second pad of Assets:Bank dated 2024-01-31 from Equity:Adjustments (another digest). Beancount pairs the
+    later one, P1, with C1; P1b is unused. A fill names its pad by date, account and source only, so P1b would take
+    over P1's fills unseen."""
+    return EditRig(tmp_path, pads=[pad_row(80, "Assets:Bank", "P1b"), *PADS])
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+@pytest.mark.error_code("PAD_AMBIGUOUS")
+def test_a_change_to_a_pad_that_has_a_twin_is_refused_and_one_that_leaves_it_plans(tmp_path: Path) -> None:
+    """Verifier round 2 V2-1 (with-pad delete), red team RT2-2 (remove): with a twin, the change to the own pad is
+    refused before planning, naming the shared date and source; an amount edit and a delete that keep the pad as it is
+    still plan (the pad is not sent, the twin stays unused, every fill keeps its pad)."""
+    twin = twin_of_p1(tmp_path)
+    for change in (
+        {"pad": "remove"},
+        {"set": {"day_end": "2024-02-14"}},
+        {"pad": {"source": "Equity:Old"}},
+    ):
+        status, code, details = refusal(twin.edit({"target": target(), **change}))
+        assert (status, code) == (422, "PAD_AMBIGUOUS"), change
+        assert details == {"pad_date": "2024-01-31", "account": "Assets:Bank", "source": PAD}
+    assert refusal(twin.delete({"target": target(), "with_pad": True}))[:2] == (422, "PAD_AMBIGUOUS")
+    assert twin.previews.orders == []
+    ok(twin.edit({"target": target(), "set": {"number": "6940"}}))
+    assert (twin.sent()["pad"], twin.sent()["new_pad"]) == (None, None)
+    twin.previews.orders.clear()
+    ok(twin.delete({"target": target(), "with_pad": False}))
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+@pytest.mark.error_code("PAD_AMBIGUOUS")
+def test_a_change_that_gives_the_own_pad_another_pads_date_and_source_is_refused(tmp_path: Path) -> None:
+    """Red team RT2-1: Q, a pad of Assets:Bank dated 2024-02-28 from Equity:Old, fills another check. Moving C1 to the
+    end of 2024-02-28 with its pad from Equity:Old would give the own pad Q's date and source; the plan's fills of the
+    two could not be told apart (Q's unchanged fill was said gone). Refused; the same move from another source, or to
+    another day, plans."""
+    q = EditRig(tmp_path, pads=[*PADS, pad_row(120, "Assets:Bank", "Q", "2024-02-28", "Equity:Old")])
+    onto_q = {"target": target(), "set": {"day_end": "2024-02-28"}, "pad": {"source": "Equity:Old"}}
+    status, code, details = refusal(q.edit(onto_q))
+    assert (status, code, details) == (
+        422,
+        "PAD_AMBIGUOUS",
+        {"pad_date": "2024-02-28", "account": "Assets:Bank", "source": "Equity:Old"},
+    )
+    assert q.previews.orders == []
+    ok(q.edit({"target": target(), "set": {"day_end": "2024-02-28"}}))  # its own source: another pad
+    q.previews.orders.clear()
+    ok(q.edit({"target": target(), "set": {"day_end": "2024-02-27"}, "pad": {"source": "Equity:Old"}}))
+
+
+@pytest.mark.op("reconcile.propose_check_edit")
+@pytest.mark.error_code("PAD_AMBIGUOUS")
+def test_a_plain_move_or_an_added_pad_onto_another_pads_date_and_source_is_refused(tmp_path: Path) -> None:
+    """Red team t6b's shape: a pad of Assets:Bank from Equity:Adjustments already stands on 2024-02-29 (unused: C2
+    agrees). Moving C1 there moves its pad onto that pad's date and source; adding a pad to C2 writes one there too.
+    Both refused; C2's pad from another source plans."""
+    r = EditRig(tmp_path, pads=[*PADS, pad_row(105, "Assets:Bank", "P2", "2024-02-29")])
+    for t, change in (
+        (target(), {"set": {"day_end": "2024-02-29"}}),
+        (target("C2", date="2024-03-01"), {"pad": {"source": PAD}}),
+    ):
+        assert refusal(r.edit({"target": t, **change}))[:2] == (422, "PAD_AMBIGUOUS"), change
+    assert r.previews.orders == []
+    ok(r.edit({"target": target("C2", date="2024-03-01"), "pad": {"source": "Equity:Old"}}))
 
 
 def test_the_baseline_is_the_padding_of_the_pads_on_the_account_and_above_it(rig: EditRig) -> None:

@@ -17,6 +17,7 @@ __all__ = [
     "PadRef",
     "add_request",
     "day_after",
+    "day_after_or_none",
     "day_before",
     "delete_request",
     "edit_request",
@@ -26,6 +27,13 @@ __all__ = [
 def day_after(day: str) -> str:
     """The date of a check that states the balance at the end of `day` (ADR-0028)."""
     return (datetime.date.fromisoformat(day) + datetime.timedelta(days=1)).isoformat()
+
+
+def day_after_or_none(day: str) -> str | None:
+    """`day_after`, or None for the calendar's last day, which has no day after (an `as_of` there cuts nothing; a check
+    cannot state its end)."""
+    date = datetime.date.fromisoformat(day)
+    return None if date == datetime.date.max else (date + datetime.timedelta(days=1)).isoformat()
 
 
 def day_before(day: str) -> str:

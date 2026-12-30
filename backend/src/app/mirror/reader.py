@@ -214,6 +214,10 @@ class Reader:
         """Every padding entry of a pad on `account` or an account above it (`listing.padding_of`; S2006)."""
         return self._read(lambda m: listing.padding_of(m.con, account))
 
+    def pad_count(self, account: str, date: str, source: str) -> int | MirrorUnavailable:
+        """How many pads of `account` have this date and source (`listing.pad_count`; S2006 fix round 2)."""
+        return self._read(lambda m: listing.pad_count(m.con, account, date, source))
+
     def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
         """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
         return self._read(lambda m: listing.currency_marks(m.con, codes))

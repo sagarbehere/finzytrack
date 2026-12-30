@@ -2526,3 +2526,15 @@ def padding_of(con: sqlite3.Connection, account: str) -> frozenset[PaddingEntry]
     return frozenset(
         (_text(a), _text(b), _text(c), _text(n), _text(cur), _text(ca), _text(cd)) for a, b, c, n, cur, ca, cd in rows
     )
+
+
+def pad_count(con: sqlite3.Connection, account: str, date: str, source: str) -> int:
+    """How many `pad` directives of `account` the generation holds with this date and source, used or not, a plugin's
+    included: a padding entry names its pad by these three alone (S2006 fix round 2), so two cannot be told apart."""
+    require_table(con, "m_pad_directives")
+    [(count,)] = _run(
+        con,
+        "SELECT COUNT(*) FROM m_pad_directives WHERE account = ? AND date = ? AND source_account = ?",
+        (account, date, source),
+    )
+    return _int(count)

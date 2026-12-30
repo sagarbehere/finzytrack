@@ -770,8 +770,9 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # and AI_KEY_NOT_MOVED (ours and the user's; these codes reach the window only); S1509: CURRENCY_NEEDED's account,
     # RULE_NONE_FITS's first_line, RULE_SEVERAL_FIT's rules, RULE_UNKNOWN's rule, RULE_INVALID's rule, key and why,
     # COLUMNS_NOT_CONFIRMED's rule and titles (rule names and file text, wrapped); S2000: EARLIER_PAD_FILLS_SECURITY's
-    # pad date, account, source and commodity, all wrapped
-    assert seen == 68  # S1513: lane/import's 64 and next's 44 over a base of 40
+    # pad date, account, source and commodity, all wrapped; S2006 fix round 2: PAD_AMBIGUOUS's pad date, account and
+    # source, all wrapped
+    assert seen == 71  # S1513: lane/import's 64 and next's 44 over a base of 40; S2006: 3 more
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:

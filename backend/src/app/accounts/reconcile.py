@@ -64,13 +64,12 @@ transactions since, 1 pending. With `as_of` 2026-11-29 the 2026-12-01 check is i
 
 from __future__ import annotations
 
-import datetime as dt
 from typing import Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
 from app.accounts.operations import NAME_MAX, DirectiveRef, PadFill
-from app.builders.balance import day_before
+from app.builders.balance import day_after_or_none, day_before
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import CheckRow, MarkPage, Step, Subtree, Through
 from app.ops.context import OpContext, unavailable
@@ -176,11 +175,6 @@ class AccountMark(BaseModel, frozen=True):
     commodities: list[CommodityMark]
 
 
-def _day_after(date: str) -> str | None:
-    day = dt.date.fromisoformat(date)
-    return None if day == dt.date.max else (day + dt.timedelta(days=1)).isoformat()
-
-
 def _ref(account: str, check: CheckRow) -> DirectiveRef | None:
     if check.key_digest is None:
         return None
@@ -264,7 +258,7 @@ def status_page(ctx: OpContext, inp: StatusInput) -> Page[AccountMark]:
                 step = Step(key, cursor.row_id, forward=cursor.direction == "next")
             case _:
                 raise error(ErrorCode.CURSOR_MISMATCH)
-    cut = None if inp.as_of is None else _day_after(inp.as_of)
+    cut = None if inp.as_of is None else day_after_or_none(inp.as_of)
     read = pinned.reader.mark_page(step, inp.limit, account=inp.account, subtree=inp.subtree, cut=cut, end=inp.as_of)
     if isinstance(read, MirrorUnavailable):
         raise unavailable(read)
