@@ -11,7 +11,7 @@
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
-import { shortcutKeys, tabTo } from './keys'
+import { shortcutKeys, tabInto, tabTo } from './keys'
 
 async function openAccounts(page: Page): Promise<void> {
   await page.emulateMedia({ colorScheme: 'light' })
@@ -22,6 +22,9 @@ async function openAccounts(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/w\/[0-9a-f]{16}\/accounts$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts')
   await expect(page.getByRole('treegrid', { name: 'Accounts' })).toBeVisible()
+  // S2008 (BL-2009): the treegrid is drawn while the accounts are still read, with no row and so no Tab stop in it;
+  // Tab then passes it into the sidebar. Its one Tab stop, in a drawn row, is what a keyboard user tabs to.
+  await expect(page.locator('tr.ft-line [tabindex="0"]')).toHaveCount(1)
 }
 const names = (page: Page) => page.locator('tr.ft-line .ft-account > span:first-child').allTextContents()
 const row = (page: Page, name: string) =>
@@ -46,8 +49,7 @@ test('[INV-33] ⌘4 draws the demo’s tree with its figures; Enter on Checking 
   // keyboard: into the tree (its one Tab stop), ↓ to Bank, → opens it, → to its first child
   await page.getByRole('heading', { level: 1 }).focus()
   await tabTo(page, 'Collapse all')
-  for (let i = 0; i < 6 && (await page.locator('tr.ft-line :focus').count()) === 0; i += 1)
-    await page.keyboard.press('Tab')
+  await tabInto(page, page.locator('tr.ft-line'), 6)
   await expect(page.locator(':focus')).toContainText('Assets')
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
@@ -71,8 +73,7 @@ test('[INV-33] [CAP-ACCT-DRAWER] ⌥O on Checking opens its details panel from t
   await openAccounts(page)
   await page.getByRole('heading', { level: 1 }).focus()
   await tabTo(page, 'Collapse all')
-  for (let i = 0; i < 6 && (await page.locator('tr.ft-line :focus').count()) === 0; i += 1)
-    await page.keyboard.press('Tab')
+  await tabInto(page, page.locator('tr.ft-line'), 6)
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')

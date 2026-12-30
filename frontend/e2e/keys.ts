@@ -1,7 +1,7 @@
 // The shortcut key the page under test uses (INV-33): ⌘ where the page sees an Apple system, Ctrl elsewhere. The
 // projects emulate different systems (Desktop Chrome a Windows user agent, Desktop Safari a Mac's), so a flow asks the
 // page, as the app itself does (src/platform/os.ts), and presses that key, never the host's.
-import type { Page, Request } from '@playwright/test'
+import type { Locator, Page, Request } from '@playwright/test'
 
 export interface Keys {
   /** The modifier to press: `Meta` or `Control`. */
@@ -172,4 +172,16 @@ export async function tabTo(page: Page, name: string, most = 30): Promise<void> 
     await page.keyboard.press('Tab')
   }
   if ((await focused()) !== name) throw new Error(`Tab did not reach "${name}" within ${String(most)} presses`)
+}
+
+/** Presses Tab until focus is inside one of `target`'s elements, at most `most` times, and fails otherwise (S2008,
+ * BL-2009: a loop that ended silently let the arrows that followed act on the sidebar, failing far from the cause).
+ * Tab passes a target whose Tab stop is not drawn yet, so the caller first waits for that stop. */
+export async function tabInto(page: Page, target: Locator, most = 10): Promise<void> {
+  const inside = async () => (await target.locator(':focus').count()) > 0
+  for (let i = 0; i < most; i++) {
+    if (await inside()) return
+    await page.keyboard.press('Tab')
+  }
+  if (!(await inside())) throw new Error(`Tab did not reach ${String(target)} within ${String(most)} presses`)
 }
