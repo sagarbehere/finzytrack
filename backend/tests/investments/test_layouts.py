@@ -158,7 +158,8 @@ def test_every_institution_of_a_kind(tmp_path: Path) -> None:
         ("Teak Investing", "account"),
     ]
     funds = layouts(rig, kind="fund_house")
-    assert (funds["layout"], funds["why"]) == ("none", "none_counted")
+    # must-not-pass: "none", which opens a new ledger's default, while there is a fund house nobody can tell
+    assert (funds["layout"], funds["why"]) == ("unclear", "all_unclear")
     assert [(i["institution"], i["layout"]) for i in funds["institutions"]] == [("Lotus Mutual Fund", "unclear")]
 
 
@@ -236,6 +237,14 @@ def test_an_exchange_with_cash_on_both_sides_is_still_one(tmp_path: Path) -> Non
     txns = [put("2024-01-02", HARBOR, "1", "VOO"), T("2024-02-01", None, "merger", legs)]
     got = layouts(rig_of(tmp_path, txns, [account(HARBOR, institution="Harbor")]), institution="Harbor")
     assert (got["layout"], got["why"]) == ("unclear", "exchanged")
+
+
+def test_a_holding_sold_before_the_exchange_was_there_already(tmp_path: Path) -> None:
+    sold = T("2024-01-03", None, "short", (P(HARBOR, "-1", "BND"), P("Equity:Opening", "1", "BND")))
+    swap = T("2024-02-01", None, "swap", (P(HARBOR, "-1", "VOO"), P(HARBOR, "1", "BND")))
+    txns = [put("2024-01-02", HARBOR, "5", "VOO"), sold, swap]
+    got = layouts(rig_of(tmp_path, txns, [account(HARBOR, institution="Harbor")]), institution="Harbor")
+    assert (got["layout"], got["why"]) == ("account", "several_securities")
 
 
 def test_two_sales_in_one_transaction_exchange_nothing(tmp_path: Path) -> None:

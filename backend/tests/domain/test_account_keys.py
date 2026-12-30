@@ -5,7 +5,7 @@ and beside it a planted record that breaks it, so the rule is seen to refuse (EP
 one key only, the kebab-case one first (Edit writes under the spelling found, and AC3 sends `spellings` for the engine's
 rename refusal, S0326); a condition names an earlier list key written in the same place for the same accounts and only
 values on its list (a form can show it only after that key); values belong to list keys only, and each list's values and
-labels are distinct; allowed account kinds belong to account keys only; `many` only on a text key.
+labels are distinct; allowed account kinds belong to account keys only; `many` only on a text or a commodity key.
 
 Then which accounts an `open` key belongs to (`recognised`'s `applies`; S3001, I-investments [JR-M5], [RR-T14],
 [R15-T4]): the security keys only where the account holds or allows a security, its sub-accounts' postings included;
@@ -35,8 +35,8 @@ def problems(keys: Sequence[AccountKey]) -> Iterator[str]:
             yield f"{k.key}: values only and always on a list"
         if len({v.value for v in k.values}) != len(k.values) or len({v.label for v in k.values}) != len(k.values):
             yield f"{k.key}: distinct values and labels"
-        if k.many and k.kind != "text":
-            yield f"{k.key}: several values only on a text key"
+        if k.many and k.kind not in ("text", "commodity"):
+            yield f"{k.key}: several values only on a text or a commodity key"
         if (k.kind == "account") != bool(k.account_kinds):
             yield f"{k.key}: account kinds only and always on an account key"
         if k.requires is not None:

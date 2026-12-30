@@ -17,26 +17,27 @@ with Investments, which extends it.
 - **Where a key is written** (I-investments [JR2-T11]; S3001): on an account's `open`, on a `commodity`, or on a
   transaction (`deposit`, `starting-holdings`, `dividend-of`, which an Income account's `open` may carry too: one
   record for each place). Only the `open` keys are an account's recognised keys.
-- **Which accounts an `open` key belongs to** (G5, as v0.3's metadata review; conventions §1, BL-0645, S2000): the
-  cash keys belong to an Assets account that is `cash_only`, the complement of "holds or allows a security"
+- **Which accounts an `open` key belongs to** (G5, as v0.3's metadata review; conventions §1, BL-0645, S2000): the cash
+  keys belong to an Assets account that is `cash_only`, the complement of "holds or allows a security"
   (`app.domain.securities`, the one predicate): no commodity its own `open` names and none it or an account under it
   has a posting in may be a security. A code with no commodity row is money only when it is an operating currency or
   was ever a country's money in ISO 4217 (`app.domain.cash_codes`, the mirror's list: a new EUR or BEF account is in
   scope; an `open` naming gold, `XAU`, or an unrowed fund code is not), so "any currency" is in scope until the account
   holds a security. The security keys (`folio`, `demat-account`; [JR-M5], [RR-T14]) belong to an Assets account that
   holds or allows one, the predicate itself, so `cash_only` and `holds_security` are never both true or both false for
-  one Assets account ([R15-T4]). `cash-position` (the fund a broker's statement lists as cash; I-investments §3 [D7],
-  [T17]) belongs to any Assets account: it is written on a broker's cash account, which may hold the sweep fund's
-  units, and on a one-account broker, which holds securities (S3001 verifier F1). `institution` belongs to every
-  Assets and Liabilities account (I-investments §1). The income keys belong to an Income account. The kind is the
-  mirror's canonical kind (ADR-0024), never read from a name.
+  one Assets account ([R15-T4]). `cash-position` (what a broker's statement lists as cash in this account, a list: a
+  currency, a sweep fund; the only thing that makes money investment cash, BL-3003; read by
+  `app.domain.investments.holdings.cash_position` alone) belongs to any Assets account: a broker's cash account, which
+  may hold the sweep fund's units, and a one-account broker, which holds securities (S3001 verifier F1). `institution`
+  belongs to every Assets and Liabilities account (I-investments §1). The income keys belong to an Income account. The
+  kind is the mirror's canonical kind (ADR-0024), never read from a name.
 - **Conditions:** a key that needs another key's value applies only while the account carries that key (under any
   spelling) with one of the listed values, compared with spaces trimmed and the case folded (v0.3: `Savings` and
   ` savings ` name `savings`). A condition names a list key and only values on its list.
 - **Kinds:** `list` (one of the known values), `text`, `date` (a Beancount date), `month` (a year and month,
   `2024-03`), `number`, `percent` (written as typed, `4.50%`, until AC3 writes a plain number: BL-0647), `account` (an
   existing account of `account_kinds`), `commodity`. `many`: the value holds several, separated by single spaces
-  (`folio`, as `ofx-bank-id`; ADR-0026 (3)).
+  (`folio`, as `ofx-bank-id`; `cash-position`; ADR-0026 (3) and its amendments of 2026-12-30).
 """
 
 from __future__ import annotations
@@ -229,8 +230,10 @@ KEYS: Final[tuple[AccountKey, ...]] = (
         ("cash-position",),
         "assets",
         "Counted as cash",
-        "Used for: marking your broker's cash. The currency, or the sweep fund, its statement lists as cash.",
+        "Used for: marking your broker's cash. The currencies and funds its statement lists as cash, separated by"
+        " spaces.",
         "commodity",
+        many=True,
     ),
     AccountKey(
         "paid-into",

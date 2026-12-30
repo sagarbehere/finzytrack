@@ -13,9 +13,10 @@ money of their own ([PD]: no value, cost total, gain or price figure).
   name order, then "Kind not set" (`kind` null); each row names its institution. Which accounts are investments,
   and their units, are `app.domain.investments.holdings`' (D1's atom over every posting on or before the day).
   Sold holdings (units 0), deposits paid out (balance 0) or closed, and accounts closed by the day are left out
-  unless `include_sold`. Money is counted only in a security account or in one marked by `cash-position` (owner,
-  2026-12-30, BL-3003); the money accounts of a listed broker that are not marked are named in `cash_not_marked`,
-  their balances in no section.
+  unless `include_sold`. An account's cash is exactly the commodities its own `cash-position` names (owner, 2026-12-30:
+  "only with the mark", BL-3003), a sweep fund among them, in its own units, then no holding; every other currency held
+  by an account listed, or by a money account of an institution with a security account listed, is in no section and
+  named in `cash_not_marked`.
 - **`investments.get`** (ledger, query): one commodity at the end of `as_of`: its name, kind, price source and
   metadata as written; each Assets account holding it (or the one asked) with its units and institution; **its lots**
   (D1's atom, `app.domain.investments.lots`: the positions held at cost); and its newest five price lines on or before
@@ -42,7 +43,9 @@ from app.domain.investments.holdings import (
     AccountFacts,
     Investment,
     cash_not_marked,
+    cash_position,
     investment_accounts,
+    may_hold_cash,
     meta_value,
     units_held,
 )
@@ -134,8 +137,8 @@ class InstitutionInfo(BaseModel, frozen=True):
 
 
 class CashRow(BaseModel, frozen=True):
-    """Money held at the day in one currency, summed over `accounts` (an institution's cash accounts and the money in
-    its security accounts), in Beancount's notation; may be 0."""
+    """One commodity held as cash at the day, summed over `accounts`, each of which names it in its `cash-position`: a
+    currency, or a sweep fund in its own units (never added to a currency); in Beancount's notation; may be 0."""
 
     commodity: str
     units: Money
@@ -195,15 +198,20 @@ class Section(BaseModel, frozen=True):
 
 
 class UnmarkedCash(BaseModel, frozen=True):
+    """An account holding money that no section counts, the currencies it is in, and the account's institution (null:
+    none written)."""
+
     account: Untrusted
-    institution: Untrusted
+    institution: Untrusted | None
+    commodities: list[str]
 
 
 class Holdings(BaseModel, frozen=True):
-    """What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: money accounts at
-    an institution that also holds your securities, not counted in any section because their `open` carries no
-    `cash-position`; marking one (its currency, or its sweep fund) counts it, an `account-type` of checking or savings
-    says it is not investment cash."""
+    """What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: the money left out
+    of every section's cash, because the account's own `open` does not name its currency in `cash-position`: in the
+    accounts listed, those holding securities included, and in the other money accounts of an institution whose
+    securities are listed. Naming the currency there (`cash-position: USD`; several separated by spaces, as
+    `"USD SPAXX"`) counts it; an `account-type` of checking or savings says a money account is not investment cash."""
 
     as_of: CivilDate
     group_by: Literal["institution", "kind"]
@@ -221,7 +229,8 @@ def account_facts(a: AssetsAccount) -> AccountFacts:
 
 def _chosen(day: dt.date, include_sold: bool) -> Any:
     def choose(facts: HoldingsFacts) -> list[str]:
-        return list(_investments(facts, day, include_sold))
+        shown = _investments(facts, day, include_sold)
+        return [*shown, *(name for name in _may_hold_cash(facts, day, include_sold, shown) if name not in shown)]
 
     return choose
 
@@ -241,6 +250,14 @@ def _investments(facts: HoldingsFacts, day: dt.date, include_sold: bool) -> dict
     )
     closed = _closed(facts, day)
     return {n: i for n, i in found.items() if include_sold or n not in closed}
+
+
+def _may_hold_cash(
+    facts: HoldingsFacts, day: dt.date, include_sold: bool, shown: dict[str, Investment]
+) -> dict[str, Institution | None]:
+    closed = _closed(facts, day)
+    found = may_hold_cash((account_facts(a) for a in facts.accounts), day, shown, facts.parent)
+    return {n: where for n, where in found.items() if include_sold or n not in closed}
 
 
 class _Rows:
@@ -266,13 +283,13 @@ class _Rows:
                 if include_sold or self._deposit_shown(name, held, day):
                     self.deposits.append((where, row))
                 continue
+            named = cash_position(metadata(self.accounts[name].meta))
             for code, n in held:
-                if is_security(code, marks, operating):
-                    if n != 0 or include_sold:
-                        self.holdings.append((where, self._holding(name, code, n, where)))
-                else:
+                if code in named:
                     total, names = self.cash.get((where, code), (Decimal(0), []))
                     self.cash[(where, code)] = (n if not names else exact.add(total, n), [*names, name])
+                elif is_security(code, marks, operating) and (n != 0 or include_sold):
+                    self.holdings.append((where, self._holding(name, code, n, where)))
 
     def _deposit_shown(self, name: str, held: Sequence[tuple[str, Decimal]], day: dt.date) -> bool:
         a = self.accounts[name]
@@ -401,21 +418,20 @@ def holdings(ctx: OpContext, inp: HoldingsInput) -> Holdings:
     if isinstance(read, MirrorUnavailable):
         raise unavailable(read)
     facts, postings = read
-    rows = _Rows(facts, day, inp.include_sold, units_held(postings))
+    units = units_held(postings)
+    rows = _Rows(facts, day, inp.include_sold, units)
     sections = _by_institution(rows) if inp.group_by == "institution" else _by_kind(rows)
-    closed = _closed(facts, day)
-    every = investment_accounts(
-        (account_facts(a) for a in facts.accounts), day, marks_of(facts), facts.operating, facts.parent
+    asked = _may_hold_cash(facts, day, inp.include_sold, rows.invest)
+    unmarked = cash_not_marked(
+        (account_facts(a) for a in facts.accounts), asked, units, marks_of(facts), facts.operating
     )
-    unmarked = cash_not_marked((account_facts(a) for a in facts.accounts), day, every, facts.parent)
     return Holdings(
         as_of=inp.as_of,
         group_by=inp.group_by,
         sections=sections,
         cash_not_marked=[
-            UnmarkedCash(account=name, institution=where.name)
-            for name, where in unmarked.items()
-            if inp.include_sold or name not in closed
+            UnmarkedCash(account=name, institution=_institution_name(asked[name]), commodities=list(codes))
+            for name, codes in unmarked.items()
         ],
     )
 
@@ -428,7 +444,7 @@ HOLDINGS = Op(
     summary=(
         "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account"
         " above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact"
-        " units, and deposits. Money accounts not marked as investment cash (cash-position) are left out and named."
+        " units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named."
         " No values, costs or gains."
     ),
     input=HoldingsInput,

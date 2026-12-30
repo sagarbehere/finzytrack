@@ -773,7 +773,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact units, and deposits. Money accounts not marked as investment cash (cash-position) are left out and named. No values, costs or gains. */
+        /** What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named. No values, costs or gains. */
         get: operations["investments_holdings"];
         put?: never;
         post?: never;
@@ -3282,8 +3282,8 @@ export interface components {
         Cash: "marked" | "not_marked";
         /**
          * CashRow
-         * @description Money held at the day in one currency, summed over `accounts` (an institution's cash accounts and the money in
-         *     its security accounts), in Beancount's notation; may be 0.
+         * @description One commodity held as cash at the day, summed over `accounts`, each of which names it in its `cash-position`: a
+         *     currency, or a sweep fund in its own units (never added to a currency); in Beancount's notation; may be 0.
          */
         CashRow: {
             /** Accounts */
@@ -6159,10 +6159,11 @@ export interface components {
         };
         /**
          * Holdings
-         * @description What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: money accounts at
-         *     an institution that also holds your securities, not counted in any section because their `open` carries no
-         *     `cash-position`; marking one (its currency, or its sweep fund) counts it, an `account-type` of checking or savings
-         *     says it is not investment cash.
+         * @description What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: the money left out
+         *     of every section's cash, because the account's own `open` does not name its currency in `cash-position`: in the
+         *     accounts listed, those holding securities included, and in the other money accounts of an institution whose
+         *     securities are listed. Naming the currency there (`cash-position: USD`; several separated by spaces, as
+         *     `"USD SPAXX"`) counts it; an `account-type` of checking or savings says a money account is not investment cash.
          */
         Holdings: {
             /** As Of */
@@ -6339,7 +6340,7 @@ export interface components {
             };
             kind: components["schemas"]["Kind"] | null;
             layout: components["schemas"]["Layout"];
-            /** @description Why. The layout's own reason: folios_in_one_account, folio_on_several_accounts (one account per fund), account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash, several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account with no cash-position, so whose cash it is is not known); not_enough (too few holdings to tell). No accounts: no_accounts. Across a kind: all_one_way, several_ways, none_counted (every institution unclear, or none). */
+            /** @description Why. The layout's own reason: folios_in_one_account, folio_on_several_accounts (one account per fund), account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash, several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account that names no currency of its own in cash-position, so whose cash it is is not known); not_enough (too few holdings to tell, or an unused account that does not fit). No accounts: no_accounts. Across a kind: all_one_way, several_ways, all_unclear. */
             why: components["schemas"]["Why"];
         };
         /** InternalError */
@@ -6520,8 +6521,8 @@ export interface components {
         /**
          * LayoutAccount
          * @description One account the layout was read from: its folios, the securities it has held on any date (not its cash
-         *     position, nor I Bonds), and its `cash` when it holds only money: marked by `cash-position`, or not (null: an account
-         *     for securities).
+         *     position, nor I Bonds), and its `cash` when it holds only money: marked, its `cash-position` naming a commodity
+         *     it holds, or not (null: an account for securities).
          */
         LayoutAccount: {
             /** Account */
@@ -6547,7 +6548,7 @@ export interface components {
             layout: components["schemas"]["Layout"];
             /** Plugins */
             plugins: components["schemas"]["LedgerPlugin"][];
-            /** @description Why. The layout's own reason: folios_in_one_account, folio_on_several_accounts (one account per fund), account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash, several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account with no cash-position, so whose cash it is is not known); not_enough (too few holdings to tell). No accounts: no_accounts. Across a kind: all_one_way, several_ways, none_counted (every institution unclear, or none). */
+            /** @description Why. The layout's own reason: folios_in_one_account, folio_on_several_accounts (one account per fund), account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash, several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account that names no currency of its own in cash-position, so whose cash it is is not known); not_enough (too few holdings to tell, or an unused account that does not fit). No accounts: no_accounts. Across a kind: all_one_way, several_ways, all_unclear. */
             why: components["schemas"]["Why"];
         };
         /** LedgerChangingError */
@@ -11064,16 +11065,22 @@ export interface components {
             /** Rejected */
             rejected: number;
         };
-        /** UnmarkedCash */
+        /**
+         * UnmarkedCash
+         * @description An account holding money that no section counts, the currencies it is in, and the account's institution (null:
+         *     none written).
+         */
         UnmarkedCash: {
             /** Account */
             account: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            /** Commodities */
+            commodities: string[];
             /** Institution */
-            institution: string & {
+            institution: (string & {
                 readonly __ftBrand: 'UntrustedText';
-            };
+            }) | null;
         };
         /**
          * UnpromotedDetails
@@ -11198,7 +11205,7 @@ export interface components {
             fields: components["schemas"]["FieldItem"][];
         };
         /** @enum {string} */
-        Why: "folios_in_one_account" | "folio_on_several_accounts" | "account_per_folio" | "several_and_single" | "securities_beside_cash" | "several_securities" | "one_security_each" | "folio_on_some" | "exchanged" | "cash_elsewhere" | "cash_not_marked" | "not_enough" | "no_accounts" | "all_one_way" | "several_ways" | "none_counted";
+        Why: "folios_in_one_account" | "folio_on_several_accounts" | "account_per_folio" | "several_and_single" | "securities_beside_cash" | "several_securities" | "one_security_each" | "folio_on_some" | "exchanged" | "cash_elsewhere" | "cash_not_marked" | "not_enough" | "no_accounts" | "all_one_way" | "several_ways" | "all_unclear";
         /**
          * WorkspaceEntry
          * @description A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`

@@ -317,7 +317,7 @@ def test_by_kind(tmp_path: Path) -> None:
 
 def test_a_one_account_broker_holds_securities_and_cash_in_one_account(tmp_path: Path) -> None:
     broker = "Assets:Juniper"
-    accounts = [account(broker, institution="Juniper"), account("Equity:Opening")]
+    accounts = [account(broker, institution="Juniper", facts={"cash-position": "USD"}), account("Equity:Opening")]
     txns = [
         T("2026-01-02", None, "in", (P(broker, "1000.00", "USD"), P("Equity:Opening", "-1000.00", "USD"))),
         T("2026-01-03", None, "buy", (P(broker, "2", "VOO", cost=("400.00", "USD")), P(broker, "-800.00", "USD"))),
@@ -336,7 +336,7 @@ def test_money_not_marked_is_left_out_and_named(tmp_path: Path) -> None:
     rig = rig_of(tmp_path, accounts=unmarked)
     for group_by in ("institution", "kind"):
         data = rig.get("investments.holdings", as_of="2026-12-12", group_by=group_by)["data"]
-        assert data["cash_not_marked"] == [{"account": CASH, "institution": "Harbor"}]
+        assert data["cash_not_marked"] == [{"account": CASH, "institution": "Harbor", "commodities": ["USD"]}]
         assert all(CASH not in s["accounts"] for s in data["sections"])
         assert "Harbor" not in {c["institution"] for s in data["sections"] for c in s["cash"]}
     assert rig_of(tmp_path / "m").get("investments.holdings", as_of="2026-12-12")["data"]["cash_not_marked"] == []
@@ -344,6 +344,73 @@ def test_money_not_marked_is_left_out_and_named(tmp_path: Path) -> None:
     closed = [{**a, "close_date": "2026-12-11"} if a["name"] == CASH else a for a in unmarked]
     rig = rig_of(tmp_path / "c", accounts=closed)
     for sold, names in (("false", []), ("true", [CASH])):
+        data = rig.get("investments.holdings", as_of="2026-12-12", include_sold=sold)["data"]
+        assert [c["account"] for c in data["cash_not_marked"]] == names
+
+
+BROKER = "Assets:Juniper"
+
+
+def juniper(tmp: Path, mark: str | None, **params: str) -> dict[str, Any]:
+    """A one-account broker holding 2 VOO, 200.00 USD, 50.00 INR and 70 SPAXX, its sweep fund; `mark` its
+    `cash-position`."""
+    facts = {} if mark is None else {"cash-position": mark}
+    accounts = [account(BROKER, institution="Juniper", facts=facts), account("Equity:Opening")]
+    held = (("200.00", "USD"), ("50.00", "INR"), ("70", "SPAXX"), ("2", "VOO"))
+    txns = [T("2026-01-02", None, c, (P(BROKER, n, c), P("Equity:Opening", f"-{n}", c))) for n, c in held]
+    rig = Rig(
+        tmp,
+        txns,
+        extra={
+            "m_accounts": accounts,
+            "m_commodities": [*COMMODITIES, {"code": "SPAXX", "is_currency": 0, "metadata_json": None}],
+            "m_ledger_options": OPTIONS,
+        },
+    )
+    return rig.get("investments.holdings", as_of="2026-12-12", **params)["data"]
+
+
+@pytest.mark.parametrize("group_by", ["institution", "kind"])
+@pytest.mark.parametrize(
+    ("mark", "cash", "left"),
+    [
+        (None, [], ["INR", "USD"]),
+        ("USD", [("USD", "200.00")], ["INR"]),
+        ("USD SPAXX", [("SPAXX", "70"), ("USD", "200.00")], ["INR"]),
+        ("USD INR SPAXX", [("INR", "50.00"), ("SPAXX", "70"), ("USD", "200.00")], []),
+        ("EUR", [], ["INR", "USD"]),
+        ("FALSE", [], ["INR", "USD"]),
+    ],
+)
+def test_only_the_commodities_the_mark_names_are_cash(
+    tmp_path: Path, group_by: str, mark: str | None, cash: list[tuple[str, str]], left: list[str]
+) -> None:
+    """Owner, 2026-12-30: "No, only with the mark (recommended): one simple rule. You'd mark each brokerage account
+    once, and unmarked money is listed." Must-not-pass (R2-2, R2-1): money beside a security counted with no mark, or
+    under a mark for another commodity, or left out with nothing said; a sweep fund both a holding and cash."""
+    data = juniper(tmp_path, mark, group_by=group_by)
+    sections = data["sections"]
+    assert [(c["commodity"], c["units"]) for s in sections for c in s["cash"]] == cash
+    held = {"VOO", "SPAXX"} - {c for c, _ in cash}
+    assert {h["commodity"] for s in sections for h in s["holdings"]} == held
+    want = [{"account": BROKER, "institution": "Juniper", "commodities": left}] if left else []
+    assert data["cash_not_marked"] == want
+
+
+def test_a_broker_whose_securities_account_is_closed_names_no_money(tmp_path: Path) -> None:
+    # its section is gone with its closed accounts: the money left there is a bank's, until closed ones are asked for
+    accounts = [
+        account("Assets:J:Sec", institution="Juniper", closed="2026-06-01"),
+        account("Assets:J:Money", institution="Juniper"),
+        account("Equity:Opening"),
+    ]
+    txns = [
+        T("2026-01-02", None, "b", (P("Assets:J:Sec", "1", "VOO"), P("Equity:Opening", "-1", "VOO"))),
+        T("2026-02-02", None, "s", (P("Assets:J:Sec", "-1", "VOO"), P("Equity:Opening", "1", "VOO"))),
+        T("2026-02-03", None, "m", (P("Assets:J:Money", "9.00", "USD"), P("Equity:Opening", "-9.00", "USD"))),
+    ]
+    rig = rig_of(tmp_path, txns, accounts)
+    for sold, names in (("false", []), ("true", ["Assets:J:Money"])):
         data = rig.get("investments.holdings", as_of="2026-12-12", include_sold=sold)["data"]
         assert [c["account"] for c in data["cash_not_marked"]] == names
 

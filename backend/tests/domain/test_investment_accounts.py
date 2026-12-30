@@ -1,10 +1,12 @@
 """Which Assets accounts are investments, and their units at a day (S3001; I-investments §1 "What counts as an
 investment" and "An institution's cash account", Finance meaning 1; BL-3001; `app.domain.investments.holdings`).
 
-Spec: a security account (its own `open` names a security or it has a posting in one, on any date), else a deposit
-(`account-type` cd or bond), else investment cash: only money, and marked so by a `cash-position` on its own `open`
-(owner, 2026-12-30: "Only if you mark it as cash for investments (recommended)"); nothing by name (INV-15); only
-accounts opened by the day. Units: every posting at cost or not, folded by D1's atom, summed exactly per commodity.
+Spec: a security account (its own `open` names a security or it has a posting in one, on any date, that it does not name
+as cash), else a deposit (`account-type` cd or bond), else investment cash: an account that names what it holds as cash
+in the `cash-position` of its own `open`, a list of commodity codes (owner, 2026-12-30: "Only if you mark it as cash for
+investments (recommended)"; "No, only with the mark (recommended)" for money beside securities; "Allow a list"). Money
+in none of these is not counted, and named. Nothing by name (INV-15); only accounts opened by the day. Units: every
+posting at cost or not, folded by D1's atom, summed exactly per commodity.
 """
 
 from __future__ import annotations
@@ -15,7 +17,15 @@ from decimal import Decimal
 import pytest
 
 from app.domain.institution import Institution
-from app.domain.investments.holdings import AccountFacts, Investment, cash_not_marked, investment_accounts, units_held
+from app.domain.investments.holdings import (
+    AccountFacts,
+    Investment,
+    cash_not_marked,
+    cash_position,
+    investment_accounts,
+    may_hold_cash,
+    units_held,
+)
 from app.domain.investments.lots import AtCost
 
 pytestmark = [pytest.mark.cap("CAP-INV-HOLDINGS-VIEW"), pytest.mark.inv("INV-15")]
@@ -93,14 +103,23 @@ def test_money_is_investment_cash_only_where_the_account_is_marked() -> None:
         "Assets:US:Chase",
     ):
         assert name not in got
-    # the mark decides alone: with a bank id, before the first posting, with no institution or no security beside it
+    # the mark decides alone: with a bank id, a checking type, before the first posting, with no institution
     marked = [
-        acct("Assets:A", ("cash-position", " SPAXX "), ("account_number", "1"), held=("USD",)),
+        acct("Assets:A", ("cash-position", " USD "), ("account_number", "1"), held=("USD",)),
         acct("Assets:B", ("cash-position", "USD"), ("institution", "B")),
+        acct("Assets:C", ("cash-position", "USD"), ("account-type", "checking"), held=("USD",)),
+        acct("Assets:C:Sub", held=("USD",)),  # the mark is the account's own, never inherited
+        acct("Assets:D", ("cash-position", "USD SPAXX"), held=("SPAXX", "USD")),  # its sweep fund is its cash
+        acct("Assets:E", ("cash-position", "EUR"), held=("USD",)),  # a mark for money it does not hold
+        acct("Assets:F", ("cash-position", "EUR"), currencies=("USD",)),
+        acct("Assets:G", ("cash-position", "EUR"), currencies=("EUR", "USD")),
     ]
-    assert investment_accounts(marked, DAY, {"USD": True}, ("USD",), tree(marked)) == {
+    assert investment_accounts(marked, DAY, {"USD": True, "SPAXX": False}, ("USD",), tree(marked)) == {
         "Assets:A": Investment("cash", None),
         "Assets:B": Investment("cash", Institution("B", "Assets:B")),
+        "Assets:C": Investment("cash", None),
+        "Assets:D": Investment("cash", None),
+        "Assets:G": Investment("cash", None),
     }
     # an empty mark names nothing; a deposit marked too is a deposit; a security account stays one
     others = [
@@ -115,24 +134,66 @@ def test_money_is_investment_cash_only_where_the_account_is_marked() -> None:
     assert later == {}
 
 
-def test_the_money_accounts_not_counted_are_named() -> None:
-    marks = {"USD": True, "INR": True, "VOO": False}
-    found = investment_accounts(ACCOUNTS, DAY, marks, ("USD",), tree(ACCOUNTS))
-    # at an institution holding a security: not one whose type says checking or savings, not the parent that holds
-    # nothing, not a bank's (no security there), nor an account with no institution
-    assert cash_not_marked(ACCOUNTS, DAY, found, tree(ACCOUNTS)) == {
-        "Assets:US:Harbor:Settlement": HARBOR,
-        "Assets:US:Harbor:Sweep": HARBOR,
+@pytest.mark.parametrize(
+    ("value", "codes"),
+    [
+        ("USD", ("USD",)),
+        (" USD  SPAXX ", ("USD", "SPAXX")),
+        ("SPAXX USD SPAXX", ("SPAXX", "USD")),
+        ("V", ("V",)),
+        ("/ESM24 A'B.C_D-E1", ("/ESM24", "A'B.C_D-E1")),
+        (None, ()),
+        (" ", ()),
+        ("FALSE", ()),  # Beancount reads these three words as values, never as a commodity
+        ("TRUE", ()),
+        ("NULL", ()),
+        ("no", ()),
+        ("Yes", ()),
+        ("10.50 USD", ()),  # an amount
+        ("USD, SPAXX", ()),
+        ("USD no", ()),  # one word that is no code: not a list of codes
+        ("USD-", ()),
+        ("2026-01-01", ()),
+    ],
+)
+def test_a_mark_is_a_list_of_commodity_codes_and_nothing_else(value: str | None, codes: tuple[str, ...]) -> None:
+    # must-not-pass (R2-1): `cash-position: FALSE` read as a mark
+    assert cash_position((("institution", "Harbor"), ("cash-position", value))) == codes
+    assert cash_position((("institution", "USD"),)) == ()
+
+
+def test_money_not_counted_is_named_with_its_commodities() -> None:
+    marks = {"USD": True, "INR": True, "EUR": True, "VOO": False, "SPAXX": False}
+    accounts = [
+        *ACCOUNTS,
+        acct("Assets:US:Harbor:All", held=("EUR", "USD", "VOO")),  # money beside a security, not marked
+        acct("Assets:US:Harbor:Half", ("cash-position", "USD"), held=("EUR", "USD", "VOO")),
+        acct("Assets:US:Harbor:Typed", ("account-type", "checking"), held=("USD", "VOO")),  # it is listed: so named
+        acct("Assets:US:Harbor:Zero", held=("USD",)),
+        acct("Assets:Loose", held=("USD", "VOO")),  # in "Not grouped yet"
+        acct("Assets:MarkedBank", ("institution", "Chase"), ("cash-position", "USD"), held=("EUR", "USD")),
+        # a bank's money beside its fixed deposit: no security there
+        acct("Assets:IN:Kaveri:Everyday", ("institution", "Kaveri"), held=("INR",)),
+        acct("Assets:US:Harbor:Late", held=("USD",), opened=date(2026, 12, 13)),
+    ]
+    found = investment_accounts(accounts, DAY, marks, ("USD",), tree(accounts))
+    asked = may_hold_cash(accounts, DAY, found, tree(accounts))
+    every = {(a.name, c): Decimal("-0.01") for a in accounts for c in a.held}
+    units = {**every, ("Assets:US:Harbor:Zero", "USD"): Decimal("0.00")}
+    got = cash_not_marked(accounts, asked, units, marks, ("USD",))
+    assert got == {
+        "Assets:Loose": ("USD",),
+        "Assets:MarkedBank": ("EUR",),
+        "Assets:US:Harbor:All": ("EUR", "USD"),
+        "Assets:US:Harbor:Half": ("EUR",),
+        "Assets:US:Harbor:Settlement": ("USD",),
+        "Assets:US:Harbor:Sweep": ("USD",),
+        "Assets:US:Harbor:Typed": ("USD",),
     }
-    # nor where the institution holds only a deposit: a bank's account beside its fixed deposit
-    bank = [*ACCOUNTS, acct("Assets:IN:Kaveri:Everyday", ("institution", "Kaveri"), held=("INR",))]
-    found_there = investment_accounts(bank, DAY, marks, ("USD",), tree(bank))
-    assert "Assets:IN:Kaveri:Everyday" not in cash_not_marked(bank, DAY, found_there, tree(bank))
-    later = acct("Assets:US:Harbor:X", held=("USD",), opened=date(2026, 12, 13))
-    assert cash_not_marked([*ACCOUNTS, later], DAY, found, tree([*ACCOUNTS, later])).keys() == {
-        "Assets:US:Harbor:Settlement",
-        "Assets:US:Harbor:Sweep",
-    }
+    assert (asked["Assets:US:Harbor:All"], asked["Assets:Loose"]) == (HARBOR, None)
+    assert asked.keys().isdisjoint(
+        {"Assets:IN:Kaveri:FD-2027-03", "Assets:US:Harbor:Checking", "Assets:US:Harbor:Late"}
+    )
 
 
 def p(account: str, units: str, commodity: str = "VOO", cost: str | None = None, on: str = "2024-03-04") -> AtCost:

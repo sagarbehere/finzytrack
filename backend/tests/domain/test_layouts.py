@@ -137,6 +137,18 @@ ROWS: dict[str, tuple[list[AccountFacts], Layout, str]] = {
     "7 one each under one parent": ([VOO, VTI, CASH], "holding", "one_security_each"),
     "7 money not marked says nothing of it": ([VOO, VTI, UNMARKED], "holding", "one_security_each"),
     "7 not: the same security in both": ([VOO, acct(f"{P}:Roth", "VOO")], UNCLEAR, "not_enough"),
+    "7 an account elsewhere of one more": (
+        [VOO, VTI, acct("Assets:Stocks:BND", "BND")],
+        "holding",
+        "one_security_each",
+    ),
+    "7 not: an unused account": ([VOO, VTI, acct(f"{P}:Main", currencies=("BND", "FUNDA"))], UNCLEAR, "not_enough"),
+    "4 not: an unused account": ([IRA, VOO, VTI, acct(f"{P}:Main", currencies=("BND",))], UNCLEAR, "not_enough"),
+    "2 not: an unused account": (
+        [folio("A", "FUNDA", number="11"), folio("B", "FUNDB", number="11"), folio("22")],
+        UNCLEAR,
+        "not_enough",
+    ),
     "7 not: no common parent": (
         [acct("Assets:Stocks:VOO", "VOO"), acct("Assets:Bonds:BND", "BND")],
         UNCLEAR,
@@ -183,8 +195,8 @@ CHANGES: dict[str, tuple[list[AccountFacts], list[AccountFacts], tuple[Layout, L
         ("account_and_cash", "account_and_cash"),
     ),
     "a sweep fund bought in the marked cash account": (
-        [MANY, acct(CASH.name, "USD", cash_position="SPAXX")],
-        [MANY, acct(CASH.name, "USD", "SPAXX", cash_position="SPAXX")],
+        [MANY, acct(CASH.name, "USD", cash_position="USD SPAXX")],
+        [MANY, acct(CASH.name, "USD", "SPAXX", cash_position="USD SPAXX")],
         ("account_and_cash", "account_and_cash"),
     ),
     "the cash account marked": ([MANY, UNMARKED], [MANY, CASH], (UNCLEAR, "account_and_cash")),
@@ -207,7 +219,10 @@ def test_every_one_step_change_of_a_small_institution() -> None:
         *(((), held, None) for held in (("A",), ("B",), ("A", "B"))),
         ((), (), "marked"),
         ((), (), "not_marked"),
-        *((f, held, None) for f in (("1",), ("2",), ("1", "2")) for held in (("A",), ("B",), ("A", "B"))),
+        ((), (), None),  # opened for a security, unused
+        *((f, held, None) for f in (("1",), ("2",), ("1", "2")) for held in ((), ("A",), ("B",), ("A", "B"))),
+        (("1",), (), "marked"),
+        (("1",), (), "not_marked"),
     ]
     every = [(parent, *shape) for parent in "XY" for shape in shapes]
 
@@ -252,6 +267,10 @@ def test_cash_is_the_marked_account_and_nothing_else() -> None:
     assert read([MANY, acct(f"{P}:C", "USD", account_type="checking", cash_position="USD")])[0] == "account_and_cash"
     # an `open` that says nothing at all (a parent's, holding only the institution) is no money account
     assert read([MANY, acct(P)])[0] == "account"
+    # a mark for money it neither holds nor allows says nothing of what it holds; nor does a value that is no code
+    assert read([MANY, acct(f"{P}:Cash", "USD", cash_position="EUR")]) == (UNCLEAR, "cash_not_marked")
+    assert read([MANY, acct(f"{P}:Cash", "USD", cash_position="FALSE")]) == (UNCLEAR, "cash_not_marked")
+    assert read([MANY, acct(f"{P}:Cash", "USD", "SPAXX", cash_position="USD SPAXX")])[0] == "account_and_cash"
     # an empty mark names nothing
     assert read([MANY, acct(f"{P}:Cash", "USD", cash_position=" ")]) == (UNCLEAR, "cash_not_marked")
 
@@ -279,6 +298,8 @@ def test_deposits_and_i_bonds_are_left_out() -> None:
     assert read([issue]) == ("none", "no_accounts")
     assert read([MANY, issue])[0] == "account"
     assert read([MANY, acct(issue.name, currencies=("IBOND-2024-03",))])[0] == "account"
+    # an I Bond beside a security in one account is not counted there either
+    assert read([acct(P, "VOO", "IBOND-2024-03")]) == (UNCLEAR, "not_enough")
 
 
 def test_an_account_that_only_carries_a_folio_says_nothing_of_cash() -> None:
@@ -350,8 +371,8 @@ def test_folios_on_some_accounts_only_say_neither_kind() -> None:
 @pytest.mark.parametrize(
     ("layouts", "want"),
     [
-        ([], ("none", "none_counted")),
-        (["unclear", "unclear"], ("none", "none_counted")),
+        ([], ("none", "no_accounts")),
+        (["unclear", "unclear"], ("unclear", "all_unclear")),
         (["account", "unclear", "account"], ("account", "all_one_way")),
         (["account", "holding"], ("mixed", "several_ways")),
         (["account", "account_and_cash"], ("mixed", "several_ways")),

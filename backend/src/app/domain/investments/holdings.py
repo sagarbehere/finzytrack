@@ -5,17 +5,27 @@
 **Which Assets accounts are investment accounts** (structure and metadata, never a name, INV-15), each with one role:
 - **security**: its own `open` names a security, or it has a posting in one itself on any date (a security is
   `app.domain.securities.is_security`, the one predicate: a commodity row marked no currency, or an unrowed code that
-  is neither an operating currency nor ISO 4217 money). An account that only sits above a security account is not one
-  itself: its sub-accounts are listed, each with its holdings;
+  is neither an operating currency nor ISO 4217 money), other than one it names as its cash. An account that only sits
+  above a security account is not one itself: its sub-accounts are listed, each with its holdings;
 - **deposit**: else, an account whose `account-type` is `cd` or `bond` (spaces trimmed, case folded, as
   `app.domain.account_keys` compares values);
-- **cash** (investment cash): else, an account the user marked so: its own `open` carries a `cash-position` (ADR-0026
-  (3): the commodity the broker's statement lists as cash: the currency itself, `cash-position: USD`, or a sweep
-  fund). Owner, 2026-12-30 (BL-3003): "Only if you mark it as cash for investments (recommended): everyday money
-  never shows up among your holdings by mistake, but you'd have to mark real brokerage cash accounts once". Nothing
-  else makes money investment cash (not its institution, a missing bank id or a missing `account-type`), and nothing
-  else on the account unmakes it. The money accounts of an institution with a security account that are not marked,
-  and whose `account-type` does not say checking or savings, are `cash_not_marked`: left out, and named to the user.
+- **cash**: else, an account that names as its cash a commodity it holds or allows (or any, before its `open` or a
+  posting says which).
+
+**Investment cash, only by the mark** (`cash_position`, the one reading of the key): the commodities an account's own
+`cash-position` names, a list of commodity codes separated by spaces (ADR-0026: what the broker's statement lists as
+cash: a currency, a sweep fund, or both, `cash-position: "USD SPAXX"`). Owner, 2026-12-30: "Only if you mark it as cash
+for investments (recommended)" (BL-3003); for money beside securities in one account, "No, only with the mark
+(recommended): one simple rule"; and "Allow a list". So exactly the commodities named are that account's cash, each in
+its own units and never a holding too; a value that is no list of codes (`FALSE`, `"no"`, `10.50 USD`) names none; the
+mark is never inherited; and nothing else makes money investment cash or unmakes it (no institution, bank id or
+`account-type`).
+
+**Money not counted is named** (`may_hold_cash`, `cash_not_marked`), so no balance is left out unsaid: every account
+listed as security or cash, and every other money account of an institution that has a security account listed, unless
+its `account-type` says it is a bank's (checking, savings) or a deposit's, with each currency it holds other than zero
+at the end of the day and does not name.
+
 Only accounts opened on or before the day count (an account opened later holds nothing yet).
 
 **Units at the end of a day** (Finance meaning 1; BL-3001): Beancount's inventory of the account, built by D1's atom,
@@ -30,6 +40,7 @@ compounded interest included).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -51,6 +62,7 @@ __all__ = [
     "cash_position",
     "folded",
     "investment_accounts",
+    "may_hold_cash",
     "meta_value",
     "units_held",
 ]
@@ -61,6 +73,10 @@ DEPOSIT_TYPES: Final = ("cd", "bond")
 """The `account-type` values of a deposit (I-investments §1; ADR-0026)."""
 BANK_TYPES: Final = ("checking", "savings")
 """The `account-type` values of a bank's own account (I-investments §1)."""
+_CODE: Final = re.compile(r"[A-Z](?:[A-Z0-9'._-]*[A-Z0-9])?|/[0-9'._-]*[A-Z](?:[A-Z0-9'._-]*[A-Z0-9])?")
+"""A commodity code as Beancount's lexer reads one (`beancount.core.amount.CURRENCY_RE`)."""
+_NOT_CODES: Final = frozenset({"TRUE", "FALSE", "NULL"})
+"""Words of that form Beancount reads as values: no commodity can have such a name."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,9 +104,13 @@ def meta_value(meta: Iterable[tuple[str, str | None]], spellings: Sequence[str])
     return next((v for k, v in meta if k in spellings and v is not None), None)
 
 
-def cash_position(meta: Iterable[tuple[str, str | None]]) -> str | None:
-    """The commodity an account's own `cash-position` names, spaces around it trimmed (None: not marked, or empty)."""
-    return (meta_value(meta, ("cash-position",)) or "").strip() or None
+def cash_position(meta: Iterable[tuple[str, str | None]]) -> tuple[str, ...]:
+    """The commodities an account's own `cash-position` names as its cash, in written order: the one reading of the key
+    (the module's rule). Empty: no mark, or a value that is not a list of commodity codes separated by spaces."""
+    words = (meta_value(meta, ("cash-position",)) or "").split()
+    if any(word in _NOT_CODES or _CODE.fullmatch(word) is None for word in words):
+        return ()
+    return tuple(dict.fromkeys(words))
 
 
 def folded(value: str | None) -> str | None:
@@ -115,35 +135,62 @@ def investment_accounts(
         if a.opened > day:
             continue
         where = institution_of(a.name, facts, parent)
-        codes = (*(a.currencies or ()), *a.held)
-        if any(is_security(c, marks, operating) for c in codes):
+        codes = {*(a.currencies or ()), *a.held}
+        named = cash_position(a.meta)
+        if any(is_security(c, marks, operating) for c in codes.difference(named)):
             out[a.name] = Investment("security", where)
         elif folded(meta_value(a.meta, ("account-type",))) in DEPOSIT_TYPES:
             out[a.name] = Investment("deposit", where)
-        elif cash_position(a.meta) is not None:
+        elif named and (not codes or codes.intersection(named)):
             out[a.name] = Investment("cash", where)
+    return dict(sorted(out.items()))
+
+
+def may_hold_cash(
+    accounts: Iterable[AccountFacts],
+    day: date,
+    found: Mapping[str, Investment],
+    parent: Mapping[str, str | None],
+) -> dict[str, Institution | None]:
+    """The accounts whose money is named when it is not counted (the module's rule), by name, with their institution:
+    `found` are the accounts listed, `investment_accounts` of the same accounts and day, closed ones left out or not."""
+    every = list(accounts)
+    facts = {a.name: v for a in every if (v := meta_value(a.meta, ("institution",))) is not None}
+    brokers = {i.institution.name for i in found.values() if i.role == "security" and i.institution is not None}
+    out: dict[str, Institution | None] = {}
+    for a in every:
+        listed = found.get(a.name)
+        if listed is not None:
+            if listed.role != "deposit":
+                out[a.name] = listed.institution
+            continue
+        where = institution_of(a.name, facts, parent)
+        kind = folded(meta_value(a.meta, ("account-type",)))
+        if (
+            a.opened <= day
+            and where is not None
+            and where.name in brokers
+            and kind not in (*BANK_TYPES, *DEPOSIT_TYPES)
+        ):
+            out[a.name] = where
     return dict(sorted(out.items()))
 
 
 def cash_not_marked(
     accounts: Iterable[AccountFacts],
-    day: date,
-    found: Mapping[str, Investment],
-    parent: Mapping[str, str | None],
-) -> dict[str, Institution]:
-    """The money accounts left out of `found` (`investment_accounts` of the same accounts and day) that may be an
-    institution's cash, by name (the module's rule): the user marks them, or says by their type that they are not."""
-    every = list(accounts)
-    facts = {a.name: v for a in every if (v := meta_value(a.meta, ("institution",))) is not None}
-    brokers = {i.institution.name for i in found.values() if i.role == "security" and i.institution is not None}
-    out: dict[str, Institution] = {}
-    for a in every:
-        where = institution_of(a.name, facts, parent)
-        if where is None or where.name not in brokers or a.name in found or a.opened > day:
-            continue
-        if (a.currencies or a.held) and folded(meta_value(a.meta, ("account-type",))) not in BANK_TYPES:
-            out[a.name] = where
-    return dict(sorted(out.items()))
+    asked: Collection[str],
+    units: Mapping[tuple[str, str], Decimal],
+    marks: Mapping[str, bool],
+    operating: Collection[str],
+) -> dict[str, tuple[str, ...]]:
+    """The currencies each of the accounts `asked` (`may_hold_cash`) holds other than zero, in `units` (`units_held` at
+    the end of the day), and does not name as its cash; accounts with none left out. Sorted."""
+    named = {a.name: cash_position(a.meta) for a in accounts if a.name in asked}
+    out: dict[str, list[str]] = {}
+    for (account, code), n in sorted(units.items()):
+        if n != 0 and account in named and code not in named[account] and not is_security(code, marks, operating):
+            out.setdefault(account, []).append(code)
+    return {account: tuple(codes) for account, codes in out.items()}
 
 
 def units_held(postings: Iterable[AtCost]) -> dict[tuple[str, str], Decimal]:

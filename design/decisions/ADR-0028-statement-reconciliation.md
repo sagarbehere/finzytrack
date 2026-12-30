@@ -66,3 +66,5 @@ The verifier's round 5 on S1510 (V5-3) found that `pair` called a shared `h:` ke
 
 ## Amendment (2026-12-30): which cash account Reconcile holdings owns (S3003, BL-3003)
 "An institution's cash account" (the amendment of 2026-12-15) is an Assets account holding only money that the user marked as cash for investments (`cash-position` on its `open`, ADR-0026's amendment of the same day), no longer any money account of an institution that holds securities with no bank id and no `account-type` checking or savings. Owner: "Only if you mark it as cash for investments (recommended): everyday money never shows up among your holdings by mistake, but you'd have to mark real brokerage cash accounts once". A cash account that is not marked stays with Accounts' Reconcile.
+
+**The same day, fix round 2** (ADR-0026's second amendment of 2026-12-30): the cash Reconcile holdings compares is, per account of the institution, the commodities that account's `cash-position` names, in an account that holds securities too; money not named there is not compared, and is named to the user.

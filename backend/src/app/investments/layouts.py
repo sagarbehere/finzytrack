@@ -77,16 +77,17 @@ WHY: Final = (
     " account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash,"
     " several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts"
     " carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does"
-    " not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account"
-    " with no cash-position, so whose cash it is is not known); not_enough (too few holdings to tell). No accounts:"
-    " no_accounts. Across a kind: all_one_way, several_ways, none_counted (every institution unclear, or none)."
+    " not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money"
+    " account that names no currency of its own in cash-position, so whose cash it is is not known); not_enough (too"
+    " few holdings to tell, or an unused account that does not fit). No accounts: no_accounts. Across a kind:"
+    " all_one_way, several_ways, all_unclear."
 )
 
 
 class LayoutAccount(BaseModel, frozen=True):
     """One account the layout was read from: its folios, the securities it has held on any date (not its cash
-    position, nor I Bonds), and its `cash` when it holds only money: marked by `cash-position`, or not (null: an account
-    for securities)."""
+    position, nor I Bonds), and its `cash` when it holds only money: marked, its `cash-position` naming a commodity
+    it holds, or not (null: an account for securities)."""
 
     account: Untrusted
     folios: list[Untrusted]

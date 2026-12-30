@@ -18,20 +18,21 @@ holding only the institution).
 
 **What is read of each**, stated facts only, on any date, so nothing is forgotten by selling:
 - its `folio` list, as written, split at spaces: two texts are two folios;
-- the securities it **has held**; the commodity its own `cash-position` names is its cash, never a security here, and
-  no other fund is taken for cash;
-- its **cash**, for an account holding and allowing only money: `marked` when it carries a `cash-position`
-  (`app.domain.investments.holdings`' one rule; owner, BL-3003), else `not_marked`: the ledger does not say whose
-  money it is.
+- the securities it **has held**; the commodities its own `cash-position` names are its cash, never securities here,
+  and no other fund is taken for cash;
+- its **cash**, for an account holding and allowing only money: `marked` when its `cash-position` names a commodity it
+  holds or allows (`app.domain.investments.holdings`' one rule; owner, BL-3003), else `not_marked`: the ledger does not
+  say whose money it is. Money in an account that holds securities is part of that account, marked or not.
 
 **The table** (`classify`), the first row that matches. Rows 1-3 read accounts with a folio (a fund house), rows 4-7
 those without (a broker); "under one parent" is one direct parent in the tree. An account *of several* has held two or
-more securities, a *single* one has held one.
+more securities, a *single* one has held one; an *unused* one, opened for securities, none: it fits no row but 1 and 3
+(owner, 2026-12-30: "Fix the wrong suggestion").
 
 | Row | The accounts | Layout | `why` |
 |---|---|---|---|
 | 1 | the only one with a folio lists two or more | `institution` | `folios_in_one_account` |
-| 2 | each one folio and at most one fund, two of one folio, no fund twice | `holding` | `folio_on_several_accounts` |
+| 2 | each one folio and one fund, two of one folio, no fund twice in it | `holding` | `folio_on_several_accounts` |
 | 3 | a folio of its own each, two or more, one of them of several funds | `account` | `account_per_folio` |
 | 4 | row 7's singles, and one of several beside them | `mixed` | `several_and_single` |
 | 5 | every one of several, marked cash under each one's parent | `account_and_cash` | `securities_beside_cash` |
@@ -45,10 +46,13 @@ Else `unclear`, `why` the first that holds:
   had of it (one it already had was a second holding before, whatever this transaction was): a merger (one holding,
   replaced), a switch between two funds, or a sale and a purchase written together; no fact tells them apart (owner,
   BL-3005: "Say it's unclear and ask (recommended)"). Only when the account is one of several, or single, depending on
-  it; row 1 does not read it, and row 3 stands when another account is of several for certain;
+  it; row 1 does not read it, and row 3 stands when another account is of several for certain. A stated limit (owner,
+  2026-12-30: "accept the extra 'unclear'"): two holdings sold for a third in one transaction, or part of one switched
+  for another, read so too, though the account held two at once;
 - `cash_elsewhere`: row 6, but a marked cash account stands elsewhere in the tree;
 - `cash_not_marked`: row 6, but there is a money account that is not marked, so "its cash included" is not known;
-- `not_enough`: anything else (one security, with or without cash in its account; one single beside one of several).
+- `not_enough`: anything else (an unused account; one security, with or without cash in its account; one single
+  beside one of several).
 
 **What can move one layout to another**, tried over every small institution (`test_every_one_step_change_of_a_small_
 institution`): `account` to `account_and_cash`, when a cash account the user marked stands beside the securities; and
@@ -56,7 +60,7 @@ institution`): `account` to `account_and_cash`, when a cash account the user mar
 change moves to or from `unclear`.
 
 **Across a kind** (`over_kind`): `unclear` institutions are not counted; the others all one way give that layout, two
-ways (or one kept in several) `mixed`, none counted `none`.
+ways (or one kept in several) `mixed`; all of them unclear `unclear`; no institution of the kind `none`.
 """
 
 from __future__ import annotations
@@ -108,14 +112,14 @@ type Why = Literal[
     "no_accounts",
     "all_one_way",
     "several_ways",
-    "none_counted",
+    "all_unclear",
 ]
 
 
 @dataclass(frozen=True, slots=True)
 class KeptAccount:
     """One account read (the module's rule): its direct parent in the tree, its folios, the securities it has held on
-    any date (its cash position and I Bonds left out, sorted), and, when it holds and allows only money, whether it is
+    any date (its cash and I Bonds left out, sorted), and, when it holds and allows only money, whether it is
     marked as cash (None: an account for securities)."""
 
     name: str
@@ -169,12 +173,12 @@ def _kept(
     if account_type in DEPOSIT_TYPES:
         return None
     folios = tuple(dict.fromkeys((meta_value(a.meta, ("folio",)) or "").split()))
-    position = cash_position(a.meta)
+    named = cash_position(a.meta)
     codes = {*a.held, *(a.currencies or ())}
-    not_cash = {c for c in codes if c != position and is_security(c, marks, operating)}
+    not_cash = {c for c in codes.difference(named) if is_security(c, marks, operating)}
     securities = tuple(sorted(c for c in not_cash if c in a.held and c not in i_bonds))
     cash: Cash | None = None
-    if not not_cash and position is not None:
+    if not not_cash and named and (not codes or codes.intersection(named)):
         cash = "marked"
     elif not not_cash and codes:
         cash = "not_marked"
@@ -223,15 +227,18 @@ def classify(accounts: Sequence[KeptAccount], exchanges: Mapping[str, Sequence[t
         return Reading("unclear", "folio_on_some")
     fewest = {a.name: _fewest(a, exchanges.get(a.name, ())) for a in accounts}
     several = [a for a in accounts if fewest[a.name] > 1]
+    unused = any(a.cash is None and not a.securities for a in accounts)
     unsure = any(fewest[a.name] == 1 < len(a.securities) for a in accounts)
     if any(a.folios for a in accounts):
-        return _fund_house([a for a in accounts if a.folios], bool(several), unsure)
+        return _fund_house([a for a in accounts if a.folios], bool(several), unsure, unused)
     if unsure:
         return Reading("unclear", "exchanged")
+    if unused:
+        return Reading("unclear", "not_enough")
     return _broker(accounts, several)
 
 
-def _fund_house(accounts: Sequence[KeptAccount], several: bool, unsure: bool) -> Reading:
+def _fund_house(accounts: Sequence[KeptAccount], several: bool, unsure: bool, unused: bool) -> Reading:
     folios = [a.folios[0] for a in accounts if len(a.folios) == 1]
     if len(accounts) == 1 and not folios:
         return Reading("institution", "folios_in_one_account")
@@ -239,9 +246,8 @@ def _fund_house(accounts: Sequence[KeptAccount], several: bool, unsure: bool) ->
         own = len(set(folios)) == len(folios)
         if own and len(folios) > 1 and several:
             return Reading("account", "account_per_folio")
-        funds = [(a.folios[0], *a.securities) for a in accounts if a.securities]
-        shared = len({folio for folio, *_ in funds}) < len(funds)
-        if shared and len(set(funds)) == len(funds) and all(len(a.securities) < 2 for a in accounts):
+        funds = {(a.folios[0], a.securities) for a in accounts}
+        if not own and not unused and len(funds) == len(accounts) and all(len(a.securities) < 2 for a in accounts):
             return Reading("holding", "folio_on_several_accounts")
     return Reading("unclear", "exchanged" if unsure else "not_enough")
 
@@ -252,7 +258,7 @@ def _broker(accounts: Sequence[KeptAccount], several: Sequence[KeptAccount]) -> 
     apart = len({a.securities for a in single}) == len(single) and len(parents) < len(single)
     if apart:
         return Reading("mixed", "several_and_single") if several else Reading("holding", "one_security_each")
-    if not several or any(a.cash is None and a not in several for a in accounts):
+    if not several or single:
         return Reading("unclear", "not_enough")
     marked = {a.parent for a in accounts if a.cash == "marked"}
     if marked:
@@ -266,9 +272,10 @@ def _broker(accounts: Sequence[KeptAccount], several: Sequence[KeptAccount]) -> 
 
 def over_kind(layouts: Iterable[Layout]) -> Reading:
     """The layout of a kind from its institutions' (the module's last rule)."""
-    counted: set[Layout] = {layout for layout in layouts if layout != "unclear"}
+    every = list(layouts)
+    counted: set[Layout] = {layout for layout in every if layout != "unclear"}
     if not counted:
-        return Reading("none", "none_counted")
+        return Reading("unclear", "all_unclear") if every else Reading("none", "no_accounts")
     if len(counted) > 1 or "mixed" in counted:
         return Reading("mixed", "several_ways")
     (layout,) = counted
