@@ -114,3 +114,29 @@ Asked: "How should you mark an account as investment cash? The note goes on the 
   1. Asked: "When an account that holds investments also has money in it, does that money count as investment cash without a mark? A. No, only with the mark (recommended): one simple rule. You'd mark each brokerage account once, and unmarked money is listed. B. Yes, unless it's marked as checking or savings. C. Yes, as now."
   2. Asked: "How should an account say that both its dollars and its money market fund are cash? A. Allow a list, such as `cash-position: "USD SPAXX"` (recommended): you can remove one without losing the other. B. Let the fund replace the currency."
   3. Asked: "How should I handle two more cases in the rule that works out how accounts are arranged? One suggests an arrangement that an unused account doesn't fit. The other says 'unclear' when it needn't. A. Fix the wrong suggestion and accept the extra 'unclear' (recommended). B. Fix both. C. Remove the rule: you choose once for each institution, and Finzytrack saves it in your ledger."
+
+## Fix round 2 (2026-12-30)
+Built after the options note above, each question's option A. The mark was simplified (one rule for every account, one reading of the key), not hardened.
+
+- **1. Cash only by the mark.** `cash_position` (`app.domain.investments.holdings`) is the one reading of the key: a list of commodity codes by Beancount's own rule for a code, or no mark. Exactly those commodities are the account's cash, beside securities or not.
+  - Where S3001's "a security account's money counts" was: `_Rows` (`investments.holdings`' cash rows), `CashRow`'s and `Holdings`' text, the module docstring, I-investments §1 ("A section's cash is every currency balance in its accounts"), B.2's as-built line, `inv.events`' cash accounts (a one-account broker's `open` now needs the mark too), ADR-0028 (what Reconcile holdings compares), BL-3008. All changed.
+  - **Finance meaning, replacing the one under "What they change":** an institution's cash is, per commodity, the sum over its listed accounts of what each holds of the commodities its own `cash-position` names, at the end of the day. A one-account broker of 2 VOO, 200.00 USD, 50.00 INR and 70 SPAXX: unmarked, no cash and `cash_not_marked` INR and USD; `USD`, cash 200.00 USD and INR named; `"USD SPAXX"`, cash 200.00 USD and 70 SPAXX, two rows, never added together, and SPAXX no longer among the holdings (it would be shown twice).
+  - `cash_not_marked` now says which currencies, and names money rather than accounts: a currency other than zero at the end of the day, so an emptied account is no longer named. It covers every listed account but deposits (one with no institution too, its institution null), and the other money accounts of an institution whose securities are listed, unless typed checking or savings. An institution whose only securities account is closed is not listed, so its money is named only with the closed accounts.
+  - `investments.layouts`: `marked` is this same rule, so a mark for another currency is `not_marked`. Money inside a securities account does not change a layout.
+- **2. A list.** ADR-0026's second amendment of the day; the vocabulary's `cash-position` is `many` and its hint says so. I-investments §3 and `open_meta` add or remove one code (`add_cash`, `remove_cash`, for IE2). **The shared vocabulary needs no more than that. The accounts' metadata editor (AC3) is not built**, and nothing in the backend or the window validates a key's value yet; this is the first `commodity` field that holds several, so AC3's form needs a picker for that (BL-3008).
+- **3. R2-3** built for rows 2, 4 and 7. It is as strict as rows 5 and 6: an account opened for one new holding makes a per-holding institution `unclear` until its first purchase. **R2-5** is a stated limit (the module, B.2).
+- **"None" across a kind** when institutions exist and all are `unclear`: now `unclear`, `all_unclear`. `none` opens a new ledger's default (one account), which would be a suggestion the ledger does not support.
+
+| ID | Severity | Disposition |
+|---|---|---|
+| R2-1 | Medium | Fixed: `test_a_mark_is_a_list_of_commodity_codes_and_nothing_else`; as a ledger writes them, `test_cash_mark_real_engine.py` |
+| R2-2 | Medium | Fixed: `test_only_the_commodities_the_mark_names_are_cash`, `test_money_not_counted_is_named_with_its_commodities` |
+| R2-3 | Medium | Fixed: `test_each_row_of_the_table`'s three "an unused account" rows; the enumeration tries unused accounts |
+| R2-4 | Medium | Fixed: the list, as above |
+| R2-5 | Low | Accepted by the owner; a stated limit |
+| R2-6 | Low | Tests for `h-type-blocks`, `x-held-side`, `l-apart-len`, `l-ibond-held`, and a mark that is not inherited (`mark-inherit-any` itself changes nothing: it ends in `and False`). Without meaning now: `n-heldonly` (money is named by its amount), `n-every-open-only` (the listed accounts decide, tested), `l-row2-fund` and `l-empty-apart` (an unused account ends those rows) |
+| R2-7 to R2-10 | Low | Fixed: the words; B.2's stale `as_of` input; "none" across a kind, above; `account_keys`' docstring; the enumeration's shapes (an unused account, a folio with nothing held, a folio's cash), the same two moves remain |
+
+- Tests first: 23 failed and one file failed to import before the code.
+- Against Beancount: 12 random ledgers of 45 institutions, three days each, both groupings, closed accounts shown or not (the reviewer's harness, its oracle rewritten to this rule from the ADR's text, not the code): cash per institution and commodity, holdings and the money named with its currencies all equal. A throwaway run, not in the repo.
+- Self-mutation over the changed rule (the mark's reading, the roles, the money named, the rows, the exchanges): 59 tried, 58 killed; the survivor was equivalent (a deposit is always listed, so the test for its type could never decide) and the test was removed.

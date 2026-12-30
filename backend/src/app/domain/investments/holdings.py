@@ -23,7 +23,7 @@ mark is never inherited; and nothing else makes money investment cash or unmakes
 
 **Money not counted is named** (`may_hold_cash`, `cash_not_marked`), so no balance is left out unsaid: every account
 listed as security or cash, and every other money account of an institution that has a security account listed, unless
-its `account-type` says it is a bank's (checking, savings) or a deposit's, with each currency it holds other than zero
+its `account-type` says it is a bank's (checking, savings), with each currency it holds other than zero
 at the end of the day and does not name.
 
 Only accounts opened on or before the day count (an account opened later holds nothing yet).
@@ -166,12 +166,7 @@ def may_hold_cash(
             continue
         where = institution_of(a.name, facts, parent)
         kind = folded(meta_value(a.meta, ("account-type",)))
-        if (
-            a.opened <= day
-            and where is not None
-            and where.name in brokers
-            and kind not in (*BANK_TYPES, *DEPOSIT_TYPES)
-        ):
+        if a.opened <= day and where is not None and where.name in brokers and kind not in BANK_TYPES:
             out[a.name] = where
     return dict(sorted(out.items()))
 
