@@ -31,13 +31,13 @@ class StateEntry:
 
 REGISTRY: tuple[StateEntry, ...] = (
     StateEntry(
-        "app.mirror.prepare_apart",
+        "app.mirror.apart",
         "SqlChildren",
-        "UserContainer",  # S2504 round 2 (RT2-L2): a recipe check's SQL children, every check of the user container's
+        "UserContainer",  # S2504 round 2 (RT2-L2), S2514: the processes a recipe's SQL is checked and run in
         "one semaphore of DEFAULT_CHILDREN (4) places, each held by one check while one child of its own lives (16 MiB "
-        "of SQLite heap and about 25 MiB of Python), and the log sink",
-        "a place is given back when the check's child has ended (killed and waited for, `prepare_apart`); nothing "
-        "else is kept",
+        "of SQLite heap and about 25 MiB of Python), one flag that the app quits, and the log sink; a run's children "
+        "are bounded by RunPlaces",
+        "a place is given back when the check's child has ended (killed and waited for, `apart`); nothing else is kept",
     ),
     StateEntry(
         "app.platform.adapters.engine_client",
@@ -146,7 +146,7 @@ REGISTRY: tuple[StateEntry, ...] = (
         "RunPlaces",
         "WorkspaceContainer",  # S2514 (B-core B.7, BC6a): dashboards.run
         "one semaphore of MAX_RUNS (2) places, each held by one run of a dashboard (at most 64 MiB of rows, 64 MiB of "
-        "answer and one query's share of SQLite's heap, for at most 60 s and one prepare)",
+        "answer and one child process of at most 256 MiB of SQLite heap and 128 MiB of rows, for at most 60 s)",
         "a place is given back when its run ends, whatever ended it; nothing else is kept; the whole goes with its "
         "WorkspaceContainer at the close",
     ),

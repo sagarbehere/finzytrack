@@ -1,8 +1,8 @@
 """The places of the open workspace's dashboard runs (B-core B.7; S2512's Brief, "Runs at once"; INV-10; S2514).
 
-At most `MAX_RUNS` at once: SQLite's heap is the process's, so the runs share it with the app's own reads
-(`app.mirror.query.QueryLimits`). A run takes its place before it starts anything and gives it back however it ends;
-one that finds none is refused at once, never queued."""
+At most `MAX_RUNS` at once: each has a process of its own for its SQL (`app.mirror.run_apart`), which may take 256 MiB
+of SQLite's heap and keep a processor busy. A run takes its place before it starts anything and gives it back however it
+ends; one that finds none is refused at once, never queued."""
 
 from __future__ import annotations
 

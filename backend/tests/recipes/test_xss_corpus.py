@@ -24,7 +24,8 @@ from typing import Any, cast
 
 import pytest
 
-from app.mirror.prepare_apart import SqlChildren, Statement
+from app.mirror.apart import SqlChildren
+from app.mirror.prepare_apart import Statement
 from app.mirror.schema_only import Passed, Prepared
 from app.recipes.core.walk import texts
 from app.recipes.usecases.check import check_value

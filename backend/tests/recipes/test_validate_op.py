@@ -16,7 +16,7 @@ from typing import Any, cast, override
 
 import pytest
 
-from app.mirror.prepare_apart import SqlChildren
+from app.mirror.apart import SqlChildren
 from app.recipes.usecases.check import MAX_RECIPE_BYTES
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
@@ -278,11 +278,11 @@ class CountedChildren(SqlChildren):
 
     def __init__(self) -> None:
         super().__init__()
-        self.taken = 0
+        self.taken: list[float] = []  # one list, shared by the views each call takes (`until`)
 
     @override
     def take(self, timeout: float) -> bool:
-        self.taken += 1
+        self.taken.append(timeout)
         return super().take(timeout)
 
 
@@ -292,4 +292,4 @@ def test_the_sql_check_takes_its_places_from_the_containers_children(rig: Rig) -
     rig.container.sql_children = children
     for payload in ({"text": text_of(month())}, {"document": month()}):
         assert body(rig.post(payload))["data"]["issues"] == []
-    assert children.taken == 2
+    assert len(children.taken) == 2

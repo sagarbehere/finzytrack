@@ -255,6 +255,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.main:ApiServer.shutdown", "asyncio.ensure_future"): "schedules a task",
     ("app.main:ApiServer.shutdown", "super().shutdown"): "makes uvicorn's shutdown coroutine (awaited as a task)",
     ("app.main:ApiServer.shutdown", "ending.done"): "a task's state",
+    ("app.main:ApiServer.shutdown", "self._stopping"): "`SqlChildren.close` (app.main): one flag set (memory)",
     # S0205 verifier V1: the focus checks' join, on the loop by design; the check itself runs on the worker pool
     ("app.workspaces.containers:CheckJoin.check", "pending.task.done"): "a future's state",
     ("app.workspaces.containers:CheckJoin.check", "asyncio.ensure_future"): "schedules a task",

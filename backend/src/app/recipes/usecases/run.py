@@ -1,7 +1,8 @@
 """One run of a dashboard's cards on one generation of the mirror (B-core B.3 stage 5, B.5, B.7; S2514, BC6a part 3).
 
-**What may run.** `query_step` is the slice's one call of the QueryRunner, and it takes a `Passed`: a statement the gate
-prepared whole and allowed (`app.mirror.prepare_apart`; BL-2510, BL-2511). A statement with any other answer, a step
+**What may run.** `RunSql.query` is the one way a recipe's SQL runs (`app.mirror.run_apart`: a process of its own that
+the run ends), and it takes a `Passed`: a statement the gate prepared whole and allowed (`app.mirror.prepare_apart`;
+BL-2510, BL-2511). A statement with any other answer, a step
 kind or function other slices own (`app.recipes.core.plan.NOT_BUILT`) and a step the checker has an error on are errors
 of the cards that read them, known before anything runs; a card with one runs none of its steps. The run refuses the
 dashboard as a whole (`RecipeInvalid`) when it has no document, when an error stands where no card can say it, and when
@@ -14,14 +15,13 @@ gave no row.
 
 **Bounds** (`RunLimits`; IMP-0146): the statements and the options of the parameters' lists, counted before anything
 runs; the run's time, read before each step and each card, with each query given what is left of it (`RunDeadline`: no
-answer at all); the rows of a query; the memory of all the frames the run keeps, a function's rows too, and the bytes
-of the whole answer (`_Answer`), a frame counted for each card that draws it: past either the rows are cut, and with
-room for none the step or card is an error. A stated limit: SQLite looks at the clock between its steps, so a run may
-pass its deadline, or its workspace's close, by one prepare (2 s for one that passed the gate) or by the longest time
-between two looks (`app.mirror.query.recipe_limits`: 5.2 s is the most found).
+answer at all), and the end of the workspace's open, both kept by ending the query's process whatever it is doing; the
+rows of a query; the memory of all the frames the run keeps, a function's rows too, and the bytes of the whole answer
+(`_Answer`), a frame counted for each card that draws it: past either the rows are cut, and with room for none the step
+or card is an error.
 
-`check_only` (F19) runs the same steps with one row for each query and gives issues without frames: a card is an error,
-`empty` (its queries ran to their end and gave none) or `not_judged`.
+`check_only` (F19) runs the same steps on the same rows and leaves the frames out, so it says of each card what the run
+says (V2-F3: one row of each query said wrong things of the others).
 """
 
 from __future__ import annotations
@@ -35,8 +35,10 @@ from datetime import date
 from itertools import accumulate
 from typing import Any, Final, Literal, cast
 
+from app.mirror.apart import SqlChildren
 from app.mirror.files import MirrorUnavailable
-from app.mirror.query import SLOT, QueryRefused, QueryRows, QueryRunner, recipe_limits
+from app.mirror.query import SLOT, QueryRefused, QueryRows
+from app.mirror.run_apart import NoAnswer, RunSql
 from app.mirror.schema_only import Passed
 from app.recipes.core import functions, plan
 from app.recipes.core.drawn import can_draw
@@ -59,7 +61,6 @@ __all__ = [
     "RunLimits",
     "Stopped",
     "WireCell",
-    "query_step",
     "run",
 ]
 
@@ -90,6 +91,7 @@ class RunLimits:
 
 ISSUES_PART: Final = 8
 """One part in this many of `answer_bytes` is kept for the cards' issues, shared by the most cards there can be."""
+FAILED: Final = "the process that ran it stopped before it had answered; try again"
 NO_ROOM: Final = "its rows do not fit in the memory one dashboard may use; show fewer cards or rows"
 
 
@@ -131,16 +133,15 @@ class Asked:
 @dataclass(frozen=True, slots=True)
 class CardRun:
     id: str
-    status: Literal["ok", "empty", "error", "not_judged"]
-    """`empty`: its step ran to its end and gave no row. `not_judged`: `check_only` read a part, which says nothing of
-    the figures."""
+    status: Literal["ok", "empty", "error"]
+    """`empty`: its step ran to its end and gave no row."""
     issues: tuple[Issue, ...]
     issues_total: int
     params: tuple[Resolved, ...]
     help: str | None
     """Its `helpText` with the run's values in it (`_help`)."""
     frame: Frame | None = None
-    """What it draws; its rows are `rows`."""
+    """What it draws, its rows in `rows`; None for an error, and with `check_only`."""
     rows: Sequence[Sequence[WireCell]] = ()
     truncated: bool = False
 
@@ -187,15 +188,16 @@ def run(
     links: Iterable[Issue],
     asked: Asked,
     ledger: Ledger,
-    runner: QueryRunner,
+    mirror: str,
+    children: SqlChildren,
     today: date,
     limits: RunLimits,
     deadline: float,
     monotonic: Callable[[], float],
-    stopped: Callable[[], bool],
 ) -> Ran:
     """The answer for the asked cards (the module's docstring); `links`, the warnings of links to other dashboards;
-    `deadline`, on `monotonic`'s clock, when the run's time is up."""
+    `mirror`, the file of the generation the run pinned; `children` starts the process of its SQL and says when the run
+    is to stop; `deadline`, on `monotonic`'s clock, when the run's time is up."""
     if checked.document is None:
         raise RecipeInvalid(checked.issues, checked.total)
     doc: Obj = checked.document
@@ -210,7 +212,8 @@ def run(
         raise RecipeInvalid((issue(Code.TOO_MANY, (), count=count, limit=limits.statements, what=what),), 1)
     lists: dict[str, tuple[Option, ...]] = {}
     params = resolve(doc.get("params") or [], asked.params, today, ledger, lists=lists, wrong=errors.params)
-    steps = _Steps(doc, shared, checked, runner, limits, deadline, monotonic, stopped, asked, params)
+    queries = RunSql(mirror, children, monotonic)
+    steps = _Steps(doc, shared, checked, queries, limits, deadline, monotonic, children.stopped, params)
     before: dict[int, list[Issue]] = {}
     for i in cards:
         steps.tick()  # each card may read long lists of accounts (RT-L1)
@@ -229,8 +232,9 @@ def run(
             if not reads[i] and not found:  # stage 3 has an error for it: never a card with nothing to say
                 found.append(issue(Code.MISSING_KEY, ("widgets", i, "output"), key="output"))
         before[i] = found
-    for place in dict.fromkeys(place for i in cards if not before[i] for place in reads[i]):
-        steps.step(place)
+    with queries:
+        for place in dict.fromkeys(place for i in cards if not before[i] for place in reads[i]):
+            steps.step(place)
     warnings: dict[int | None, list[Issue]] = {}
     for one in (*(one for one in checked.issues if one.severity == "warning"), *links):
         at_card = one.at[1] if one.at[:1] == ("widgets",) and len(one.at) > 1 else None
@@ -243,7 +247,7 @@ def run(
     if fixed > limits.answer_bytes // 2:  # the frames need the rest
         what = "bytes of options, parameters and help to answer"
         raise RecipeInvalid((issue(Code.TOO_MANY, (), count=fixed, limit=limits.answer_bytes // 2, what=what),), 1)
-    answer = _Answer(limits, limits.answer_bytes - limits.answer_bytes // ISSUES_PART - fixed)
+    answer = _Answer(limits, limits.answer_bytes - limits.answer_bytes // ISSUES_PART - fixed, asked.check_only)
     out: list[CardRun] = []
     for i in cards:
         steps.tick()
@@ -269,22 +273,6 @@ def _cannot_run(doc: Obj, checked: Checked, errors: _Errors, place: Parts) -> li
     return found
 
 
-def query_step(
-    runner: QueryRunner,
-    passed: Passed,
-    bound: Mapping[str, int | str],
-    *,
-    rows: int,
-    room: int,
-    timeout_s: float,
-    stopped: Callable[[], bool],
-) -> QueryRows | QueryRefused | MirrorUnavailable:
-    """The one place a recipe's SQL reaches SQLite: a statement the gate passed, never a text."""
-    return runner.run_user_sql(
-        passed.sql, bound, max_rows=rows, max_result_bytes=room, timeout_s=timeout_s, stopped=stopped
-    )
-
-
 class _Steps:
     """The run's steps: the frame of each that ran, or why it has none."""
 
@@ -293,28 +281,26 @@ class _Steps:
         doc: Obj,
         shared: Mapping[str, Parts],
         checked: Checked,
-        runner: QueryRunner,
+        queries: RunSql,
         limits: RunLimits,
         deadline: float,
         monotonic: Callable[[], float],
         stopped: Callable[[], bool],
-        asked: Asked,
         params: Mapping[str, Resolved],
     ) -> None:
         self.doc = doc
         self.shared = shared
         self.checked = checked
-        self.runner = runner.limited(recipe_limits())
+        self.queries = queries
         self.limits = limits
         self.deadline = deadline
         self.monotonic = monotonic
         self.stopped = stopped
-        self.check_only = asked.check_only
         self.params = params
         self.own: dict[int, Mapping[str, Resolved]] = {}
         self.done: dict[Parts, Frame | Failed] = {}
         self.cut: set[Parts] = set()
-        """The steps whose frames hold a part of their rows; with `check_only`, also what was worked out from one."""
+        """The steps whose frames hold a part of their rows."""
         self.room = limits.frames_bytes
 
     def tick(self) -> None:
@@ -360,15 +346,17 @@ class _Steps:
         left = self.deadline - self.monotonic()
         if left <= 0:
             raise RunDeadline
-        rows = 1 if self.check_only else self.limits.rows
-        timeout_s = min(self.limits.query_s, left)
-        got = query_step(
-            self.runner, passed, bound, rows=rows, room=self.room, timeout_s=timeout_s, stopped=self.stopped
+        got = self.queries.query(
+            passed, bound, rows=self.limits.rows, room=self.room, timeout_s=self.limits.query_s, until=self.deadline
         )
         match got:
             case MirrorUnavailable():
                 raise NoMirror(got)
-            case QueryRefused(reason="timed_out"):  # or stopped, which the next `tick` says
+            case NoAnswer(why="failed"):
+                issues.append(issue(Code.SQL_REFUSED, at, what=FAILED))
+                return None
+            case NoAnswer() | QueryRefused(reason="timed_out"):
+                self.tick()  # stopped, or at the run's end
                 if left < self.limits.query_s:
                     raise RunDeadline
                 issues.append(issue(Code.RUN_TIMEOUT, at, seconds=int(self.limits.query_s)))
@@ -391,7 +379,7 @@ class _Steps:
 
     def _fn(self, step: Obj, place: Parts, inputs: Sequence[Parts], issues: list[Issue]) -> Frame | None:
         (source,) = inputs  # each function that runs reads one step (stage 4 counts them)
-        if source in self.cut and not self.check_only:
+        if source in self.cut:
             rule = f'"{step["inputs"][0]}" gives more rows than are read, and nothing is worked out from a part of them'
             issues.append(issue(Code.BAD_ARG, (*place, "inputs", 0), rule=rule))
             return None
@@ -402,7 +390,7 @@ class _Steps:
         frame = functions.apply(step["fn"], cast("Frame", self.done[source]), args, place, issues.append)
         if frame is None:
             return None
-        kept = self._kept(frame, place, cells=False, cut=source in self.cut)
+        kept = self._kept(frame, place, cells=False, cut=False)
         if kept is None:
             issues.append(issue(Code.BAD_ARG, place, rule=NO_ROOM))
         return kept
@@ -442,6 +430,7 @@ class _Answer:
 
     limits: RunLimits
     room: int
+    check_only: bool
     wires: dict[Parts, _Wire] = field(default_factory=dict[Parts, _Wire])
 
     def card(
@@ -465,7 +454,7 @@ class _Answer:
                 frame = done
         rows: Sequence[Sequence[WireCell]] = ()
         cut = False
-        if frame is not None and not steps.check_only:
+        if frame is not None:
             found = self._rows(reads[-1], frame)
             if found is None:
                 issues.append(issue(Code.SHAPE, ("widgets", i, "output"), rule=NO_ROOM))
@@ -479,14 +468,12 @@ class _Answer:
         listed = [named(one, steps.doc) for one in issues[: self.limits.card_issues]]
         ends = list(accumulate(map(issue_size, listed)))
         listed = listed[: max(1, bisect_right(ends, self.limits.answer_bytes // ISSUES_PART // MAX_WIDGETS))]
-        status: Literal["ok", "empty", "error", "not_judged"] = "ok"
+        status: Literal["ok", "empty", "error"] = "ok"
         if failed:
             status = "error"
-        elif not cast("Frame", frame).rows and reads[-1] not in steps.cut:
+        elif not rows:
             status = "empty"
-        elif steps.check_only:
-            status = "not_judged"
-        shown = None if failed or steps.check_only else frame
+        shown = None if failed or self.check_only else frame
         return CardRun(card["id"], status, tuple(listed), len(issues), own, help_, shown, rows, cut)
 
     def _rows(self, place: Parts, frame: Frame) -> Sequence[Sequence[WireCell]] | None:

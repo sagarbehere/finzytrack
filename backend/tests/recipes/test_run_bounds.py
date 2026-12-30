@@ -6,23 +6,23 @@ The use case is given small limits here; `test_the_limits_are_the_briefs` holds 
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import time
 from bisect import bisect_left
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date
-from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from app.mirror.apart import SqlChildren
 from app.mirror.listing import Choices
-from app.mirror.prepare_apart import prepare_apart
-from app.mirror.query import SLOT, QueryLimits, QueryRefused, QueryRunner, UserSql, recipe_limits
+from app.mirror.query import SLOT
 from app.mirror.reader import Reader
-from app.mirror.schema_only import Passed, Unchecked
+from app.mirror.run_apart import NoAnswer, RunSql
 from app.recipes.core import functions
 from app.recipes.core.issues import Code, issue
 from app.recipes.core.limits import MAX_WIDGETS
@@ -65,8 +65,8 @@ def ran(
     limits = limits or RunLimits()
     asked = Asked(widgets=widgets, params=params or {})
     return run(
-        check_value(doc), (), asked, choices, QueryRunner(str(path)), date(2026, 12, 29),
-        limits, clock() + limits.run_s, clock, stopped,
+        check_value(doc), (), asked, choices, str(path), SqlChildren().until(stopped), date(2026, 12, 29),
+        limits, clock() + limits.run_s, clock,
     )  # fmt: skip
 
 
@@ -97,14 +97,14 @@ def test_statements_in_one_run_a_shared_one_counted_once(path: Path) -> None:
 def test_many_fast_steps_stop_at_the_deadline(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Clock()
     seen: list[float] = []
-    real = QueryRunner.run_user_sql
+    real = RunSql.query
 
-    def slow(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
-        seen.append(kwargs["timeout_s"])
+    def slow(self: RunSql, *args: Any, **kwargs: Any) -> Any:
+        seen.append(min(kwargs["timeout_s"], kwargs["until"] - clock.at))
         clock.at += 1
         return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(QueryRunner, "run_user_sql", slow)
+    monkeypatch.setattr(RunSql, "query", slow)
     doc = board(*(card(f"c{i}", sql(f"s{i}", "SELECT 1 AS x")) for i in range(200)))
     with pytest.raises(RunDeadline):
         ran(path, doc, clock=clock)
@@ -131,10 +131,10 @@ def test_functions_alone_stop_at_the_deadline(path: Path, monkeypatch: pytest.Mo
 
 
 def test_a_slow_query_is_its_cards_and_the_runs_end_is_the_runs(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def times_out(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
-        return QueryRefused("timed_out", "The query took too long and was stopped.")
+    def times_out(self: RunSql, *args: Any, **kwargs: Any) -> Any:
+        return NoAnswer("timeout")
 
-    monkeypatch.setattr(QueryRunner, "run_user_sql", times_out)
+    monkeypatch.setattr(RunSql, "query", times_out)
     doc = board(card("a", sql("s", "SELECT 1 AS x")))
     (one,) = ran(path, doc).cards
     assert (one.status, [i.code.value for i in one.issues], one.issues[0].args) == (
@@ -179,66 +179,37 @@ def test_the_parameters_of_each_card_are_read_within_the_time(path: Path, monkey
     assert len(read) == 5
 
 
-@pytest.mark.parametrize(
-    ("fits", "too_large"),
-    [
-        ("length(printf('%4096d', 1) || printf('%4096d', 1))", "length(printf('%4096d', 1) || printf('%4097d', 1))"),
-        ("'a' LIKE printf('%100d', 1)", "'a' LIKE printf('%101d', 1)"),
-        ("'a' GLOB printf('%100d', 1)", "'a' GLOB printf('%101d', 1)"),
-    ],
-)
-def test_a_text_and_a_pattern_past_their_limits_are_the_cards_error(path: Path, fits: str, too_large: str) -> None:
-    doc = board(card("a", sql("s", f"SELECT {fits} AS x")), card("b", sql("t", f"SELECT {too_large} AS x")))
+def test_a_process_that_gives_no_answer_is_its_cards_error_never_empty(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = RunSql.query
+
+    def fails(self: RunSql, passed: Any, *args: Any, **kwargs: Any) -> Any:
+        return NoAnswer("failed") if "'bad'" in passed.sql else real(self, passed, *args, **kwargs)
+
+    monkeypatch.setattr(RunSql, "query", fails)
+    doc = board(card("a", sql("s", "SELECT 'bad' AS x")), card("b", sql("t", "SELECT 1 AS x")))
     a, b = ran(path, doc).cards
-    assert (a.status, b.status, b.issues[0].severity) == ("ok", "error", "error")
+    assert (a.status, a.frame, b.status) == ("error", None, "ok")
+    assert [(i.code.value, i.path) for i in a.issues] == [("SQL_REFUSED", "/widgets/0/steps/0/sql")]
+    assert "stopped before it had answered" in str(a.issues[0].args["what"])
 
 
-HEAVY = {
-    "glob": ("'a'", 8000, "'*'", 60, "'b'", "x GLOB '*'||y"),
-    "like": ("'a'", 8000, "'a'", 90, "'b'", "x LIKE '%'||y"),
-    "instr": ("'a'", 8000, "'a'", 4000, "'b'", "instr(x, y)"),
-    "trim": ("'z'", 8000, "'b'", 500, "'z'", "trim(x, y) = ''"),
-    "unhex": ("'q'", 8000, "'p'", 4000, "'q'", "unhex(x, y) IS NULL"),
-}
-
-
-@pytest.mark.parametrize("shape", sorted(HEAVY))
-def test_no_statement_keeps_the_clock_from_being_looked_at(path: Path, shape: str) -> None:
-    """RT-H3: the longest time between two looks, for the costliest functions and as many calls as a statement may hold.
-    Measured at most 5.2 s; the margin is for a slow machine."""
-    a, n, b, m, end, call = HEAVY[shape]
-
-    def heavy(calls: int) -> str:
-        def text(char: str, size: int) -> str:
-            return f"replace(hex(zeroblob({size // 2})), '0', {char})"
-
-        every = "+".join(f"({call})" for _ in range(calls))
-        return (
-            f"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n), a AS MATERIALIZED (SELECT {text(a, n)}"
-            f" AS x), b AS MATERIALIZED (SELECT {text(b, m)}||{end} AS y) SELECT sum({every}) AS s FROM n, a, b"
-        )
-
-    counts = range(350, 0, -50)
-    judged = prepare_apart([(UserSql(heavy(k)), []) for k in counts])
-    calls = next(k for k, one in zip(counts, judged, strict=True) if isinstance(one, Passed))
-    assert calls >= 150
-    looks = [time.monotonic()]
-
-    def look() -> bool:
-        looks.append(time.monotonic())
-        return looks[-1] > looks[0] + 1
-
-    got = QueryRunner(str(path), recipe_limits()).run_user_sql(UserSql(heavy(calls)), stopped=look)
-    assert isinstance(got, QueryRefused)
-    assert (got.reason, len(looks) > 1) == ("timed_out", True)
-    assert max(b - a for a, b in pairwise(looks)) < 40
-
-
-def test_a_statement_too_large_for_a_run_does_not_pass_the_check() -> None:
-    column = "+".join("instr(name, account_kind)" for _ in range(500))
-    longest = f"SELECT {column} AS a, {column} AS b, {column} AS c FROM m_accounts"
-    (judged,) = prepare_apart([(UserSql(longest), [])])
-    assert judged == Unchecked("too_costly")
+def test_a_long_text_in_the_ledger_breaks_no_card(path: Path) -> None:
+    """V2-F1, V2-F2: a text over 8 KiB in a column a card reads, and a long name in a pattern."""
+    con = sqlite3.connect(path)
+    con.execute("UPDATE m_postings SET transaction_narration = ? WHERE posting_id = 1", ("न" * 5_000,))
+    con.commit()
+    con.close()
+    account = "Expenses:घर-और-किराना-सब्ज़ी-बाज़ार-मासिक-ख़र्च"
+    doc = board(
+        card("a", sql("s", "SELECT transaction_narration AS n FROM r_postings ORDER BY posting_id")),
+        card("b", sql("t", "SELECT count(*) AS n FROM r_postings WHERE :a LIKE :a || '%'")),
+        params=[{"name": "a", "type": "select", "default": account}],
+    )
+    a, b = ran(path, doc).cards
+    assert (a.status, len(str(a.rows[0][0])), len(a.rows)) == ("ok", 5_000, 4)
+    assert (b.status, b.rows) == ("ok", [["4"]])
 
 
 def test_all_frames_share_one_memory(path: Path) -> None:
@@ -260,13 +231,13 @@ def test_all_frames_share_one_memory(path: Path) -> None:
 
 def test_each_query_is_given_the_memory_that_is_left(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     given: list[int] = []
-    real = QueryRunner.run_user_sql
+    real = RunSql.query
 
-    def spy(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
-        given.append(kwargs["max_result_bytes"])
+    def spy(self: RunSql, *args: Any, **kwargs: Any) -> Any:
+        given.append(kwargs["room"])
         return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(QueryRunner, "run_user_sql", spy)
+    monkeypatch.setattr(RunSql, "query", spy)
     ran(path, board(*(card(f"c{i}", sql(f"s{i}", rows(100))) for i in range(3))))
     assert given[0] == RunLimits().frames_bytes
     assert given[0] > given[1] > given[2] > 0
@@ -405,30 +376,8 @@ def test_the_mirrors_memory_used_up_is_the_runs_and_never_a_cards(
 
     rig = Rig(tmp_path)
 
-    def none_left(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
+    def none_left(self: RunSql, *args: Any, **kwargs: Any) -> Any:
         return MirrorUnavailable("out_of_memory", "")
 
-    monkeypatch.setattr(QueryRunner, "run_user_sql", none_left)
+    monkeypatch.setattr(RunSql, "query", none_left)
     assert rig.refused(board(card("a", sql("s", "SELECT 1 AS x"))))[1]["code"] == "MIRROR_UNAVAILABLE"
-
-
-def test_limits_can_only_be_lowered_for_one_query(path: Path) -> None:
-    runner = QueryRunner(str(path))
-    with pytest.raises(ValueError, match="timeout_s"):
-        runner.run_user_sql(UserSql("SELECT 1"), timeout_s=0)
-
-    def looks(own: float, asked: float | None) -> int:
-        """How often the clock, a second further at each look, is read before the query is stopped."""
-        seen: list[int] = []
-
-        def clock() -> float:
-            seen.append(1)
-            return len(seen)
-
-        limits = QueryLimits(timeout_s=own, progress_steps=100)
-        got = QueryRunner(str(path), limits, clock).run_user_sql(UserSql(rows(10**9, "count(*)")), timeout_s=asked)
-        assert isinstance(got, QueryRefused)
-        return len(seen)
-
-    assert looks(20, 5) == looks(5, None) < looks(20, None)
-    assert looks(5, 20) == looks(5, None)

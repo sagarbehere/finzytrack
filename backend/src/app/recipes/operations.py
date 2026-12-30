@@ -157,7 +157,8 @@ def store_of(ctx: OpContext) -> Store:
     where = ctx.ws.folder()
     folder = NoFolder() if where is None else DashboardsFolder(where, MAX_RECIPE_BYTES)
     try:
-        return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, ctx.app.sql_children)
+        children = ctx.app.sql_children.until(ctx.stopped)
+        return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, children)
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_DASHBOARDS) from None
 
@@ -177,7 +178,7 @@ def _parsed(text: str) -> object:
         raise RecipeTooLarge
     try:
         return json.loads(text, parse_float=Decimal)  # only its id and parameters are read (INV-06)
-    except (ValueError, RecursionError):
+    except (ValueError, ArithmeticError, RecursionError):  # an exponent past what a Decimal holds (S2514 RT2-M1)
         return None
 
 
@@ -187,7 +188,7 @@ def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
     store = store_of(ctx)
     targets = store.targets()
     try:
-        children = ctx.app.sql_children  # at most DEFAULT_CHILDREN SQL checks' children at once (RT2-L2)
+        children = ctx.app.sql_children.until(ctx.stopped)  # at most DEFAULT_CHILDREN at once (RT2-L2)
         if inp.id is not None:
             try:
                 text = store.served(inp.id).text

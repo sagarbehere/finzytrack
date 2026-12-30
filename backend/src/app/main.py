@@ -90,8 +90,7 @@ import secrets
 import signal
 import socket
 import sys
-import threading
-from collections.abc import Generator, MutableMapping
+from collections.abc import Callable, Generator, MutableMapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
@@ -123,8 +122,7 @@ from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.metadata import operations as metadata
-from app.mirror.prepare_apart import SqlChildren
-from app.mirror.query import THREAD_STACK
+from app.mirror.apart import SqlChildren
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -232,7 +230,7 @@ class UserContainer:
     agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
     change_limit: ChangesPerHour  # S1008 (K2): each AI app's changes in the last hour, held by every open's apply too
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
-    sql_children: SqlChildren  # a recipe check's SQL children: at most DEFAULT_CHILDREN at once (S2504 round 2)
+    sql_children: SqlChildren  # the processes a recipe's SQL is checked and run in (S2504 round 2, S2514)
 
     def agents_allowed(self) -> bool:
         """Whether the user allows outside agents now (S0232; the dispatcher's caller policy): in memory, no wait."""
@@ -710,7 +708,7 @@ def install_stop_handler(stop: StopRequest) -> None:
 
 
 class ApiServer(uvicorn.Server):
-    """uvicorn's server, with two changes for the stop (failure-modes M7):
+    """uvicorn's server, with three changes for the stop (failure-modes M7):
 
     - no signal handling of its own: the composition root's `StopRequest` keeps the signals. uvicorn's
       `capture_signals` would replace the handlers while it serves, then put the old ones back and raise each caught
@@ -718,10 +716,16 @@ class ApiServer(uvicorn.Server):
     - once `force_exit` is set (a second stop), the connections of the requests still in flight are closed.
       uvicorn's `force_exit` only stops its own waiting, and asyncio's `Server.wait_closed` then waits for every open
       connection, so a handler that never returned would hold the serve for ever, short of `engine.close()`. The check
-      repeats every 0.1 s, uvicorn's own shutdown tick.
+      repeats every 0.1 s, uvicorn's own shutdown tick;
+    - `stopping` is called as the shutdown starts, before it waits for the requests in flight: it ends the processes a
+      recipe's SQL runs in (S2514 fix round 2), which such a request may wait for.
 
     And one for the cap on waiting connections (S0299): once serving, the listen queue is `LISTEN_QUEUE` again
     (`ServePolicy.accept_batch`)."""
+
+    def __init__(self, config: uvicorn.Config, stopping: Callable[[], None] = lambda: None) -> None:
+        super().__init__(config)
+        self._stopping = stopping
 
     @override
     @contextlib.contextmanager
@@ -737,6 +741,7 @@ class ApiServer(uvicorn.Server):
 
     @override
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        self._stopping()
         ending = asyncio.ensure_future(super().shutdown(sockets=sockets))
         while not ending.done():
             if self.force_exit:
@@ -943,7 +948,6 @@ def server_config(app: FastAPI, sock: socket.socket, policy: ServePolicy | None 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    threading.stack_size(THREAD_STACK)  # S2514: before any thread starts (Windows' own is too small for a query)
     # S0236: one session id for the log and the saves' records (`WriteServices.session`, engine-jobs §6.5)
     args = replace(args, session_id=args.session_id or new_session_id())
     # S0194 (BL-0115): first, before anything is written: without the token every request would be refused
@@ -988,7 +992,7 @@ def main(argv: list[str] | None = None) -> int:
             callers = Callers.loopback(port, token, agent_token)  # this port's two names and the two tokens
             config = server_config(create_app(lambda: user, callers=callers, ops=REGISTRY), sock)
             config.load()  # a configuration uvicorn refuses fails here, before the handshake
-            server = ApiServer(config)
+            server = ApiServer(config, stopping=user.sql_children.close)
             stop.attach(server)
             write_run_file(folder, RunFile(port, agent_token, os.getpid(), user.clock.now().isoformat()), log)
             try:

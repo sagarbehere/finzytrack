@@ -6926,7 +6926,7 @@
             "type": "string"
           },
           "CardOut": {
-            "description": "One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`;\n`not_judged` (`check_only` alone): no mistake was found in one row of each query, which says nothing of the\nfigures.",
+            "description": "One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.",
             "properties": {
               "id": {
                 "title": "Id",
@@ -6937,8 +6937,7 @@
                 "enum": [
                   "ok",
                   "empty",
-                  "error",
-                  "not_judged"
+                  "error"
                 ],
                 "title": "Status",
                 "type": "string"

@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from itertools import product
 from pathlib import Path
 from typing import Any, override
 
@@ -22,6 +23,7 @@ import pytest
 
 from app.mirror.files import MirrorUnavailable
 from app.mirror.query import (
+    DENIED_FUNCTIONS,
     QueryLimits,
     QueryRefused,
     QueryRows,
@@ -31,7 +33,7 @@ from app.mirror.query import (
     confine,
     row_bound,
 )
-from tests.mirror.support import heap_sweep, make_mirror, starve
+from tests.mirror.support import REFUSED, heap_sweep, make_mirror, starve
 from tests.windows_pending import NO_RUSAGE
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -121,49 +123,6 @@ def test_a_trailing_semicolon_or_comment_is_one_statement(mirror: Path) -> None:
 
 
 # ---------------------------------------------------------------- what is refused, with nothing written
-
-REFUSED = (
-    "PRAGMA table_info(m_postings)",
-    "PRAGMA query_only = 0",
-    "SELECT * FROM pragma_table_info('m_postings')",
-    "SELECT name FROM PRAGMA_TABLE_LIST",
-    "ATTACH DATABASE ':memory:' AS other",
-    "ATTACH DATABASE '{dir}/attached.db' AS other",
-    "VACUUM INTO '{dir}/copy.db'",
-    "VACUUM",
-    "CREATE TEMP TABLE t (a)",
-    "CREATE TEMP VIEW v AS SELECT 1",
-    "CREATE TABLE t (a)",
-    "INSERT INTO m_meta VALUES ('k', 'v')",
-    "WITH x AS (SELECT 1) INSERT INTO m_meta SELECT 'k', 'v' FROM x",
-    "UPDATE m_meta SET value = 'x'",
-    "DELETE FROM m_meta",
-    "DROP VIEW postings",
-    "BEGIN",
-    "SAVEPOINT s",
-    "ANALYZE",
-    "REINDEX",
-    "-- only a comment",
-    "SELECT load_extension('{dir}/x')",
-    "SELECT LOAD_EXTENSION('{dir}/x')",
-    "SELECT fts3_tokenizer('simple')",
-    "SELECT * FROM dbstat",
-    "SELECT * FROM DBSTAT",
-    "SELECT * FROM temp.sqlite_master",
-    "SELECT * FROM sqlite_temp_master",
-    # A read that names no column comes with no schema (verifier S0052 F2): the name is checked all the same.
-    "SELECT count(*) FROM dbstat",
-    "SELECT count(*) FROM dbstat('main', 1)",
-    "SELECT (SELECT count(*) FROM dbstat) > 0",
-    "SELECT EXISTS (SELECT 1 FROM dbstat)",
-    "SELECT 1 FROM DBSTAT",
-    "SELECT count(*) FROM pragma_table_info('m_meta')",
-    "SELECT count(*) FROM pragma_module_list",
-    "SELECT count(*) FROM temp.sqlite_master",
-    "SELECT count(*) FROM sqlite_temp_master",
-    "SELECT count(*) FROM fts3tokenize",
-    "WITH dbstat AS (SELECT 1) SELECT count(*) FROM dbstat",  # a CTE named like one is refused too: harmless
-)
 
 
 @pytest.mark.parametrize("template", REFUSED)
@@ -655,3 +614,50 @@ def test_the_function_denylist_was_reviewed_for_this_sqlite() -> None:
     """Every built-in function but `load_extension` and `fts3_tokenizer` only computes (SQLite 3.53.1, reviewed in
     S0052). A new SQLite may add functions: review `DENIED_FUNCTIONS` against its release notes, then move this pin."""
     assert sqlite3.sqlite_version == "3.53.1"
+
+
+# ---------------------------------------------------------------- what SQLite does past its length limit
+
+ARGUMENTS = (
+    "replace(hex(zeroblob(1000)), '0', 'a')", "'%2900d%2900d'", "'%s%s'", "2900", "-1", "99999", "','", "'[1,2]'",
+    "'[\"' || replace(hex(zeroblob(1200)), '0', 'a') || '\"]'", "'$[0]'", "zeroblob(1500)", "'2026-01-01'", "1.5",
+)  # fmt: skip
+UNTELLING = frozenset({"random", "randomblob", "changes", "total_changes", "last_insert_rowid", "fts5_locale"})
+"""Functions whose answer changes from call to call, or with the connection."""
+NOW = frozenset({"current_time", "current_date", "current_timestamp", "date", "time", "datetime", "strftime",
+                 "julianday", "unixepoch", "timediff"})  # fmt: skip
+
+
+def test_only_printf_is_silent_past_the_length_limit() -> None:
+    """S2514 RT2-H2: every function of this SQLite, with short and long arguments, under a low length limit and under a
+    high one: whatever answers differently must have raised, but for the two `Printf` stands in for. A later SQLite with
+    a third fails here."""
+    low, high = sqlite3.connect(":memory:"), sqlite3.connect(":memory:")
+    low.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 3000)
+    found = {(name, kind, args) for name, _, kind, _, args, _ in high.execute("SELECT * FROM pragma_function_list")}
+    silent: set[str] = set()
+    asked: set[str] = set()
+
+    def answer(con: sqlite3.Connection, sql: str) -> object:
+        try:
+            return con.execute(sql).fetchone()
+        except (sqlite3.Error, MemoryError) as e:
+            return e
+
+    for name, kind, args in sorted(found):
+        if name in DENIED_FUNCTIONS | UNTELLING | NOW:
+            continue
+        for count in [args] if args >= 0 else [1, 2, 3]:
+            if count > 3:
+                continue
+            for given in product(ARGUMENTS, repeat=count):
+                call = f'"{name}"({", ".join(given)})'
+                over = " FROM (VALUES (1), (2), (3))" if kind in ("a", "w") else ""
+                asked.add(name)
+                short, whole = (answer(con, f"SELECT {call}{over}") for con in (low, high))
+                if not isinstance(short, Exception) and repr(short) != repr(whole):
+                    silent.add(name)
+    low.close()
+    high.close()
+    assert silent == {"printf", "format"}
+    assert {"group_concat", "json_group_array", "replace", "hex", "trim", "concat"} <= asked

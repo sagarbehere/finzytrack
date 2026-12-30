@@ -3,10 +3,11 @@ dashboard's cards, or exactly why a card has none.
 
 Scope `ledger`, the window's alone (`agents=False`) until BC6c, which owns AI apps' limits and marks. It takes a
 dashboard's `id` or a `document` not saved yet, all its cards or the `widgets` named, and values for its parameters and
-for a card's own; `check_only` answers issues and no frames (F19). The dashboard is checked by the one checker (a
-stored one through the workspace's cache, so a changed parameter checks nothing again), then run on the one generation
-the call pinned (`app.recipes.usecases.run`, which states what may run and every bound). At most two runs at once in a
-workspace (`RUN_BUSY`, refused before anything starts), and the run's time counts from there, the check included.
+for a card's own; `check_only` runs the same and answers issues and no frames (F19). The dashboard is checked by the one
+checker (a stored one through the workspace's cache, so a changed parameter checks nothing again), then run on the one
+generation the call pinned (`app.recipes.usecases.run`, which states what may run and every bound). At most two runs at
+once in a workspace (`RUN_BUSY`, refused before anything starts), and the run's time counts from there, the check
+included. The check and the run both stop when the workspace's open ends or the app quits.
 
 **The answer.** `option_lists` holds each list once and a parameter names its own by its place, since many parameters
 may offer one long list (S2513). A frame's cells are texts, yes/no or null: every number is decimal text, exact at any
@@ -138,12 +139,10 @@ class HelpOut(BaseModel, frozen=True):
 
 
 class CardOut(BaseModel, frozen=True):
-    """One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`;
-    `not_judged` (`check_only` alone): no mistake was found in one row of each query, which says nothing of the
-    figures."""
+    """One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`."""
 
     id: Untrusted
-    status: Literal["ok", "empty", "error", "not_judged"]
+    status: Literal["ok", "empty", "error"]
     frame: FrameOut | None
     """Null for an error, and with `check_only`."""
     issues: list[RecipeIssue]
@@ -205,7 +204,8 @@ def _run(ctx: OpContext, inp: RunInput) -> RunOutput:
     if isinstance(ledger, MirrorUnavailable):
         raise unavailable(ledger)
     today = ctx.ws.civil_today()
-    ran = run(checked, links, asked, ledger, read.runner, today, limits, deadline, time.monotonic, ctx.stopped)
+    children = ctx.app.sql_children.until(ctx.stopped)
+    ran = run(checked, links, asked, ledger, read.runner.path, children, today, limits, deadline, time.monotonic)
     kinds = [KindRoots(kind=kind, accounts=list(ledger.roots[kind])) for kind in KINDS]
     return _output(ran, today.isoformat(), kinds)
 
@@ -221,7 +221,7 @@ def _checked(ctx: OpContext, inp: RunInput) -> tuple[Checked, list[Issue]]:
                 raise error(ErrorCode.FORMAT_NEWER)
             checked = kept
         else:
-            checked = check_value(inp.document, ctx.app.sql_children)
+            checked = check_value(inp.document, ctx.app.sql_children.until(ctx.stopped))
             targets |= own_target(inp.document)
     except Unknown:
         raise error(ErrorCode.DASHBOARD_UNKNOWN) from None

@@ -30,7 +30,7 @@ from typing import Final, Literal, cast
 from app.recipes.core.issues import Code, Issue, Parts, cut, issue
 from app.recipes.core.params import is_date
 
-__all__ = ["NUMERIC", "TYPE_WORDS", "Cell", "Column", "ColumnType", "Frame", "column_type", "typed"]
+__all__ = ["NUMERIC", "TYPE_WORDS", "Cell", "Column", "ColumnType", "Frame", "column_type", "is_amount", "typed"]
 
 type Cell = str | int | Decimal | bool | None
 type ColumnType = Literal["money", "units", "number", "percent", "text", "date", "bool", "account"]
@@ -69,7 +69,7 @@ def column_type(text: str) -> tuple[ColumnType, str | None] | None:
     return (cast("ColumnType", text), None) if text in PLAIN else None
 
 
-def _is_amount(text: str) -> bool:
+def is_amount(text: str) -> bool:
     """Whether `text` is a number in the wire's plain notation (`app.domain.money`), as the ledger's amounts are. Judged
     on the text: a number made of `1E+1000000000` would be written out as a billion digits (S2514 RT-H1)."""
     if len(text) > MAX_AMOUNT:
@@ -170,7 +170,7 @@ def _cell(kind: ColumnType, row: int, cell: object) -> Cell:
     """`cell` when it is a value of `kind` (the module's docstring)."""
     match kind:
         case "money" | "units":
-            if isinstance(cell, str) and _is_amount(cell):
+            if isinstance(cell, str) and is_amount(cell):
                 return cell
             raise _Shape(row, "is not an amount written as decimal text")
         case "number" | "percent":

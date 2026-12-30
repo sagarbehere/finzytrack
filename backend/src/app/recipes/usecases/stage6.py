@@ -20,7 +20,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Final, cast
 
-from app.mirror.prepare_apart import SqlChildren, Statement, prepare_apart
+from app.mirror.apart import SqlChildren
+from app.mirror.prepare_apart import Statement, prepare_apart
 from app.mirror.query import UserSql
 from app.mirror.schema_only import Mistake, Passed, Prepared, Refused, Unchecked, Why
 from app.recipes.core.bql import allowed

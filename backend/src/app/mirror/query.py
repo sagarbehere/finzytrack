@@ -49,7 +49,6 @@ from typing import Final, Literal, NewType
 from app.mirror.files import OUT_OF_MEMORY, MirrorUnavailable, absolute, open_mirror, unavailable
 
 __all__ = [
-    "THREAD_STACK",
     "Guard",
     "QueryLimits",
     "QueryRefused",
@@ -60,7 +59,6 @@ __all__ = [
     "SqlValue",
     "UserSql",
     "confine",
-    "recipe_limits",
     "row_bound",
 ]
 
@@ -89,11 +87,6 @@ NO_MEMORY = "The query needs more memory than queries may use now (the queries r
 # The mirror's own objects are read from the file itself, not from a list here, so a new table is readable at once.
 OBJECTS_SQL = "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view')"
 INT64: Final = (-(2**63), 2**63 - 1)  # what SQLite can bind
-THREAD_STACK: Final = 8 * 1024 * 1024
-"""The stack of a thread that runs a query (S2514): `app.main` gives it to every thread of the sidecar. SQLite's parser
-and planner recurse, and a stack used up ends the process: a statement of 96 KB, under every limit here, needs 3.1 MB
-(Linux x86-64, SQLite 3.53.1; measured), more than the 2 MB a Windows thread has by default. Twice the stack a
-recipe's SQL is checked on (`app.mirror.prepare_apart.CHILD_STACK`)."""
 
 # The most memory Python's objects take for one value and one row, from `sys.getsizeof` on CPython 3.13: a str is at
 # most 4 bytes a character (one character past U+FFFF makes every character 4 bytes) plus its header, under 64
@@ -129,10 +122,6 @@ class QueryLimits:
     - the rows handed back: `max_rows`, and `max_result_bytes`, their memory in Python (`sys.getsizeof` of each row,
       value and column name), counted as each row arrives. The row that passes the cap is dropped, so the rows
       kept stay under it and Python holds at most `max_result_bytes` plus one row (both under `max_result_bytes`);
-    - one step: SQLite asks for the time only between steps, and one `LIKE` of a long pattern, or one `trim`, `unhex` or
-      `instr` of long texts, costs its two lengths multiplied: seconds at the defaults (S2514 RT-H3). `max_value_bytes`,
-      `max_like_pattern` and `max_program_steps` (the steps of the compiled statement, all of which may stand between
-      two looks) bound it together; `recipe_limits` sets them low;
     - the query's text: `max_sql_bytes` (UTF-8), which also bounds the column names SQLite makes from it.
     A query therefore holds at most `max_sqlite_heap_bytes` in SQLite plus twice `max_result_bytes` in Python.
     """
@@ -144,8 +133,6 @@ class QueryLimits:
     max_result_bytes: int = 64 * 1024 * 1024
     max_sql_bytes: int = 100_000
     max_sqlite_heap_bytes: int = 256 * 1024 * 1024  # the 54k mirror's self-join of postings needs 64 to 128 MiB
-    max_like_pattern: int = 50_000  # SQLite's own default
-    max_program_steps: int = 250_000_000  # SQLite's own default
     progress_steps: int = 10_000  # SQLite virtual-machine steps between two looks at the clock
 
     def __post_init__(self) -> None:
@@ -157,8 +144,6 @@ class QueryLimits:
             "max_result_bytes",
             "max_sql_bytes",
             "max_sqlite_heap_bytes",
-            "max_like_pattern",
-            "max_program_steps",
             "progress_steps",
         ):
             value = getattr(self, name)
@@ -171,16 +156,6 @@ class QueryLimits:
                 f" max_value_bytes ({row} bytes in Python)"
             )
             raise ValueError(msg)
-
-
-def recipe_limits() -> QueryLimits:
-    """The limits of a recipe's SQL, in its check and in its run (S2514 RT-H3): the clock and the workspace's close are
-    looked at within a few seconds whatever the statement does. The worst found is one row of 374 `unhex(x, y)`: 5.2 s
-    between two looks (Linux x86-64; `trim(x, y)` 4.0 s; 8 million rows sorted in memory 1.7 s); it was over 38 s. The
-    53 queries 0.3 shipped give the same answers over 54,000 postings, in the same time; their largest compiles to 777
-    steps. SQLite doubles a program's room as it grows, so a statement is refused somewhere between 2,048 and 4,096
-    steps."""
-    return QueryLimits(max_value_bytes=8192, max_like_pattern=100, max_program_steps=4096, progress_steps=1000)
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,6 +270,39 @@ class Guard:
         return True
 
 
+class Printf:
+    """SQLite's `printf` and `format`, asked on an empty in-memory connection of the same limits, with their one silent
+    answer made an error (S2514 fix round 2, RT2-H2): past `max_value_bytes` they give NULL, so a condition on it drops
+    its row and a figure is wrong with nothing said. Of SQLite 3.53.1's functions only these two do
+    (`test_query.py::test_only_printf_is_silent_past_the_length_limit`). They give NULL for no format and for an empty
+    one too, which stays. Stated limit: a text argument that is not valid UTF-8, or a precision that cuts one inside a
+    character, is an error here."""
+
+    __slots__ = ("_con",)
+
+    def __init__(self, limits: QueryLimits) -> None:
+        self._con = sqlite3.connect(":memory:")
+        self._con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, limits.max_value_bytes)
+
+    def register(self, con: sqlite3.Connection) -> None:
+        for name in ("printf", "format"):
+            con.create_function(name, -1, self, deterministic=True)
+
+    def __call__(self, *args: SqlValue) -> SqlValue:
+        if not args:
+            return None
+        holes = ",".join("?" * len(args))
+        (text, empty) = self._con.execute(
+            f"SELECT printf({holes}), ifnull(length(CAST(? AS TEXT)), 0) = 0", (*args, args[0])
+        ).fetchone()
+        if text is None and not empty:
+            raise OverflowError  # Python gives it to SQLite as "string or blob too big"
+        return text
+
+    def close(self) -> None:
+        self._con.close()
+
+
 def _describe(action: int, arg1: str | None, arg2: str | None) -> str:
     if action == sqlite3.SQLITE_READ:
         return f"reading {arg1}"
@@ -317,8 +325,6 @@ def confine(
     con.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
     con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, limits.max_value_bytes)
     con.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, limits.max_columns)
-    con.setlimit(sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH, limits.max_like_pattern)
-    con.setlimit(sqlite3.SQLITE_LIMIT_VDBE_OP, limits.max_program_steps)
     con.execute("PRAGMA temp_store = MEMORY")
     # The pragma only ever lowers SQLite's process-wide limit; read back what holds now.
     con.execute(f"PRAGMA hard_heap_limit = {int(limits.max_sqlite_heap_bytes)}")
@@ -335,19 +341,23 @@ class QueryRunner:
     """Runs user SQL against one mirror file. Holds no connection: each call opens, confines, runs and closes its
     own, so calls on worker threads never share one (ARCHITECTURE.md §9.1) and nothing stays resident (INV-10)."""
 
-    __slots__ = ("_limits", "_monotonic", "_path")
+    __slots__ = ("_limits", "_monotonic", "_never_silent", "path")
 
     def __init__(
-        self, path: str, limits: QueryLimits | None = None, monotonic: Callable[[], float] = time.monotonic
+        self,
+        path: str,
+        limits: QueryLimits | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
+        *,
+        never_silent: bool = False,
     ) -> None:
+        """`never_silent`: `printf` and `format` raise where SQLite's own give NULL for a text that is too long
+        (`Printf`; a dashboard's run)."""
         absolute(path)
-        self._path = path
+        self.path = path
+        self._never_silent = never_silent
         self._limits = limits if limits is not None else QueryLimits()
         self._monotonic = monotonic
-
-    def limited(self, limits: QueryLimits) -> QueryRunner:
-        """A runner of the same mirror file under `limits` (S2514: `recipe_limits`)."""
-        return QueryRunner(self._path, limits, self._monotonic)
 
     def run_user_sql(
         self,
@@ -356,15 +366,11 @@ class QueryRunner:
         *,
         max_rows: int | None = None,
         max_result_bytes: int | None = None,
-        timeout_s: float | None = None,
-        stopped: Callable[[], bool] = lambda: False,
     ) -> QueryRows | QueryRefused | MirrorUnavailable:
-        """Run one SELECT with named parameters (`:name`). `max_rows`, `max_result_bytes` and `timeout_s` may lower the
-        configured caps, never raise them (S0232: an AI caller's smaller answer; S2514: what a dashboard's run has
-        left). `stopped` is asked with the clock: once true, the query ends as one past its time does. A parameter that
-        is not an int, a str or None (a float above all, INV-06) is a caller error (`TypeError`)."""
-        caps = (("max_rows", max_rows), ("max_result_bytes", max_result_bytes), ("timeout_s", timeout_s))
-        for name, value in caps:
+        """Run one SELECT with named parameters (`:name`). `max_rows` and `max_result_bytes` may lower the configured
+        caps, never raise them (S0232: an AI caller's smaller answer). A parameter that is not an int, a str or None
+        (a float above all, INV-06) is a caller error (`TypeError`)."""
+        for name, value in (("max_rows", max_rows), ("max_result_bytes", max_result_bytes)):
             if value is not None and value <= 0:
                 msg = f"{name} must be positive, not {value}"
                 raise ValueError(msg)
@@ -373,19 +379,22 @@ class QueryRunner:
         if (bad := _check_input(sql, bound, limits)) is not None:
             return bad
         cap = limits.max_rows if max_rows is None else min(max_rows, limits.max_rows)
-        mirror = open_mirror(self._path)
+        mirror = open_mirror(self.path)
         if isinstance(mirror, MirrorUnavailable):
             return mirror
         con = mirror.con
         resolver = Resolver()
+        printf = Printf(limits) if self._never_silent else None
         try:
             try:
+                if printf is not None:
+                    printf.register(con)
                 objects = frozenset(name.lower() for (name,) in con.execute(OBJECTS_SQL))
                 guard = confine(con, limits, objects, resolver)
             except MemoryError:  # the shared heap was used up before the query ran: not the query's fault
                 return MirrorUnavailable("out_of_memory", OUT_OF_MEMORY)
-            deadline = self._monotonic() + (limits.timeout_s if timeout_s is None else min(timeout_s, limits.timeout_s))
-            con.set_progress_handler(lambda: stopped() or self._monotonic() >= deadline, limits.progress_steps)
+            deadline = self._monotonic() + limits.timeout_s
+            con.set_progress_handler(lambda: self._monotonic() >= deadline, limits.progress_steps)
             try:
                 cursor = con.execute(sql, bound)
                 if cursor.description is None:  # it ran and returns no rows: no statement, or a no-op such as REINDEX
@@ -406,6 +415,8 @@ class QueryRunner:
         finally:
             con.close()
             resolver.close()
+            if printf is not None:
+                printf.close()
 
 
 def _check_input(sql: str, params: dict[str, SqlParam], limits: QueryLimits) -> QueryRefused | None:

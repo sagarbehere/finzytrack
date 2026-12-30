@@ -3,16 +3,19 @@ Part 3; S2514): its input and refusals, the window alone, one generation, no byt
 
 from __future__ import annotations
 
+import json
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.mirror.query import QueryRunner
+from app.mirror.run_apart import RunSql
 from app.recipes.usecases.run import RunLimits
 from tests.api.support import body, create_app
 from tests.mcp.support import Agent, error_of
+from tests.mirror.apart_support import ONE_STEP, SOON, in_thread, record_children, wait_until
 from tests.mirror.support import publish, unpublish
 from tests.recipes.run_support import GEN2, ROWS, V1, V2, K, Rig, board, card, codes, fn, make, sql
 
@@ -93,44 +96,44 @@ def test_the_input_is_bounded(rig: Rig, payload: dict[str, Any]) -> None:
     assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED")
 
 
-def test_check_only_gives_issues_and_no_frame(rig: Rig) -> None:
-    many = "SELECT account FROM r_postings"
-    doc = board(
-        card("ok", sql("x", many), fn("f", "firstRow", "x")),
-        card("bad", sql("y", many, columns={"account": "number"})),
-        card("none", sql("z", many + " LIMIT 0")),
-    )
-    got = rig.run(doc, check_only=True)["widgets"]
-    assert [(one["status"], one["frame"]) for one in got] == [("not_judged", None), ("error", None), ("empty", None)]
-    assert [codes(one) for one in got] == [[], ["SHAPE"], []]
+MANY = "SELECT account FROM r_postings"
+NUMBERS = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 10001) SELECT x FROM n"
+CHECKED: dict[str, dict[str, Any]] = {
+    "fine": card("fine", sql("x", MANY), fn("f", "firstRow", "x")),
+    "typed wrong": card("a", sql("y", MANY, columns={"account": "number"})),
+    "none": card("a", sql("z", MANY + " LIMIT 0")),
+    "wrong in a later row": card(
+        "a", sql("y", "SELECT 'INR' AS c, iif(posting_id > 2, 'x', '1') AS a FROM r_postings", columns={"a": "money:c"})
+    ),
+    "V2-F3, a figure": card(
+        "a", sql("m", "SELECT 1 AS n, 2 AS m UNION ALL SELECT 3, 'text'"), visualization={"type": "kpi"}
+    ),
+    "V2-F3, a comparison": card(
+        "a", sql("m", "SELECT NULL AS n UNION ALL SELECT 'text'"), fn("w", "where", "m", field="n", equals="text")
+    ),
+    "a row that is not the first": card(
+        "a",
+        sql("x", "SELECT account FROM r_postings ORDER BY posting_id"),
+        fn("w", "where", "x", field="account", equals="Expenses:Food"),
+    ),
+    "cut": card("a", sql("x", NUMBERS)),
+    "from a part": card("a", sql("x", NUMBERS), fn("f", "firstRow", "x")),
+}
 
 
-def test_check_only_never_says_empty_of_what_it_did_not_read(rig: Rig) -> None:
-    many = "SELECT account, currency FROM r_postings ORDER BY posting_id"
-    away = card("a", sql("x", many), fn("w", "where", "x", field="account", equals="Expenses:Food"))
-    none = card("n", sql("y", many + " LIMIT 1"), fn("v", "where", "y", field="account", equals="Expenses:Food"))
-    assert [one["status"] for one in rig.run(board(away, none))["widgets"]] == ["ok", "empty"]
-    assert [one["status"] for one in rig.run(board(away, none), check_only=True)["widgets"]] == ["not_judged", "empty"]
+@pytest.mark.parametrize("name", sorted(CHECKED))
+def test_check_only_says_what_the_run_says_without_its_frame(rig: Rig, name: str) -> None:
+    (ran,) = rig.run(board(CHECKED[name]))["widgets"]
+    (checked,) = rig.run(board(CHECKED[name]), check_only=True)["widgets"]
+    assert checked == {**ran, "frame": None}
+    wanted = {"typed wrong": "error", "none": "empty", "wrong in a later row": "error", "from a part": "error"}
+    assert ran["status"] == wanted.get(name, "ok")
 
 
 def test_check_only_with_no_room_for_a_row_is_an_error(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(frames_bytes=60))
     doc = board(card("a", sql("x", "SELECT account FROM r_postings")))
     assert [rig.run(doc, check_only=c)["widgets"][0]["status"] for c in (True, False)] == ["error", "error"]
-
-
-def test_check_only_reads_one_row_of_each_query(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
-    asked: list[int | None] = []
-    real = QueryRunner.run_user_sql
-
-    def spy(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
-        asked.append(kwargs["max_rows"])
-        return real(self, *args, **kwargs)
-
-    monkeypatch.setattr(QueryRunner, "run_user_sql", spy)
-    rig.run(ONE, check_only=True)
-    rig.run(ONE)
-    assert asked == [1, 1, 10_000, 10_000]
 
 
 @pytest.mark.error_code("OPERATION_UNKNOWN")
@@ -144,13 +147,13 @@ def test_an_ai_app_has_no_such_tool(rig: Rig) -> None:
 
 def test_every_figure_is_of_one_generation(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     make(rig.mirror / GEN2, V2, rows=[(y, a, k, "7.00", c) for y, a, k, _, c in ROWS])
-    real = QueryRunner.run_user_sql
+    real = RunSql.query
 
-    def publishes(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
+    def publishes(self: RunSql, *args: Any, **kwargs: Any) -> Any:
         publish(rig.mirror, GEN2)  # a save lands before the first query is done, and before every later one
         return real(self, *args, **kwargs)
 
-    monkeypatch.setattr(QueryRunner, "run_user_sql", publishes)
+    monkeypatch.setattr(RunSql, "query", publishes)
     text = "SELECT DISTINCT amount FROM r_postings WHERE account = 'Expenses:Food' AND currency = 'INR'"
     r = rig.post("dashboards.run", {"document": board(card("a", sql("x", text)), card("b", sql("y", text)))})
     assert [one["frame"]["rows"] for one in body(r)["data"]["widgets"]] == [[["10.50"]]] * 2
@@ -170,15 +173,15 @@ def test_a_third_run_is_refused_and_a_place_comes_back_after_a_failure(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     inside, go = threading.Semaphore(0), threading.Event()
-    real = QueryRunner.run_user_sql
+    real = RunSql.query
 
-    def waits(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
+    def waits(self: RunSql, *args: Any, **kwargs: Any) -> Any:
         inside.release()
         assert go.wait(30)
         return real(self, *args, **kwargs)
 
     doc = board(card("a", sql("x", "SELECT 1 AS n")))
-    monkeypatch.setattr(QueryRunner, "run_user_sql", waits)
+    monkeypatch.setattr(RunSql, "query", waits)
     done: list[int] = []
     threads = [
         threading.Thread(target=lambda: done.append(rig.post("dashboards.run", {"document": doc}).status_code))
@@ -194,13 +197,13 @@ def test_a_third_run_is_refused_and_a_place_comes_back_after_a_failure(
         thread.join(30)
     assert done == [200, 200]
 
-    def breaks(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
+    def breaks(self: RunSql, *args: Any, **kwargs: Any) -> Any:
         raise RuntimeError
 
-    monkeypatch.setattr(QueryRunner, "run_user_sql", breaks)
+    monkeypatch.setattr(RunSql, "query", breaks)
     assert [rig.refused(doc)[1]["code"] for _ in range(3)] == ["INTERNAL"] * 3
     assert [rig.refused("nope")[1]["code"] for _ in range(3)] == ["DASHBOARD_UNKNOWN"] * 3
-    monkeypatch.setattr(QueryRunner, "run_user_sql", real)
+    monkeypatch.setattr(RunSql, "query", real)
     assert rig.run(doc)["widgets"][0]["status"] == "ok"
 
 
@@ -248,3 +251,68 @@ def test_a_link_to_a_dashboard_that_is_not_there_warns_on_its_card(rig: Rig) -> 
     viz = {"type": "kpi", "clickLink": {"page": "dashboard", "query": {"tab": "gone"}}}
     (got,) = rig.run(board(card("a", sql("x", "SELECT 1 AS n"), visualization=viz)))["widgets"]
     assert (got["status"], codes(got), got["issues"][0]["widget"]) == ("ok", ["DASHBOARD_LINK_TARGET"], "a")
+
+
+@pytest.mark.parametrize("how", ["closes", "quits"])
+def test_a_run_ends_when_its_workspace_closes_or_the_app_quits(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """RT2-H1: whatever its statement is doing. Three such cards took 90 s to quit."""
+    started = record_children(monkeypatch)
+    doc = board(*(card(f"c{i}", sql(f"s{i}", ONE_STEP)) for i in range(3)))
+    thread, got = in_thread(lambda: rig.refused(doc))
+    assert wait_until(lambda: len(started) == 2)  # the check's, then the run's
+    thread.join(1)  # it is at work
+    assert thread.is_alive()
+    if how == "closes":
+        rig.container.containers.clear()
+    else:
+        rig.container.sql_children.close()
+    thread.join(SOON)
+    ((status, error),) = got
+    assert (status, error["code"]) == (503, "MIRROR_UNAVAILABLE")
+    assert [p.returncode is not None for p in started] == [True, True]
+
+
+def test_two_hostile_runs_end_in_their_time_and_other_reads_go_on(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.recipes.run_operation.RunLimits", lambda: RunLimits(run_s=4.0))
+    doc = board(card("a", sql("s", ONE_STEP)))
+    begun = time.monotonic()
+    runs = [in_thread(lambda: rig.refused(doc)) for _ in range(2)]
+    while any(thread.is_alive() for thread, _ in runs):
+        assert rig.post("query.sql", {"sql": "SELECT count(*) AS n FROM r_postings"}).status_code == 200
+        assert time.monotonic() - begun < SOON
+    assert [got[0][1]["code"] for _, got in runs] == ["RUN_DEADLINE"] * 2
+
+
+@pytest.mark.parametrize(
+    "given", ["1e99999999999999999999999", "1e-99999999999999999999999", "-1E+99999999999999999999"]
+)
+def test_a_number_no_decimal_holds_is_no_value(rig: Rig, given: str) -> None:
+    """RT2-M1: it answered 500."""
+    param = {"name": "p", "type": "number", "default": 7}
+    text = "SELECT :p AS x"
+    got = rig.run(board(card("a", sql("s", text)), params=[param]), params={"p": given})
+    assert (got["params"][0]["rejected"], got["widgets"][0]["frame"]["rows"]) == (True, [["7"]])
+    wrong = board(card("a", sql("s", text)), params=[{**param, "default": given}])
+    assert codes(rig.run(wrong)["widgets"][0]) == ["BAD_VALUE"]
+    own = board(card("a", sql("s", text), params=[{**param, "default": given}]))
+    assert codes(rig.run(own)["widgets"][0]) == ["BAD_VALUE"]
+    text_above = {"name": "p", "type": "select", "default": given}  # a text there, and no number here
+    inherits = card("a", sql("s", text), params=[{"name": "p", "type": "number", "inherits": True}])
+    assert codes(rig.run(board(inherits, params=[text_above]))["widgets"][0]) == ["PARAM_UNSET"]
+    dated = board(
+        card("a", sql("s", "SELECT :period_from AS x")), params=[{**param, "default": given}], period={"year": "p"}
+    )
+    assert codes(rig.run(dated)["widgets"][0]) == ["BAD_VALUE"]
+
+
+def test_a_file_with_such_a_number_is_a_mistake_and_stops_no_other_dashboard(rig: Rig) -> None:
+    """RT2-M1's cause at its other places: a recipe's text, as the editor sends it and as a file holds it."""
+    text = json.dumps({**ONE, "id": "huge", "params": [{"name": "p", "type": "number", "default": 5}]})
+    text = text.replace('"default": 5', '"default": 1e99999999999999999999999')
+    r = rig.post("dashboards.validate", {"text": text})
+    assert [one["code"] for one in body(r)["data"]["issues"]] == ["JSON_SYNTAX"]
+    (rig.folder / "huge.json").write_text(text, encoding="utf-8")
+    rig.write(ONE)
+    assert [one["status"] for one in rig.run("board")["widgets"]] == ["ok", "ok"]

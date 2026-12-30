@@ -304,7 +304,7 @@ def _number(raw: Json) -> int | Decimal | None:
     if isinstance(raw, str):
         try:
             raw = json.loads(raw, parse_float=Decimal) if len(raw) <= MAX_NUMBER_CHARS else None
-        except ValueError:
+        except (ValueError, ArithmeticError):  # an exponent past what a Decimal holds is an ArithmeticError (RT2-M1)
             return None
     if isinstance(raw, bool) or not isinstance(raw, int | Decimal | float):
         return None

@@ -47,7 +47,7 @@ from typing import Annotated, Any, Final, cast
 
 from pydantic import BaseModel, Field
 
-from app.mirror.prepare_apart import SqlChildren
+from app.mirror.apart import SqlChildren
 from app.mirror.schema_only import Passed, Prepared
 from app.recipes.catalog.registry import catalog
 from app.recipes.core.dashboard_links import Target, dashboard_links

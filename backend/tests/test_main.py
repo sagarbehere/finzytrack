@@ -75,6 +75,7 @@ from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobTicket
 from app.platform.observability import Event, EventLog, EventSink
 from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess, hand_routes_of
+from tests.mirror.support import make_mirror
 from tests.platform.test_instance_lock import HELD, Holder, end_on_windows
 from tests.tree_state import tree_state
 from tests.windows_pending import (
@@ -1980,6 +1981,41 @@ def test_a_second_stop_closes_the_engine_while_sync_work_is_in_flight(tmp_path: 
             sidecar.proc.wait()
             raise
     assert code == 0, sidecar.stderr_after_exit()
+    engine_gone(sidecar)
+
+
+# The same child, its work a dashboard's statement in the user container's children (S2514 fix round 2, RT2-H1).
+STATEMENT_WORK = SYNC_WORK.replace(
+    "    FLAG.touch()\n    sys.stdin.read()  # until the test closes our stdin\n",
+    "    from tests.mirror.apart_support import ONE_STEP, run_one\n"
+    "    FLAG.touch()\n    run_one(FLAG.with_name('m.db'), ONE_STEP, USER[0].sql_children)\n",
+).replace(
+    "main.create_app = lambda container, **kw: create_app(",
+    "USER = []\nmain.create_app = lambda container, **kw: USER.append(container()) or create_app(",
+)
+
+
+@pytest.mark.skipif(os.name != "posix", reason=NO_SIGTERM)
+def test_one_stop_ends_a_dashboards_statement_in_flight(tmp_path: Path, dirs: tuple[Path, Path]) -> None:
+    """RT2-H1: quitting took 90 s. The statement is one row of ten minutes; the first stop ends its process, so the
+    request in flight ends, and the sidecar with it."""
+    make_mirror(tmp_path / "m.db")
+    flag = tmp_path / "working"
+    sidecar = SyncWorkSidecar(dirs, flag, STATEMENT_WORK)
+    try:
+        port = sidecar.handshake()
+        with socket.create_connection((main.LOOPBACK, port), timeout=DEADLINE) as client:
+            client.sendall(
+                f"GET /api/test/sync HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{TOKEN_HEADER}: {TOKEN}\r\n\r\n".encode()
+            )
+            wait_until(flag.exists)
+            with pytest.raises(subprocess.TimeoutExpired):  # it is at work
+                sidecar.proc.wait(timeout=1)
+            sidecar.proc.send_signal(signal.SIGTERM)
+            assert sidecar.proc.wait(timeout=DEADLINE) == 0, sidecar.stderr_after_exit()
+    finally:
+        sidecar.proc.kill()  # our own child: never leave it running when the test fails
+        sidecar.proc.wait()
     engine_gone(sidecar)
 
 

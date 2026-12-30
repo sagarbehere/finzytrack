@@ -12,7 +12,7 @@ from typing import Any, override
 
 import pytest
 
-from app.mirror.query import QueryRunner
+from app.mirror.run_apart import RunSql
 from app.mirror.schema_only import Passed
 from app.recipes.core.plan import NOT_BUILT
 from tests.recipes.run_support import CHART, Rig, board, card, codes, fn, said, sql
@@ -106,8 +106,8 @@ OVER_STEP = "WITH c0(x) AS (SELECT (SELECT x FROM steps.s))" + "".join(
 
 
 @pytest.mark.inv("INV-09")
-def test_only_a_passed_statement_reaches_sqlite_in_this_process(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
-    """BL-2511 and the brief's spy: every text SQLite is given here, and every text the runner is given."""
+def test_only_a_passed_statement_runs_and_none_in_this_process(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """BL-2511 and the brief's spy: every text SQLite is given here, and every statement a run asks its process for."""
     prepared: list[str] = []
     real = sqlite3.connect
 
@@ -122,13 +122,13 @@ def test_only_a_passed_statement_reaches_sqlite_in_this_process(rig: Rig, monkey
 
     monkeypatch.setattr(sqlite3, "connect", connect)
     ran: list[str] = []
-    run_user_sql = QueryRunner.run_user_sql
+    query = RunSql.query
 
-    def spy(self: QueryRunner, text: Any, *args: Any, **kwargs: Any) -> Any:
-        ran.append(text)
-        return run_user_sql(self, text, *args, **kwargs)
+    def spy(self: RunSql, passed: Passed, *args: Any, **kwargs: Any) -> Any:
+        ran.append(passed.sql)
+        return query(self, passed, *args, **kwargs)
 
-    monkeypatch.setattr(QueryRunner, "run_user_sql", spy)
+    monkeypatch.setattr(RunSql, "query", spy)
     hostile = [
         "SELECT 'refused' FROM dbstat",
         "SELECT 'mistake' FROM nowhere",
@@ -141,8 +141,9 @@ def test_only_a_passed_statement_reaches_sqlite_in_this_process(rig: Rig, monkey
     got = rig.run(board(*cards, over, card("good", sql("g", good))))["widgets"]
     assert [one["status"] for one in got] == ["error"] * 5 + ["ok"]
     assert ran == [good]  # not even the step the refused one reads: no card needs it
-    assert prepared.count(good) == 1
-    assert not [text for text in prepared for bad in ("refused", "mistake", "costly", "explain", "c29") if bad in text]
+    assert prepared  # the app's own reads
+    ours = ("'good'", "'refused'", "'mistake'", "'costly'", "'explain'", "c29")
+    assert not [text for text in prepared for one in ours if one in text]
 
 
 def test_sql_over_a_step_and_a_costly_statement_say_why(rig: Rig) -> None:
@@ -155,14 +156,14 @@ def test_sql_over_a_step_and_a_costly_statement_say_why(rig: Rig) -> None:
     assert "more time or memory" in said(costly["issues"][0])
 
 
-def test_the_runner_takes_a_passed_statement_only() -> None:
-    """By type (pyright reads the annotation) and by place: one call of the runner in the whole slice."""
+def test_a_run_asks_for_a_passed_statement_only() -> None:
+    """By type (pyright reads the annotation) and by place: the slice runs SQL by `RunSql.query` alone."""
     from app.recipes.usecases import run
 
-    assert run.query_step.__annotations__["passed"] in (Passed, "Passed")
-    source = Path(run.__file__).parents[1]
-    calls = {p.name: p.read_text("utf-8").count(".run_user_sql(") for p in source.rglob("*.py")}
-    assert {name: n for name, n in calls.items() if n} == {"run.py": 1}
+    assert RunSql.query.__annotations__["passed"] in (Passed, "Passed")
+    texts = {p.name: p.read_text("utf-8") for p in Path(run.__file__).parents[1].rglob("*.py")}
+    assert not [name for name, text in texts.items() if "run_user_sql" in text]
+    assert [name for name, text in texts.items() if "RunSql(" in text] == ["run.py"]
 
 
 # -- what waits for other slices ---------------------------------------------------------------------------------------
@@ -406,10 +407,10 @@ def test_a_column_of_no_type_unlocks_no_choice(rig: Rig) -> None:
 
 
 def test_a_shared_step_the_checker_has_an_error_on_never_runs(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
-    def never(self: QueryRunner, *args: Any, **kwargs: Any) -> Any:
+    def never(self: RunSql, *args: Any, **kwargs: Any) -> Any:
         raise AssertionError
 
-    monkeypatch.setattr(QueryRunner, "run_user_sql", never)
+    monkeypatch.setattr(RunSql, "query", never)
     shared = [sql("s", "SELECT 1 AS x", columns={"x": "cash"})]
     (got,) = rig.run(board(card("c", output="s"), steps=shared))["widgets"]
     assert (got["status"], codes(got)) == ("error", ["BAD_VALUE"])
