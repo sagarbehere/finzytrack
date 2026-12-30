@@ -109,8 +109,9 @@ def stated_keys(lines: Sequence[Line], currency: str, before: Sequence[Item]) ->
 
 
 def _mark(*facts: Any) -> int:
-    """A candidate's `mark`: a digest of what names it and of its ids, so another one, or another id on it, is another
-    (S1517 fix round 1: a line's `status.match` keeps their sum, which covers those past the five listed)."""
+    """A candidate's `mark`: a digest of what names it, of its ids and, for a ledger posting, of whether it is another
+    account's transfer (BL-1557), so another one, or one that says something else, is another (S1517 fix round 1: a
+    line's `status.match` keeps their sum, which covers those past the five listed)."""
     return int.from_bytes(hashlib.sha256(canonical(facts).encode()).digest())
 
 
@@ -160,6 +161,7 @@ def candidates(rows: Iterable[MatchRow], anchor: str, currency: str) -> list[tup
         elsewhere = isinstance(source, str) and source != anchor and source in row.legs  # DR-4: a leg is there
         mine: frozenset[str] = frozenset() if elsewhere else legacy
         payee = _payee(_text(row.payee) if row.payee is not None else "", _text(row.narration))
+        other_half = row.other_leg_keyed or (elsewhere and bool(legacy))
         cand = Candidate(
             date.fromisoformat(row.date),
             Decimal(row.amount),  # exact: the mirror's amount text as written
@@ -167,8 +169,8 @@ def candidates(rows: Iterable[MatchRow], anchor: str, currency: str) -> list[tup
             payee,
             own | mine,
             mine - own,
-            row.other_leg_keyed or (elsewhere and bool(legacy)),
-            _mark(row.transaction_id, row.content_hash, row.amount, sorted(own), sorted(mine)),
+            other_half,
+            _mark(row.transaction_id, row.content_hash, row.amount, sorted(own), sorted(mine), other_half),
         )
         out.append((row, cand))
     return out

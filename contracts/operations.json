@@ -9368,6 +9368,25 @@
             "default": null,
             "description": "One source's drafts; leave it out for every source.",
             "title": "Source Id"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "enum": [
+                  "review",
+                  "category",
+                  "duplicate",
+                  "left_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `duplicate` (something that may be the same line is listed in `status.match`, decided or not; no verdict that it is) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them.",
+            "title": "Needs"
           }
         },
         "required": [
@@ -9885,7 +9904,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.\nUse for: see the lines of an import in progress, a page at a time."
+      "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with a possible duplicate or left out.\nUse for: see the lines of an import in progress, a page at a time."
     },
     {
       "name": "import.drafts.totals",
@@ -9918,6 +9937,35 @@
       },
       "output": {
         "$defs": {
+          "FilterCounts": {
+            "description": "How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several.",
+            "properties": {
+              "review": {
+                "title": "Review",
+                "type": "integer"
+              },
+              "category": {
+                "title": "Category",
+                "type": "integer"
+              },
+              "duplicate": {
+                "title": "Duplicate",
+                "type": "integer"
+              },
+              "left_out": {
+                "title": "Left Out",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "review",
+              "category",
+              "duplicate",
+              "left_out"
+            ],
+            "title": "FilterCounts",
+            "type": "object"
+          },
           "LineCounts": {
             "description": "Every line of the import, each in one count.",
             "properties": {
@@ -10049,6 +10097,9 @@
           "counts": {
             "$ref": "#/$defs/LineCounts"
           },
+          "needs": {
+            "$ref": "#/$defs/FilterCounts"
+          },
           "kept": {
             "description": "How many of the lines to save were kept by a decision.",
             "title": "Kept",
@@ -10066,6 +10117,7 @@
         "required": [
           "session_revision",
           "counts",
+          "needs",
           "kept",
           "sources"
         ],
@@ -10081,7 +10133,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save.\nUse for: see what each file of an import adds up to and how many lines are still to decide."
+      "description": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save, and under each filter of import_drafts_list.\nUse for: see what each file of an import adds up to and how many lines are still to decide."
     },
     {
       "name": "import.drafts.update",

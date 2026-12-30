@@ -31,11 +31,25 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from typing import Any, Final, cast
+from typing import Any, Final, Literal, cast
 
 from app.platform.staged import Chart, Row
 
-__all__ = ["CHART", "FOLDER", "SOURCE_NAME", "canonical", "fold_draft", "match_digest", "set_fields", "shown_status"]
+__all__ = [
+    "CHART",
+    "FOLDER",
+    "SOURCE_NAME",
+    "Filter",
+    "canonical",
+    "filters_of",
+    "fold_draft",
+    "match_digest",
+    "set_fields",
+    "shown_status",
+]
+
+Filter = Literal["review", "category", "duplicate", "left_out"]
+"""The filters of `import.drafts.list` (`needs`), and the chips' counts (`filters_of`)."""
 
 FOLDER: Final = "import-sessions"
 SOURCE_NAME: Final = "name"
@@ -98,6 +112,20 @@ def shown_status(draft: Mapping[str, Any]) -> dict[str, Any]:
     elif decision is None and (reopened is not None or "review" in status["needs"]):
         needs.append("review")
     return {**status, "needs": needs, "decision": decision, "reopened": reopened}
+
+
+def filters_of(draft: Mapping[str, Any]) -> frozenset[Filter]:
+    """The filters a line is under, over `shown_status`: `review` (flagged and not decided), `category` (a posting
+    without an account), `duplicate` (it has a candidate, decided or not) and `left_out`. A line left out needs nothing,
+    so it is under neither of the first two. The one place that says so: the filter, the chips' counts and the footer's
+    counts all read it, so no line is counted and not listed (S1521; the Save gate, I8, reads it too)."""
+    status = shown_status(draft)
+    under: set[Filter] = set(status["needs"])
+    if status["match"] is not None:
+        under.add("duplicate")
+    if status["decision"] == "leave_out":
+        under.add("left_out")
+    return frozenset(under)
 
 
 def fold_draft(draft: dict[str, Any], ops: Any) -> dict[str, Any]:

@@ -308,6 +308,35 @@ def test_a_replaced_candidate_past_the_five_listed_opens_the_decision_again(tmp_
     assert said(imp) == (["category", "review"], None, "leave_out")
 
 
+def test_a_candidate_past_the_five_listed_that_becomes_a_transfer_opens_the_decision_again(tmp_path: Path) -> None:
+    """BL-1557 (S1517 R3): the sixth's other leg gains another statement's key, so it is the other half of a transfer.
+    Must not pass: the decision made when it was only near."""
+
+    def crowd(meta: dict[str, Any]) -> list[T]:
+        half = "Assets:Bank:Checking"
+        listed = [
+            T(
+                "2026-03-04",
+                f"MOVE {i}",
+                "",
+                (P(half, "-12.50"), P(FOOD, "12.50", meta={"import-key": f"v1:ofx:S-{i}"})),
+            )
+            for i in range(5)
+        ]
+        return [*listed, T("2026-03-06", "SIXTH", "", (P(half, "-12.50"), P(FOOD, "12.50", meta=meta)))]
+
+    rig, imp = _on(tmp_path, crowd({}), crowd({"import-key": "v1:ofx:S-9"}))
+    decide(imp, 0, "leave_out")
+    add(imp, "a.ofx", SHOES)
+    assert said(imp) == ([], "leave_out", None)
+    match = status(imp)["match"]
+    assert (match["total"], [c["evidence"] for c in match["candidates"]]) == (6, ["transfer"] * 5)
+    rig.swap(GEN2)
+    add(imp, "b.ofx", HAT)
+    assert status(imp)["match"] == match  # nothing listed tells it
+    assert said(imp) == (["category", "review"], None, "leave_out")
+
+
 def test_a_decision_among_more_candidates_than_are_read_is_opened_by_the_next_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -485,3 +514,27 @@ def test_a_ledger_candidates_mark_tells_its_ids_apart() -> None:
     metas = (None, '{"import-key": "v1:ofx:F-1"}', '{"import-key": "v1:ofx:F-2"}')
     assert len({mark(m) for m in metas}) == len(metas)
     assert mark(metas[1]) == mark(metas[1])
+
+
+def test_a_ledger_candidates_mark_tells_a_transfers_other_half_apart() -> None:
+    """BL-1557: by another account's key on another leg, or by a legacy id its `source_account` gives to that leg."""
+
+    def mark(*, keyed: bool, source: str) -> int:
+        tmeta = f'{{"ofx_id": "F-1", "source_account": "{source}"}}' if source else None
+        row = MatchRow(
+            "t1",
+            "h1",
+            "2026-01-02",
+            None,
+            UntrustedText("Shop"),
+            "-12.50",
+            None,
+            tmeta,
+            keyed,
+            frozenset({"Assets:Two"}),
+        )
+        ((_, found),) = candidates([row], "Assets:Bank", "USD")
+        return found.mark
+
+    near = mark(keyed=False, source="")
+    assert mark(keyed=True, source="") == mark(keyed=False, source="Assets:Two") != near

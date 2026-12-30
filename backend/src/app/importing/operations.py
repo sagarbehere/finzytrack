@@ -61,8 +61,11 @@ and `import.sessions.discard`, over the one session store (`app.platform.session
   time, with the import's `session_revision`; its cursor is the import's own (`[session, filter, source, offset]`:
   drafts never move within a source, so a page needs no generation), and one of another import, filter or shape is
   `CURSOR_MISMATCH`. The window reads an AI's import only as one line (`import.sessions.list`; no
-  live view, conventions §1), so another caller's import is `SESSION_UNKNOWN` here. Its `needs` filter comes with the
-  statuses it filters (I5, I6; BL-1503).
+  live view, conventions §1), so another caller's import is `SESSION_UNKNOWN` here. **`needs`** (S1521, I6 part P4)
+  lists only the lines under one filter (`app.importing.core.session.filters_of`), `total` how many there are. The
+  cursor still names a place in the import, never one in the filtered list, so a line decided between two pages makes
+  no other one skipped or listed twice; a line that comes under the filter behind the cursor is not in the pages that
+  follow. Each filtered page reads the import once, at one state of it.
 - **`import.drafts.update`** (stage; S1516, I6 part P2): categories, payees, narrations, flags, tags and links given to
   the lines of the caller's own import, by line (`edits`) or as one change for many (`scope`; `app.importing.edits`).
   All or nothing, one revision: at another `expected_revision` `SESSION_STALE {revision}`, a category the ledger does
@@ -73,9 +76,9 @@ and `import.sessions.discard`, over the one session store (`app.platform.session
   line, leaves it out or takes that back, one line per call, whoever calls; the summary tells an AI app to ask the user
   first, and the caller is kept with the decision (the owner, 2026-12-29: "yes one line at a time"). A decision holds
   for the candidates the line listed then (`app.importing.core.session`).
-- **`import.drafts.totals`** (query; S1517): each file's money in, out and net, and the import's counts
-  (`app.importing.totals`), from the whole import read once, never from a page (B-J17). `session_revision` is read
-  before the lines, so it is never later than what they say.
+- **`import.drafts.totals`** (query; S1517): each file's money in, out and net, the import's counts and how many lines
+  are under each filter of `import.drafts.list` (S1521; `app.importing.totals`), from the whole import read once,
+  never from a page (B-J17). `session_revision` is read before the lines, so it is never later than what they say.
 - **`import.sessions.list`** and **`import.sessions.get`** (queries): the caller's own sessions, oldest first, each
   with its state, revision, when it was made, the time of its last stage call (its age, D9), its source and draft
   counts and its files' names (`files`, never a path). The window also gets the AI callers' sessions, read-only, with
@@ -122,7 +125,7 @@ from app.domain.minor_units import ISO_4217_CODES, fits_minor_unit, minor_unit
 from app.domain.money import exact_sum, plain
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
-from app.importing.core.session import SOURCE_NAME, fold_draft, shown_status
+from app.importing.core.session import SOURCE_NAME, Filter, filters_of, fold_draft, shown_status
 from app.importing.core.statement import (
     Statement,
     check_balance_column,
@@ -685,18 +688,32 @@ class DraftsPage(Page[Draft], frozen=True):
 class ListDrafts(PageInput, frozen=True, extra="forbid"):
     session_id: SessionId
     source_id: SessionId | None = Field(default=None, description="One source's drafts; leave it out for every source.")
+    needs: Filter | None = Field(
+        default=None,
+        description=(
+            "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), "
+            "`duplicate` (something that may be the same line is listed in `status.match`, decided or not; no verdict "
+            "that it is) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them."
+        ),
+    )
+
+    @property
+    def filter(self) -> str:
+        """The filter as a cursor names it: as before S1521 when `needs` is not given, since a stored answer of
+        `import.parse_file` holds such a cursor."""
+        return (self.source_id or "") if self.needs is None else f"{self.needs}:{self.source_id or ''}"
 
 
 def _draft(draft: Mapping[str, Any]) -> Draft:
     return Draft.model_validate({**draft, "status": shown_status(draft)})
 
 
-def _cursor(session_id: str, only: str | None, source_id: str, offset: int) -> str:
-    raw = json.dumps([CURSOR_FORMAT, DRAFTS_LIST, session_id, only or "", source_id, offset], separators=(",", ":"))
+def _cursor(session_id: str, only: str, source_id: str, offset: int) -> str:
+    raw = json.dumps([CURSOR_FORMAT, DRAFTS_LIST, session_id, only, source_id, offset], separators=(",", ":"))
     return base64.urlsafe_b64encode(raw.encode("ascii")).decode("ascii").rstrip("=")
 
 
-def _position(text: str, session_id: str, only: str | None) -> tuple[str, int]:
+def _position(text: str, session_id: str, only: str) -> tuple[str, int]:
     """Where a cursor of this import and filter starts; `CURSOR_MISMATCH` for any other text."""
     try:
         raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
@@ -706,7 +723,7 @@ def _position(text: str, session_id: str, only: str | None) -> tuple[str, int]:
     if not (
         isinstance(value, list)
         and len(value) == 6  # pyright: ignore[reportUnknownArgumentType]
-        and value[:4] == [CURSOR_FORMAT, DRAFTS_LIST, session_id, only or ""]
+        and value[:4] == [CURSOR_FORMAT, DRAFTS_LIST, session_id, only]
         and isinstance(value[4], str)
         and isinstance(value[5], int)
         and not isinstance(value[5], bool)
@@ -1334,10 +1351,12 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
         raise error(ErrorCode.SOURCE_UNKNOWN)  # V-7: a wrong id is not an empty source
     at, offset = (sources[0].source_id if sources else "", 0)
     if inp.cursor is not None:
-        at, offset = _position(inp.cursor, v.session_id, inp.source_id)
+        at, offset = _position(inp.cursor, v.session_id, inp.filter)
     index = next((i for i, x in enumerate(sources) if x.source_id == at), None)
     if index is None and inp.cursor is not None:
         raise error(ErrorCode.CURSOR_MISMATCH)
+    if inp.needs is not None:
+        return _filtered(ctx, v, sources, inp, inp.needs, (index or 0, offset))
     items: list[dict[str, Any]] = []
     next_cursor: str | None = None
     i = index or 0
@@ -1355,12 +1374,50 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
         elif not got:  # pragma: no cover (the store answered short of the count it holds: read again)
             raise error(ErrorCode.SESSION_UNREADABLE)
     if i < len(sources):
-        next_cursor = _cursor(v.session_id, inp.source_id, sources[i].source_id, offset)
+        next_cursor = _cursor(v.session_id, inp.filter, sources[i].source_id, offset)
     return DraftsPage(
         items=[_draft(d) for d in items],
         next_cursor=next_cursor,
         prev_cursor=None,
         total=sum(x.drafts for x in sources),
+        session_revision=v.revision,
+    )
+
+
+def _filtered(
+    ctx: OpContext, v: View, sources: Sequence[Source], inp: ListDrafts, needs: Filter, start: tuple[int, int]
+) -> DraftsPage:
+    """A page of the lines under `needs`, from the place `start` (a source's index and a place in it) on. The sources
+    are read once and whole, so the page, its `total` and whether another follows are of one state of the import. Each
+    line under the filter is held as text until the page is cut, never as a dict (at most the import's 64 MiB)."""
+    index = {s.source_id: i for i, s in enumerate(sources)}
+
+    def keep(draft: dict[str, Any]) -> tuple[int, str | None]:
+        return index[draft["source_id"]], json.dumps(draft) if needs in filters_of(draft) else None
+
+    lines = _every(ctx, _store(ctx), v, keep, sources)
+    if len(lines) < sum(s.drafts for s in sources):  # discarded since: gone, never an import with no such line
+        raise error(ErrorCode.SESSION_UNKNOWN)
+    places: Counter[int] = Counter()
+    under: list[tuple[tuple[int, int], str]] = []
+    total = 0
+    for i, text in lines:
+        place = (i, places[i])
+        places[i] += 1
+        if text is not None:
+            total += 1
+            if place >= start:
+                under.append((place, text))
+    page = under[: inp.limit]
+    next_cursor: str | None = None
+    if len(under) > len(page):
+        (i, at), _ = page[-1]
+        next_cursor = _cursor(v.session_id, inp.filter, sources[i].source_id, at + 1)
+    return DraftsPage(
+        items=[_draft(json.loads(text, parse_float=Decimal)) for _, text in page],
+        next_cursor=next_cursor,
+        prev_cursor=None,
+        total=total,
         session_revision=v.revision,
     )
 
@@ -1514,9 +1571,19 @@ class LineCounts(BaseModel, frozen=True):
     to_save: int
 
 
+class FilterCounts(BaseModel, frozen=True):
+    """How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several."""
+
+    review: int
+    category: int
+    duplicate: int
+    left_out: int
+
+
 class DraftsTotals(BaseModel, frozen=True):
     session_revision: int
     counts: LineCounts
+    needs: FilterCounts
     kept: int = Field(description="How many of the lines to save were kept by a decision.")
     sources: list[SourceTotals] = Field(
         description="Each file apart: two files can hold the same lines, so they are never added up."
@@ -1531,6 +1598,7 @@ def _totals(ctx: OpContext, inp: SessionRef) -> DraftsTotals:
     if len(lines) < sum(s.drafts for s in held.sources):  # discarded since: gone, never an import of no lines
         raise error(ErrorCode.SESSION_UNKNOWN)
     counts = Counter(x.count for x in lines)
+    under: Counter[str] = Counter(name for x in lines for name in x.filters)
     of: dict[str, list[Counted]] = {s.source_id: [] for s in held.sources}
     for x in lines:
         of[x.source_id].append(x)
@@ -1554,15 +1622,23 @@ def _totals(ctx: OpContext, inp: SessionRef) -> DraftsTotals:
     return DraftsTotals(
         session_revision=held.revision,
         counts=LineCounts(to_decide=counts["to_decide"], left_out=counts["left_out"], to_save=counts["to_save"]),
+        needs=FilterCounts(**{name: under[name] for name in FilterCounts.model_fields}),
         kept=sum(x.kept for x in lines),
         sources=sources,
     )
 
 
-def _every[T](ctx: OpContext, store: SessionStore, held: View, keep: Callable[[dict[str, Any]], T]) -> list[T]:
-    """Every line of the import, read once, as `keep` answers it."""
+def _every[T](
+    ctx: OpContext,
+    store: SessionStore,
+    held: View,
+    keep: Callable[[dict[str, Any]], T],
+    sources: Sequence[Source] | None = None,
+) -> list[T]:
+    """Every line of the import, or of some of its `sources`, read once, as `keep` answers it."""
+    ids = [s.source_id for s in (held.sources if sources is None else sources)]
     try:
-        return store.drafts(held.owner, held.session_id, [s.source_id for s in held.sources], keep, ctx.stopped)
+        return store.drafts(held.owner, held.session_id, ids, keep, ctx.stopped)
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
     except StoppedRead:
@@ -1656,7 +1732,8 @@ DRAFTS: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting "
-        "and the category still to give."
+        "and the category still to give. Give needs for only those to review, without a category, with a possible "
+        "duplicate or left out."
     ),
     input=ListDrafts,
     output=DraftsPage,
@@ -1708,7 +1785,8 @@ TOTALS: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's "
-        "balances) and how many lines are still to decide, left out and to save."
+        "balances) and how many lines are still to decide, left out and to save, and under each filter of "
+        "import_drafts_list."
     ),
     input=SessionRef,
     output=DraftsTotals,

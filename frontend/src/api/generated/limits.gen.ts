@@ -55,6 +55,7 @@ export const queryLimits = {
   '/api/w/{ws}/ops/import.drafts.list': {
     cursor: {"maxLength":4096},
     limit: {"minimum":1,"maximum":1000},
+    needs: {},
     session_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
     source_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
   },

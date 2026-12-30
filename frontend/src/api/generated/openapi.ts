@@ -671,7 +671,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. */
+        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with a possible duplicate or left out. */
         get: operations["import_drafts_list"];
         put?: never;
         post?: never;
@@ -688,7 +688,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save. */
+        /** Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save, and under each filter of import_drafts_list. */
         get: operations["import_drafts_totals"];
         put?: never;
         post?: never;
@@ -5184,6 +5184,7 @@ export interface components {
              * @description How many of the lines to save were kept by a decision.
              */
             kept: number;
+            needs: components["schemas"]["FilterCounts"];
             /** Session Revision */
             session_revision: number;
             /**
@@ -5994,6 +5995,20 @@ export interface components {
         };
         /** @enum {string} */
         FileUnreadableWhy: "not_local" | "not_absolute" | "missing" | "not_a_file" | "link_out" | "extension" | "unreadable" | "changed";
+        /**
+         * FilterCounts
+         * @description How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several.
+         */
+        FilterCounts: {
+            /** Category */
+            category: number;
+            /** Duplicate */
+            duplicate: number;
+            /** Left Out */
+            left_out: number;
+            /** Review */
+            review: number;
+        };
         /**
          * FiltersAnswer
          * @description The list's filters as a scope step answers them (`TransactionFilters`): every field written.
@@ -13212,6 +13227,8 @@ export interface operations {
                 session_id: string;
                 /** @description One source's drafts; leave it out for every source. */
                 source_id?: string | null;
+                /** @description Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `duplicate` (something that may be the same line is listed in `status.match`, decided or not; no verdict that it is) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. */
+                needs?: ("review" | "category" | "duplicate" | "left_out") | null;
             };
             header?: never;
             path: {

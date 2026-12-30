@@ -10000,6 +10000,9 @@
             "title": "Kept",
             "type": "integer"
           },
+          "needs": {
+            "$ref": "#/components/schemas/FilterCounts"
+          },
           "session_revision": {
             "title": "Session Revision",
             "type": "integer"
@@ -10016,6 +10019,7 @@
         "required": [
           "session_revision",
           "counts",
+          "needs",
           "kept",
           "sources"
         ],
@@ -12794,6 +12798,35 @@
           "changed"
         ],
         "type": "string"
+      },
+      "FilterCounts": {
+        "description": "How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "integer"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "integer"
+          },
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "review": {
+            "title": "Review",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "review",
+          "category",
+          "duplicate",
+          "left_out"
+        ],
+        "title": "FilterCounts",
+        "type": "object"
       },
       "FiltersAnswer": {
         "description": "The list's filters as a scope step answers them (`TransactionFilters`): every field written.",
@@ -30851,6 +30884,30 @@
               "description": "One source's drafts; leave it out for every source.",
               "title": "Source Id"
             }
+          },
+          {
+            "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `duplicate` (something that may be the same line is listed in `status.match`, decided or not; no verdict that it is) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them.",
+            "in": "query",
+            "name": "needs",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "review",
+                    "category",
+                    "duplicate",
+                    "left_out"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `duplicate` (something that may be the same line is listed in `status.match`, decided or not; no verdict that it is) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them.",
+              "title": "Needs"
+            }
           }
         ],
         "responses": {
@@ -30875,7 +30932,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.",
+        "summary": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with a possible duplicate or left out.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -30926,7 +30983,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save.",
+        "summary": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save, and under each filter of import_drafts_list.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

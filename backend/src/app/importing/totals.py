@@ -7,6 +7,9 @@ the operation (`app.importing.operations`) reads the lines.
   sum over sources: two files of one account can hold the same lines, and two currencies have no sum (S1515, E13).
 - **Each line in exactly one count** (A-J23): to decide (it needs review), left out, or to save (every other line).
   `kept` says how many of the lines to save were kept by a decision.
+- **The chips' counts** (S1521, I6 part P4): how many lines are under each filter of `import.drafts.list`. They overlap,
+  so they do not add up. Both they and the counts above follow from `app.importing.core.session.filters_of`, which the
+  filter reads too.
 - **Exact** (INV-06): `app.domain.money.exact_sum`, which never rounds.
 """
 
@@ -18,7 +21,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from app.domain.money import exact_sum, negated, plain
-from app.importing.core.session import shown_status
+from app.importing.core.session import Filter, filters_of, shown_status
 
 __all__ = ["Counted", "amounts", "counted", "opening_of"]
 
@@ -31,14 +34,14 @@ class Counted:
     amount: Decimal
     count: Literal["to_decide", "left_out", "to_save"]
     kept: bool
+    filters: frozenset[Filter]
 
 
 def counted(draft: Mapping[str, Any]) -> Counted:
-    status = shown_status(draft)
-    decision = status["decision"]
-    count = "left_out" if decision == "leave_out" else "to_decide" if "review" in status["needs"] else "to_save"
+    filters = filters_of(draft)
+    count = "left_out" if "left_out" in filters else "to_decide" if "review" in filters else "to_save"
     amount = Decimal(draft["anchor"]["amount"])  # exact: the draft's amount text (`plain`)
-    return Counted(draft["source_id"], amount, count, decision == "keep")
+    return Counted(draft["source_id"], amount, count, shown_status(draft)["decision"] == "keep", filters)
 
 
 def amounts(lines: Iterable[Counted]) -> dict[str, str]:
@@ -54,12 +57,14 @@ def amounts(lines: Iterable[Counted]) -> dict[str, str]:
 def opening_of(statement: Mapping[str, Any], net: str) -> str | None:
     """A source's opening in the ledger's sign, or None. A file read before S1517 kept it in the file's own sign only:
     its closing, else its lines' sum, kept in both signs, says whether the two differ; when both are zero, nothing does
-    (fix round 1, V3)."""
+    (fix round 1, V3). An opening of zero has no sign to know (BL-1557)."""
     if "opening_ledger_sign" in statement:
         return statement["opening_ledger_sign"]
     opening: str | None = statement["opening"]
     if opening is None:
         return None
+    if Decimal(opening) == 0:  # exact: the statement's amount text (`plain`)
+        return opening
     for own, ledger in ((statement["closing"], statement["closing_ledger_sign"]), (statement["lines_sum"], net)):
         value = Decimal(own)  # exact: the statement's amount text (`plain`)
         if value != 0:

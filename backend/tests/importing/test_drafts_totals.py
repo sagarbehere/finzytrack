@@ -144,6 +144,7 @@ def test_the_opening_and_closing_are_in_the_ledgers_sign(
         (["04/03/2026,SHOES,42.50,142.50"], "-100.00", True),
         (["04/03/2026,SHOES,42.50,142.50", "05/03/2026,PAID,-142.50,0.00"], "-100.00", True),  # told by the lines
         (["04/03/2026,PAID,-100.00,0.00", "05/03/2026,SHOES,100.00,"], None, False),  # told by nothing
+        (["04/03/2026,SHOES,42.50,42.50", "05/03/2026,PAID,-42.50,0.00"], "0.00", True),  # zero has no sign (BL-1557)
         (["04/03/2026,SHOES,42.50,"], None, True),  # the statement has none
     ],
 )
@@ -183,7 +184,7 @@ def test_two_files_and_two_currencies_are_never_added_up(rig: SessionRig, tmp_pa
         ("EUR", "2384.50"),
         ("USD", "-5.00"),
     ]
-    assert set(data) == {"session_revision", "counts", "kept", "sources"}  # no sum over them
+    assert set(data) == {"session_revision", "counts", "needs", "kept", "sources"}  # no sum over them
 
 
 def test_a_zero_line_and_a_file_of_no_lines(rig: SessionRig, tmp_path: Path) -> None:
