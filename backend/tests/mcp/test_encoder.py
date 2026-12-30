@@ -192,7 +192,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 41 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 44 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():

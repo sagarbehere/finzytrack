@@ -26,3 +26,20 @@ Eleven files conflicted; no product source did.
 
 ## Inferences
 None.
+
+## Hand-off
+- Run on the merge, 5e49e42e: the backend's mcp and architecture tests and `test_registry.py` (1,324 passed, 1 skipped); vue-tsc, pyright on three platforms, `lint-imports`; the generated files; the privacy scan of all 3,043 files (0 findings). The backend's investments, accounts, domain, metadata, mirror, recipes, importing, transactions and api tests (8,772 passed, 1 skipped). The rest runs at the push.
+- New regexes: none. Population: none claimed.
+
+## Verifier
+- Round 1 (Light), head 5e49e42e: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). The merge done again and compared three ways, rows and contracts too; 18,600 backend test IDs, all 30 absent ones explained; 326 test files, each in one Windows shard.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | A change on screen that only the two sides together make: `institution` shows as "Held at" under "Investment details" on S2007's panel, a credit card's too, because S3001 serves it. The value is right; the group of its own is BL-2005's. The panel's comment and the row now say so |
+| F2 | Low | d | A test's comment counted 41 tools: 44 |
+
+- `backend-windows (importing)` takes about 42 minutes here until `next` brings lane/import's split (S1524, S1525): under its 60-minute limit.
+
+## Retro
+- Build 35 min, fix 10 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: a test that gives the details panel the server's own vocabulary (BL-2005) would have shown F1.
