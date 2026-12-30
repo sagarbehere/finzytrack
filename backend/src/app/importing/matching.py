@@ -209,7 +209,8 @@ def as_matched(draft: Mapping[str, Any]) -> tuple[object, ...] | None:
     pair = matchable(draft)
     if pair is None:
         return None
-    return (*pair, draft["date"], Decimal(draft["anchor"]["amount"]), _payee(draft["payee"], draft["narration"]))
+    amount = Decimal(draft["anchor"]["amount"])  # exact: the draft's amount text (`plain`)
+    return (*pair, draft["date"], amount, _payee(draft["payee"], draft["narration"]))
 
 
 @dataclass(frozen=True, slots=True)
