@@ -183,3 +183,42 @@ The owner's choice A. Before anything else: **what a statement costs is ended fr
 - Verifier round 3, head d60c8c2c: PASS WITH FINDINGS (0 High, 0 Medium, 5 Low). Security red team, run 3, head d60c8c2c: PASS WITH FINDINGS (0 High, 1 Medium, 5 Low). All but the `printf` ones are dealt with at 83c8a9a0.
 - Left for the owner, as a second round on one mechanism (round 2 put `query.Printf` in SQLite's place for RT2-H2): RT3-M1 (Medium): 999 arguments that share one 250 KB text make the child take 1.46 GB, outside SQLite's heap; 100 take 165 MB. RT3-L3 and V3-F1: a conversion SQLite does not know is called "too long". V3-F2: a cut Hindi character is "user-defined function raised exception".
 - Options note: the owner was asked, with an option to remove it (2026-12-30). Asked: "How should dashboards handle `printf`? A. Keep our version and limit it to 100 values per call (recommended): the worst case drops to about 165 MB for each open dashboard, and a wrong figure is never hidden. B. Remove our version and refuse `printf` in dashboards: this is the simplest and safest code, but the released Month Summary dashboard would have to be rewritten. C. Remove our version and use SQLite's own: this is also simple, but a text over 250,000 characters could again make a figure wrong without telling you." Answer: "keep our printf version and limit it to 100 values".
+
+## Fix round 3, design
+- **Policy question.** The mechanism is `query.Printf`, in its second round; the owner kept it and gave its bound (above). What a user meets: v0.3's Month Summary, `printf('%02d', :month)`; nothing shipped gives it more than one value.
+- **The bound is SQLite's own refusal** (agent). SQLite's program does not say how many values a call has (`EXPLAIN` gives `printf(-1)` for 1 and for 150), and a check of ours inside the function comes after Python has read every value. But SQLite chooses a function by its name and its number of arguments. So `printf` and `format` are given for no argument and for a format with 0 to 100 values, and SQLite's own, which take any number, are taken away on that connection (`create_window_function(name, -1, None)`, Python's documented way to remove a function). A longer call has no function: SQLite refuses it while it prepares the statement. The check's database and the run's connection are set by the one function `register_printf`, so they cannot differ. `SQLITE_LIMIT_FUNCTION_ARG` was not needed: `json_array`, `json_object`, `coalesce`, `max` and `min` still take 200 values, held by a test.
+- **A NULL is asked about, not read** (agent): the call is made again with no length limit. A text then means "too long"; NULL again means that the format gives nothing. Both are errors; each has its own words. A conversion SQLite does not know after some text (`abc%y`) still gives that text, as SQLite's does.
+- **Siblings.** The child has no other Python function: `dsum` and `price_asof` are stubs of the check, never called, and BC7, which brings the real ones, takes one and three arguments. Calls in one another, or many in a row, run one after the other, and what they answer lies in SQLite's heap.
+
+## Hand-off, fix round 3
+| ID | Severity | Disposition |
+|---|---|---|
+| RT3-M1 | Medium | At most 100 values, refused before any is read: `test_run_apart.py::test_a_run_refuses_more_values_than_printf_may_take_in_the_checks_words` (7 places), `test_prepare_apart.py::test_printf_takes_a_hundred_values_and_every_other_function_what_sqlite_gives_it`, `test_run.py::test_the_check_and_the_run_say_the_same_of_printfs_values`. |
+| RT3-L1 | Low | Stated with measured peaks (83c8a9a0). |
+| RT3-L2 | Low | Fixed (83c8a9a0): `test_a_text_that_is_not_utf8_is_the_statements_own_mistake`. |
+| RT3-L3, V3-F1 | Low | The two causes are asked apart: `test_a_format_that_gives_nothing_is_not_called_too_long` (54 conversions), `test_no_number_of_values_reaches_the_silent_one`. |
+| RT3-L4 | Low | Stated limit (83c8a9a0). |
+| RT3-L5 | Low | BL-1151 names Linux too (83c8a9a0). |
+| V3-F2 | Low | Its own words, with `!`: `test_a_text_cut_inside_a_character_says_so`, `test_the_way_the_message_names_counts_characters`. |
+| V3-F3 | Low | `test_a_child_that_waited_is_still_watched` (83c8a9a0). |
+| V3-F4 | Low | BL-2522. |
+| V3-F5 | Low | The line on query 16 corrected; BL-2523, BL-2524 (83c8a9a0). |
+
+- **Measured** (Linux x86-64; the child's peak, 19 MB when it does nothing; texts of 250,000 bytes with an emoji):
+
+| Statement | Child |
+|---|---|
+| 1 value | 22 MB |
+| 100 values (the red team's `pf.py`, watched more closely) | 165 MB |
+| 101 or 999 values | 18 MB, refused (999: 1,456 MB before) |
+| 20 calls in one another, 100 values each | 175 MB |
+| 40 calls in one row, their long answers kept | 178 MB |
+| 100 values, each a `printf`'s own 250 KB answer; or a call asked again | 189 MB |
+| 20 such calls a row over a heap almost full | 459 MB |
+
+  So the owner's "about 165 MB" is one call's cost; calls in one another take it to about 190 MB. It adds to what a statement may hold anyway (256 MiB of SQLite's heap, 64 MiB of rows): 459 MB is the most seen with all three, below the 535 MB of RT3-L1. Two runs with one such card each (`pf2.py`, 99 values and a number): 355 MB together, ended at their deadline.
+- **Inferences added**: none; round 2's is gone. The words are chosen by a message of SQLite's or Python's that has no code (`printf_values`, `Printf.why`); a mismatch leaves the plain message, still an error.
+- Tests first, on 196ed2f4's code: 15 failed, 234 passed in the three files; each failure is one of the tests above.
+- Mutants on the changed guards (`scripts/mutants.py`, 21: the number, both names, SQLite's own taken away, the check's and the run's use of it, each cause and its words): 20 killed. The survivor set the length limit back after the second question, which does nothing, since the statement ends there: the line is removed.
+- **Suites** (Linux, at 36a0042c): mirror, recipes, architecture, operations, API, MCP and the self-check: 5,074 passed, 2 skipped (Windows' own). pyright for Linux and Windows, ruff, the import contracts, the generated contracts, the invariants, capabilities and money checks are green. The rest of the suite was not run again: nothing outside `app.mirror` changed but one text of the state registry.
+- **Untested here**: Windows and macOS, as before; taking a function away needs SQLite 3.25, and the app brings its own.
