@@ -230,6 +230,14 @@ def test_an_exchange_for_a_holding_already_there_says_nothing_new(tmp_path: Path
             assert (got["layout"], got["why"]) == ("unclear", "exchanged")
 
 
+def test_an_exchange_with_cash_on_both_sides_is_still_one(tmp_path: Path) -> None:
+    # money in the same transaction, its codes sorting first, never hides which securities were exchanged
+    legs = (P(HARBOR, "-1", "VOO"), P(HARBOR, "-3", "AED"), P(HARBOR, "1", "BND"), P(HARBOR, "2", "AUD"))
+    txns = [put("2024-01-02", HARBOR, "1", "VOO"), T("2024-02-01", None, "merger", legs)]
+    got = layouts(rig_of(tmp_path, txns, [account(HARBOR, institution="Harbor")]), institution="Harbor")
+    assert (got["layout"], got["why"]) == ("unclear", "exchanged")
+
+
 def test_two_sales_in_one_transaction_exchange_nothing(tmp_path: Path) -> None:
     accounts = [account(HARBOR, institution="Harbor")]
     sales = T("2024-02-01", None, "sales", (P(HARBOR, "-1", "VOO"), P(HARBOR, "-1", "BND")))

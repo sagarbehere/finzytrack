@@ -93,6 +93,11 @@ ROWS: dict[str, tuple[list[AccountFacts], Layout, str]] = {
         UNCLEAR,
         "not_enough",
     ),
+    "1 not: two accounts of several folios": (
+        [folio("L", "FUNDA", number="11 22"), folio("M", "FUNDB", number="33 44")],
+        UNCLEAR,
+        "not_enough",
+    ),
     "2 a folio's funds in an account each": (
         [folio("A", "FUNDA", number="11"), folio("B", "FUNDB", number="11"), folio("22", "FUNDA")],
         "holding",
@@ -126,6 +131,7 @@ ROWS: dict[str, tuple[list[AccountFacts], Layout, str]] = {
         "account",
         "several_securities",
     ),
+    "6 not: allowed two, held one": ([acct(ONE.name, "VOO", currencies=("VOO", "VTI"))], UNCLEAR, "not_enough"),
     "6 not: money that is not marked": ([MANY, UNMARKED], UNCLEAR, "cash_not_marked"),
     "6 not: an account opened for a security": ([MANY, acct(BND.name, currencies=("BND",))], UNCLEAR, "not_enough"),
     "7 one each under one parent": ([VOO, VTI, CASH], "holding", "one_security_each"),
@@ -243,6 +249,7 @@ def test_cash_is_the_marked_account_and_nothing_else() -> None:
     # the mark decides, whatever else the account says, and before its first posting
     assert read([MANY, acct(f"{P}:Bank", "USD", account_number="1", cash_position="USD")])[0] == "account_and_cash"
     assert read([MANY, acct(f"{P}:New", cash_position="USD")])[0] == "account_and_cash"
+    assert read([MANY, acct(f"{P}:C", "USD", account_type="checking", cash_position="USD")])[0] == "account_and_cash"
     # an `open` that says nothing at all (a parent's, holding only the institution) is no money account
     assert read([MANY, acct(P)])[0] == "account"
     # an empty mark names nothing

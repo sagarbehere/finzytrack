@@ -124,6 +124,10 @@ def test_the_money_accounts_not_counted_are_named() -> None:
         "Assets:US:Harbor:Settlement": HARBOR,
         "Assets:US:Harbor:Sweep": HARBOR,
     }
+    # nor where the institution holds only a deposit: a bank's account beside its fixed deposit
+    bank = [*ACCOUNTS, acct("Assets:IN:Kaveri:Everyday", ("institution", "Kaveri"), held=("INR",))]
+    found_there = investment_accounts(bank, DAY, marks, ("USD",), tree(bank))
+    assert "Assets:IN:Kaveri:Everyday" not in cash_not_marked(bank, DAY, found_there, tree(bank))
     later = acct("Assets:US:Harbor:X", held=("USD",), opened=date(2026, 12, 13))
     assert cash_not_marked([*ACCOUNTS, later], DAY, found, tree([*ACCOUNTS, later])).keys() == {
         "Assets:US:Harbor:Settlement",
