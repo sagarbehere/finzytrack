@@ -1466,17 +1466,19 @@ def test_a_lines_mark_tells_which_candidate_is_the_transfers_other_half() -> Non
 
 @pytest.mark.parametrize("others", [0, 1])
 @pytest.mark.parametrize("halves", [0, 1, 5, 6, 400])
-@pytest.mark.parametrize("same", [0, 1])
+@pytest.mark.parametrize("same", [0, 1, 6, 9])
 def test_the_kinds_are_those_of_every_candidate(others: int, halves: int, same: int) -> None:
-    """S1523. A crowd of transfers' other halves is counted, not read, and hides no other kind; nor is one made up."""
+    """S1523. A crowd of transfers' other halves is counted, not read, and hides no other kind; nor is one made up.
+    The identical ones are lines of other files (two ledger postings with one id would be a repeated id): more of them
+    than are listed are still no possible duplicate (the review's V3)."""
     posts = [
-        *(post("-1.00", 0, "Q", "v1:ofx:A") for _ in range(same)),
         *(post("-1.00", 0, "P", other_leg_keyed=True) for _ in range(halves)),
         *(post("-1.00", 3, "Q") for _ in range(others)),
         post("-1.00", 4, "P"),  # past the window
         post("-1.00", -4, "P", other_leg_keyed=True),
     ]
-    (listing,) = find([line("-1.00", 0, "P", "v1:ofx:A")], posts)
+    copies = [line("-1.00", 0, "P", "v1:ofx:A")] * (1 + same)
+    listing = find(copies, posts, files=range(len(copies)))[0]
     want = [k for k, n in (("same_bank_id", same), ("transfer_half", halves), ("possible_duplicate", others)) if n]
     assert (listing is None) == (not want)
     assert listing is None or (list(listing.kinds), listing.total) == (want, same + halves + others)

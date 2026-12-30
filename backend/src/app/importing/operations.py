@@ -699,10 +699,12 @@ class ListDrafts(PageInput, frozen=True, extra="forbid"):
         default=None,
         description=(
             "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), "
-            "`same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no "
-            "verdict that it is the same line; a line is under each kind it has and stays there when it is decided) "
-            "or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. A row that "
-            "could not be read is no line and is under no filter: `unread_rows` of `import.drafts.totals` counts them."
+            "`same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no"
+            " verdict that it is the same line; a line is under each kind it has and stays there when it is decided;"
+            " one whose kinds are not known is under those its listed candidates show, and `kinds_unknown` of "
+            "`import.drafts.totals` counts such lines) or `left_out`. A line left out is under neither `review` nor "
+            "`category`. `total` counts them. A row that could not be read is no line and is under no filter: "
+            "`unread_rows` of `import.drafts.totals` counts them."
         ),
     )
 

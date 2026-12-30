@@ -75,11 +75,13 @@ are read nearest dates first, at most `ID_SCAN` per id and list: past that (one 
 months) `total` is a lower bound and `total_exact` False. `mark` tells the counted set, with what is said of each of
 its candidates, apart from another of the same number: the sum of the candidates' own marks and of the evidence each is
 found by (`_told`), taken from the matcher's own answer (S1521 fix round 1): a transfer's other half by prefix sums, so
-a crowd is not read for it either (S1517); a candidate sharing an id by its `_evidence`, since those are all read. The
+a crowd is not read for it either (S1517); a candidate sharing an id by its `_evidence`, since those are read. The
 rest (`same_details` or `nearby`) follows from the candidate's own date and payee, which its own mark is to stand for:
 the caller's to see to, and Import's has a stated limit there (`app.importing.matching`, `_mark`; BL-1569).
-`kinds` are the kinds (`kind_of`) of all of them, those not listed too (S1523): the identical ones share an id, so all
-are read; the transfers' other halves are counted by bisection; the others are what is left of `total`.
+`kinds` are the kinds (`kind_of`) of all of them, those not listed too (S1523): the identical ones share an id and are
+read; the transfers' other halves are counted by bisection; the others are what is left of `total`. Stated limit: past
+`ID_SCAN` (`total_exact` False) not every candidate sharing an id is read, so with some 260 files of one import that
+share one id, day and amount, the identical ones past those read are told as a possible duplicate too.
 
 **Reconcile: pairs** (`pair`; ADR-0028: "one-to-one assignment"; "First-match pairing" rejected; A-accounts B.3
 "Matching" 1; conventions: "probably the same line" is about pairing): a statement line against the ledger only,

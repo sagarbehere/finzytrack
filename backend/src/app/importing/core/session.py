@@ -97,7 +97,8 @@ def canonical(value: Any) -> str:
 def match_digest(match: Any) -> str:
     """A line's `status.match` as it is compared: the SHA-256 of its canonical JSON, without `kinds`. They follow from
     the candidates, which its `mark` stands for, so they say nothing more, and a build that keeps them opens no
-    decision made without them (S1523)."""
+    decision made without them (S1523). The other way round is a stated limit: S1522's build and those before it
+    compare with them, so they read a decision made here on a line with a candidate as opened again."""
     if isinstance(match, dict):
         match = {k: v for k, v in cast("dict[str, Any]", match).items() if k != "kinds"}
     return hashlib.sha256(canonical(match).encode()).hexdigest()
