@@ -2,6 +2,7 @@
 // Query, a fake `fetch` that answers each route from a list of the backend's own answers (the last repeats), and
 // helpers to press keys and read focus.
 import { flushPromises, mount } from '@vue/test-utils'
+import { onTestFinished } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 
 import App from '../../../../src/App.vue'
@@ -18,6 +19,7 @@ export type Body =
   | WorkspacesData
   | { ledger_version: string }
   | { total: number; errors: object[] } // the load errors (S0207): their text fields are branded in the types
+  | { draft: null; damaged: string[] } // no kept draft (S1066's sidebar dot; S1068)
   | { status: number; error: object }
 
 interface Sent {
@@ -51,9 +53,13 @@ type Answer = Body | Held | Error
 
 const isHeld = (a: Answer): a is Held => !(a instanceof Error) && 'held' in a
 
-/** A fake sidecar: each route answers from its list (the last repeats); every request is recorded. */
-export function fakeServer(routes: Record<string, Answer[]>) {
+/** A fake sidecar: each route answers from its list (the last repeats); every request is recorded. A route with no
+ * answer is a network failure; a shell mounted over this server fails its test on one (S1068: the shell swallows some
+ * failed reads, such as the sidebar's draft dot, so a missing fake answer would otherwise pass unseen), unless the test
+ * names it in `unanswered` (a page it opens only to check where it lands, whose reads it does not look at). */
+export function fakeServer(routes: Record<string, Answer[]>, unanswered: readonly string[] = []) {
   const sent: Sent[] = []
+  const unknown: string[] = []
   /** Every request's whole URL, its query included (S0207). */
   const urls: string[] = []
   const counts = new Map<string, number>()
@@ -69,7 +75,10 @@ export function fakeServer(routes: Record<string, Answer[]>) {
       body: text === '' ? undefined : (JSON.parse(text) as unknown),
     })
     const answers = routes[route]
-    if (answers === undefined) return Promise.reject(new Error(`unexpected ${route}`))
+    if (answers === undefined) {
+      if (!unanswered.includes(route)) unknown.push(route)
+      return Promise.reject(new Error(`unexpected ${route}`))
+    }
     const n = counts.get(route) ?? 0
     counts.set(route, n + 1)
     const next = answers[Math.min(n, answers.length - 1)]
@@ -94,7 +103,7 @@ export function fakeServer(routes: Record<string, Answer[]>) {
   }
   const posts = () => sent.filter((s) => s.method === 'POST')
   const gets = (path: string) => sent.filter((s) => s.method === 'GET' && s.path === path).length
-  return { fetch, sent, urls, posts, gets }
+  return { fetch, sent, urls, posts, gets, unknown }
 }
 
 /** An Activity list with no change (`changes.list`), as the sidecar answers an empty trail, at ledger version `v`. */
@@ -125,6 +134,9 @@ export function routes(over: Record<string, Answer[]>): Record<string, Answer[]>
     // the band's read of the AI changes that need a look (S0257): none. Since S1027 (UX-2) a failed read shows a line
     'GET /api/w/aaaaaaaaaaaaaaaa/ops/changes.list': [noChanges('a')],
     'GET /api/w/bbbbbbbbbbbbbbbb/ops/changes.list': [noChanges('b')],
+    // the sidebar dot's read of the window's kept draft (S1066, J-D2): none, as the sidecar answers it (S1068)
+    'GET /api/w/aaaaaaaaaaaaaaaa/ops/transactions.drafts.get': [{ draft: null, damaged: [] }],
+    'GET /api/w/bbbbbbbbbbbbbbbb/ops/transactions.drafts.get': [{ draft: null, damaged: [] }],
     ...over,
   }
 }
@@ -154,6 +166,11 @@ export async function mountShell(server: ReturnType<typeof fakeServer>) {
     },
   })
   mounted.push(wrapper)
+  // after the test's own afterEach (S1068): every route the shell asked has a fake answer
+  onTestFinished(() => {
+    if (server.unknown.length > 0)
+      throw new Error(`routes the fake server does not answer: ${[...new Set(server.unknown)].join(', ')}`)
+  })
   // a page that reads nothing yet (S0329: Accounts, the page these tests opened, now reads the ledger)
   await wrapper.vm.$router.push('/assistant')
   await settle()
