@@ -21,9 +21,11 @@ and `import.sessions.discard`, over the one session store (`app.platform.session
   account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`; F8), open on every
   line's date, its `open` and `close` days included as Beancount allows (`ANCHOR_NOT_OPEN`). **The currency**, whoever
   states it (the call, the rule, an OFX file), is one of those the account's `open` lists (`ANCHOR_WRONG_CURRENCY`);
-  when it lists none, exactly a code the ledger has (its commodities, its operating currencies) or a country's money in
-  ISO 4217, current or historic (`app.domain.cash_codes`; `CURRENCY_UNKNOWN`, which never quotes it; S1520; owner,
-  2026-12-30: "Only codes already in your books or on the official ISO currency list"). Codes are never trimmed or
+  when it lists none, exactly a code the ledger states (`app.mirror.listing.knows_currency`: its commodities, the codes
+  any account's `open` lists, its operating currencies and the like) or one of ISO 4217's: its current list, metals,
+  funds and units of account included (`app.domain.minor_units`), and the withdrawn money of countries
+  (`app.domain.cash_codes`); else `CURRENCY_UNKNOWN`, which never quotes it (S1520; owner, 2026-12-30: "Only codes
+  already in your books or on the official ISO currency list"). Codes are never trimmed or
   folded, and one that only a staged import has is not in the books. The mirror is read at one
   generation for the whole call. **The source** (`app.importing.reading`): its facts (the file's name, never its path,
   INV-23), where the account's lines end in the ledger (`ledger_ends`, D3), every row in a bucket (INV-14) and its
@@ -115,7 +117,7 @@ from app.domain.cash_codes import CASH
 from app.domain.errors import Issue
 from app.domain.match import WIDE_WINDOW_DAYS, WINDOW_DAYS, Listing, Thresholds, find
 from app.domain.match import Stopped as MatchStopped
-from app.domain.minor_units import fits_minor_unit, minor_unit
+from app.domain.minor_units import ISO_4217_CODES, fits_minor_unit, minor_unit
 from app.domain.money import exact_sum, plain
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
@@ -754,7 +756,7 @@ def _check_anchor(
     if facts.currencies:
         if currency not in facts.currencies:
             raise error(ErrorCode.ANCHOR_WRONG_CURRENCY, AnchorWrongCurrencyDetails(account, currency))
-    elif currency not in CASH and not _mirror(reader.knows_currency(currency)):
+    elif currency not in CASH and currency not in ISO_4217_CODES and not _mirror(reader.knows_currency(currency)):
         raise error(ErrorCode.CURRENCY_UNKNOWN, CurrencyUnknownDetails(account, stated_in))
     if not lines:
         return

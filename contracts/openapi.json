@@ -8092,7 +8092,7 @@
         "type": "object"
       },
       "CurrencyUnknownDetails": {
-        "description": "A statement's currency on an account whose `open` lists none is a code neither the ledger has nor ISO 4217 lists\nas a country's money (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing\nrule or the file). The code itself is not here: it may be any text.",
+        "description": "A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217\nlists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing\nrule or the file). The code itself is not here: it may be any text.",
         "properties": {
           "account": {
             "title": "Account",

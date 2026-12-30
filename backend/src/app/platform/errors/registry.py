@@ -620,8 +620,8 @@ class CurrencyNeededDetails:
 
 @dataclass(frozen=True, slots=True)
 class CurrencyUnknownDetails:
-    """A statement's currency on an account whose `open` lists none is a code neither the ledger has nor ISO 4217 lists
-    as a country's money (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
+    """A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
+    lists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
     rule or the file). The code itself is not here: it may be any text."""
 
     account: str
@@ -1840,13 +1840,13 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorClass.INVALID,
             retryable=False,
             message=(
-                "Your ledger does not have the statement's currency code, and ISO 4217 does not list it as a country's "
-                "money."
+                "Your ledger does not have the statement's currency code, and it is not one of the ISO 4217 codes "
+                "Finzytrack knows."
             ),
             data_safe=True,  # nothing was read into an import
             next_step=(
                 "Check the code: it is compared exactly, so euros are EUR, never eur. A code of your own, such as "
-                "reward points, must be in your ledger first: add a commodity line for it, or list it on this "
+                "reward points, must be in your ledger first: add a commodity line for it, or list it on an "
                 "account's open."
             ),
             details=CurrencyUnknownDetails,

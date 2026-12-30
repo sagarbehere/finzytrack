@@ -241,7 +241,7 @@ class Reader:
         return self._read(lambda m: listing.anchor_facts(m.con, name))
 
     def knows_currency(self, code: str) -> bool | MirrorUnavailable:
-        """Whether the ledger has the code `code`, exactly (`listing.knows_currency`; S1520)."""
+        """Whether the ledger states the code `code`, exactly (`listing.knows_currency`; S1520)."""
         return self._read(lambda m: listing.knows_currency(m.con, code))
 
     def accounts_holding_ofx_id(self, account_id: str) -> tuple[str, ...] | MirrorUnavailable:

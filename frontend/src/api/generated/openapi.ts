@@ -4400,8 +4400,8 @@ export interface components {
         };
         /**
          * CurrencyUnknownDetails
-         * @description A statement's currency on an account whose `open` lists none is a code neither the ledger has nor ISO 4217 lists
-         *     as a country's money (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
+         * @description A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
+         *     lists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
          *     rule or the file). The code itself is not here: it may be any text.
          */
         CurrencyUnknownDetails: {
