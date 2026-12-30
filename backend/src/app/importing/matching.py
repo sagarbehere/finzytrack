@@ -112,7 +112,12 @@ def _mark(*facts: Any) -> int:
     """A candidate's `mark`: a digest of what names it, so another one is another (S1517 fix round 1). A line's
     `status.match` keeps their sum with what the matcher finds each by, its shared ids among them, which covers those
     past the five listed (`app.domain.match`). What the matcher says of a candidate is never worked out here a second
-    time: an id the line does not share, or a transfer's fact it does not read, changes no mark (S1521 fix round 1)."""
+    time: an id the line does not share, or a transfer's fact it does not read, changes no mark (S1521 fix round 1).
+
+    **Stated limit** (S1521 R2-1; BL-1569): a ledger candidate's date, payee and narration are in its `content_hash`
+    alone, which joins them with `|` unescaped (a frozen format, INV-21). So an entry whose payee and narration move a
+    `|` between them ("A|B" and "C", then "A" and "B|C") keeps its mark, though its payee is another one, and one past
+    the five listed can turn from `nearby` to `same_details` with the decision left standing."""
     return int.from_bytes(hashlib.sha256(canonical(facts).encode()).digest())
 
 
@@ -191,9 +196,10 @@ class Earlier:
 
 
 def earlier_line(draft: Mapping[str, Any]) -> Earlier:
-    """What is kept of an earlier source's draft (the operation chose the sources): drafts staged before S1510 carry
-    no `keys` and are compared by amount only. An edited payee or narration is read as the statement wrote it
-    (`as_read`), so an edit never changes a line's evidence (S1516, E15)."""
+    """What is kept of an earlier source's draft (the operation chose the sources): one staged before S1510 carries
+    no `keys` and is compared by amount only here, though such an import is no longer answered (`import.drafts.list`
+    and `.totals` need the keys and the match: BL-1555). An edited payee or narration is read as the statement wrote
+    it (`as_read`), so an edit never changes a line's evidence (S1516, E15)."""
     anchor = draft["anchor"]
     text: Mapping[str, Any] = draft.get("as_read") or draft
     keys = tuple(draft.get("keys") or ())

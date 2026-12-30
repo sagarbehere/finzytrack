@@ -14,6 +14,7 @@ deciding a line; another caller's import; a decision lost to a fold or read past
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -367,6 +368,33 @@ def test_a_candidate_past_the_five_listed_whose_id_the_bank_now_repeats_opens_th
     add(imp, "a.ofx", SHOES)
     assert status(imp)["match"] == match  # nothing listed tells it
     assert said(imp) == (["category", "review"], None, "leave_out")
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        pytest.param({"payee": "OTHER"}, id="payee"),
+        pytest.param({"day": "2026-03-07"}, id="date"),
+        pytest.param({"amount": "-45.00"}, id="amount"),
+    ],
+)
+def test_an_unlisted_candidate_that_changes_in_place_opens_the_decision_again(
+    tmp_path: Path, then: dict[str, str]
+) -> None:
+    """S1521 R2-2. The same entry by its id: another payee or date changes its content, another amount changes neither
+    (it shares the line's bank id, so any amount is a candidate). Must not pass: the decision left standing."""
+
+    def ledger(day: str = "2026-03-06", payee: str = "SIXTH", amount: str = "-44.00") -> list[T]:
+        return [*(_half(i) for i in range(5)), replace(_bank(day, payee, amount, "v1:ofx:F-1"), id="t-6")]
+
+    rig, imp = _on(tmp_path, ledger(), ledger(**then))
+    decide(imp, 0, "keep")
+    match = status(imp)["match"]
+    assert (match["total"], {c["evidence"] for c in match["candidates"]}) == (6, {"transfer"})
+    rig.swap(GEN2)
+    add(imp, "a.ofx", SHOES)
+    assert status(imp)["match"] == match  # nothing listed tells it, nor the kinds
+    assert said(imp) == (["category", "review"], None, "keep")
 
 
 def test_another_legs_key_opens_nothing_where_the_matcher_does_not_read_it(tmp_path: Path) -> None:

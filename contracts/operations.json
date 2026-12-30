@@ -9387,7 +9387,7 @@
               }
             ],
             "default": null,
-            "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them.",
+            "description": "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. A row that could not be read is no line and is under no filter: `unread_rows` of `import.drafts.totals` counts them.",
             "title": "Needs"
           }
         },
@@ -9930,7 +9930,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with one kind of match (same bank ID, a transfer's other half, possible duplicate) or left out.\nUse for: see the lines of an import in progress, a page at a time."
+      "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with one kind of match (same bank ID, a transfer's other half, possible duplicate) or left out. Rows that could not be read are no lines and are not listed: import_drafts_totals counts them.\nUse for: see the lines of an import in progress, a page at a time."
     },
     {
       "name": "import.drafts.totals",
@@ -10181,7 +10181,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save, and under each filter of import_drafts_list.\nUse for: see what each file of an import adds up to and how many lines are still to decide."
+      "description": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save, and under each filter of import_drafts_list. Rows that could not be read are no lines: unread_rows counts them for each file, and they must be settled before the import can be saved.\nUse for: see what each file of an import adds up to and how many lines are still to decide."
     },
     {
       "name": "import.drafts.update",

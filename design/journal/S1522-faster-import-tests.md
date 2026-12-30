@@ -52,3 +52,9 @@ Built: `KeptApps` and `one_app_per_test` (`backend/tests/importing/session_suppo
 - **What is left:** each test still builds its app once (0.36 s): in the five files over half of what remains. An app per process, its container asked for per test, would take that too; it is a further step, since a test would then share an app with others.
 - **Mutants of the earlier slices, rerun with these tests:** every mutant of S1516 to S1521 on `app/importing` whose text is still in the code, 136, on e0a64265 (S1515's are of the store, whose tests this slice does not touch): 133 killed. The 3 survivors are not this slice's: the store asked with the revision just read (equivalent, S1517); the order of `needs` as stored (equivalent since S1517: `shown_status` puts `review` last); and who made a decision, dropped when a file opens it again (`by-lost`), which survives on 17174eed too: nothing reads the maker of an opened decision.
 - **New regexes:** none. **Population:** none claimed.
+
+## Verifier
+- Round 1, head bd1fa72a: PASS, no findings.
+
+## Retro
+- 1 verifier round, no fix round, findings 0H/0M/0L. Cheaper gate: a look at the slowest tests' profile when the Windows import group first grew; the app built at every call was there since S0307.

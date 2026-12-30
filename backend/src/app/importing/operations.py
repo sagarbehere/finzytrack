@@ -701,7 +701,8 @@ class ListDrafts(PageInput, frozen=True, extra="forbid"):
             "Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), "
             "`same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no "
             "verdict that it is the same line; a line is under each kind it has and stays there when it is decided) "
-            "or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them."
+            "or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. A row that "
+            "could not be read is no line and is under no filter: `unread_rows` of `import.drafts.totals` counts them."
         ),
     )
 
@@ -1763,7 +1764,8 @@ DRAFTS: Final[Op[Any, Any]] = Op(
     summary=(
         "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting "
         "and the category still to give. Give needs for only those to review, without a category, with one kind of "
-        "match (same bank ID, a transfer's other half, possible duplicate) or left out."
+        "match (same bank ID, a transfer's other half, possible duplicate) or left out. Rows that could not be read "
+        "are no lines and are not listed: import_drafts_totals counts them."
     ),
     input=ListDrafts,
     output=DraftsPage,
@@ -1816,7 +1818,8 @@ TOTALS: Final[Op[Any, Any]] = Op(
     summary=(
         "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's "
         "balances) and how many lines are still to decide, left out and to save, and under each filter of "
-        "import_drafts_list."
+        "import_drafts_list. Rows that could not be read are no lines: unread_rows counts them for each file, and "
+        "they must be settled before the import can be saved."
     ),
     input=SessionRef,
     output=DraftsTotals,

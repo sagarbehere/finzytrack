@@ -671,7 +671,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with one kind of match (same bank ID, a transfer's other half, possible duplicate) or left out. */
+        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with one kind of match (same bank ID, a transfer's other half, possible duplicate) or left out. Rows that could not be read are no lines and are not listed: import_drafts_totals counts them. */
         get: operations["import_drafts_list"];
         put?: never;
         post?: never;
@@ -688,7 +688,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save, and under each filter of import_drafts_list. */
+        /** Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save, and under each filter of import_drafts_list. Rows that could not be read are no lines: unread_rows counts them for each file, and they must be settled before the import can be saved. */
         get: operations["import_drafts_totals"];
         put?: never;
         post?: never;
@@ -13252,7 +13252,7 @@ export interface operations {
                 session_id: string;
                 /** @description One source's drafts; leave it out for every source. */
                 source_id?: string | null;
-                /** @description Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. */
+                /** @description Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided) or `left_out`. A line left out is under neither `review` nor `category`. `total` counts them. A row that could not be read is no line and is under no filter: `unread_rows` of `import.drafts.totals` counts them. */
                 needs?: ("review" | "category" | "same_bank_id" | "transfer_half" | "possible_duplicate" | "left_out") | null;
             };
             header?: never;

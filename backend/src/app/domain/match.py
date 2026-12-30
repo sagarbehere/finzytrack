@@ -76,7 +76,8 @@ months) `total` is a lower bound and `total_exact` False. `mark` tells the count
 its candidates, apart from another of the same number: the sum of the candidates' own marks and of the evidence each is
 found by (`_told`), taken from the matcher's own answer (S1521 fix round 1): a transfer's other half by prefix sums, so
 a crowd is not read for it either (S1517); a candidate sharing an id by its `_evidence`, since those are all read. The
-rest (`same_details` or `nearby`) follows from the candidate's own date and payee, which its own mark stands for.
+rest (`same_details` or `nearby`) follows from the candidate's own date and payee, which its own mark is to stand for:
+the caller's to see to, and Import's has a stated limit there (`app.importing.matching`, `_mark`; BL-1569).
 `kinds` are the kinds (`kind_of`) of all of them, those not listed too (S1523): the identical ones share an id, so all
 are read; the transfers' other halves are counted by bisection; the others are what is left of `total`.
 
@@ -361,8 +362,8 @@ class Item:
 class Candidate:
     """A ledger posting on the line's account: `elements` its own (its `import-key`, and the transaction's legacy keys
     when they are this account's), `legacy` those of them that came from legacy keys, `other_leg_keyed` when another
-    leg of its transaction carries another account's key (the transfer rule). `mark`: a number that stands for it with
-    its date, amount and payee, given by the caller, so a line's `Listing.mark` tells one set of candidates from
+    leg of its transaction carries another account's key (the transfer rule). `mark`: a number that is to stand for it
+    with its date, amount and payee, given by the caller, so a line's `Listing.mark` tells one set of candidates from
     another; what a line shares with it is told beside it (`_told`)."""
 
     day: date

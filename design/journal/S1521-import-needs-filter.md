@@ -100,3 +100,17 @@ Built: `needs` on `import.drafts.list`, `needs` in `import.drafts.totals`, `filt
 - **Mutants:** 17 on the mark, the derived flags, the unread rows and the page's revision. 16 killed at first; the survivor, a digest that does not say whose evidence it is, got a test (`test_a_lines_mark_tells_which_candidate_is_the_transfers_other_half`) and is killed.
 - **Tests changed because the behaviour did:** the mark's two unit tests of S1517 and S1521 are asked through the matcher; the totals' examples have `unread_rows`.
 - **New regexes:** none. **Population:** none claimed.
+
+## Fresh round (verifier and data safety in one), on fix round 1
+- Head bd1fa72a: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low, and 1 Low older than the range). Closed on S1523's branch, in a commit of its own, with tests, words and rows; the mark itself is not changed again.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | a | `content_hash` joins its texts with `\|` unescaped, so one moved between payee and narration changes no mark, and a candidate past the five listed can turn from `nearby` to `same_details`. A stated limit (`matching._mark`, A-import B.2), and BL-1569 with the fix; the hash's format is frozen (INV-21). |
+| R2-2 | Low | c | Two mutants of `_mark` survived, without the content and without the amount. `test_an_unlisted_candidate_that_changes_in_place_opens_the_decision_again` (payee, date, amount) kills both. |
+| R2-3 | Low | d | The words of `needs` and both tools' summaries say that unread rows are under no filter, and that the totals count them. |
+| R2-4 | Low | d | A-import still said that no filter is stated for the chips by evidence. S1523 builds them, and its commit corrected the text. |
+| R2-5 | Low | e | Older than the range: an import staged before S1510 answers `INTERNAL` in `import.drafts.list` and `.totals`. A stated limit, since no released build reads imports: BL-1555, which now names both; `matching.earlier_line` no longer reads as support. |
+
+## Retro
+- 2 verifier rounds, 1 red-team run (the fresh round for both in one), 1 fix round, findings 0H/0M/12L (V1 and RT-L4 are one). Cheaper gate: the red team's comparison of the full candidate list with the digest; a property test that compares the two would have met RT-L1, RT-L4 and R2-1 at S1517, where the mark was made.
