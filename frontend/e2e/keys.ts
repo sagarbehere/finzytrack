@@ -174,11 +174,11 @@ export async function tabTo(page: Page, name: string, most = 30): Promise<void> 
   if ((await focused()) !== name) throw new Error(`Tab did not reach "${name}" within ${String(most)} presses`)
 }
 
-/** Presses Tab until focus is inside one of `target`'s elements, at most `most` times, and fails otherwise (S2008,
- * BL-2009: a loop that ended silently let the arrows that followed act on the sidebar, failing far from the cause).
- * Tab passes a target whose Tab stop is not drawn yet, so the caller first waits for that stop. */
+/** Presses Tab until focus is on or inside one of `target`'s elements, at most `most` times, and fails otherwise
+ * (S2008, BL-2009: a loop that ended silently let the arrows that followed act on the sidebar, failing far from the
+ * cause). Tab passes a target whose Tab stop is not drawn yet, so the caller first waits for that stop. */
 export async function tabInto(page: Page, target: Locator, most = 10): Promise<void> {
-  const inside = async () => (await target.locator(':focus').count()) > 0
+  const inside = () => target.evaluateAll((els) => els.some((el) => el.contains(document.activeElement)))
   for (let i = 0; i < most; i++) {
     if (await inside()) return
     await page.keyboard.press('Tab')

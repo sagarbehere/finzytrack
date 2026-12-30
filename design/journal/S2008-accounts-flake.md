@@ -14,7 +14,7 @@
 - **Dependencies added:** none.
 - **Acceptance tests:** the file's two tests. Must-fail on the base: a spike holding the `accounts.list` answer back (below, Hand-off) fails the old test and passes the new one.
 - **Same pattern elsewhere (the "tab until" family, searched by `for (… keyboard.press('Tab')` and `for (… && …focus` in `frontend/e2e/`):** `accounts.spec.ts:49` and `:74` (fixed here; :49 was already guarded by its figures check, now by `openAccounts` too); `gallery/activity.spec.ts:91` waits for its rows first and asserts after the loop (safe); `workspaceRoutes.spec.ts:67` and `gallery/undo.spec.ts:137` test focus on a locator whose `evaluate` waits for the element itself to be drawn (safe); `shell.spec.ts:194/214/228/245` press a fixed count over the static shell and assert the target focused right after (fail at the cause; not this risk). `tabTo` callers fail at the cause by design.
-- **Expected doc impact:** this journal; BL-2009 done.
+- **Expected doc impact:** this journal; BL-2009 done at the landing.
 - **Neighbours:** none (no mechanism).
 - **Open questions:** none.
 
@@ -28,3 +28,33 @@
 - Repeats of `e2e/accounts.spec.ts` with the fix, chromium + chromium-kolkata + webkit, under the heavy gate: `--repeat-each=10` 60/60 passed, `--repeat-each=20` 120/120 passed (load 2.5 at start, free memory 80%; the flake's own sightings were 1-2 in 18 under higher load, so the spike, not the repeat count, is the proof of the mechanism).
 - Self-mutation: not applicable (test only; no check guarding data).
 - Population: the "tab until" family in `frontend/e2e/` (Brief, "Same pattern elsewhere"): 9 loops found, 2 shared the risk (both in `accounts.spec.ts`, both fixed), 7 do not, each with its reason.
+
+## Verifier
+- Round 1, head 70d3d1c9: PASS WITH FINDINGS (0 High). Attacks: the diagnosis against `DataTable`'s loading state, the spike, the family search.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | c | The family list missed the break-style "Tab until" loops; `gallery/activity.spec.ts:304` was silent like BL-2009 (16 Tabs, no check, then a page promise that hangs to the test timeout). Fixed (test only, no new round): it uses `tabInto`, which now also counts focus on the target itself (`contains`); every loop is listed below with its judgement. |
+
+## Decisions, fix round 1
+- Options note: not needed: a test-only fix of a Low (c) finding, no second round on a mechanism.
+- **D3 (agent):** move only the silent loop onto `tabInto`; the others end in an assertion of where focus went (they fail at the cause) or throw already, so moving them is churn. The whole family, as at 70d3d1c9 (base line numbers):
+
+| Loop | Judgement |
+|---|---|
+| `accounts.spec.ts:49`, `:74` | silent; fixed by S2008 (`openAccounts` waits for the Tab stop, `tabInto`) |
+| `gallery/activity.spec.ts:304` | silent (V1); now `tabInto` |
+| `gallery/activity.spec.ts:91` | waits for rows first; `expect(inGrid)` right after |
+| `gallery/activity.spec.ts:144` | waits for rows first; asserts the stops in order right after |
+| `gallery/activity.spec.ts:430` (`tabToGrid`) | throws "Tab did not reach the table" |
+| `activity.spec.ts:46` | asserts the stops seen right after |
+| `gallery/accountsPage.spec.ts:80` | asserts the stops seen right after |
+| `gallery/accountsPage.spec.ts:410` | asserts the last two stops right after |
+| `gallery/changeDetail.spec.ts:42` | waits for rows first; `expect.poll(activeRow)` right after |
+| `gallery/changeDetail.spec.ts:55` | asserts the stops seen right after |
+| `gallery/postingEditor.spec.ts:85` | fixed count; asserts the whole order right after |
+| `workspaceRoutes.spec.ts:67`, `gallery/undo.spec.ts:137` | the target's own `evaluate` waits for it to be drawn; `toBeFocused` right after |
+| `shell.spec.ts:194`, `:214`, `:228`, `:245` | fixed count over the static shell; `toBeFocused` right after |
+
+## Retro
+- Build 40 min, fix 15 min, 1 verifier round, findings 0H/0M/1L. Cheaper gate: a lint rule refusing a Tab loop with no assertion or throw after it would have caught `:304` too; one silent sibling does not pay for it yet, `tabInto` is the pattern to reach for. Process checks: none fired.
