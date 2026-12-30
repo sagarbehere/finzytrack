@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import os
 import sqlite3
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final, cast
@@ -35,6 +37,10 @@ ONE_STEP: Final = (
     + " AS n FROM a, b"
 )
 """Fifty calls in one row, each a single step of SQLite of many seconds (12 s here): it never looks at the clock."""
+
+
+COMMAND_LINE: Final = 30_000
+"""Characters a stand-in's script may have: Windows takes 32,767 for the whole command line, Linux far more."""
 
 
 def passed(sql: str) -> Passed:
@@ -74,17 +80,19 @@ def record_children(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen[by
 
 def boot(monkeypatch: pytest.MonkeyPatch, script: str) -> None:
     """Each child runs `script` in place of the product's side; the `app` package's folder is on its path."""
-    monkeypatch.setattr(apart, "BOOT", f"import sys; sys.path.insert(0, sys.argv.pop(1))\n{script}\n#")
+    whole = f"import sys; sys.path.insert(0, sys.argv.pop(1))\n{script}\n#"
+    assert len(whole) < COMMAND_LINE, "Windows starts no process with a command line this long"
+    monkeypatch.setattr(apart, "BOOT", whole)
 
 
 def answering(monkeypatch: pytest.MonkeyPatch, *lines: bytes, more: str = "") -> None:
     """Each child says it is ready and answers its first request with these bytes, whatever they are; then it ends, or
     does `more`."""
-    said = b"".join(lines)
+    said = base64.b64encode(zlib.compress(b"".join(lines))).decode()  # short: it goes on the child's command line
     boot(
         monkeypatch,
         "out = sys.stdout.buffer; out.write(b'[\"ready\"]\\n'); out.flush(); sys.stdin.buffer.readline()\n"
-        f"out.write({said!r}); out.flush()\n{more}",
+        f"import base64, zlib; out.write(zlib.decompress(base64.b64decode({said!r}))); out.flush()\n{more}",
     )
 
 

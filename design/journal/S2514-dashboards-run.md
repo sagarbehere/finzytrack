@@ -242,3 +242,6 @@ BL-2506, BL-2510 and BL-2511 are done; the half of BL-2511 that prepares SQL ove
 ## Retro
 - 3 verifier rounds, 3 red-team runs, 3 fix rounds, 1 fresh round (both roles in one). Fix round 1 bounded time from inside SQLite and broke honest cards; the simplify option S2512's brief had already named (a process that can be ended) closed the High findings and removed the limits. Cheaper gate: when a bound on somebody else's engine needs a table of its dearest calls, offer the owner the outside bound before building the inside one.
 - Memory figures were too low three times, each measured on one shape at a time. A stated peak needs the shapes combined, and the words "most measured".
+
+## After the landing: CI's Windows
+- `gh run view 52707934837` (5cd6015c), red in `backend-windows (large-files)` alone: `test_an_answer_that_is_not_ours_is_none[a deep list]` said `start_failed` for `out_of_step`. The test's stand-in child takes its script on the command line, and this answer made it longer than the 32,767 characters Windows allows, so no child started. The product's own command line is short and fixed. `apart_support.answering` now sends the bytes compressed, and `boot` refuses a script over 30,000 characters on every system, so Linux shows the next one. Every other test of the run's process passed on Windows.
