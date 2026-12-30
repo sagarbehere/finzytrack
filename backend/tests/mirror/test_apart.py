@@ -42,10 +42,13 @@ from tests.mirror.support import make_mirror
 pytestmark = [pytest.mark.inv("INV-09"), pytest.mark.inv("INV-10")]
 
 BACKEND = Path(__file__).resolve().parents[2]
-SLOW_PREPARE = "WITH a0 AS NOT MATERIALIZED (SELECT 1 x)" + "".join(
-    f", a{i} AS NOT MATERIALIZED (SELECT q.x FROM a{i - 1} q, a{i - 1} r)" for i in range(1, 24)
+SLOW_PREPARE = (
+    "WITH a0 AS NOT MATERIALIZED (SELECT 1 x)"
+    + "".join(f", a{i} AS NOT MATERIALIZED (SELECT q.x FROM a{i - 1} q, a{i - 1} r)" for i in range(1, 20))
+    + " SELECT x FROM a19"
 )
-"""A chain of CTEs SQLite inlines exponentially: with a large heap, minutes of preparing."""
+"""A chain of CTEs SQLite inlines exponentially: within a 1 GiB heap, seconds of preparing (S1069: 13.5 s on a fast
+Mac, then a `Mistake`). Four more links fill the heap instead, in under a second there."""
 LARGE = PrepareBudget(statement_s=600, check_s=600, heap_bytes=1 << 30)
 
 
@@ -75,7 +78,7 @@ def test_a_child_is_ended_when_the_workspace_closes_or_the_app_quits(
     def work() -> object:
         if what == "running":
             return run_one(mirror, ONE_STEP, view)
-        return prepare_apart([(UserSql(f"{SLOW_PREPARE} SELECT x FROM a23"), ())] * 3, view, LARGE)
+        return prepare_apart([(UserSql(SLOW_PREPARE), ())] * 3, view, LARGE)
 
     thread, got = in_thread(work)
     assert wait_until(lambda: len(started) == 1)
@@ -185,9 +188,7 @@ apart.subprocess.Popen = told
 if sys.argv[1] == "running":
     run_one(Path(sys.argv[2]), sys.argv[3])
 else:
-    # S1069: thirty statements, each ended by the heap (about 0.9 s apiece on a fast Mac, so one was over before the
-    # test's 1.5 s), keep the one child at work on any machine
-    prepare_apart([(UserSql(sys.argv[3] + " " * i), ()) for i in range(30)], None, PrepareBudget(600, 600, 1 << 30))
+    prepare_apart([(UserSql(sys.argv[3]), ())], None, PrepareBudget(600, 600, 1 << 30))
 """
 
 
@@ -195,7 +196,7 @@ else:
 @pytest.mark.parametrize("what", ["running", "preparing"])
 def test_no_child_outlives_a_sidecar_that_was_killed(mirror: Path, what: str) -> None:
     """The sidecar runs nothing of its own when it is killed: the child's input ends, and it ends in mid-statement."""
-    sql = ONE_STEP if what == "running" else f"{SLOW_PREPARE} SELECT x FROM a23"
+    sql = ONE_STEP if what == "running" else SLOW_PREPARE
     sidecar = subprocess.Popen(  # noqa: S603 (this interpreter and a fixed script)
         [sys.executable, "-c", SIDECAR, what, str(mirror), sql], stdout=subprocess.PIPE, cwd=BACKEND
     )
