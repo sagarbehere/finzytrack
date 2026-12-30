@@ -111,3 +111,6 @@ The batches use less CPU time and about a third of the processes, so a large pus
 
 ## Retro
 - Build about 130 min, most of it waiting for a heavy slot, fix about 75 min, 2 verifier rounds, findings 2H/0M/7L. Cheaper gate: a test that asks a third-party scanner to prove it read each file and each line, at S0016, would have found both Highs. Process checks: privacy scan 0 catch / 3 false positive (two planted test lines, split at run time; the BL-3010 row's prose, reworded); scanner-files meta-test 1 catch / 0 false positive (`proven_scan.py` not in `SCANNER_FILES`)
+
+## Landing
+- Verified head a6d37d39 (no loss against the base; its one High is older than the slice and is BL-3010, by the owner's choice quoted above). 8b724028 closes the Low findings with words and tests; the scan behaves as verified.
