@@ -211,8 +211,8 @@ def _cell(cell: object) -> SqlValue:
         return cast("int", cell)
     if kind is Decimal:
         return float(cast("Decimal", cell))  # not money: a REAL, which the frame never takes as an amount
-    if kind is float and math.isinf(cast("float", cell)):  # JSON's reader makes an infinity itself; NaN is not SQLite's
-        return cast("float", cell)
+    if isinstance(cell, float) and math.isinf(cell):  # JSON's reader makes an infinity itself; NaN is not SQLite's
+        return cell
     if cell == []:
         return b""
     raise _Malformed
