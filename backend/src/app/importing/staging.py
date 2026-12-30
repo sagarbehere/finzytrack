@@ -90,9 +90,9 @@ class Balance(BaseModel, frozen=True, extra="forbid"):
         default=None,
         description=(
             "What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have "
-            "(in credit, or a bank account's available balance). A card's available credit is what you may still "
-            "spend, not its balance: never send it. Read the word from the statement, never from the kind of account. "
-            "Required unless the balance is zero."
+            "(in credit). An available balance or available credit is what you may still spend, and can count a "
+            "borrowing limit: it is not the balance, so never send it. Read the word from the statement, never from "
+            "the kind of account. Required unless the balance is zero."
         ),
     )
 

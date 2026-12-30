@@ -92,7 +92,7 @@ Built: `import.stage_rows` (`app.importing.staging`, `operations._stage_rows`), 
 | V2 | Medium | a | A date near 0001-01-01 or 9999-12-31 answered 500, in `parse_file` too. Fixed: a window ends at the first and last date there is (`test_a_line_at_the_first_or_last_date_there_is_is_read_and_matched`, `test_the_ledger_is_read_only_around_each_lines_date`). |
 | V3 | Low | a | A repeat of a `parse_file` request that an earlier build answered was `INTERNAL`. Fixed: a kept answer without `read_by` reads as null (`test_a_repeat_of_a_file_an_earlier_build_read_is_answered`). |
 | V4 | Low | c | Three surviving mutants. Tests: `test_who_read_the_rows_is_the_kind_of_caller_admitted`, `test_the_reason_given_first_is_kept_when_a_later_batch_gives_none`, `test_a_date_that_cannot_be_read_is_told_in_the_words_of_what_was_stated`. |
-| V5 | Low | b | The tool's words on "available" and on `Dr`. Fixed (`test_the_tools_words_name_a_cards_credit_limit_and_a_debits_minus`). |
+| V5 | Low | b | The tool's words on "available" and on `Dr`. Fixed (`test_the_tools_words_name_what_is_no_balance_and_a_debits_minus`). |
 
 ## Red team
 - Run 1, head 34660a95: PASS WITH FINDINGS (0 High, 2 Medium, 1 Low).
@@ -123,3 +123,16 @@ Built: `import.stage_rows` (`app.importing.staging`, `operations._stage_rows`), 
 - **Tests changed because the behaviour did:** `test_a_statement_in_three_batches_is_one_source` has an unread row, so it is no longer checked, and `test_balances_over_three_batches_check_every_line` holds the check over batches; the case of a single unread row moved from `test_what_nothing_proves_is_never_told_as_checked` to V1's tests. The hand-made answer of `tests/mcp/test_encoder.py` has the new field.
 - **Contracts:** `balances_not_checked` on `import.stage_rows`; the `currency` of a source, of an import line's postings and of a source's totals is marked `UntrustedText`; field descriptions.
 - **New regexes:** none. **Population:** none claimed.
+
+## Fresh round (verifier, finance and security in one), on fix round 1
+- Head 0c3b379d: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low), 23 min. Attacks: 7 (7,200 statements in random batches against its own sign oracle; the windows in 35,840 cases against a slow model, and 864 files dated at both ends of the calendar; repeats of answers kept by dbea25fa and by 34660a95; Dr and Cr examples by hand, bank and card, both signs; the marked currency in keys and totals; malformed currencies through the real engine; 12 mutants, 11 killed).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | b | The tool's words offered a bank account's available balance as money you have; with an overdraft limit that is not the balance. Fixed in the words: no available figure is a balance (`test_the_tools_words_name_what_is_no_balance_and_a_debits_minus`). |
+| R2-2 | Low | c | No test held the count of alike unread rows beside each other, which share one entry. `test_a_row_unread_in_an_earlier_batch_counts_too`. |
+
+- **BL-1564, run with the real engine:** `eur`, `EUR` with a zero-width space and 20 other malformed texts were staged, then refused by `transactions.add` and `transactions.propose_changes`; no ledger byte changed. So the save (I8) must go through the same checks. It stays open for the owner.
+
+## Retro
+- 1 verifier round, 1 red-team run, 1 fix round, 1 fresh round; findings 0H/3M/5L (V2 and RT-1 are one). Cheaper gate: every table of "what proves this" needs the row "and one input is unknown": S2 listed the sums that prove nothing and left out the one with an unread row.

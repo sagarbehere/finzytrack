@@ -467,11 +467,12 @@ def test_rows_prove_and_contradict_nothing_while_one_is_unread(rig: SessionRig, 
 
 def test_a_row_unread_in_an_earlier_batch_counts_too(rig: SessionRig) -> None:
     sent = Rows(rig)
-    assert sent.ok([UNREAD, row("2026-03-04", "20.00"), UNREAD])["balances_not_checked"] is None  # no balance yet
+    assert sent.ok([UNREAD, UNREAD, row("2026-03-04", "20.00"), UNREAD])["balances_not_checked"] is None
     done = sent.ok([row("2026-03-05", "5.00")], statement={"opening": owe("100.00"), "closing": owe("75.00")})
     assert done["sign_checked"] is False
-    assert done["balances_not_checked"]["unread_rows"] == 2
-    assert "2 rows were not read" in done["balances_not_checked"]["message"]
+    # the two alike beside each other are one entry of the list, and two rows (R2-2)
+    assert done["balances_not_checked"]["unread_rows"] == 3
+    assert "3 rows were not read" in done["balances_not_checked"]["message"]
 
 
 @pytest.mark.parametrize("which", ["opening", "closing"])
@@ -882,9 +883,10 @@ def test_a_repeat_of_a_file_an_earlier_build_read_is_answered(
     assert rig.ok("import.parse_file", call)["source"]["read_by"] is None
 
 
-def test_the_tools_words_name_a_cards_credit_limit_and_a_debits_minus() -> None:
+def test_the_tools_words_name_what_is_no_balance_and_a_debits_minus() -> None:
     schema = json.dumps(StageRows.model_json_schema())
-    assert "available credit is what you may still spend, not its balance" in schema
+    assert "An available balance or available credit is what you may still spend" in schema
+    assert "it is not the balance, so never send it" in schema
     assert (
         "500 Dr (a debit, money out) is -500 and 500 Cr is 500; with flip, 500 Dr is 500 and 500 Cr is -500" in schema
     )
