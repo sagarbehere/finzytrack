@@ -12,8 +12,10 @@ from typing import Any
 
 import pytest
 
+from app.mirror.files import MirrorUnavailable
+from app.mirror.reader import Reader
 from app.platform.errors import ErrorCode
-from tests.transactions.support import P, Rig, T, refusal
+from tests.transactions.support import GEN1, P, Rig, T, refusal
 
 pytestmark = [
     pytest.mark.op("investments.layouts"),
@@ -197,6 +199,57 @@ def test_an_exchange_in_one_transaction_is_flagged_not_read_as_a_merger(tmp_path
     assert got["why"] == "several_securities"
 
 
+def test_an_exchange_for_a_holding_already_there_says_nothing_new(tmp_path: Path) -> None:
+    """Verifier V1. Must-not-pass: an account that bought two securities apart, so certainly held both, `exchanged`
+    after one switch between them; for a broker's account and a fund house's, whichever way the postings are written."""
+    broker = f"{HARBOR}:All"
+    accounts = [
+        account(broker, institution="Harbor"),
+        account(LOTUS, institution="Lotus Mutual Fund", folio="11"),
+        account("Assets:IN:Lotus:Folio-22", institution="Lotus Mutual Fund", folio="22"),
+    ]
+    other = put("2024-01-01", "Assets:IN:Lotus:Folio-22", "1", "VOO")
+    for n, (first, second, name, params, want) in enumerate(
+        (first, second, name, params, want)
+        for name, params, want in (
+            (broker, {"institution": "Harbor"}, ("account", "several_securities")),
+            (LOTUS, {"institution": "Lotus Mutual Fund"}, ("account", "account_per_folio")),
+        )
+        for first, second in (("VOO", "VTI"), ("VTI", "VOO"))
+    ):
+        buys = [other, put("2024-01-02", name, "5", first), put("2024-01-03", name, "5", second)]
+        for k, legs in enumerate(
+            ((P(name, "-1", "VOO"), P(name, "1", "VTI")), (P(name, "1", "VTI"), P(name, "-1", "VOO")))
+        ):
+            switch = T("2024-02-01", None, "switch", legs)
+            got = layouts(rig_of(tmp_path / f"{n}{k}", [*buys, switch], accounts), **params)
+            assert (got["layout"], got["why"]) == want
+            # bought only after the switch brought it in: it may still be the one holding, replaced
+            late = [other, put("2024-01-02", name, "5", "VOO"), switch, put("2024-03-01", name, "5", "VTI")]
+            got = layouts(rig_of(tmp_path / f"{n}{k}late", late, accounts), **params)
+            assert (got["layout"], got["why"]) == ("unclear", "exchanged")
+
+
+def test_two_sales_in_one_transaction_exchange_nothing(tmp_path: Path) -> None:
+    accounts = [account(HARBOR, institution="Harbor")]
+    sales = T("2024-02-01", None, "sales", (P(HARBOR, "-1", "VOO"), P(HARBOR, "-1", "BND")))
+    got = layouts(rig_of(tmp_path, [put("2024-01-02", HARBOR, "5", "VOO"), sales], accounts), institution="Harbor")
+    assert (got["layout"], got["why"]) == ("account", "several_securities")
+
+
+def test_one_transaction_of_many_securities_is_read_in_a_few_rows(tmp_path: Path) -> None:
+    # verifier V6: 200 securities out and 200 in join into one group by 399 pairs, never by 40,000
+    codes = [(f"OUT{i}", f"IN{i}") for i in range(200)]
+    legs = tuple(leg for out, into in codes for leg in (P(TEAK, "-1", out), P(TEAK, "1", into)))
+    rig = rig_of(tmp_path, [T("2024-01-02", None, "all", legs)])
+    path = rig.folder / GEN1
+    read = Reader(str(path)).layouts(lambda _: [(TEAK, code) for pair in codes for code in pair])
+    assert not isinstance(read, MirrorUnavailable), read
+    assert len(read.exchanges) == 399
+    got = layouts(rig, institution="Teak Investing")
+    assert (got["layout"], got["why"]) == ("unclear", "exchanged")
+
+
 def test_the_two_plugins_as_the_ledger_writes_them(tmp_path: Path) -> None:
     lines = [["beancount.plugins.auto", None], [ONE_COMMODITY, "Assets:Broker:.*"], [NO_UNUSED, None]]
     got = layouts(rig_of(tmp_path, opts=options(lines)), institution="Harbor")
@@ -235,6 +288,7 @@ def test_an_input_not_of_its_form_is_refused(tmp_path: Path) -> None:
         {},
         {"institution": "Harbor", "kind": "broker"},
         {"institution": "  "},
+        {"institution": ""},
         {"kind": "bank"},
         {"kind": "broker", "as_of": "2026-12-12"},
     ):

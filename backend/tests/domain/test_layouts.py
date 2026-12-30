@@ -62,7 +62,10 @@ def read(
     institution: str = "Harbor",
 ) -> tuple[Layout, str]:
     kept = kept_accounts(accounts, MARKS, ("USD",), parents(accounts), {"IBOND-2024-03"})
-    got = classify(kept.get(institution, ()), exchanges)
+    by_account: dict[str, list[tuple[str, str]]] = {}
+    for account, out, into in exchanges:
+        by_account.setdefault(account, []).append((out, into))
+    got = classify(kept.get(institution, ()), by_account)
     return got.layout, got.why
 
 
@@ -136,7 +139,13 @@ ROWS: dict[str, tuple[list[AccountFacts], Layout, str]] = {
     "8 dropped: one security with cash": ([ONE], UNCLEAR, "not_enough"),
     "9 one security, cash apart": ([VOO, CASH], UNCLEAR, "not_enough"),
     "9 one fund, one folio": ([folio("11", "FUNDA")], UNCLEAR, "not_enough"),
-    "9 marked cash alone": ([CASH], UNCLEAR, "not_enough"),
+    "2 a fund house's cash account without a folio": (
+        [folio("A", "FUNDA", number="11"), folio("B", "FUNDB", number="11"), acct("Assets:IN:MF:Cash", "USD")],
+        "holding",
+        "folio_on_several_accounts",
+    ),
+    "1 not: one folio written twice": ([folio("L", "FUNDA", number="11 11")], UNCLEAR, "not_enough"),
+    "none: marked cash alone": ([CASH], "none", "no_accounts"),
 }
 
 
@@ -183,9 +192,10 @@ def test_the_listed_changes(change: str) -> None:
 
 
 def test_every_one_step_change_of_a_small_institution() -> None:
-    """Every institution of up to three accounts under two parents, with up to three securities, two folios and cash
-    marked or not, and every one-step change (an account opened, a security more in one, a second folio on one, a cash
-    account marked): the only moves from one layout to another are the two the ledger states."""
+    """Every institution of up to three accounts under two parents, with up to three securities, two folios and
+    cash marked or not, and every one-step change (an account opened; in one of them a security more, a cash
+    account included, a folio more, or its cash marked): the only moves from one layout to another are the two the
+    ledger states."""
     codes = ("A", "B", "C")
     shapes: list[tuple[tuple[str, ...], tuple[str, ...], str | None]] = [
         *(((), held, None) for held in (("A",), ("B",), ("A", "B"))),
@@ -200,15 +210,15 @@ def test_every_one_step_change_of_a_small_institution() -> None:
             KeptAccount(f"{p}:{i}", p, f, held, "marked" if cash == "marked" else "not_marked" if cash else None)
             for i, (p, f, held, cash) in enumerate(state)
         ]
-        got = classify(kept, ())
+        got = classify(kept, {})
         return got.layout, got.why
 
     def steps(state: State) -> Iterable[State]:
         yield from ((*state, new) for new in every)
         for i, (p, f, held, cash) in enumerate(state):
             others = (state[:i], state[i + 1 :])
-            changed = [(p, f, tuple(sorted({*held, c})), cash) for c in codes if held]
-            changed += [(p, ("1", "2"), held, cash)] if len(f) == 1 else []
+            changed = [(p, f, tuple(sorted({*held, c})), None) for c in codes]
+            changed += [(p, tuple(sorted({*f, n})), held, cash) for n in ("1", "2")]
             changed += [(p, f, held, "marked")] if cash == "not_marked" else []
             yield from ((*others[0], c, *others[1]) for c in changed)
 
@@ -253,10 +263,21 @@ def test_deposits_and_i_bonds_are_left_out() -> None:
     cd = acct(f"{P}:CD", "USD", account_type="cd")
     assert read([cd]) == ("none", "no_accounts")
     assert read([VOO, acct(f"{P}:CD-VTI", "VTI", account_type="cd")]) == (UNCLEAR, "not_enough")
+    # nor does the cash account beside them make a broker (verifier V2)
+    assert read([cd, CASH]) == ("none", "no_accounts")
+    assert read([acct(f"{P}:CD-VTI", "VTI", account_type="cd"), CASH]) == ("none", "no_accounts")
     issue = acct("Assets:US:Harbor:IBond", "IBOND-2024-03", "USD")
+    assert read([issue, CASH]) == ("none", "no_accounts")
+    assert read([acct(issue.name, currencies=("IBOND-2024-03",)), CASH]) == ("none", "no_accounts")
     assert read([issue]) == ("none", "no_accounts")
     assert read([MANY, issue])[0] == "account"
     assert read([MANY, acct(issue.name, currencies=("IBOND-2024-03",))])[0] == "account"
+
+
+def test_an_account_that_only_carries_a_folio_says_nothing_of_cash() -> None:
+    accounts = [folio("11")]
+    ((kept,),) = kept_accounts(accounts, MARKS, ("USD",), parents(accounts), ()).values()
+    assert (kept.folios, kept.securities, kept.cash) == (("11",), (), None)
 
 
 def test_a_bank_is_no_broker() -> None:
@@ -290,6 +311,8 @@ def test_one_transaction_that_exchanges_two_securities_is_unclear() -> None:
     # a chain of exchanges may be one holding all along; another account's exchange says nothing of this one
     assert read([third], [*swap, (VOO.name, "BND", "FUNDA")]) == (UNCLEAR, "exchanged")
     assert read([merged], [(VTI.name, "VOO", "BND")]) == ("account", "several_securities")
+    # one account in doubt leaves the institution in doubt, whatever the others hold
+    assert read([merged, IRA], swap) == (UNCLEAR, "exchanged")
     # a sweep fund named as cash is no holding exchanged
     sweep = acct(P, "VOO", "VTI", "SPAXX", cash_position="SPAXX")
     assert read([sweep], [(P, "SPAXX", "VOO"), (P, "SPAXX", "VTI")]) == ("account", "several_securities")

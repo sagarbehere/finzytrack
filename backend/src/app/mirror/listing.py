@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import bisect
 import datetime as dt
+import itertools
 import json
 import re
 import sqlite3
@@ -2654,8 +2655,8 @@ class PluginLine:
 
 @dataclass(frozen=True, slots=True)
 class LayoutRows:
-    """What `investments.layouts` reads, of one generation: the facts of `holdings_facts`, the exchanges in the
-    accounts asked (`exchanges`), and the ledger's plugin lines (`plugin_lines`)."""
+    """What `investments.layouts` reads, of one generation: the facts of `holdings_facts`, the exchanges among
+    the accounts' commodities asked (`exchanges`), and the ledger's plugin lines (`plugin_lines`)."""
 
     facts: HoldingsFacts
     exchanges: tuple[tuple[str, str, str], ...]
@@ -2663,20 +2664,37 @@ class LayoutRows:
 
 
 _EXCHANGES: Final = (
-    "WITH p AS MATERIALIZED (SELECT transaction_ordinal AS t, account, currency, substr(amount, 1, 1) = '-' AS taken"
-    " FROM m_postings WHERE currency IS NOT NULL AND account IN (SELECT value FROM json_each(?)))"
-    " SELECT DISTINCT o.account, o.currency, i.currency FROM p o JOIN p i"
-    " ON i.t = o.t AND i.account = o.account AND i.currency <> o.currency"
-    " WHERE o.taken = 1 AND i.taken = 0 ORDER BY 1, 2, 3"
+    "SELECT transaction_ordinal, account, currency, substr(amount, 1, 1) = '-' FROM m_postings"
+    " WHERE currency IS NOT NULL AND account IN (SELECT value FROM json_each(?)) ORDER BY transaction_ordinal"
 )
 
 
-def exchanges(con: sqlite3.Connection, accounts: Sequence[str]) -> tuple[tuple[str, str, str], ...]:
-    """S3003: each (account, commodity out, commodity in) that one transaction, on any date, took out of one of
-    `accounts` and put into it. Only the shape: whether it was a merger, a switch or a trade the ledger does not say."""
+def exchanges(con: sqlite3.Connection, asked: Sequence[tuple[str, str]]) -> tuple[tuple[str, str, str], ...]:
+    """S3003: each (account, commodity out, commodity in) that one transaction, on any date, took out of an account and
+    put into it, among the (account, commodity) pairs `asked`, where that posting is the first the account ever has of
+    the commodity put in, in the load's order (one it had before says nothing new). Only the shape: whether it was a
+    merger, a switch or a trade the ledger does not say. A transaction of n commodities out and m in gives the n + m - 1
+    pairs that join them all, not each of the n times m."""
     require_table(con, "m_postings")
-    rows = _run(con, _EXCHANGES, (json.dumps(list(dict.fromkeys(accounts)), ensure_ascii=False),))
-    return tuple((_text(account), _text(out), _text(into)) for account, out, into in rows)
+    pairs = set(asked)
+    rows = _run(con, _EXCHANGES, (json.dumps(sorted({account for account, _ in pairs}), ensure_ascii=False),))
+    held: set[tuple[str, str]] = set()
+    found: set[tuple[str, str, str]] = set()
+    for _, postings in itertools.groupby(rows, key=lambda row: row[0]):
+        taken: dict[str, set[str]] = {}
+        put: dict[str, set[str]] = {}
+        for _, account, code, negative in postings:
+            pair = (_text(account), _text(code))
+            if pair in pairs:
+                (taken if negative == 1 else put).setdefault(pair[0], set()).add(pair[1])
+        for account, into in put.items():
+            new = {code for code in into if (account, code) not in held}
+            if new and (out := taken.get(account)):
+                first_out, first_in = min(out), min(new)
+                found |= {(account, code, first_in) for code in out if code != first_in}
+                found |= {(account, first_out, code) for code in new if code != first_out}
+        held |= {(account, code) for side in (taken, put) for account, codes in side.items() for code in codes}
+    return tuple(sorted(found))
 
 
 _PLUGINS: Final = "SELECT value_json FROM m_ledger_options WHERE key = 'plugin'"

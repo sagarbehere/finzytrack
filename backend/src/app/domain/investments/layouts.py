@@ -10,10 +10,11 @@ account for all its folios), `holding` (one account per holding), `mixed` (kept 
 ledger does not clearly show it) and `none` (nothing to read).
 
 **Which accounts are read** (`kept_accounts`): the Assets accounts whose institution (`app.domain.institution`, the
-`institution` fact only) is this one, when at least one of them holds or allows a security, carries a `folio` or is
-marked as cash; else none (a bank). Left out: a deposit (`account-type` cd or bond), an account of I Bond issues
-(commodities whose `asset-class` is `i-bond`), an unmarked money account whose `account-type` says checking or savings,
-and an `open` that says nothing (a parent's, holding only the institution).
+`institution` fact only) is this one, when at least one of them holds or allows a security or carries a `folio`; else
+none: money alone, marked as cash or not, makes no broker (a bank, or TreasuryDirect beside its cash). Left out: a
+deposit (`account-type` cd or bond), an account of I Bond issues (commodities whose `asset-class` is `i-bond`), an
+unmarked money account whose `account-type` says checking or savings, and an `open` that says nothing (a parent's,
+holding only the institution).
 
 **What is read of each**, stated facts only, on any date, so nothing is forgotten by selling:
 - its `folio` list, as written, split at spaces: two texts are two folios;
@@ -40,7 +41,8 @@ more securities, a *single* one has held one.
 Else `unclear`, `why` the first that holds:
 - `folio_on_some`: accounts with securities, some with a folio and some without: neither a fund house's nor a broker's
   (`kind_of` None);
-- `exchanged`: one transaction took one security out of an account and put another in it: a merger (one holding,
+- `exchanged`: one transaction took one security out of an account and put another in it, the first that account ever
+  had of it (one it already had was a second holding before, whatever this transaction was): a merger (one holding,
   replaced), a switch between two funds, or a sale and a purchase written together; no fact tells them apart (owner,
   BL-3005: "Say it's unclear and ask (recommended)"). Only when the account is one of several, or single, depending on
   it; row 1 does not read it, and row 3 stands when another account is of several for certain;
@@ -152,7 +154,7 @@ def kept_accounts(
     return {
         name: tuple(sorted(out[name], key=lambda k: k.name))
         for name in sorted(out)
-        if any(a.folios or a.cash != "not_marked" for a in out[name])
+        if any(a.folios or a.cash is None for a in out[name])
     }
 
 
@@ -172,13 +174,15 @@ def _kept(
     not_cash = {c for c in codes if c != position and is_security(c, marks, operating)}
     securities = tuple(sorted(c for c in not_cash if c in a.held and c not in i_bonds))
     cash: Cash | None = None
-    if not not_cash:
-        cash = "marked" if position is not None else "not_marked"
+    if not not_cash and position is not None:
+        cash = "marked"
+    elif not not_cash and codes:
+        cash = "not_marked"
     if not folios:
-        if cash == "not_marked" and (not codes or account_type in BANK_TYPES):
-            return None  # it says nothing, or that it is a bank's
-        if not_cash and not_cash <= set(i_bonds):
-            return None  # I Bond issues only
+        if cash == "not_marked" and account_type in BANK_TYPES:
+            return None  # a bank's
+        if cash is None and not_cash <= set(i_bonds):
+            return None  # I Bond issues only, or an `open` that says nothing
     return KeptAccount(a.name, parent.get(a.name), folios, securities, cash)
 
 
@@ -191,24 +195,33 @@ def kind_of(accounts: Iterable[KeptAccount]) -> Kind | None:
     return "fund_house" if all(a.folios or a.cash is not None for a in every) else None
 
 
-def _fewest(account: KeptAccount, exchanges: Iterable[tuple[str, str, str]]) -> int:
-    """The fewest holdings the account can have had: its securities, those one transaction exchanged counted as one."""
-    group = {c: c for c in account.securities}
-    for name, out, into in exchanges:
-        if name == account.name and out in group and into in group:
-            old, new = group[into], group[out]
-            group = {c: new if g == old else g for c, g in group.items()}
-    return len(set(group.values()))
+def _fewest(account: KeptAccount, exchanged: Iterable[tuple[str, str]]) -> int:
+    """The fewest holdings the account can have had: its securities, those a transaction exchanged counted as one."""
+    joined: dict[str, set[str]] = {c: set() for c in account.securities}
+    for out, into in exchanged:
+        if out in joined and into in joined:
+            joined[out].add(into)
+            joined[into].add(out)
+    groups = 0
+    left = set(joined)
+    while left:
+        groups += 1
+        reach = [left.pop()]
+        while reach:
+            beside = joined[reach.pop()] & left
+            left -= beside
+            reach.extend(beside)
+    return groups
 
 
-def classify(accounts: Sequence[KeptAccount], exchanges: Collection[tuple[str, str, str]]) -> Reading:
-    """The layout of one institution's `accounts` (the module's table and rules): `exchanges` is each (account,
-    security out, security in) of one transaction."""
+def classify(accounts: Sequence[KeptAccount], exchanges: Mapping[str, Sequence[tuple[str, str]]]) -> Reading:
+    """The layout of one institution's `accounts` (the module's table and rules): `exchanges` is, by account, each
+    (security out, security in) of one transaction (`app.mirror.listing.exchanges`)."""
     if not accounts:
         return Reading("none", "no_accounts")
     if kind_of(accounts) is None:
         return Reading("unclear", "folio_on_some")
-    fewest = {a.name: _fewest(a, exchanges) for a in accounts}
+    fewest = {a.name: _fewest(a, exchanges.get(a.name, ())) for a in accounts}
     several = [a for a in accounts if fewest[a.name] > 1]
     unsure = any(fewest[a.name] == 1 < len(a.securities) for a in accounts)
     if any(a.folios for a in accounts):

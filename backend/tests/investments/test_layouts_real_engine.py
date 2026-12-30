@@ -57,8 +57,8 @@ def test_what_the_layouts_read_takes_from_a_real_load(tmp_path: Path) -> None:
     (books / "more.beancount").write_text(INCLUDED, encoding="utf-8")
     securities = "Assets:Broker:Securities"
 
-    def choose(facts: HoldingsFacts) -> list[str]:
-        return [securities]
+    def choose(facts: HoldingsFacts) -> list[tuple[str, str]]:
+        return [(securities, code) for code in ("NEWCO", "OLDCO", "VOO")]
 
     with publishing(books, "main.beancount", tmp_path) as path:
         reader = Reader(path)
@@ -112,4 +112,4 @@ def test_the_bundle_runs_the_checks_it_is_read_as(plugin: str, tmp_path: Path) -
     and neither under Beancount's other bundle; `engine/tests/ledger/test_bundled_plugins.py` looks at every one."""
     name, errors = errors_with(plugin, tmp_path)
     reported = {"OneCommodityError": "one_commodity", "UnusedAccountError": "no_unused"}
-    assert {reported[e] for e in errors if e in reported} == set(CHECKS.get(name, ()))
+    assert {reported[e] for e in errors if e in reported} == set(dict(CHECKS).get(name, ()))

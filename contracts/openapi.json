@@ -13665,7 +13665,8 @@
             "$ref": "#/components/schemas/Layout"
           },
           "why": {
-            "$ref": "#/components/schemas/Why"
+            "$ref": "#/components/schemas/Why",
+            "description": "Why. The layout's own reason: folios_in_one_account, folio_on_several_accounts (one account per fund), account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash, several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account with no cash-position, so whose cash it is is not known); not_enough (too few holdings to tell). No accounts: no_accounts. Across a kind: all_one_way, several_ways, none_counted (every institution unclear, or none)."
           }
         },
         "required": [
@@ -14159,7 +14160,8 @@
             "type": "array"
           },
           "why": {
-            "$ref": "#/components/schemas/Why"
+            "$ref": "#/components/schemas/Why",
+            "description": "Why. The layout's own reason: folios_in_one_account, folio_on_several_accounts (one account per fund), account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash, several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account with no cash-position, so whose cash it is is not known); not_enough (too few holdings to tell). No accounts: no_accounts. Across a kind: all_one_way, several_ways, none_counted (every institution unclear, or none)."
           }
         },
         "required": [
@@ -30569,7 +30571,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "What you hold at the end of a day, grouped by the institution each account is held at (its institution metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by kind: each section's cash per currency, its holdings with their exact units, and its deposits. Money accounts not marked as investment cash (cash-position) are left out and named. No values, costs or gains.",
+        "summary": "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact units, and deposits. Money accounts not marked as investment cash (cash-position) are left out and named. No values, costs or gains.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

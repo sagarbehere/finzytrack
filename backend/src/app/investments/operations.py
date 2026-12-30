@@ -426,10 +426,10 @@ HOLDINGS = Op(
     kind="query",
     scope="ledger",
     summary=(
-        "What you hold at the end of a day, grouped by the institution each account is held at (its institution"
-        " metadata, or the nearest account above it that has one; accounts with none are listed as not grouped) or by"
-        " kind: each section's cash per currency, its holdings with their exact units, and its deposits. Money accounts"
-        " not marked as investment cash (cash-position) are left out and named. No values, costs or gains."
+        "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account"
+        " above it; those with none as not grouped) or by kind: each section's cash per currency, holdings with exact"
+        " units, and deposits. Money accounts not marked as investment cash (cash-position) are left out and named."
+        " No values, costs or gains."
     ),
     input=HoldingsInput,
     output=Holdings,
