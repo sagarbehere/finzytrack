@@ -30,3 +30,25 @@ Asked for by name (`SessionRig.restart_app`). Found by reading every test of the
 | `test_import_currency.py`: the tests that use `staged_only` | the same |
 
 Read and left as they are: the older-build tests of `test_drafts_decide.py` and `test_drafts_update.py` (they ask the store, no app); the damaged sessions of `test_session_operations.py` (the damage comes before the first call, or while the app runs); its two tests of a workspace opened again (they call the dispatcher over a new `WorkspaceContainer`); a stop in the middle of a read (the container's open ends, the app goes on); the renamed AI app of `test_caller_rename.py` (the user renames it while the app runs); retries after a lost answer (the same app answers).
+
+## Hand-off
+Built: `KeptApps` and `one_app_per_test` (`backend/tests/importing/session_support.py`), opened by `backend/tests/importing/conftest.py`; `SessionRig.restart_app`, `http` and `post_text` (for the two tests that built an app to send a body as written); S1521's own `OneApp` is gone.
+
+- **Checks and their must-not-pass tests** (`test_one_app_per_test.py`): an app per call, `test_a_rig_builds_one_app_for_the_window_and_one_for_its_ai_apps`; an app of another rig, or the same after a restart, `test_a_restart_and_another_rig_each_get_an_app_of_their_own`; an app kept past its test, a failed one too, `test_an_app_is_closed_when_its_test_ends_and_when_it_fails`; a folder whose fixture is gone, `test_the_folders_fixture_has_opened_this_test`.
+- **Before and after** (`tests/importing`, serial, 17174eed and e0a64265, by test ID from the two JUnit files): the same 2,964 IDs, all passed in both, none gone, none skipped; 4 new, this slice's.
+- **Times** (serial, this machine, other agents' runs beside it, so the CPU seconds are the ones to compare):
+
+  | File | Tests | CPU before, s | CPU after, s |
+  |---|---|---|---|
+  | `test_stage_rows.py` | 155 | 168 | 85 |
+  | `test_drafts_decide.py` | 58 | 206 | 30 |
+  | `test_drafts_update.py` | 60 | 105 | 42 |
+  | `test_drafts_totals.py` | 18 | 41 | 19 |
+  | `test_session_operations.py` | 20 | 25 | 20 |
+  | the five | 311 | 545 | 196 |
+  | the folder (user CPU, child processes included) | 2,964 | 1,179 | 860 |
+
+  The folder's clock time was 22 min 10 s before and 17 min 17 s after. On Windows it is not measured: the next CI run says.
+- **What is left:** each test still builds its app once (0.36 s): in the five files over half of what remains. An app per process, its container asked for per test, would take that too; it is a further step, since a test would then share an app with others.
+- **Mutants of the earlier slices, rerun with these tests:** every mutant of S1516 to S1521 on `app/importing` whose text is still in the code, 136, on e0a64265 (S1515's are of the store, whose tests this slice does not touch): 133 killed. The 3 survivors are not this slice's: the store asked with the revision just read (equivalent, S1517); the order of `needs` as stored (equivalent since S1517: `shown_status` puts `review` last); and who made a decision, dropped when a file opens it again (`by-lost`), which survives on 17174eed too: nothing reads the maker of an opened decision.
+- **New regexes:** none. **Population:** none claimed.
