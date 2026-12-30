@@ -76,7 +76,7 @@ from app.platform.observability import Event, EventLog, EventSink
 from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess, hand_routes_of
 from tests.mirror.support import make_mirror
-from tests.platform.test_instance_lock import HELD, Holder, end_on_windows
+from tests.platform.instance_lock_support import HELD, Holder, end_on_windows
 from tests.tree_state import tree_state
 from tests.windows_pending import (
     CASE_FOLDED_ARGUMENTS,
@@ -958,7 +958,7 @@ def test_S0259_a_change_a_crash_left_unknown_is_settled_by_its_saves_journal_ent
     import hashlib
 
     from app.platform.trail import RecordedFile, decode_outcome, encode_pending
-    from tests.platform.test_trail import pending
+    from tests.platform.trail_support import pending
 
     books = a_workspace(tmp_path)
     ledger = books / "main.beancount"

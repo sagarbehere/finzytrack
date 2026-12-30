@@ -17,7 +17,7 @@ import errno
 import json
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -37,13 +37,23 @@ from app.platform.sessions import (
     Reused,
     SessionStore,
     Stale,
-    Step,
     Unknown,
     Unreadable,
     View,
     draft_target,
 )
-from tests.platform.test_session_store import AGENT, AGENT_OTHER_THREAD, OTHER, WINDOW, Clock, created, echo, root, uid
+from tests.platform.session_store_support import (
+    AGENT,
+    AGENT_OTHER_THREAD,
+    OTHER,
+    WINDOW,
+    Clock,
+    created,
+    echo,
+    root,
+    uid,
+)
+from tests.platform.steps import Step
 
 pytestmark = [pytest.mark.inv("INV-22")]
 
@@ -63,7 +73,7 @@ def clock() -> Clock:
 
 @pytest.fixture
 def store(tmp_path: Path, clock: Clock) -> SessionStore:
-    """Import's family with a counting fold. One draft of about 52 bytes, so the second 42-byte edit folds."""
+    """Import's family with a counting fold. The drafts are padded (`source`), so the second edit's line folds."""
     return SessionStore(tmp_path / "local" / "k", COUNTED, clock.now)
 
 
@@ -120,7 +130,7 @@ def test_a_fold_whose_snapshot_is_renamed_but_whose_folder_sync_fails_keeps_the_
     monkeypatch.undo()
     v = store.view(WINDOW, session_id)
     assert isinstance(v, View)
-    gen = v.sources[0].gen
+    gen = v.sources[0].segments[0].number
     present = {p.name for p in (root(tmp_path) / session_id).glob("drafts-*")}
     assert {f"drafts-{source_id}.{gen}.jsonl", f"drafts-{source_id}.{gen}.idx"} <= present
     assert count(store, session_id, source_id) == 2
@@ -245,12 +255,12 @@ def test_a_fold_that_meets_a_damaged_line_leaves_the_call_answered_and_the_page_
 ) -> None:
     """F3/RT-12: a line before the snapshot's revision is read only by a page and a fold; the fold that meets it
     leaves the session as it is (the call already applied), the page refuses the session whole."""
-    session_id, source_id = created(store, n=3)
+    session_id, source_id = created(store, n=20)
     edits = root(tmp_path) / session_id / EDITS
     for d in ("d0", "d1", "d2"):
         assert isinstance(bump(store, session_id, d), Answered)
     lines = edits.read_bytes().splitlines(keepends=True)
-    edits.write_bytes(lines[0] + b"not json\n" + b"".join(lines[2:]))  # r=2 damaged; the snapshot is at 4
+    edits.write_bytes(lines[0] + b"x" * (len(lines[1]) - 1) + b"\n" + b"".join(lines[2:]))  # r=2 damaged in place
     for i in range(3):  # past the drafts' size: each of these tries a fold
         out = bump(store, session_id, f"d{i % 3}")
         assert isinstance(out, Answered)
@@ -279,7 +289,7 @@ def test_a_duplicated_line_older_than_the_snapshot_is_never_applied_twice_by_a_p
 ) -> None:
     """RT-12: a page reads every line past the last fold; one repeated before the snapshot's is refused, not counted
     twice (the read of the tail does not reach it)."""
-    session_id, source_id = created(store, n=3)
+    session_id, source_id = created(store, n=20)
     for _ in range(2):
         assert isinstance(bump(store, session_id), Answered)
     edits = root(tmp_path) / session_id / EDITS
@@ -503,7 +513,7 @@ def test_a_source_whose_line_is_not_appended_leaves_nothing_and_its_retry_with_t
 
     sid, rid = uid(), uid()
 
-    def step() -> Step:
+    def step() -> sessions.Step:
         return Step("source_added", echo, source=NewSource(sid, {}, ({"draft_id": f"x{i}"} for i in range(3))))
 
     monkeypatch.setattr(session_files, "append", no_space)
@@ -551,7 +561,7 @@ def test_a_generation_left_by_a_crash_after_a_folds_commit_is_removed_by_the_nex
         assert isinstance(bump(store, session_id), Answered)
     v = store.view(WINDOW, session_id)
     assert isinstance(v, View)
-    gen = v.sources[0].gen
+    gen = v.sources[0].segments[0].number
     assert sorted(p.name for p in folder.glob("drafts-*")) == [
         f"drafts-{source_id}.{gen}.idx",
         f"drafts-{source_id}.{gen}.jsonl",
@@ -699,14 +709,14 @@ def test_an_expected_revision_newer_than_the_sessions_is_stale_too(store: Sessio
 def test_the_unfolded_bytes_of_a_line_past_the_snapshot_count_toward_the_fold(
     store: SessionStore, tmp_path: Path
 ) -> None:
-    """F10(b): a crash after a line and before its snapshot; the next call reads the line's draft bytes back, so the
+    """F10(b): a crash after a line and before its snapshot; the next call counts the line's bytes again, so the
     fold comes when it would have."""
     session_id, _ = created(store, n=1)
     folder = root(tmp_path) / session_id
     before = (folder / SESSION).read_bytes()
-    assert isinstance(bump(store, session_id), Answered)  # 42 bytes: no fold yet
+    assert isinstance(bump(store, session_id), Answered)  # its line and the create's: no fold yet
     (folder / SESSION).write_bytes(before)  # its snapshot never replaced
-    assert isinstance(bump(store, session_id), Answered)  # 84 bytes past a 52-byte draft: the fold
+    assert isinstance(bump(store, session_id), Answered)  # past the drafts' size: the fold
     assert snapshot_of(tmp_path, session_id)["folded_through"] == 3
 
 
@@ -738,11 +748,11 @@ def test_a_read_that_meets_the_folds_rewrite_of_the_edits_reads_one_file_and_nev
     out = store.create(owner, session_id, uid(), Step("source_added", echo, source=NewSource(source_id, {}, drafts)))
     assert isinstance(out, Answered)
     real_replace = session_files.replace
-    held: list[tuple[Path, str, bytes]] = []
+    held: list[tuple[Path, str, list[bytes]]] = []
 
-    def hold_the_edits_rewrite(folder: Path, name: str, data: bytes) -> None:
+    def hold_the_edits_rewrite(folder: Path, name: str, data: Iterable[bytes]) -> None:
         if name == EDITS:
-            held.append((folder, name, data))  # the writer is between the fold's commit and its edits rewrite
+            held.append((folder, name, list(data)))  # the writer is between the fold's commit and its edits rewrite
             return
         real_replace(folder, name, data)
 

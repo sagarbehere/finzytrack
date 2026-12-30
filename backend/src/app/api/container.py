@@ -19,6 +19,7 @@ from app.mcp.bridge import BridgeCommand
 from app.mirror.apart import SqlChildren
 from app.ops.ports import AgentKeysPort, AgentSwitchPort
 from app.platform.agent_keys import May
+from app.platform.ai_provider import AiProvider
 from app.platform.engine_jobs.queue import QuitFacts
 from app.platform.engine_jobs.text import QuitView
 from app.platform.engine_supervision import SupervisionState
@@ -128,6 +129,10 @@ class ApiContainer(Protocol):
     def agent_key_may(self, key_id: str, /) -> May | None:
         """The level of the key `key_id` when the AI app keys admit it now, else None (S1006; S1008,
         `AgentKeys.in_force`); in memory, no wait."""
+        ...
+
+    def ai_provider(self) -> AiProvider | None:
+        """The app's AI provider (S1508, `app.platform.ai_provider`; the `ai.provider.*` operations); in memory."""
         ...
 
 

@@ -14,10 +14,14 @@ brands; INV-06, INV-07, INV-09; S0231).
   `txn_add` holds the same rules (it is the authority; this check gives the caller its refusal at the field).
 - `RequestId`, `SessionId` (S0307): a stage call's request id and a staged session's id, lower-case UUIDs;
   `request_digest`, the digest of a stage call's input kept with its answer (fix round 3, RT2-3). `RerunRequestId`
-  (S1038): an app stage's request id, of the same form, whose words say a repeat runs again (an app stage has no
-  answer book yet; L-workspaces WS1 builds one). `lane/import`'s S1506 has the same name and form for its window-only
-  stages outside the answer book, so the lanes meet at its merge.
+  (S1038, S1506): the request id of a stage no answer book keeps, of the same form, whose words say a repeat runs
+  again: an app stage (no answer book yet; L-workspaces WS1 builds one) and a window-only stage declared outside the
+  book (`Op.answer_book` false: `secrets.set`, `secrets.clear`, `ai.provider.*`).
 - `Untrusted`: ledger text (a payee, a narration, an account name, a metadata value): data, never markup (INV-09).
+- `SecretText` (S1506; A-email-import B.2 "Typing", T23, T26): a secret the window sends (a mailbox password), read
+  into a `Secret` at the field (1 to `MAX_SECRET` characters, no control character), and written back as `"<secret>"`
+  in every dump, so no answer, model dump or request digest can carry the value. Its JSON schema is a write-only
+  password string. A refusal names the rule, never the value.
 - `MAX_REASON` (S1021): the longest `reason` a propose takes (the caller's words, bound into the plan's hash and kept
   in the activity trail; trail text, not ledger text, so the owner's Q3 of 2026-12-10, which removed the caps on
   ledger texts, left it); the one bound for `transactions.add`, `transactions.propose_*` and `changes.propose_undo`.
@@ -30,10 +34,12 @@ import hashlib
 import json
 from typing import Annotated, Final
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, PlainValidator, WithJsonSchema
 
-from app.domain.money import PLAIN_NOTATION
+from app.domain.money import MAX_AMOUNT_DIGITS, PLAIN_NOTATION
+from app.domain.text import Secret
 from app.ops.envelope import ft_type
+from app.platform.secrets import MAX_SECRET, secret_problem
 
 __all__ = [
     "MAX_AMOUNT_DIGITS",
@@ -46,13 +52,13 @@ __all__ = [
     "Money",
     "RequestId",
     "RerunRequestId",
+    "SecretText",
     "SessionId",
     "Untrusted",
     "request_digest",
 ]
 
 DATE_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-MAX_AMOUNT_DIGITS: Final = 64
 MAX_REASON: Final = 1000
 
 
@@ -70,6 +76,29 @@ def _exact_amount(text: str) -> str:
         raise ValueError(msg)
     return text
 
+
+def _secret(value: object) -> Secret:
+    """The field's check: text of 1 to `MAX_SECRET` characters, no control character; the message never holds it."""
+    if isinstance(value, str):
+        value = Secret(value)
+    if not isinstance(value, Secret):
+        msg = "a secret is text"
+        raise ValueError(msg)  # noqa: TRY004 (pydantic reports a ValueError at the field; a TypeError would escape)
+    problem = secret_problem(value)
+    if problem is not None:
+        raise ValueError(problem)
+    return value
+
+
+SecretText = Annotated[
+    Secret,
+    PlainValidator(_secret),
+    PlainSerializer(lambda _s: "<secret>", return_type=str),
+    WithJsonSchema(
+        {"type": "string", "format": "password", "writeOnly": True, "minLength": 1, "maxLength": MAX_SECRET}
+    ),
+]
+"""A secret the window sends (the module's docstring)."""
 
 Untrusted = Annotated[str, ft_type("UntrustedText")]
 CivilDate = Annotated[str, ft_type("CivilDate")]
@@ -99,8 +128,9 @@ RerunRequestId = Annotated[
         ),
     ),
 ]
-"""The `request_id` of an app stage (the module's docstring): a repeat runs again, a changed body included (no book
-holds the first body to compare: S1038's stated limit, until L-workspaces WS1's app answer book)."""
+"""The `request_id` of a stage no answer book keeps (the module's docstring): an app stage (S1038, until L-workspaces
+WS1's app answer book) or one declared `Op.answer_book` false (S1506 round 1, F-4). A repeat runs again, a changed body
+included, since no book holds the first body to compare."""
 SessionId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN)]
 """A staged session's id (a lower-case UUID the store made; S0307)."""
 

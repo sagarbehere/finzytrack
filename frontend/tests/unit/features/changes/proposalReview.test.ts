@@ -483,6 +483,39 @@ describe('[INV-22] each outcome said as it is', () => {
   })
 })
 
+// S1057 (BL-1043; verifier round 1, F2): the one refresh after a save (`afterWrite`, a ledger write: one
+// `workspace.version` read) runs after an outcome that may have written (Saved, Cannot tell) and never after a proven
+// refusal or a stale plan, which wrote nothing. Must not pass: Cannot tell with no refresh (the verifier's M2); a
+// refresh after Not saved.
+describe('[BL-1043] the refresh after a save follows its outcome', () => {
+  const counting = () => {
+    const seen = { versions: 0 }
+    const wrap = (f: typeof globalThis.fetch) =>
+      ((input: Request) => {
+        if (new URL(input.url).pathname.endsWith('/workspace.version')) {
+          seen.versions += 1
+          return Promise.reject(new TypeError('not served here'))
+        }
+        return f(input)
+      }) as typeof globalThis.fetch
+    return { seen, wrap }
+  }
+
+  it.each([
+    ['Saved', 1, null],
+    ['Cannot tell (CHANGE_OUTCOME_UNKNOWN)', 1, { error: 'CHANGE_OUTCOME_UNKNOWN' } as const],
+    ['Not saved (TRAIL_UNAVAILABLE)', 0, { error: 'TRAIL_UNAVAILABLE' } as const],
+    ['stale (PREVIEW_STALE)', 0, { error: 'PREVIEW_STALE' } as const],
+  ])('%s: the ledger version is asked %i time(s)', async (_label, asked, answer) => {
+    const c = counting()
+    const { server } = await open(undefined, { wrap: c.wrap })
+    if (answer !== null) server.apply(answer)
+    await press('save')
+    expect(applies(server)).toHaveLength(1)
+    expect(c.seen.versions).toBe(asked)
+  })
+})
+
 describe('[INV-22] a caller that leaves while saving still hears the outcome', () => {
   it('saved: the toast', async () => {
     const { w, server } = await open()

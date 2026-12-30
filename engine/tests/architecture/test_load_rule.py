@@ -38,7 +38,7 @@ import pytest
 from beancount.parser import booking as beancount_booking
 
 from ledger_engine.ledger import beancount_port as port
-from tests.architecture.test_platform_selection import ADAPTERS
+from tests.architecture.platform_selection_support import ADAPTERS
 
 pytestmark = pytest.mark.inv("INV-02")
 

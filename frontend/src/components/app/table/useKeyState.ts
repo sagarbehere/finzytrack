@@ -50,6 +50,7 @@ export function useKeyState<B, L>(k: KeyStateInputs<B, L>): (e: KeyboardEvent | 
             columns: model.layout.value.map((c) => ({
               scope: c.column.scope,
               editable: c.column.editor !== undefined,
+              posting: c.column.editor?.kind === 'posting',
             })),
             lines: (i) => Math.max(1, props.blocks[i]?.lines.length ?? 1),
           }

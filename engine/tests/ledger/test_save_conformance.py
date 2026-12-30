@@ -52,14 +52,12 @@ not compared: the writer's and the restore's own tests check every power-loss st
 from __future__ import annotations
 
 import errno
-import json
 import re
 import sys
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import cache
-from pathlib import Path
 from typing import Any, Final, cast
 
 import pytest
@@ -68,14 +66,11 @@ from ledger_engine.kernel.ledger_set import Absent, Content, FileState, Fingerpr
 from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.writer import Change, NotSaved, Reason, Step, Unfinished, sha256
 from tests.fakes.memfs import Crash, MemFS
+from tests.ledger.save_conformance_support import REPO, Divergence, State, corpus
 from tests.mirror.fake_store import FakeStore, outside_publish
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-01")]
 
-REPO = Path(__file__).resolve().parents[3]
-CORPUS = REPO / "formal" / "tla" / "engine-jobs" / "traces" / "corpus.json"
-
-type State = dict[str, Any]
 
 ABS: Final = 0
 TORN: Final = -1
@@ -143,25 +138,6 @@ def record(s: str) -> str:
 
 
 # -- the corpus ------------------------------------------------------------------------------------------------------
-
-
-def undelta(steps: list[State]) -> list[State]:
-    """The states of a trace, from the corpus's steps (each the variables that changed, and under "-" the ones gone;
-    a copy of `gen_traces.undelta`, which a test may not import)."""
-    states: list[State] = []
-    for step in steps:
-        state = {**(states[-1] if states else {}), **step}
-        for k in state.pop("-", []):
-            del state[k]
-        states.append(state)
-    return states
-
-
-@cache
-def corpus() -> tuple[State, tuple[State, ...]]:
-    lines = CORPUS.read_text(encoding="utf-8").splitlines()
-    rows = [json.loads(line) for line in lines[1:]]
-    return json.loads(lines[0]), tuple({**r, "states": undelta(r["steps"])} for r in rows)
 
 
 def worlds() -> list[str]:
@@ -349,10 +325,6 @@ def episodes(trace: State) -> Iterator[Episode]:
 
 
 # -- the code's hooks ------------------------------------------------------------------------------------------------
-
-
-class Divergence(AssertionError):
-    pass
 
 
 class Driver:

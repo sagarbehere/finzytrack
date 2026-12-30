@@ -66,7 +66,7 @@ from ledger_engine.ledger.core.recovery import Cause
 from ledger_engine.ledger.handles import drive_of, known_birth
 from ledger_engine.ledger.writer import sha256
 from tests.fakes.memfs import Crash, MemFS
-from tests.ledger.test_save_conformance import REPO, Divergence, corpus
+from tests.ledger.save_conformance_support import REPO, Divergence, corpus
 
 pytestmark = [pytest.mark.inv("INV-32"), pytest.mark.inv("INV-22"), pytest.mark.inv("INV-01")]
 

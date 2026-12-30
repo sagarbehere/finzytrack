@@ -13,7 +13,7 @@ import pytest
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Openable, assess_workspace
 from app.workspaces.format.manifest import MANIFEST_PATH
 from app.workspaces.probe import probe_workspace
-from tests.workspaces.test_assess import assessed_unchanged, workspace
+from tests.workspaces.assess_support import assessed_unchanged, workspace
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 

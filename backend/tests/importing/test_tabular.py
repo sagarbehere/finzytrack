@@ -21,7 +21,14 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from app.domain.parse import AMOUNT_NOT_A_NUMBER, AMOUNT_SEPARATORS, DATE_NO_SUCH_DAY, DATE_NOT_IN_FORMAT, Unreadable
+from app.domain.parse import (
+    AMOUNT_NOT_A_NUMBER,
+    AMOUNT_SEPARATORS,
+    DATE_NO_SUCH_DAY,
+    DATE_NOT_IN_FORMAT,
+    Unreadable,
+    parse_amount,
+)
 from app.domain.text import UntrustedText
 from app.importing.core.buckets import (
     Line,
@@ -186,10 +193,13 @@ def test_a_dash_placeholder_beside_a_balance_is_a_balance_only_row() -> None:
 @pytest.mark.parametrize("balance", ["see note 1", '"1.000.000,00"', "12-34"])
 def test_a_dated_row_whose_balance_cell_does_not_read_as_a_number_is_listed(balance: str) -> None:
     """S0282 RT8-F3 (B.2: a balance-only row is "a dated row whose amount cells are empty and whose Balance cell holds
-    a number"): a Balance cell with a digit that does not read as an amount is no balance, so the row is a dated row
-    with no amount and is listed (`amount_missing`), never set aside as an opening or closing balance line."""
+    a number"): a Balance cell with a digit that does not read as an amount is no balance, so the row is listed, never
+    set aside as an opening or closing balance line; at the Balance column with that cell's own reason (S1503
+    verifier V-4: before, `amount_missing`, "The row has a date but no amount", which did not say what was wrong)."""
     out = read_csv(f"02/02/2026,SHOP,,{balance}\n", {**BALANCE_RULE, "date_format": "%d/%m/%Y", "skip_lines_start": 0})
-    assert [(r.row, r.why) for r in rejected(out).values()] == [(1, AMOUNT_MISSING.why)]
+    why = parse_amount(balance.strip('"'), ".")
+    assert isinstance(why, Unreadable)
+    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(1, 4, why.why)]
 
 
 def test_a_column_title_row_the_rule_does_not_skip_is_not_a_transaction() -> None:
@@ -447,7 +457,7 @@ def test_property_every_row_lands_in_exactly_one_bucket(
         "name": "p",
         "skip_lines_start": skip_start,
         "skip_lines_end": skip_end,
-        "sign": "flip" if flip else "as_written",
+        "sign": "flip" if flip and not split else "as_written",  # a flip goes with one amount column (Option B)
         "columns": columns,
     }
     read = read_rows(lambda start, end: grid_rows(rows, start, end), rule(data))
@@ -458,7 +468,7 @@ def test_property_every_row_lands_in_exactly_one_bucket(
     assert buckets.rows == len(rows) == buckets.lines + len(buckets.not_transactions) + len(buckets.rejected)
     for o in out:
         if isinstance(o, Line):
-            assert o.amount == (-o.statement_amount if flip else o.statement_amount)
+            assert o.amount == (-o.statement_amount if flip and not split else o.statement_amount)
 
 
 def test_tally_refuses_a_stream_that_drops_or_repeats_a_row() -> None:
@@ -1451,12 +1461,14 @@ def test_rows_whose_indicator_is_unknown_do_not_vote_on_the_debits_signs() -> No
     assert {r.why for r in rejected(out).values()} == {DR_CR_UNKNOWN.why}
 
 
-def test_an_indicator_rule_flips_and_keeps_balance_only_rows() -> None:
-    """The indicator gives the file's own sign; the rule's `sign: flip` then flips it as for any amount, and a dated
-    row with no amount and a balance (an opening balance line) stays a balance-only row, its indicator unread."""
+def test_an_indicator_rule_keeps_balance_only_rows() -> None:
+    """The indicator names the row's side, money out for a debit, in the ledger and in the file's own sign alike (a
+    rule with an indicator never flips: owner, 2026-12-13, Option B; verifier V2-3: under the flip the statement's
+    sign contradicted the row's own Balance), and a dated row with no amount and a balance (an opening balance line)
+    stays a balance-only row, its indicator unread."""
     text = "01/02/2026,OPENING,,,1000.00\n02/02/2026,SHOP,40.00,D,960.00\n"
-    out = read_csv(text, type_rule("D", "C", sign="flip"))
-    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [(Decimal("40.00"), Decimal("-40.00"))]
+    out = read_csv(text, type_rule("D", "C"))
+    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [(Decimal("-40.00"), Decimal("-40.00"))]
     assert out[0] == NotTransaction(1, NO_AMOUNT, Decimal("1000.00"))
 
 
@@ -2483,3 +2495,103 @@ def test_a_skipped_row_of_the_data_rows_shape_with_a_faulty_cell_is_listed_with_
     out = list(cast("Iterator[RowOutcome]", read_rows(lambda s, e: grid_rows(shaped, s, e), rule(data))))
     assert isinstance(out[0], Rejected)
     assert out[0].why == "formula_no_saved_value"
+
+
+# --- S0321: Dr means money out, under a sign flip too -----------------------------------------------------------------
+# Owner, 2026-12-13: "(b) for F1": a Dr or Cr word names its side as written (Dr is money out, Cr money in), under any
+# `sign`; the flip applies only to amounts that carry no Dr or Cr word. A flip goes with one amount column only: with
+# debit and credit columns or an indicator the rule is refused (owner, 2026-12-13, Option B; `test_rule_model`).
+
+FLIP_ONE: dict[str, Any] = {"name": "card", "sign": "flip", "columns": {"date": 1, "amount": 2, "payee": 3}}
+SPELLINGS = [
+    "500.00 Dr",
+    "Dr 500.00",
+    "500.00 DR.",
+    "500.00 dr",
+    "500.00 Cr",
+    "Cr 500.00",
+    "INR 500.00 Dr",
+    "500.00 Cr INR",
+]
+
+
+@pytest.mark.parametrize("amount", SPELLINGS)
+@pytest.mark.parametrize(
+    "sign", [{"sign": "flip"}, {"negate_amounts": True}, {"sign": "as_written"}], ids=["flip", "negate", "as-written"]
+)
+def test_a_dr_or_cr_word_names_its_side_under_any_sign(amount: str, sign: dict[str, Any]) -> None:
+    """Owner, 2026-12-13: "(b) for F1" (S0321 fix round 1): `500.00 Dr` is money out and `500.00 Cr` money in, whether
+    the rule flips or not; in the file's own sign (what the statement check adds) a flipped file counts it the other
+    way. The as-written cases passed before (Dr was the number's minus)."""
+    data = {"name": "card", "columns": {"date": 1, "amount": 2, "payee": 3}, **sign}
+    (line,) = lines(read_csv(f"2026-03-02,{amount},SHOP\n", data))
+    side = Decimal("-500.00") if "dr" in amount.lower() else Decimal("500.00")
+    flipped = "flip" in sign.values() or sign.get("negate_amounts") is True
+    assert (line.amount, line.statement_amount) == (side, -side if flipped else side)
+
+
+def test_a_card_csv_with_plain_purchases_and_cr_payments_reads_under_flip() -> None:
+    """Red team F1 (HDFC/SBI-style card statements): purchases are written plain and payments and refunds with `Cr`
+    in one amount column. Under `flip` the plain purchase is money out and each `Cr` money in, and the file's own
+    signs (the statement check's) count purchases up and payments down, as the card's balance does."""
+    text = "2026-03-02,500.00,SHOP\n2026-03-03,1000.00 Cr,PAYMENT THANK YOU\n2026-03-04,25.00 Cr,REFUND\n"
+    out = read_csv(text, FLIP_ONE)
+    assert not rejected(out)
+    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [
+        (Decimal("-500.00"), Decimal("500.00")),
+        (Decimal("1000.00"), Decimal("-1000.00")),
+        (Decimal("25.00"), Decimal("-25.00")),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("data", "amount", "expected"),
+    [
+        (FLIP_ONE, "500.00", "-500.00"),  # a number's own sign, flipped as before
+        (FLIP_ONE, "-500.00", "500.00"),
+        (FLIP_ONE, "(500.00)", "500.00"),
+        (FLIP_ONE, "+500.00", "-500.00"),
+        (FLIP_ONE, "0.00 Dr", "0.00"),  # a zero has no side: a zero line
+        (FLIP_ONE, "0.00 Cr", "0.00"),
+    ],
+)
+def test_a_sign_with_no_word_is_flipped_as_before(data: dict[str, Any], amount: str, expected: str) -> None:
+    """@regression-guard: under `flip` a minus, parentheses, a plus or no sign is the number's own and is turned; a
+    zero is a zero line, never negative (S0321 changes neither)."""
+    (line,) = lines(read_csv(f"2026-03-02,{amount},SHOP\n", data))
+    assert str(line.amount) == expected
+    if line.amount == 0:
+        assert not line.amount.is_signed()
+
+
+def test_a_balance_cells_dr_is_its_label_under_a_flip() -> None:
+    """@regression-guard: a Balance cell's Dr labels the balance (an overdraft), never a transaction's side; only
+    `balance_sign` turns it."""
+    balance = {**FLIP_ONE, "columns": {"date": 1, "amount": 2, "payee": 3, "balance": 4}}
+    (line,) = lines(read_csv("2026-03-02,10.00,SHOP,75.00 Dr\n", balance))
+    assert (line.amount, line.balance) == (Decimal("-10.00"), Decimal("-75.00"))
+
+
+@pytest.mark.parametrize("amount", ["500.00 Debit", "500.00 Db", "500.00 Credit", "Debit 500.00"])
+def test_a_side_word_other_than_dr_or_cr_in_a_csv_amount_is_listed(amount: str) -> None:
+    """@regression-guard (verifier V2-4; stated in A-import IR13 c): the amount parser takes Dr and Cr only, so a CSV
+    text `500.00 Debit` is listed as not a number (loud), where a spreadsheet's number format showing the word reads
+    as Dr or Cr would."""
+    out = read_csv(f"2026-03-02,{amount},SHOP\n", FLIP_ONE)
+    assert [r.why for r in rejected(out).values()] == [AMOUNT_NOT_A_NUMBER.why]
+
+
+TEXT_RULE = {"name": "Text", "columns": {"date": 1, "amount": 2, "payee": 3, "narration": 4, "memo": 5}}
+
+
+@pytest.mark.parametrize("column", [3, 4, 5])
+def test_a_text_field_longer_than_1024_characters_lists_its_row_never_cut(column: int) -> None:
+    """S1509 (BL-1500; the OFX reader's RS-3): a payee, narration or memo over 1,024 characters is listed at its
+    column (`field_long`); 1,024 reads."""
+    cells = ["2026-03-01", "1.00", "p", "n", "m"]
+    fits, long = list(cells), list(cells)
+    fits[column - 1] = "x" * 1024
+    long[column - 1] = "x" * 1025
+    out = read_csv(f"{','.join(fits)}\n{','.join(long)}", TEXT_RULE)
+    assert [line.row for line in lines(out)] == [1]
+    assert (rejected(out)[2].column, rejected(out)[2].why) == (column, "field_long")

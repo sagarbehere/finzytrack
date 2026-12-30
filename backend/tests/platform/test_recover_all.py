@@ -41,16 +41,15 @@ from app.platform.engine_jobs.recovery_text import blocked_screen, not_recovered
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobContext, JobTicket, no_engine_reason
 from app.platform.errors import EngineStoppedDetails, EngineUnavailableDetails, ErrorCode, JobCancelledDetails, error
 from tests.host_paths import host
+from tests.platform.engine_queue_support import run as run_queue
+from tests.platform.engine_queue_support import submit, switch_job
+from tests.platform.engine_scheduler_support import DEADLINE, LockWait, wait_until
 from tests.platform.fake_job_engine import BLOCK, CRASH, CRASH_TO_BOUND, FakeEngine
-from tests.platform.test_engine_queue import run as run_queue
-from tests.platform.test_engine_queue import submit, switch_job
-from tests.platform.test_engine_scheduler import DEADLINE, LockWait, wait_until
+from tests.platform.recover_all_support import JD1, JD2, acted, listed, listing, tried, unreadable
 
 pytestmark = [pytest.mark.inv("INV-32"), pytest.mark.cap("CAP-WS-RECOVER-FIRST")]
 
 ALD = Path(host("/app-data"))
-JD1 = host("/app-data/local/k1/journal")
-JD2 = host("/app-data/local/k2/journal")
 
 
 @pytest.fixture(autouse=True)
@@ -60,58 +59,6 @@ def hang_guard() -> Iterator[None]:
         yield
     finally:
         faulthandler.cancel_dump_traceback_later()
-
-
-def listed(
-    name: str, jd: str = JD1, *, key: str = "k1", lineage: str = "lin1", files: tuple[str, ...] = (host("/L/a"),)
-):
-    return {
-        "journal_dir": jd,
-        "name": name,
-        "readable": True,
-        "workspace_key": key,
-        "lineage": lineage,
-        "files": [{"path": f, "path_key": f.lower(), "created": False} for f in files],
-        "errno": None,
-    }
-
-
-def unreadable(name: str, jd: str = JD1) -> dict[str, Any]:
-    return {
-        "journal_dir": jd,
-        "name": name,
-        "readable": False,
-        "workspace_key": None,
-        "lineage": None,
-        "files": [],
-        "errno": None,
-    }
-
-
-def listing(
-    *journals: dict[str, Any], unlisted: tuple[tuple[str, int | None], ...] = (), linked: bool = False
-) -> dict[str, Any]:
-    return {
-        "journals": list(journals),
-        "unlisted": [{"folder": f, "errno": e, "linked": linked} for f, e in unlisted],
-        "parts_removed": 0,
-    }
-
-
-def tried(outcome: str, cause: str | None = None, **kw: Any) -> dict[str, Any]:
-    return {
-        "outcome": outcome,
-        "cause": cause,
-        "path": kw.get("path"),
-        "entry": kw.get("entry"),
-        "detail": kw.get("detail"),
-        "errno": kw.get("errno"),
-        "inspection": kw.get("inspection"),
-    }
-
-
-def acted(outcome: str = "done", reason: str | None = None) -> dict[str, Any]:
-    return {"outcome": outcome, "reason": reason, "path": None, "detail": None, "errno": None}
 
 
 class Script:

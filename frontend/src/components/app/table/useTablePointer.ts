@@ -4,7 +4,9 @@
 // opens or closes the row (S0312); a double click edits a cell (cell mode; `click` with its count, EP-31); a press on
 // a group header row does nothing (S0249). A press on a sortable header sorts it and focuses it, a press on its grip
 // does not (S0237). A right-click on a row opens its ⋯ menu instead of the browser's (S0233). The header checkbox
-// selects or clears the loaded blocks (v0.3's 5.2), focus staying on the rows.
+// selects or clears the loaded blocks (v0.3's 5.2), focus staying on the rows. S1058: while an editor is open (one
+// that stays open through a press, the posting editor), a press on the grid does nothing: no new edit, no move (the
+// rule's other half, for the focus the press moves, is `useTableFocus.onFocusin`).
 import { nextTick } from 'vue'
 
 import type { TableProps } from './props'
@@ -56,6 +58,10 @@ export function useTablePointer<B, L>(p: PointerInputs<B, L>): TablePointer {
     const id = blockOf(e.target)
     // a press inside the editor is the editor's (a double click there selects a word; it starts no new edit)
     if (id === null || isTypingTarget(e.target)) return
+    // S1058 fix round 2 (A13, A14): while an editor stays open through the press (the posting editor; a cell's own
+    // editors end on the press's blur, before this click), a press on the grid neither starts another editor nor moves
+    // the active cell: the open edit, refused boxes and all, is never replaced, and its Enter still moves from its line
+    if (editing.value !== null) return
     // S0312: a press on a tree row's chevron opens or closes it (the row becomes the active one below)
     if (props.tree !== null && e.target instanceof Element && e.target.closest('.ft-tree-toggle') !== null)
       props.tree.toggle(id)

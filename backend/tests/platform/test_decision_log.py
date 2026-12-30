@@ -57,8 +57,8 @@ from app.platform.observability.events import (
     SCHED_INPUT,
     Event,
 )
+from tests.platform.engine_queue_support import events_for
 from tests.platform.fake_job_engine import FakeEngine
-from tests.platform.test_engine_queue import events_for
 
 AT = datetime(2026, 11, 30, 9, 0, 0, tzinfo=UTC)
 W1 = "0123456789abcdef"  # a registry key's shape: 16 lower-case hex digits

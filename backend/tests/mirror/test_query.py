@@ -33,7 +33,8 @@ from app.mirror.query import (
     confine,
     row_bound,
 )
-from tests.mirror.support import REFUSED, heap_sweep, make_mirror, starve
+from tests.mirror.query_support import REFUSED
+from tests.mirror.support import heap_sweep, make_mirror, starve
 from tests.windows_pending import NO_RUSAGE
 
 BACKEND = Path(__file__).resolve().parents[2]

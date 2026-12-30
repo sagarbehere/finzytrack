@@ -112,6 +112,11 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.platform.planted", "import app.api\n", "Kernel layers"),
         ("app.platform.planted", "import app.main\n", "Kernel layers"),  # app.main is a layer since S0030
         ("app.mirror.planted", "import app.workspaces\n", "Kernel layers"),
+        # S1514: the categorizer sits below the slices that call it and above the mirror it reads; its core is pure.
+        ("app.categorizer.planted", "import app.importing\n", "Kernel layers"),
+        ("app.categorizer.planted", "import app.workspaces\n", "Kernel layers"),
+        ("app.mirror.planted", "import app.categorizer\n", "Kernel layers"),
+        ("app.categorizer.core.planted", "import app.mirror.reader\n", "Every slice core is pure"),
         ("app.workspaces.planted", "import app.boot\n", "Kernel layers"),
         # §2.3, ADR-0022, EP-10: content (the demo generator) is pure, with no clock, randomness or file system.
         ("app.content.demo.planted", "import random\n", "content is pure"),
@@ -154,6 +159,15 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.transactions.core.planted", "import app.transactions.operations\n", "Per-slice layers"),
         ("app.importing.core.planted", "import app.importing.usecases.planted\n", "Per-slice layers"),
         ("app.importing.usecases.planted", "import app.importing.operations\n", "Per-slice layers"),
+        # S1507: the AI libraries, and the adapter that holds them, only in `app.platform.adapters.llm`.
+        ("app.platform.planted", "import pydantic_ai\n", "The AI libraries only in the Llm adapter"),
+        (
+            "app.platform.adapters.planted",
+            "from openai import AsyncOpenAI\n",
+            "The AI libraries only in the Llm adapter",
+        ),
+        ("app.importing.planted", "import anthropic\n", "The AI libraries only in the Llm adapter"),
+        ("app.platform.adapters.planted", "import httpx2\n", "The AI libraries only in the Llm adapter"),
         # The named exception (BL-1064): the boot's core still imports no I/O module itself.
         ("app.boot.core", "import os\n", "The boot core imports no I/O itself"),
         ("app.boot.core", "import app.platform.adapters.fs\n", "The boot core imports no I/O itself"),
@@ -365,8 +379,8 @@ def test_T9_a_new_package_in_no_layer_is_reported(tree: Path) -> None:
 
 def test_T9_a_slice_on_the_line_the_edge_may_import_is_reported() -> None:
     line = (
-        "    app.status | app.query | app.accounts | app.transactions | app.changes | app.importing"
-        " | app.metadata | app.agents | app.recipes\n"
+        "    app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing"
+        " | app.secrets | app.ai | app.metadata | app.agents | app.recipes\n"
     )
     planted = CONTRACTS.replace(line, line.rstrip("\n") + " | app.reports\n", 1)
     assert planted != CONTRACTS

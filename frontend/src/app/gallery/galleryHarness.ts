@@ -11,7 +11,8 @@
 // S0227: the `filters` mode (`/dev/gallery/filters/…`) is the paged mode with a web history under that base, so the
 // filter bar's URL is the address bar's and Back and Forward are the browser's, and with Dashboards' drill links
 // (`ReturnSource.vue`), for the filters and the drill-down. S0241: the server answers `accounts.list` too
-// (`?accounts=N|fail|slow`).
+// (`?accounts=N|fail|slow`). S1055: the table mode installs it too, for the cell pickers' `accounts.list` and
+// `commodities.list` (`window.__listServer`, dev only).
 // S0249: the `cards` mode (`/dev/gallery/cards`) is the table mode with Transactions drawing the cards page
 // (`CardsPage.vue`: invented changes, cards under 640 px).
 // S0252: the `activity` mode (`/dev/gallery/activity/w/<ws>/activity?…`) has a web history under that base and draws the
@@ -227,6 +228,13 @@ export async function mountHarness(
       case: kase === 'zero' || kase === 'empty' ? kase : 'board',
     })
     ;(window as unknown as { __accountsServer?: unknown }).__accountsServer = server
+    const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
+    versions.setOpen(HARNESS_WORKSPACE)
+    errors.setOpenWorkspace(HARNESS_WORKSPACE)
+  } else if (mode === 'table') {
+    // S1055: the cell pickers read `accounts.list` and `commodities.list` from the invented list server
+    const server = createListServer({ count: 0, delay: 40, accounts: 0 })
+    ;(window as unknown as { __listServer?: unknown }).__listServer = server
     const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
     versions.setOpen(HARNESS_WORKSPACE)
     errors.setOpenWorkspace(HARNESS_WORKSPACE)

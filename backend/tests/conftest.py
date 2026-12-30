@@ -6,11 +6,22 @@ import os
 import sys
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
 from tests import node_id_guard, process_control, served_loop, temp_guard
 from tests.integrity.planned import PlannedMissing
+
+# S1063: the helpers test modules share live in `*_support.py` modules beside them (a test module never imports
+# another: `scripts/tests/test_test_module_imports.py`); pytest rewrites their asserts as a test module's, so a failing
+# check shows what differs.
+pytest.register_assert_rewrite(
+    *sorted(
+        ".".join(p.relative_to(Path(__file__).parents[1]).with_suffix("").parts)
+        for p in Path(__file__).parent.rglob("*_support.py")
+    )
+)
 
 # S0193 (BL-0346): the run's own temp folder, removed at its end; a run that leaves an entry in it fails
 # (`tests/temp_guard.py`).

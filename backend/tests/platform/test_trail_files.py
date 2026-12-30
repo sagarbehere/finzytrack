@@ -36,7 +36,7 @@ from app.platform.trail import (
     Unreadable,
     encode_pending,
 )
-from tests.platform.test_trail import CID, ENTRY, pending
+from tests.platform.trail_support import CID, ENTRY, pending
 from tests.windows_pending import NO_FIFO, TRAIL_POSIX
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.skipif(sys.platform == "win32", reason=TRAIL_POSIX)]

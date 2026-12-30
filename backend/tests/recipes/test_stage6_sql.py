@@ -20,7 +20,8 @@ import pytest
 from app.mirror import files, query
 from app.mirror.query import QueryRefused, QueryRows, QueryRunner, UserSql
 from app.recipes.usecases.check import check_text, check_value
-from tests.mirror.support import REFUSED, make_mirror
+from tests.mirror.query_support import REFUSED
+from tests.mirror.support import make_mirror
 from tests.recipes.support import both, found, month, text_of
 
 pytestmark = [pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.inv("INV-09")]

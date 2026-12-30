@@ -23,7 +23,7 @@ from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 from tests.mcp.support import Agent, data_of
-from tests.ops.test_dispatcher import Everyone
+from tests.ops.dispatcher_support import Everyone
 
 pytestmark = [pytest.mark.cap("CAP-DASH-THEMES"), pytest.mark.op("dashboard_themes.list")]
 

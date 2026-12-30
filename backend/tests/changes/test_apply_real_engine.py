@@ -10,38 +10,22 @@ undo gives the bytes back.
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import sqlite3
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from app import main
 from app.domain.errors import DomainError
 from app.platform.errors import ErrorCode
-from app.workspaces.applies import WorkspaceApplies
-from tests.ops.test_operations_real_engine import call, ledger_bytes, newline_of, started, stopped
+from tests.changes.apply_real_engine_support import dinner, marked
+from tests.ops.operations_real_engine_support import call, ledger_bytes, newline_of, started, stopped
 from tests.platform.trail_faults import unreadable
-from tests.workspaces.test_writes_end_to_end import recorded_mark
 
 pytestmark = [pytest.mark.needs_process_control, pytest.mark.inv("INV-13"), pytest.mark.inv("INV-01")]
-
-
-def marked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> main.UserContainer:
-    books = tmp_path / "Demo"
-    marks: dict[str, Any] = {}
-
-    def mark(_key: str) -> Any:
-        if "mark" not in marks:
-            marks["mark"] = recorded_mark(books)
-        return marks["mark"]
-
-    monkeypatch.setattr(main, "WorkspaceApplies", functools.partial(WorkspaceApplies, mark=mark))
-    return started(tmp_path)
 
 
 @pytest.fixture
@@ -51,20 +35,6 @@ def copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[main.UserC
         yield container
     finally:
         stopped(container)
-
-
-def dinner(user: main.UserContainer, key: str, **over: Any) -> dict[str, Any]:
-    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared]
-    spend = next(n for n in names if n.startswith("Expenses:"))
-    pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
-    return {
-        "date": "2026-11-20",
-        "payee": "Corner Bistro",
-        "narration": "Dinner",
-        "postings": [{"account": spend, "amount": "45.00", "commodity": "USD"}, {"account": pay}],
-        "reason": "the user asked to add last night's dinner",
-        **over,
-    }
 
 
 def sha(data: bytes) -> str:

@@ -15,13 +15,15 @@
 // the Columns button, and the table after it.
 // S0237: Date, Payee and Amount sort from their headers; the page sorts its invented rows as the server would (a
 // stand-in for S-Q's `sort` and `direction`, shared-layer §5 SQ5, with a stable id as the tie-break; the read's own
-// order until a header is pressed). `?mode=cell` shows the same table in cell mode: Date, Payee, Narration, Account and Amount are edited
-// with the plain text editor, each kept edit makes a new block object (O3) and shows in "Last change". The page's
+// order until a header is pressed). `?mode=cell` shows the same table in cell mode: Date, Payee, Narration and Amount are edited
+// with the plain text editor, each kept edit makes a new block object (O3) and shows in "Last change". S1055: Flag,
+// "Tags and links", Account and Currency with the typed editors (the pickers read the invented list server's accounts
+// and commodities, which the harness installs in this mode). The page's
 // letter shortcuts are ⌥+letter in both modes (owner, 2026-12-04: "Typing always edits; the shortcuts move to
 // ⌥+letter everywhere on the grid").
 // S0249: `?groups=1` groups the rows as ChangeView will (S-U2 B.4; boards 2, 4, 5): #1-#3 "Added", the last two
-// "Removed", the rest "Changed", each header with the group's count of the rows the page holds (a page's count, as the
-// server's would be); "Drop the first block" empties Added in three presses.
+// "Removed", the rest "Changed", each with the count of the rows the page holds; "Drop the first block" empties Added.
+// S1058: `?invest=1` puts five investment transactions first (cost and price; Amount opens the posting editor).
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -37,9 +39,9 @@ import { useQueryState, type QueryLike } from '../../components/app/useQueryStat
 import { useUnsavedGuard } from '../../components/app/useUnsavedGuard'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
-import { parseMoney, splitMoney, type Money } from '../../domain/money'
+import { splitMoney } from '../../domain/money'
 import { GALLERY_KEYS } from './galleryKeys'
-import { COLUMNS, makeBlocks, type Posting, type Txn } from './tableSpecimen'
+import { CELL_COLUMNS, COLUMNS, editedBlock, makeBlocks, type Posting, type Txn } from './tableSpecimen'
 
 type Blocks = readonly TableBlock<Txn, Posting>[]
 
@@ -47,12 +49,13 @@ const params = new URLSearchParams(window.location.search)
 const COUNT = Math.max(0, Math.min(20000, Number.parseInt(params.get('blocks') ?? '200', 10) || 0))
 const MODE = params.get('mode') === 'cell' ? 'cell' : 'row'
 const GROUPED = params.get('groups') === '1'
+const INVEST = params.get('invest') === '1'
 
 const route = useRoute()
 const router = useRouter()
 
 // A read the page drives by hand, as `useQuery` would give it (no server).
-const data = shallowRef<Blocks | undefined>(makeBlocks(COUNT))
+const data = shallowRef<Blocks | undefined>(makeBlocks(COUNT, INVEST))
 const error = shallowRef<unknown>(null)
 const isFetching = shallowRef(false)
 const query: QueryLike<Blocks> = {
@@ -130,25 +133,12 @@ function onSort(next: TableSort): void {
 const lastChange = ref('none')
 function onCommit(edit: CellEdit): void {
   const rows = data.value ?? []
-  data.value = rows.map((b) => (b.id === edit.blockId ? edited(b, edit) : b))
+  data.value = rows.map((b) => (b.id === edit.blockId ? editedBlock(b, edit) : b))
   lastChange.value = `${edit.columnId} of ${edit.blockId}${edit.line === null ? '' : ` line ${String(edit.line + 1)}`}: ${edit.value}`
-}
-function edited(b: TableBlock<Txn, Posting>, edit: CellEdit): TableBlock<Txn, Posting> {
-  if (edit.line === null) {
-    const field = edit.columnId as 'date' | 'payee' | 'narration'
-    return { ...b, block: { ...b.block, [field]: edit.value } }
-  }
-  const amount: Money | null = edit.columnId === 'amount' ? parseMoney(edit.value) : null
-  const lines = b.lines.map((l, i) => {
-    if (i !== edit.line) return l
-    if (edit.columnId === 'account') return { ...l, account: edit.value }
-    return amount === null ? l : { ...l, amount }
-  })
-  return { ...b, lines }
 }
 
 function refetch(): void {
-  data.value = makeBlocks(COUNT)
+  data.value = makeBlocks(COUNT, INVEST)
 }
 function dropFirst(): void {
   data.value = blocks.value.slice(1)
@@ -164,16 +154,16 @@ function empty(): void {
   isFetching.value = false
 }
 function readAgain(): void {
-  if (data.value === undefined) data.value = makeBlocks(COUNT)
+  if (data.value === undefined) data.value = makeBlocks(COUNT, INVEST)
   isFetching.value = true
 }
 function failAgain(): void {
-  if (data.value === undefined) data.value = makeBlocks(COUNT)
+  if (data.value === undefined) data.value = makeBlocks(COUNT, INVEST)
   isFetching.value = false
   error.value = clientError('CLIENT_NETWORK')
 }
 function showData(): void {
-  data.value = makeBlocks(COUNT)
+  data.value = makeBlocks(COUNT, INVEST)
   error.value = null
   isFetching.value = false
 }
@@ -291,7 +281,7 @@ const keys = [
           ref="table"
           class="min-h-0 flex-1"
           label="Transactions"
-          :columns="COLUMNS"
+          :columns="MODE === 'cell' ? CELL_COLUMNS : COLUMNS"
           :blocks="blocks"
           :total="total"
           :noun="{ one: 'transaction', other: 'transactions' }"

@@ -9,8 +9,8 @@ import pytest
 from ledger_engine.fs.port import AclEntry
 from ledger_engine.ledger.writer import Landed, durable_commit
 from tests.fakes.memfs import Crash
-from tests.ledger.test_writer import check_told
 from tests.ledger.worlds import BD, JD, check_disk, check_recovered, undo, world
+from tests.ledger.writer_support import check_told
 
 
 def _deny(perms: str, flags: str = "") -> AclEntry:

@@ -985,7 +985,7 @@ GET: Final[Op[Any, Any]] = Op(
     name="changes.get",
     version=1,
     kind="query",
-    scope="ledger",
+    scope="trail",
     summary=(
         "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) "
         "and its record: who proposed and applied it, why, and what it changed."
@@ -1002,7 +1002,7 @@ LIST: Final[Op[Any, Any]] = Op(
     name=LIST_NAME,
     version=1,
     kind="query",
-    scope="ledger",
+    scope="trail",
     summary=(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
         "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, "
@@ -1036,6 +1036,7 @@ SET_ASIDE: Final[Op[Any, Any]] = Op(
     output=SetAside,
     errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_SET_ASIDE_FAILED, ErrorCode.REQUEST_ID_REUSED),
     run=_set_aside,
+    declared_writes="trail",  # S1057 (BL-1043): it changes the change log only
     use_for=("change.records_damaged",),
 )
 
@@ -1058,6 +1059,7 @@ MARK_REVIEWED: Final[Op[Any, Any]] = Op(
         ErrorCode.REQUEST_ID_REUSED,
     ),
     run=_mark,
+    declared_writes="trail",  # S1057 (BL-1043): it changes the change log only
     agents=False,
 )
 

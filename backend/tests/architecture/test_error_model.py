@@ -50,6 +50,20 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the open's settling of the trail (S0259): a bug is logged `trail.not_settled {internal}` and settles nothing "
         "more, so what it did not write stays `unknown` (never a guess, INV-22) and the open goes on",
     ),
+    ("app.importing.rules.store", "_load", "swallow"): (
+        1,
+        "the YAML loader on one rule file of the workspace (S1509, BL-1500): ruamel.yaml raises many kinds on a "
+        "damaged or hostile file (a scanner, parser, composer or constructor error, a duplicate key, a codec error), "
+        "so any exception makes that file unusable, its reason quoting nothing of it (the loader's message quotes "
+        "the file); only the loader runs inside the `try` (test_rule_store.py)",
+    ),
+    ("app.importing.adapters.old_xls", "_step", "swallow"): (
+        1,
+        "one call into xlrd on an old XLS's records (S0332, BL-0512): xlrd raises anything on a damaged or hostile "
+        "file (an assertion, an index, a struct or codec error), so any exception but MemoryError refuses the file as "
+        "damaged; only xlrd runs inside (a lambda per call), so a bug of Finzytrack's own is never taken for the "
+        "file's (test_old_xls.py::test_a_fault_in_finzytracks_own_code_is_never_taken_for_the_files)",
+    ),
     ("app.api.errors", "Edge.__call__", "swallow"): (
         1,
         "the API edge (§6.3): any exception logged with the request id and answered INTERNAL (re-raised when the "
@@ -141,6 +155,49 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         1,
         "closes the connection; only the named outcomes become values (`NotAMirrorError`, `MemoryError`, a SQLite "
         "error `app_read_outcome` names), anything else is re-raised (a swallow by type, never by message)",
+    ),
+    # S1507: the `Llm` adapter turns every failure of a model call into one `LlmFailed(why)` raised after the handler,
+    # so it carries no context: the provider's text (which may echo the key) never travels with it (L-assistant §B.7).
+    ("app.platform.adapters.llm", "PydanticAiLlm.read", "swallow"): (
+        1,
+        "every failure of the model call becomes `LlmFailed(why)` (its kind read from the chain by `_why`), raised "
+        "after the handler without the exception's text (test_llm.py::test_status_answers_map_to_fixed_words)",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm.converse", "swallow"): (
+        1,
+        "as `read`: a failure outside the run's stream (the client's close) becomes `LlmFailed(why)`; the run's own "
+        "failures reach `_Stream.on_error`, which streams our words (test_llm.py::test_a_provider_error_mid_turn_*)",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm._build", "swallow"): (
+        1,
+        "round 1 (F4/RT-2): the client's build becomes `LlmFailed(setup_failed)` raised after the handler, without "
+        "the text a library put in its message (test_llm.py::test_a_failure_while_building_*)",
+    ),
+    # S1508: the key's read moved into `_open` (shared with the models list); the probe's plain answer and the models
+    # list fail as `read` does
+    ("app.platform.adapters.llm", "PydanticAiLlm._open", "swallow"): (
+        1,
+        "round 1 (F4/RT-2): the `KeySource`'s read becomes `LlmFailed(key_unreadable)` raised after the handler, "
+        "without the text it put in its message (test_llm.py::test_a_key_source_that_raises_*)",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm._say", "swallow"): (
+        1,
+        "as `read`: the probe's plain answer's failure becomes `LlmFailed(why)` raised after the handler "
+        "(test_llm.py::test_test_connection_fails_in_fixed_words)",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm.models.build", "swallow"): (
+        1,
+        "the models list's client build becomes `LlmFailed(setup_failed)`, without the library's text",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm.models", "swallow"): (
+        1,
+        "as `read`: the list's failure becomes `LlmFailed(why)` raised after the handler "
+        "(test_llm.py::test_the_models_list_*)",
+    ),
+    ("app.platform.adapters.llm", "_agent_tool.call", "swallow"): (
+        1,
+        "a tool's exception ends the turn as `tool_failed`, raised after the handler without its text "
+        "(test_llm.py::test_a_tool_that_raises_ends_the_turn_as_tool_failed)",
     ),
 }
 """(module, function, kind) -> (how many such handlers, why)."""

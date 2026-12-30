@@ -112,8 +112,8 @@ jobs:
         # S0147 (BL-0309): the process tests must run here; a refused process probe fails the job instead of skipping.
         # S0172 (BL-0317): in parallel, as the pre-push hook runs it (an `xdist_group` mark, set only on a failure seen
         # in parallel runs, keeps its tests on one worker). The Windows jobs stay serial: `backend-windows` runs in
-        # shards on separate runners instead (S0293: workers did not speed it up there); `engine-windows`'s share and
-        # scratch drives are fixed letters no run has tried in parallel.
+        # shards on separate runners instead (S0293: workers did not speed it up there), and so does `engine-windows`
+        # (S1061; its share and scratch drives are fixed letters no run has tried in parallel).
         env:
           FT_REQUIRE_PROCESS_TESTS: "1"
         run: .venv/bin/pytest -q -n auto --dist loadgroup
@@ -184,6 +184,28 @@ jobs:
     # BL-0283) registers a sync root in the runner's temp folder and prints how the adapter sees its placeholders; the
     # tests' `tests/fs/test_windows_cloud.py` (S0149) runs the engine's jobs on a ledger in a sync root (its facts are
     # JSON warnings in the warnings summary).
+    # S1061: the suite runs in shards, each a serial run on a runner of its own, as `backend-windows` (S0293, S1053).
+    # As one job it took 28 to 48 minutes against the 60-minute backstop: 21 to 40 of tests (`tests/ledger` alone up
+    # to 30) and 7 of the file-system probe. Sized on the slowest of 56 runs (`ci.yml` on `next` and the lanes, from
+    # 2026-12-25 to 2026-12-29; serial times from the log's stamps), per shard, fastest to slowest run: ledger 6.1 to
+    # 16.1 min, ledger-large-files (its eight slowest files) 7.6 to 15.6, rest (every other folder and file) 6.0 to
+    # 10.9 plus the 7-minute file-system probe, which runs there alone (prints only, so once is enough). Every shard
+    # makes the scratch volumes R:, S:, T: and the share Z: and runs the Cloud Files probe (it loads the cloud filter
+    # the cloud tests use), as the tests that take them are spread over the shards. Each runner adds about a minute of
+    # setup. A ledger file moved to another shard is ignored where its folder runs (`scripts/tests/test_ci_workflows.py`
+    # checks that each test file runs in exactly one shard, and each shard gets the volumes and the share). Add a shard
+    # when a shard nears 25 minutes; the 60-minute backstop stays.
+    name: engine-windows (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: ledger
+            paths: tests/ledger --ignore=tests/ledger/test_copy.py --ignore=tests/ledger/test_copy_layout.py --ignore=tests/ledger/test_fingerprint.py --ignore=tests/ledger/test_share_saves.py --ignore=tests/ledger/test_txn_add.py --ignore=tests/ledger/test_txn_batch.py --ignore=tests/ledger/test_txn_batch_delete_add.py --ignore=tests/ledger/test_txn_batch_postings.py
+          - shard: ledger-large-files
+            paths: tests/ledger/test_copy.py tests/ledger/test_copy_layout.py tests/ledger/test_fingerprint.py tests/ledger/test_share_saves.py tests/ledger/test_txn_add.py tests/ledger/test_txn_batch.py tests/ledger/test_txn_batch_delete_add.py tests/ledger/test_txn_batch_postings.py
+          - shard: rest
+            paths: tests --ignore=tests/ledger
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
@@ -201,7 +223,7 @@ jobs:
         run: python -m pip install uv==0.13.0
       - name: Environment from the lockfile (Python from .python-version)
         run: uv sync --locked
-      - name: Scratch volumes and the Windows file-system probe (S0126; prints only)
+      - name: Scratch volumes and the network share (S0126, S0132; every shard, its tests take them)
         run: |
           $vols = @()
           foreach ($v in @(@{fs="fat32"; letter="R"}, @{fs="exfat"; letter="S"}, @{fs="refs"; letter="T"})) {
@@ -233,7 +255,12 @@ jobs:
           $shares = @("Z:\", "\\localhost\ftshare", "\\$env:COMPUTERNAME\ftshare")  # mapped drive, UNC, UNC by name
           "FT_TEST_SHARE=" + ($shares -join ";") | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "FT_TEST_SHARE_LOCAL=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8  # the server's own path (S0136)
+      - name: The file-system probe on Windows (S0126; prints only, about 7 minutes, in the rest shard alone)
+        if: matrix.shard == 'rest'
+        run: |
           [System.Environment]::OSVersion.VersionString
+          $vols = @($env:FT_TEST_VOLUMES -split ";" | Where-Object { $_ })
+          $shares = @($env:FT_TEST_SHARE -split ";" | Where-Object { $_ })
           .venv\Scripts\python.exe scripts\probe_windows_fs.py $env:RUNNER_TEMP $env:TEMP @vols @shares
       - name: The Cloud Files probe (S0144, BL-0283; prints only, fails only on a bug of the probe itself)
         id: cloud_probe
@@ -242,10 +269,12 @@ jobs:
         if: success() || steps.cloud_probe.outcome == 'failure'  # a bug of the probe fails the job, the tests still run
         # INV-07 on Windows (S0127): its C runtime reads TZ only as a process starts and only in this form, so it is set
         # before Python starts (Los Angeles: tests/conftest.py checks it). `-rs`: each skip prints its reason, the
-        # backlog item that turns it on (tests/windows_pending.py).
+        # backlog item that turns it on (tests/windows_pending.py). `-v` and `--durations` (S1061, as `backend-windows`):
+        # a line per test, stamped by the log as it ends, so a slow test shows even in a job cut at its limit, and the
+        # next re-balance reads each file's time. Serial in each shard: no workers.
         env:
           TZ: PST8PDT
-        run: .venv\Scripts\python.exe -m pytest -q -rs -p no:cacheprovider
+        run: .venv\Scripts\python.exe -m pytest -v -rs --durations=25 -p no:cacheprovider ${{ matrix.paths }}
   backend-windows:
     # The main sidecar on Windows (S0129, BL-0281; ADR-0061 and its 2026-11-14 amendment): the whole backend suite
     # (S0131, BL-0290). Each test passes or skips with a reason from `tests/windows_pending.py` (POSIX-only rules, with
@@ -257,34 +286,48 @@ jobs:
     # process-heavy ones 1.5 times, so something the workers share on one runner, such as its disk, was the limit,
     # not its 4 CPUs). Separate runners share nothing. `rest` runs every folder the others do not name, so a new
     # folder is never left out (`scripts/tests/test_ci_workflows.py` holds the split: each named path runs once).
-    # S1053: seven shards, from three, sized on the slowest of the seven Windows runs of 2026-12-28 for each folder or
-    # file (serial times from the `-v` log's stamps; runners differ up to about 1.8 times). Per shard, fastest to
-    # slowest run: changes 15.4 to 21.8 min, accounts (with `test_propose_undo.py`) 14.8 to 23.7, transactions (with
-    # ops and query) 11.2 to 22.2, api (with contract and content) 11.3 to 20.5, large-files (the two slowest files:
-    # 6.8 to 13.4 and 4.2 to 7.5 alone) 11.0 to 20.9, mcp-importing (with platform; three runs) 16.2 to 17.8, rest
-    # (three runs) 11.2 to 16.3. A file runs in another shard when its folder is too large for one, and is ignored
-    # where its folder runs (the meta-test checks that each test file runs in exactly one shard). Each runner adds
-    # about a minute of setup (uv sync, the scratch volumes). Add a shard when a shard nears 25 minutes; the 60-minute
-    # backstop stays.
+    # S1053: seven shards, from three. S1065: eleven, as lane/import's tests (importing, platform, mcp) took
+    # `mcp-importing` to 54.7 of its 60 minutes on `next` at 132368e3 (59.6 on the lane at 276ce1e0) and
+    # lane/dashboards' `tests/recipes` took `rest` to 32.4. Sized on 143 job logs of 21 runs (2026-12-29, `next` and
+    # the lanes; serial times from the `-v` log's stamps; runners differ up to about 1.8 times): each file's slowest
+    # run, summed per shard (an upper bound: the parts' slowest runs are not one run), with the slowest of the runs in
+    # brackets: changes 21.9 (19.3), accounts 21.1 (20.9), transactions 20.7 (19.8), api with two importing parser
+    # files 21.6 (18.6), importing with query 21.6 (20.2), platform with ai and agents 21.9 (20.5), mcp-recipes 21.2
+    # (19.1), transactions-list with workspaces and metadata 21.6 (19.5), api-callers with architecture 21.6 (19.5),
+    # large-files (`test_reconcile_status.py`, `test_apply_operation.py`) with mirror 21.1 (17.8), rest 9.5 (8.3).
+    # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
+    # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one
+    # shard, and that a file named is a test file). Each runner adds setup before its tests (checkout, uv sync, the
+    # scratch volumes): usually 0.6 to 1.6 min, once 5.5 (a slow fetch), so the largest upper bound with that outlier
+    # is about 27 min, far inside the backstop. Add a shard when a shard nears 25 minutes; the 60-minute backstop
+    # stays.
     name: backend-windows (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: changes
-            paths: tests/changes --ignore=tests/changes/test_propose_undo.py
+            paths: tests/changes --ignore=tests/changes/test_apply_operation.py
           - shard: accounts
-            paths: tests/accounts tests/changes/test_propose_undo.py --ignore=tests/accounts/test_reconcile_status.py
+            paths: tests/accounts --ignore=tests/accounts/test_reconcile_status.py
           - shard: transactions
-            paths: tests/transactions tests/ops tests/query --ignore=tests/transactions/test_transactions_list.py
+            paths: tests/transactions --ignore=tests/transactions/test_transactions_list.py
           - shard: api
-            paths: tests/api tests/contract tests/content
+            paths: tests/api tests/importing/test_parse_match.py tests/importing/test_parse_tabular.py --ignore=tests/api/test_callers.py
+          - shard: importing
+            paths: tests/importing tests/query --ignore=tests/importing/test_parse_match.py --ignore=tests/importing/test_parse_tabular.py
+          - shard: platform
+            paths: tests/platform tests/ai tests/agents
+          - shard: mcp-recipes
+            paths: tests/mcp tests/recipes
+          - shard: transactions-list
+            paths: tests/transactions/test_transactions_list.py tests/workspaces tests/metadata
+          - shard: api-callers
+            paths: tests/api/test_callers.py tests/architecture
           - shard: large-files
-            paths: tests/transactions/test_transactions_list.py tests/accounts/test_reconcile_status.py
-          - shard: mcp-importing
-            paths: tests/mcp tests/importing tests/platform
+            paths: tests/accounts/test_reconcile_status.py tests/changes/test_apply_operation.py tests/mirror
           - shard: rest
-            paths: tests --ignore=tests/changes --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/ops --ignore=tests/query --ignore=tests/api --ignore=tests/contract --ignore=tests/content --ignore=tests/mcp --ignore=tests/importing --ignore=tests/platform
+            paths: tests --ignore=tests/changes --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/api --ignore=tests/importing --ignore=tests/query --ignore=tests/platform --ignore=tests/ai --ignore=tests/agents --ignore=tests/mcp --ignore=tests/recipes --ignore=tests/workspaces --ignore=tests/metadata --ignore=tests/architecture --ignore=tests/mirror
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:

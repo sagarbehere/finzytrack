@@ -314,6 +314,14 @@ REVIEWED: dict[Site, str] = {
         "a spreadsheet cell's stored number checked against an IEEE double's range (S0296 V3-8): what Excel can store, "
         "never whether a transaction balances"
     ),
+    Site("app.importing.core.sheet_rows", "_number", "balance-check", "a magnitude compared with a tolerance"): (
+        "a spreadsheet cell's decimals compared with the most its number format shows (S0320, the owner's answer of "
+        "2026-12-12): whether the sheet shows the value rounded, never whether a transaction balances"
+    ),
+    Site("app.importing.core.sheet_rows", "_shown", "tolerance", "a number scaled from a scale"): (
+        "the step a spreadsheet cell is rounded to, the decimals its number format shows (S0320): the figure the "
+        "sheet shows, never a tolerance Beancount infers or allows"
+    ),
     Site("app.importing.core.sheet_rows", "<module>", "account-grammar", "a regex on account names"): (
         "`_RANGE` reads a sheet's stated range (`A1:G49`: column letters and row numbers either side of a colon; "
         "S0296 V2); no account name is read with it"
@@ -352,6 +360,12 @@ REVIEWED: dict[Site, str] = {
         "totals (S0231) and the Activity list's net effect (S0251); `PERIOD_KINDS` the two the Accounts tree totals "
         "over a period (S0324); the kind itself is the mirror's `account_kind`, never derived from a root here"
     ),
+    Site(
+        "app.importing.email.core.keys",
+        "_split",
+        "account-grammar",
+        "an account name taken apart by hand (.partition)",
+    ): "splits an email header field (`Message-ID: <...>`) at its colon, RFC 5322 (S1512), not an account name",
 }
 """(module, function, concept, shape) -> why the shape there is not a second implementation."""
 

@@ -83,6 +83,13 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_balances_vectors.py", "--stdout"],
         ["scripts/oracle/gen_balances_vectors.py", "corpora/vectors/balances/", "engine/uv.lock"],
     ),
+    # The per-unit oracle (S1058; A-transactions R2-T12, S1010 RF-4; INV-02): Beancount's own per-unit price under
+    # `@@` and cost under a cost total, which the window's display must equal
+    # (frontend/tests/unit/domain/perUnit.oracle.test.ts).
+    "corpora/vectors/per_unit/per_unit.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_per_unit_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_per_unit_vectors.py", "engine/uv.lock"],
+    ),
     "design/generated/statecharts/engine-supervision.md": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_statecharts.py", "--stdout"],
         ["backend/src/app/platform/engine_supervision.py", "backend/scripts/gen_statecharts.py"],
@@ -105,6 +112,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "backend/src/app/platform/adapters/instance_lock.py",
             "backend/scripts/gen_engine_job_texts.py",
         ],
+    ),
+    # The transaction flags Beancount reads, for the window's flag editor (S1055; A-transactions B.2.3, S.9): the
+    # engine's one set, so the window and Beancount agree.
+    "frontend/src/domain/generated/flags.gen.ts": (
+        [str(ENGINE_PYTHON), "-I", "engine/scripts/gen_txn_flags.py", "--stdout"],
+        ["engine/src/ledger_engine/ledger/core/text_rules.py", "engine/scripts/gen_txn_flags.py"],
     ),
     # The API contract, exported offline from the app (ADR-0038, S0046): any module of the app can change a schema,
     # a route or an error code, so the whole package is its source.

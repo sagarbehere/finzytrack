@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.architecture.test_tla_mapping import Marker, markers, next_groups, of_model, step_actions
+from tests.architecture.tla_mapping_support import Marker, markers, next_groups, of_model, step_actions
 
 REPO = Path(__file__).resolve().parents[3]
 MODEL = REPO / "formal" / "tla" / "mirror-publish" / "MirrorPublish.tla"

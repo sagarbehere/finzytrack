@@ -41,10 +41,10 @@ from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed, WriteServices
 from tests.api.support import body, client, create_app
 from tests.mcp.support import Agent, data_of
-from tests.platform.test_trail import AT, pending
 from tests.platform.trail_faults import unreadable
+from tests.platform.trail_support import AT, pending
+from tests.transactions.add_operation_support import ACCOUNTS, ADDED, LEDGER, MADE, OLD, PARENTS, FakePreviews, kept
 from tests.transactions.support import K, Rig, refusal
-from tests.transactions.test_add_operation import ACCOUNTS, ADDED, LEDGER, MADE, OLD, PARENTS, FakePreviews, kept
 
 
 def no_key(_key_id: str) -> None:

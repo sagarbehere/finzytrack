@@ -32,6 +32,30 @@ export const operations = {
   '/api/ops/agents.keys.revoke': {
     post: { scope: 'app', writes: 'config' },
   },
+  '/api/ops/ai.provider.get': {
+    get: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.header.clear': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/ops/ai.provider.header.set': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/ops/ai.provider.key.clear': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/ops/ai.provider.key.set': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/ops/ai.provider.models': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.set': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/ops/ai.provider.test': {
+    post: { scope: 'app', writes: 'config' },
+  },
   '/api/ops/dashboards.catalog': {
     get: { scope: 'app', writes: 'none' },
   },
@@ -66,19 +90,22 @@ export const operations = {
     post: { scope: 'ledger', writes: 'ledger' },
   },
   '/api/w/{ws}/ops/changes.get': {
-    get: { scope: 'ledger', writes: 'none' },
+    get: { scope: 'trail', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.list': {
-    get: { scope: 'ledger', writes: 'none' },
+    get: { scope: 'trail', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.mark_reviewed': {
-    post: { scope: 'ledger', writes: 'none' },
+    post: { scope: 'ledger', writes: 'trail' },
   },
   '/api/w/{ws}/ops/changes.propose_undo': {
     post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
-    post: { scope: 'ledger', writes: 'none' },
+    post: { scope: 'ledger', writes: 'trail' },
+  },
+  '/api/w/{ws}/ops/commodities.list': {
+    get: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/dashboard_themes.list': {
     get: { scope: 'config', writes: 'none' },
@@ -94,6 +121,12 @@ export const operations = {
   },
   '/api/w/{ws}/ops/dashboards.validate': {
     post: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.drafts.list': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.parse_file': {
+    post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/import.sessions.discard': {
     post: { scope: 'ledger', writes: 'none' },
@@ -118,6 +151,12 @@ export const operations = {
   },
   '/api/w/{ws}/ops/reconcile.status': {
     get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/secrets.clear': {
+    post: { scope: 'config', writes: 'config' },
+  },
+  '/api/w/{ws}/ops/secrets.set': {
+    post: { scope: 'config', writes: 'config' },
   },
   '/api/w/{ws}/ops/transactions.add': {
     post: { scope: 'ledger', writes: 'none' },

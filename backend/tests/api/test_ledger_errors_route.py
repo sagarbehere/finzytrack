@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ from app.status.operations import MAX_LIMIT, LedgerErrorItem
 from app.workspaces import containers as containers_module
 from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
+from tests.api.ledger_errors_route_support import Everyone, Gate
 from tests.api.support import FakeContainer, body, client, create_app
 from tests.mirror.support import ERRORS, META, make_mirror, publish, starve, unpublish
 
@@ -48,23 +49,6 @@ GEN1 = "gen-1-" + "a" * 16 + ".db"
 GEN2 = "gen-2-" + "b" * 16 + ".db"
 GEN2_ERRORS = (("/other/main.beancount", 9, "Only in generation two", None, "ValidationError"),)
 URL = f"/api/w/{K}/ops/ledger.errors"
-
-
-class Everyone:
-    def registered(self, key: str) -> bool:
-        return True
-
-
-@dataclass
-class Gate:
-    """The gate's answer, changeable while a request runs (a switch under way)."""
-
-    outcome: Access
-    asked: list[str] = field(default_factory=lambda: [])
-
-    def access(self, key: str) -> Access:
-        self.asked.append(key)
-        return self.outcome
 
 
 @dataclass

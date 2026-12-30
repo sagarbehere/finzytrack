@@ -37,7 +37,8 @@ from tests.mirror.apart_support import (
     run_one,
     wait_until,
 )
-from tests.mirror.support import REFUSED, make_mirror
+from tests.mirror.query_support import REFUSED
+from tests.mirror.support import make_mirror
 
 pytestmark = [pytest.mark.inv("INV-09"), pytest.mark.cap("CAP-DASH-RUN")]
 

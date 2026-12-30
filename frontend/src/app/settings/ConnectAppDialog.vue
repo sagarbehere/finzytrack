@@ -13,6 +13,7 @@
 import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 
 import type { CreatedAgentKey } from '../../api/schemas'
+import { useAfterWrite } from '../../api/afterWrite'
 import { useApi } from '../../api/client'
 import { AppError } from '../../api/errors'
 import { newRequestId } from '../../api/requestId'
@@ -40,7 +41,9 @@ const form = useFieldErrors({
   paths: { perHour: '/per_hour' },
 })
 const errors = useErrors()
+const CREATE = '/api/ops/agents.keys.create' as const
 const api = useApi()
+const afterWrite = useAfterWrite()
 const busy = ref(false)
 const shown = ref<CreatedAgentKey | null>(null)
 const note = ref<string | null>(null)
@@ -73,8 +76,9 @@ async function create(): Promise<void> {
   if (attempt === null) return
   busy.value = true
   try {
-    const answer = await api.post('/api/ops/agents.keys.create', {}, keyRequest(attempt.values, newRequestId()))
+    const answer = await api.post(CREATE, {}, keyRequest(attempt.values, newRequestId()))
     shown.value = answer.data
+    void afterWrite(CREATE, null) // a config write: the answer is the new key (S1057)
     await nextTick()
     const el = copyKey.value?.$el as HTMLElement | undefined
     el?.focus()

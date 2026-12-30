@@ -12,7 +12,8 @@ root_packages =
 include_external_packages = True
 
 [importlinter:contract:kernel-layers]
-# S0228 (shared-layer §2.2): main → api → mcp → slices → ops → boot → workspaces → mirror → platform → domain; the
+# S0228 (shared-layer §2.2): main → api → mcp → slices → ops → boot → workspaces → categorizer → mirror → platform →
+# domain (`categorizer`: S1514, below the slices that call it and the container that will hold its model); the
 # slices on one line are independent of each other (`|`), and a slice joins that line with its first operation.
 name = Kernel layers (ARCHITECTURE.md §2.4 rule 1)
 type = layers
@@ -20,10 +21,11 @@ layers =
     app.main
     app.api
     app.mcp
-    app.status | app.query | app.accounts | app.transactions | app.changes | app.importing | app.metadata | app.agents | app.recipes
+    app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing | app.secrets | app.ai | app.metadata | app.agents | app.recipes
     app.ops
     app.boot
     app.workspaces
+    app.categorizer
     app.mirror
     app.platform
     app.domain
@@ -37,9 +39,12 @@ containers =
     app.status
     app.query
     app.accounts
+    app.commodities
     app.transactions
     app.changes
     app.importing
+    app.secrets
+    app.ai
     app.metadata
     app.agents
     app.recipes
@@ -55,7 +60,9 @@ layers =
 name = Every slice core is pure (ARCHITECTURE.md §2.4 rule 3, EP-01)
 type = forbidden
 source_modules =
+    app.categorizer.core
     app.importing.core
+    app.importing.email.core
     app.recipes.core
 forbidden_modules =
     fastapi
@@ -112,12 +119,36 @@ forbidden_modules =
     app.status
     app.query
     app.accounts
+    app.commodities
     app.transactions
     app.changes
     app.importing
+    app.secrets
+    app.ai
     app.metadata
     app.agents
     app.recipes
+
+[importlinter:contract:llm-in-one-adapter]
+# S1507 (ARCHITECTURE.md §2.3; L-assistant §B.2; A-email-import B.2): only the `Llm` port's adapter imports Pydantic AI,
+# the providers' SDKs and their HTTP client; everything else asks through `app.platform.llm`. The adapter itself is
+# loaded at the first AI call (`app.platform.adapters.llm_lazy`); that nothing imports it at start is a run-time test
+# (`tests/platform/test_llm.py::test_the_app_starts_without_the_ai_libraries`): a contract cannot forbid a module of
+# its own source package.
+name = The AI libraries only in the Llm adapter (ARCHITECTURE.md §2.3)
+type = forbidden
+source_modules =
+    app
+forbidden_modules =
+    pydantic_ai
+    openai
+    anthropic
+    httpx2
+ignore_imports =
+    app.platform.adapters.llm -> pydantic_ai
+    app.platform.adapters.llm -> openai
+    app.platform.adapters.llm -> anthropic
+    app.platform.adapters.llm -> httpx2
 
 [importlinter:contract:mcp-framework-free]
 # S0232 (shared-layer §2.2, T10: "`app.mcp` has no fastapi"): the MCP server speaks JSON over plain bytes; only the

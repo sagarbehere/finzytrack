@@ -19,14 +19,12 @@ import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from jsonschema import Draft202012Validator
 
-from app.platform.clock import FrozenClock
 from app.platform.engine import EngineRefusal, FolderIdentity, OpenDrive
 from app.platform.engine_jobs import opening
 from app.platform.engine_jobs.opening import (
@@ -35,13 +33,11 @@ from app.platform.engine_jobs.opening import (
     CloudOnly,
     EncryptedFile,
     FolderOpen,
-    FolderTarget,
     HoldsAppFolder,
     NotLoadable,
     NotOpened,
     NotPrepared,
     Opened,
-    OpenTarget,
     Vetoed,
     folder_open_work,
     open_spec,
@@ -52,21 +48,30 @@ from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.recovery import NotRecovered
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobContext, JobTicket, WorkResult
 from app.platform.errors import ErrorCode, WritesPausedDetails, error
-from app.platform.observability import Event as LogEvent
 from tests.host_paths import host
 from tests.platform.fake_job_engine import CRASH, FakeEngine
+from tests.platform.open_job_support import (
+    ALD,
+    APP_IDS,
+    CACHE,
+    CLOCK,
+    DEADLINE,
+    FOLDER,
+    FOLDER_TARGET,
+    IDENTITY,
+    LV,
+    MAIN,
+    TARGET,
+    W1,
+    W2,
+    Rig,
+    loaded,
+    outcome,
+)
 
-DEADLINE = 20.0
 REPO = Path(__file__).resolve().parents[3]
-W1 = "ws-1"
-W2 = "ws-2"
-MAIN = host("/L/main.bean")
-ALD = Path(host("/app"))
-LV = "1/sha256:" + "1" * 64
-CLOCK = FrozenClock(datetime(2026, 11, 9, 3, 30, tzinfo=UTC))
 TZ = "America/Los_Angeles"  # west of UTC: there it is still 8 November
 TODAY = "2026-11-08"  # the civil date where the app runs, not UTC's 9 November (INV-07; S0088 round 1, verifier F3)
-TARGET = OpenTarget(workspace_key="k2", root=MAIN, lineage="lin2", app_local_data=ALD)
 PARAMS: dict[str, object] = {
     "root": MAIN,
     "app_local_data": str(ALD),
@@ -76,65 +81,6 @@ PARAMS: dict[str, object] = {
     "today": TODAY,
     "built_at": CLOCK.now().isoformat(),
 }
-NOTHING: dict[str, object] = {
-    "entries": 0,
-    "errors": 0,
-    "publish": None,
-    "number": None,
-    "ledger_version": None,
-    "removed": 0,
-    "remove_failed": 0,
-    "refused": None,
-    "refusal": None,
-    "line": None,
-    "drives": [],
-}
-
-
-def loaded(**kw: object) -> dict[str, object]:
-    out: dict[str, object] = {**NOTHING, "outcome": "loaded", "entries": 7, "publish": "published", "number": 1}
-    return {**out, "ledger_version": LV, **kw}
-
-
-def outcome(name: str, **kw: object) -> dict[str, object]:
-    return {**NOTHING, "outcome": name, **kw}
-
-
-class Rig:
-    def __init__(self, scripted: dict[str, list[object]]) -> None:
-        self.engine = FakeEngine(scripted=scripted)
-        self.logged: list[tuple[str, dict[str, object]]] = []
-        self.jobs = EngineJobs(self.engine, wait_engine_lock=lambda: None, log=self._sink)
-        self.engine.spawned = self.jobs.engine_spawned
-        self.engine.ended = self.jobs.engine_ended
-        boot = self.jobs.start()
-        assert isinstance(boot, JobTicket)
-        assert boot.wait(DEADLINE) is not None
-        self.jobs.workspace_opened(W1)
-        # a switch from W1 past its close (§9.1 steps 4-6; BL-0154): only the switch's own jobs start (§3)
-        self.jobs.workspace_closed()
-        self.jobs.exclusive_began()
-
-    def _sink(self, event: LogEvent, /, **fields: object) -> None:
-        self.logged.append((event.name, fields))
-
-    def lines(self) -> list[tuple[str, dict[str, object]]]:
-        return [(n, f) for n, f in self.logged if n.startswith("open.")]
-
-    def open(self, target: OpenTarget = TARGET) -> object:
-        ticket = submit_open(self.jobs, W2, target, clock=CLOCK)
-        assert isinstance(ticket, JobTicket), ticket
-        out = ticket.wait(DEADLINE)
-        assert out is not None, "the job never ended"
-        return out
-
-    def value(self) -> object:
-        out = self.open()
-        assert isinstance(out, Done), out
-        return out.value
-
-    def ops(self) -> list[str]:
-        return [op for _, op in self.engine.calls]
 
 
 @pytest.fixture(autouse=True)
@@ -397,15 +343,7 @@ def test_the_floor_is_sent(make: Any) -> None:
 
 # -- the open of a folder (S0184): identify, the key from its path_key, then the open ---------------------------------
 
-FOLDER = host("/Books/Personal")
-CACHE = Path(host("/cache"))
-FOLDER_TARGET = FolderTarget(
-    folder=FOLDER, root="ledger/main.bean", lineage="lin2", app_local_data=ALD, app_cache=CACHE
-)
-IDENTITY = {"canonical": host("/Books/Personal"), "key": host("/books/personal")}
 IDENTITY_OBJ = FolderIdentity(host("/Books/Personal"), host("/books/personal"))
-APP_IDS = [{"canonical": str(ALD), "key": str(ALD)}, {"canonical": str(CACHE), "key": str(CACHE)}]
-"""The app's own folders' identities, answered after the folder's (S0184 round 1, RT-F6)."""
 
 
 def open_folder(rig: Rig, keys: dict[str, str]) -> object:

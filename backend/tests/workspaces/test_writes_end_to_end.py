@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import json
 import os
 import shutil
 import subprocess
@@ -56,15 +55,13 @@ from app.platform.engine_supervision import RestartPolicy
 from app.platform.errors import ChangeNotSavedDetails, ErrorCode, WorkspaceNotReadyDetails, error
 from app.platform.plans import PlannedFile, PlanStore, WritePlan, new_plan
 from app.workspaces import writes
-from app.workspaces.writes import CopyMark, Previewed, WriteServices, WriteTarget, mirror_generation
+from app.workspaces.writes import Previewed, WriteServices, WriteTarget, mirror_generation
 from tests.clock_tick import wait_past_a_tick
+from tests.workspaces.writes_end_to_end_support import ENGINE, ENGINE_VENV, REPO, python, recorded_mark
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
 
-REPO = Path(__file__).resolve().parents[3]
-ENGINE = REPO / "engine"
-ENGINE_VENV = ENGINE / ".venv"
 DEADLINE = 120.0
 KEY = "k1"
 MUTATOR = "test.edits"  # `engine/tests/ledger/producer.TEST_MUTATOR`
@@ -77,37 +74,6 @@ WITH_TEST_PRODUCER = (
     "from tests.ledger import producer; from ledger_engine.ledger import preview; "
     "preview.PRODUCERS[producer.TEST_MUTATOR] = producer.produce_json; " + ENGINE_RUN
 )
-
-
-def python() -> Path:
-    found = ENGINE_VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    if not found.exists():
-        pytest.fail("engine/.venv is missing: run `uv sync --locked` in engine/ (the engine tests need it)")
-    return found
-
-
-def recorded_mark(folder: Path) -> CopyMark:
-    """The test-copy mark as the copy job will record it when it makes the folder (BL-0267, M3): its real path and its
-    identity, read by the engine's own file-system port (the journal's folder identity, S0089), in the engine's
-    interpreter (the sidecar never imports the engine)."""
-    path = os.path.realpath(folder)
-    code = (
-        "import json, sys; from ledger_engine.fs.this_os import for_this_os, pin_placeholder_mode; "
-        # Windows: pinned as an engine's start does (ADR-0070); not an `assert`, which `-O` strips
-        "pin_placeholder_mode() or sys.exit('the placeholder mode could not be pinned'); "
-        "m = for_this_os().open_dir(sys.argv[-1]).mark(); "
-        "print(json.dumps([m.volume, m.fs_type, m.born]))"
-    )
-    out = subprocess.run(  # noqa: S603 (fixed argv: the engine's interpreter under the sidecar's bootstrap)
-        [*bootstrap_argv(python(), venv_site(ENGINE_VENV), code), path],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=True,
-        env=engine_env(os.environ),
-    )
-    volume, fs_type, born = json.loads(out.stdout)
-    return CopyMark(path, volume, fs_type, born)
 
 
 def snapshot(folder: Path) -> dict[str, bytes]:

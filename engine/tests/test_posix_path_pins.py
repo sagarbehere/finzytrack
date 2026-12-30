@@ -29,7 +29,7 @@ from ledger_engine.ledger.core import copy_layout as cl
 from ledger_engine.ledger.core import journal
 from ledger_engine.ledger.handles import join
 from ledger_engine.protocol import messages as m
-from tests.ledger.test_journal_record import RECORD, refit
+from tests.ledger.journal_record_support import RECORD, refit
 
 pytestmark = [
     pytest.mark.inv("INV-22"),

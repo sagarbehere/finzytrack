@@ -44,9 +44,19 @@ export const queryLimits = {
     since: {},
     until: {},
   },
+  '/api/w/{ws}/ops/commodities.list': {
+    cursor: {"maxLength":4096},
+    limit: {"minimum":1,"maximum":1000},
+  },
   '/api/w/{ws}/ops/dashboards.get': {
     id: {"maxLength":128,"minLength":1,"pattern":"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"},
     source: {},
+  },
+  '/api/w/{ws}/ops/import.drafts.list': {
+    cursor: {"maxLength":4096},
+    limit: {"minimum":1,"maximum":1000},
+    session_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    source_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
   },
   '/api/w/{ws}/ops/import.sessions.get': {
     session_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},

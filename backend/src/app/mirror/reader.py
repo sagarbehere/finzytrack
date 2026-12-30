@@ -32,7 +32,7 @@ from typing import Final, LiteralString, TypeGuard
 
 from app.domain import booking
 from app.domain.text import UntrustedText
-from app.mirror import listing
+from app.mirror import listing, past
 from app.mirror.files import (
     OUT_OF_MEMORY,
     MirrorInfo,
@@ -196,6 +196,13 @@ class Reader:
         S2000), read on one connection to this one file."""
         return self._read(lambda m: listing.check_facts(m.con, account, codes, date))
 
+    def commodities_page(
+        self, after: tuple[str, int] | None, limit: int
+    ) -> tuple[tuple[tuple[str, int], ...], bool] | MirrorUnavailable:
+        """A page of the ledger's commodities by code (`listing.commodities_page`; S1055), read on one connection to
+        this one file."""
+        return self._read(lambda m: listing.commodities_page(m.con, after, limit))
+
     def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
         """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
         return self._read(lambda m: listing.currency_marks(m.con, codes))
@@ -228,6 +235,32 @@ class Reader:
         """What the ledger offers a dashboard's parameters and links (`listing.choices`; S2513), read on one connection
         to this one file."""
         return self._read(lambda m: listing.choices(m.con))
+
+    def anchor_facts(self, name: str) -> listing.AnchorFacts | MirrorUnavailable | None:
+        """The declared account `name` as an import's anchor check reads it (`listing.anchor_facts`; S1500)."""
+        return self._read(lambda m: listing.anchor_facts(m.con, name))
+
+    def accounts_holding_ofx_id(self, account_id: str) -> tuple[str, ...] | MirrorUnavailable:
+        """The declared accounts whose `ofx-bank-id` holds `account_id` (`listing.accounts_holding_ofx_id`; S1500)."""
+        return self._read(lambda m: listing.accounts_holding_ofx_id(m.con, account_id))
+
+    def last_posting_date(self, account: str) -> str | MirrorUnavailable | None:
+        """The latest date of a posting on exactly `account` (`listing.last_posting_date`; A-import D3; S1500)."""
+        return self._read(lambda m: listing.last_posting_date(m.con, account))
+
+    def match_candidates(
+        self, account: str, currency: str, windows: Sequence[tuple[str, str]]
+    ) -> list[listing.MatchRow] | MirrorUnavailable:
+        """The postings the import matcher may match on `account` within `windows` (`listing.match_candidates`;
+        A-import I5; S1510)."""
+        return self._read(lambda m: listing.match_candidates(m.con, account, currency, windows))
+
+    def past_categories(
+        self,
+    ) -> tuple[tuple[past.TwoSided | past.Unclear, ...], tuple[past.DeclaredAccount, ...]] | MirrorUnavailable:
+        """What the categorizer learns from (`past.past_transactions`; S1514) and every declared account, read on one
+        connection to this one file."""
+        return self._read(lambda m: (past.past_transactions(m.con), past.declared_accounts(m.con)))
 
     def booking_method(self) -> str | MirrorUnavailable:
         """The ledger's `option "booking_method"` as Beancount loaded it (its default, STRICT, when the ledger sets

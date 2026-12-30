@@ -41,8 +41,8 @@ from app.platform.trail import (
 from app.workspaces.applies import ChangeMemory, Listed, listed_of, settled_of
 from app.workspaces.records import pending_record
 from app.workspaces.settling import SettleFacts, TrailSettler, journal_settles, settle_facts, unsettled
-from tests.platform.test_trail import pending
-from tests.workspaces.test_records import plan, undo_plan
+from tests.platform.trail_support import pending
+from tests.workspaces.records_support import plan, undo_plan
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-13")]
 
@@ -614,8 +614,8 @@ def test_round1_F1_an_engine_death_while_settling_never_keeps_the_workspace_from
     kept the workspace closed. Now the workspace's next open this session settles nothing and opens; the death is sent
     uncounted (no stop toward the client's bound); another workspace still settles."""
     from tests.platform.fake_job_engine import CRASH
-    from tests.platform.test_open_job import TARGET, W2, loaded
-    from tests.platform.test_open_job import Rig as OpenRig
+    from tests.platform.open_job_support import TARGET, W2, loaded
+    from tests.platform.open_job_support import Rig as OpenRig
 
     rig.trail.pending[cid(1)] = rec(1, 1)
     jobs = OpenRig({"save_outcome": [CRASH, CRASH], "open": [loaded(), loaded()]})
@@ -646,8 +646,8 @@ def test_round2_F1_on_the_folder_open_the_boots_and_the_switchs_path(rig: Rig) -
     settling met a death is `ENGINE_STOPPED`, its Try again opens unsettled, and the death is sent uncounted."""
     from app.platform.engine_jobs.opening import FolderOpen, submit_folder_open
     from tests.platform.fake_job_engine import CRASH
-    from tests.platform.test_open_job import APP_IDS, FOLDER_TARGET, IDENTITY, loaded
-    from tests.platform.test_open_job import Rig as OpenRig
+    from tests.platform.open_job_support import APP_IDS, FOLDER_TARGET, IDENTITY, loaded
+    from tests.platform.open_job_support import Rig as OpenRig
 
     rig.trail.pending[cid(1)] = rec(1, 1)
     scripted: dict[str, list[object]] = {

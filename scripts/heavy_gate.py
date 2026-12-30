@@ -125,7 +125,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -798,9 +798,15 @@ class Gate:
         return events, good_since
 
     def resume_all(self) -> list[str]:
-        """Resume every paused holder now (the monitor ending, or `resume` by hand), and every pause in the ledger."""
-        events = []
-        with self.mutex():
+        """Resume every paused holder now (the monitor ending, or `resume` by hand), and every pause in the ledger.
+        It never makes the folder (S1056): a monitor ending after its folder was removed must not make it again, and
+        with no folder nothing is held or paused."""
+        events: list[str] = []
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(self.mutex(create=False))
+            except FileNotFoundError:
+                return events
             events += self.reconcile_safely()
             for slot, data in sorted(self._holders().items()):
                 if isinstance(data.get("paused"), dict):
@@ -1083,7 +1089,7 @@ def monitor(gate: Gate, cfg: Config) -> int:
         return 0
     finally:
         try:
-            for event in gate.resume_all() if gate.folder.is_dir() else []:
+            for event in gate.resume_all():  # makes no folder (S1056): one removed meanwhile stays removed
                 log.write(event)
             with gate.mutex(create=False):
                 if marker.exists() and json.loads(marker.read_text()).get("pid") == me:

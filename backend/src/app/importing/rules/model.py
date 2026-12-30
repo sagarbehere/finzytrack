@@ -19,10 +19,20 @@ The keys, as v0.3 read them (defaults in brackets):
   `amount_credit`, and optional `payee`, `narration`, `memo`; no two of the number columns (date, the amounts,
   balance) share a column;
 - `default_account`, `default_currency`: optional text, checked against the ledger later (anchor checks, slice I4b);
-  a rule without a currency has none (v0.3 assumed USD; F7);
+  a rule without a currency has none (v0.3 assumed USD; F7). A statement is read with `for_statement(rule,
+  currency)`: the rule with the statement's currency (the caller's, the anchor account's, when the rule states none;
+  S1503), so the spreadsheet's money floor (`open_spreadsheet`) and the reader's minor-unit check (`read_rows`) take
+  it from one value, `TabularRule.currency_unit`;
 - `negate_amounts` [false]: every amount's sign is flipped (a card file that prints purchases as positive).
 Added (A-import B.2; D2):
 - `sign` [`as_written`]: `as_written` or `flip`, the same switch as `negate_amounts`; a rule giving both must agree;
+  it turns only amounts that carry no Dr or Cr word: a word names its side as written (Dr is money out, Cr money in),
+  so `flip` reads a card's plain purchases as money out and its `1,000.00 Cr` payments as money in (owner,
+  2026-12-13: "(b) for F1"; S0321 fix round 1). A flip goes with one `amount` column only: with `amount_debit` and
+  `amount_credit`, or with a `dr_cr` column, the columns already name each amount's side, so the rule is refused,
+  naming `sign` (or `negate_amounts` when only that key asks for the flip). A v0.3 rule with debit and credit columns
+  and `negate_amounts: true` (v0.3 then read every debit as money in) is refused the same way, never read silently
+  (owner, 2026-12-13: "Rules should refuse split on flip ie Option B"; S0321 fix round 2, BL-0538);
 - `columns.balance`: the running balance after each row, read for the statement check only;
 - `balance_sign` [`as_written`]: `flip` for a file whose Balance column counts the other way from its amounts.
 - `column_count` (none): the number of cells in the bank's export, which the user confirms once per bank (owner,
@@ -42,6 +52,21 @@ For spreadsheets (A-import slice I2; S0296), as v0.3's XLS rules:
   exactly as the workbook names it. A rule giving both reads the name, as v0.3 did, and warns that the index is not
   read. A CSV file has no sheet: both keys are read and not used.
 
+How the matcher reads the rule's lines (A-import B.2 "Matching", I5; JA-16, JB-18; S1510): `match_window_days` [3],
+from 0 to 30, the days either side of a line within which a ledger posting or another file's line of the same amount
+is its candidate (the narrow window; a shared id is looked for 30 days either side whatever this says); and
+`payee_alike` [80], from 0 to 100, the percent at which two payees are "alike" (Reconcile's "Probably the same line";
+in an import the likeness is only shown). Both are whole numbers (`app.domain.match.Thresholds`).
+
+Which files a rule fits (A-import IC1, Flow 1 step 2; S1509, BL-1500): `match: {file_name, header}`, at least one,
+each a text or a list of texts. `file_name` is a shell pattern (`*`, `?`, `[...]`) on the file's own name, in any case
+(`HDFC_*.csv` fits `hdfc_march.CSV`); `header` is a text found, in any case and with each run of spaces as one,
+inside one of the rule's header lines (its first `skip_lines_start` lines), so it needs `skip_lines_start` of at least
+1. A list fits when one of its items does; when both keys are given, both must fit (`app.importing.rules.choice`). A
+key `match` does not know is a warning and is not read, as at the top level; a `match` left with neither key is
+invalid. Each key takes at most 16 texts of at most 256 characters (S1509 RT-3: every rule's `match` is tried on every
+call). A rule with no `match` fits no file by itself: it is chosen by its name.
+
 A value of the wrong type or out of range makes the rule invalid, naming the key (`RuleInvalid`). A key the format
 does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
 still reads; v0.3 ignored such keys silently. Values are taken as YAML types them: a number written in quotes is text
@@ -52,21 +77,26 @@ from __future__ import annotations
 
 import codecs
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Final, cast
 
+from app.domain.match import PAYEE_ALIKE, WIDE_WINDOW_DAYS, WINDOW_DAYS, Thresholds
+from app.domain.minor_units import minor_unit
 from app.domain.parse import DateFormat, DecimalMark, Unreadable, date_format
 
 __all__ = [
     "Columns",
     "DebitCredit",
     "DrCrValues",
+    "Match",
     "RuleInvalid",
     "RuleRead",
     "RuleWarning",
     "Sign",
     "TabularRule",
+    "folded_line",
+    "for_statement",
     "read_rule",
 ]
 
@@ -128,6 +158,20 @@ class Columns:
 
 
 @dataclass(frozen=True, slots=True)
+class Match:
+    """Which files a rule fits (module docstring): file-name patterns and header texts, each folded for comparing in
+    any case (header texts with each run of spaces as one); either may be empty, never both."""
+
+    file_names: frozenset[str]
+    headers: frozenset[str]
+
+
+def folded_line(text: str) -> str:
+    """A text as `match.header` compares it: each run of spaces one space, trimmed, in any case."""
+    return " ".join(text.split()).casefold()
+
+
+@dataclass(frozen=True, slots=True)
 class TabularRule:
     name: str
     separator: str
@@ -145,6 +189,29 @@ class TabularRule:
     dr_cr_values: DrCrValues | None = None
     sheet: int | str = 0
     """A spreadsheet's sheet: its place from 0, or its name (`sheet_index`, `sheet_name`)."""
+    match: Match | None = None
+    """Which files the rule fits (module docstring); None: it is chosen by its name only."""
+    thresholds: Thresholds = field(default_factory=Thresholds)
+    """`match_window_days` and `payee_alike` (module docstring)."""
+
+    @property
+    def currency_unit(self) -> int | None:
+        """The decimals the rule's currency has (ISO 4217's minor unit), or None: no currency, one with no minor unit,
+        or a code ISO 4217 does not list (`inr`: a currency is written in capitals, by Beancount and by OFX; it is
+        never guessed). The one home of "the currency's decimals" for a rule's readers (S1503 verifier V-1)."""
+        return minor_unit(self.default_currency) if self.default_currency is not None else None
+
+
+def for_statement(rule: TabularRule, currency: str | None) -> TabularRule:
+    """`rule` as one statement is read with (module docstring): its `default_currency` the statement's `currency` when
+    the caller knows it (the anchor account's); None keeps the rule's. A currency other than the rule's own is a
+    `ValueError` (the anchor check refuses that file before it is read)."""
+    if currency is None or rule.default_currency == currency:
+        return rule
+    if rule.default_currency is not None:
+        msg = f"the statement's currency {currency} is not the rule's {rule.default_currency}"
+        raise ValueError(msg)
+    return replace(rule, default_currency=currency)
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,8 +253,14 @@ _KEYS: Final = frozenset(
         "dr_cr_values",
         "sheet_index",
         "sheet_name",
+        "match",
+        "match_window_days",
+        "payee_alike",
     }
 )
+_MATCH_KEYS: Final = ("file_name", "header")
+MATCH_TEXTS: Final = 16
+MATCH_TEXT: Final = 256
 _NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
 _COLUMN_KEYS: Final = (
     "date",
@@ -231,7 +304,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     encoding = _text(data, "encoding", "utf-8")
     try:
         "a".encode(encoding)
-    except LookupError:
+    except (LookupError, ValueError):  # unknown; `undefined` refuses every text; a NUL or a lone surrogate (S1509 RT-1)
         raise _Invalid("encoding", "This is not a text encoding Finzytrack knows.") from None
     fmt = date_format(_text(data, "date_format", "%Y-%m-%d"))
     if isinstance(fmt, Unreadable):
@@ -251,15 +324,22 @@ def _read(data: Mapping[str, object]) -> RuleRead:
         )
     sign = _sign(data)
     columns = _columns(data, warnings)
+    if sign is Sign.FLIP and (isinstance(columns.amount, DebitCredit) or columns.dr_cr is not None):
+        raise _Invalid(
+            "sign" if "sign" in data else "negate_amounts",
+            "A sign flip works only with one amount column: debit and credit columns, or a debit/credit column, "
+            "already say which amounts are money out and which are money in.",
+        )
     balance_sign = Sign(_choice(data, "balance_sign"))
     if "balance_sign" in data and columns.balance is None:
         warnings.append(RuleWarning("balance_sign", "balance_sign has no effect without a balance column."))
+    skip_start = _count(data, "skip_lines_start")
     return RuleRead(
         TabularRule(
             name=name,
             separator=separator,
             encoding=codecs.lookup(encoding).name,
-            skip_start=_count(data, "skip_lines_start"),
+            skip_start=skip_start,
             skip_end=_count(data, "skip_lines_end"),
             date_format=fmt,
             decimal_mark=decimal_mark,
@@ -271,9 +351,39 @@ def _read(data: Mapping[str, object]) -> RuleRead:
             column_count=_column_count(data, columns),
             dr_cr_values=_dr_cr_values(data, columns),
             sheet=_sheet(data, warnings),
+            match=_match(data, skip_start, warnings),
+            thresholds=Thresholds(
+                _whole(data, "match_window_days", WINDOW_DAYS, WIDE_WINDOW_DAYS),
+                _whole(data, "payee_alike", PAYEE_ALIKE, 100),
+            ),
         ),
         tuple(warnings),
     )
+
+
+def _match(data: Mapping[str, object], skip_start: int, warnings: list[RuleWarning]) -> Match | None:
+    """The rule's `match` (module docstring), or None when the rule has none."""
+    if "match" not in data:
+        return None
+    raw = data["match"]
+    if not isinstance(raw, Mapping):
+        raise _Invalid("match", "match needs file_name, header or both, each a text or a list of texts.")
+    keys = cast("Mapping[object, object]", raw)
+    warnings.extend(
+        RuleWarning(f"match.{k}", f"The key '{k}' is not a match key, so it is not read.")
+        for k in keys
+        if k not in _MATCH_KEYS
+    )
+    if not any(k in keys for k in _MATCH_KEYS):
+        raise _Invalid("match", "match needs file_name, header or both, each a text or a list of texts.")
+    file_names = _match_texts(keys, "file_name")
+    headers = frozenset(folded_line(t) for t in _match_texts(keys, "header"))
+    if headers and skip_start == 0:
+        raise _Invalid(
+            "match.header",
+            "match.header is looked for in the rule's header lines: set skip_lines_start to at least 1.",
+        )
+    return Match(file_names, headers)
 
 
 def _sign(data: Mapping[str, object]) -> Sign:
@@ -338,6 +448,19 @@ def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns
         balance=numbers["balance"],
         dr_cr=dr_cr,
     )
+
+
+def _match_texts(keys: Mapping[object, object], key: str) -> frozenset[str]:
+    """`match.<key>`'s texts: at most `MATCH_TEXTS`, each at most `MATCH_TEXT` characters (S1509 RT-3: the choice reads
+    every rule on every call, so a rule's texts bound its cost)."""
+    if key not in keys:
+        return frozenset()
+    texts = _texts(keys[key], f"match.{key}")
+    if len(texts) > MATCH_TEXTS or any(len(t) > MATCH_TEXT for t in texts):
+        raise _Invalid(
+            f"match.{key}", f"match.{key} takes at most {MATCH_TEXTS} texts of at most {MATCH_TEXT} characters each."
+        )
+    return texts
 
 
 def _dr_cr_values(data: Mapping[str, object], columns: Columns) -> DrCrValues | None:
@@ -413,6 +536,13 @@ def _count(data: Mapping[str, object], key: str) -> int:
     value = data.get(key, 0)
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise _Invalid(key, f"{key} must be a whole number from 0.")
+    return value
+
+
+def _whole(data: Mapping[str, object], key: str, default: int, top: int) -> int:
+    value = data.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top:
+        raise _Invalid(key, f"{key} must be a whole number from 0 to {top}.")
     return value
 
 

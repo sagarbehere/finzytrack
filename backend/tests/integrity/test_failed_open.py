@@ -24,7 +24,7 @@ import pytest
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable
 from app.workspaces.switch import NeedsUser, actions
 from tests.tree_state import tree_state
-from tests.workspaces.test_switch_flow import KA, KB, Rig, make_rig, opened_a
+from tests.workspaces.switch_flow_support import KA, KB, Rig, make_rig, opened_a
 
 
 @pytest.fixture

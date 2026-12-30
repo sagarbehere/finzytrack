@@ -34,7 +34,7 @@ from app.workspaces.open_record import WorkspaceLoaded
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.registry import RegistryUnreadable, WorkspaceRegistry
 from tests.api.support import FakeContainer, FixedAccess, FixedBoot, body, client, create_app
-from tests.workspaces.test_listing import LIN_A, LIN_B, blocked_by, journal
+from tests.workspaces.listing_support import LIN_A, LIN_B, blocked_by, journal
 
 pytestmark = pytest.mark.cap("CAP-WS-REGISTRY")
 

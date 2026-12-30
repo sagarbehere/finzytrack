@@ -29,7 +29,7 @@ from app.ops.dispatcher import Dispatcher
 from app.platform.callers import Caller
 from app.platform.sessions import ANSWERS, EDITS, SESSION
 from tests.api.support import AGENT_KEY_ID, body
-from tests.mcp.test_tools import tools
+from tests.mcp.tools_support import tools
 from tests.transactions.draft_support import DraftRig, step, uid
 from tests.transactions.support import K
 
@@ -603,7 +603,7 @@ def test_the_draft_familys_byte_bound_is_64_mib_fixed() -> None:
 
     assert MAX_DRAFT_BYTES == 64 * 1024 * 1024
     assert bytes_bound(NAME) == MAX_DRAFT_BYTES
-    assert bytes_bound("import") is None  # Import's sessions keep their rule
+    assert bytes_bound("import") == MAX_DRAFT_BYTES  # an import's too, since S1510 fix round 2 (owner, 2026-12-27)
 
 
 @pytest.mark.error_code("DRAFT_TOO_LARGE")

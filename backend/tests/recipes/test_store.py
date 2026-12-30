@@ -17,7 +17,6 @@ Spec, as the tests read it:
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -31,32 +30,10 @@ from app.recipes.usecases import store as store_module
 from app.recipes.usecases.check import Checked
 from app.recipes.usecases.store import FolderEntry, NotShipped, Store, Unknown, Unreadable
 from app.workspaces.recipe_cache import RecipeCache
-from tests.recipes.support import LEDGER_STEP, month
+from tests.recipes.store_support import OLD, SHIPPED, SHIPPED_TEXT, dash, pack, raw
+from tests.recipes.support import month
 
 pytestmark = [pytest.mark.cap("CAP-DASH-FILES"), pytest.mark.cap("CAP-DASH-SEED-FIX")]
-
-
-def dash(id_: str = "month-summary", title: str = "Month Summary", **more: Any) -> dict[str, Any]:
-    """A version 3 dashboard with no SQL (so no check starts a child process)."""
-    doc = month()
-    doc["id"], doc["title"] = id_, title
-    doc["widgets"][0]["steps"] = [copy.deepcopy(LEDGER_STEP)]
-    doc.update(more)
-    return doc
-
-
-def raw(doc: object, indent: int | None = None) -> bytes:
-    return json.dumps(doc, indent=indent, ensure_ascii=False).encode()
-
-
-OLD = {"schemaVersion": 2, "id": "month-summary", "title": "Month Summary", "layout": {"columns": 12}}
-"""The 0.3 seed of this fixture (format 2): version 1 of month-summary."""
-SHIPPED = dash(version=2)
-SHIPPED_TEXT = raw(SHIPPED, indent=2)
-
-
-def pack() -> Pack:
-    return build([("dashboard", "month-summary", raw(OLD))], [("dashboard", "month-summary", 2, SHIPPED_TEXT)])
 
 
 type File = tuple[str, bytes | Unreadable]

@@ -9,7 +9,7 @@ declaration that must pass (EP-29).
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
@@ -207,6 +207,37 @@ def test_a_propose_is_served_since_s0236() -> None:
     assert (declared.method, declared.writes, declared.idempotent) == ("POST", "none", False)
 
 
+PREVIEWING_PROPOSES: Final = (
+    "changes.propose_undo",
+    "reconcile.propose_check",
+    "transactions.add",
+    "transactions.propose_changes",
+    "transactions.propose_delete",
+    "transactions.propose_edit",
+)
+"""S1060's inventory, by behaviour: the proposes whose run plans through the workspace's preview
+(`WorkspaceContainer.preview` → `app.workspaces.writes.submit_preview`; read from each run's source: `add.py`,
+`propose.py`'s `_plan`, `undo.py`, `checks.py`)."""
+
+
+def test_s1060_every_propose_plans_through_the_preview_and_declares_its_size_refusal() -> None:
+    """S1060 (BL-1137): the preview refuses a change too large for one activity-list record (`CHANGE_TOO_LARGE`), so
+    every propose that plans through it declares the code (an undeclared code is answered `INTERNAL`). Must not pass:
+    a propose added without being classified here (the inventory), or one that does not declare it."""
+    from app.main import REGISTRY
+
+    proposes = sorted(o.name for o in REGISTRY.ops if o.kind == "propose")
+    assert proposes == sorted(PREVIEWING_PROPOSES)
+    # round 1 (RT1-F3, V1): an undo's plan is refused with its own code, whose next step an undo can take
+    code = {
+        n: ErrorCode.UNDO_TOO_LARGE if n == "changes.propose_undo" else ErrorCode.CHANGE_TOO_LARGE for n in proposes
+    }
+    assert [n for n in proposes if code[n] not in REGISTRY.get(n).all_errors()] == []
+    assert [
+        n for n in proposes if n != "changes.propose_undo" and ErrorCode.UNDO_TOO_LARGE in REGISTRY.get(n).all_errors()
+    ] == []
+
+
 def test_a_post_transport_is_for_queries_only() -> None:
     declared = Op("area.verb", 1, "stage", "ledger", "s", NoInput, Out, (), run, transport="post")
     assert "only a query declares its transport" in problems(declared)
@@ -334,12 +365,21 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "agents.keys.list",  # S1038
         "agents.keys.remove",  # S1038
         "agents.keys.revoke",  # S1038
+        "ai.provider.get",  # S1508
+        "ai.provider.header.clear",
+        "ai.provider.header.set",
+        "ai.provider.key.clear",
+        "ai.provider.key.set",
+        "ai.provider.models",
+        "ai.provider.set",
+        "ai.provider.test",
         "changes.apply",
         "changes.get",
         "changes.list",
         "changes.mark_reviewed",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "commodities.list",  # S1055
         "dashboard_themes.list",  # S2513
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
@@ -347,6 +387,8 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",  # S0333
+        "import.drafts.list",  # S1500
+        "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
@@ -356,6 +398,8 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "query.sql",
         "reconcile.propose_check",
         "reconcile.status",
+        "secrets.clear",  # S1506
+        "secrets.set",  # S1506
         "transactions.add",
         "transactions.drafts.discard",  # S1012
         "transactions.drafts.get",  # S1012
@@ -455,14 +499,15 @@ def test_queue_keys_are_for_a_stage_or_a_propose_from_staged_state_only() -> Non
 
 
 def test_every_stage_declares_that_a_reused_request_id_is_refused() -> None:
-    """RT2-3: a request id sent again with another body is `REQUEST_ID_REUSED`, for every workspace stage alike (an app
-    stage has no answer book, S1038)."""
+    """RT2-3: a request id sent again with another body is `REQUEST_ID_REUSED`, for every workspace stage in the
+    answer book (an app stage has no book, S1038; `secrets.set` and `secrets.clear` are declared outside it, S1506:
+    nothing raises it for them)."""
     declared = stage(
         name="area.verb", version=1, scope="ledger", summary="s", input=Staged, output=Out, errors=(), run=run
     )
     assert "a stage declares REQUEST_ID_REUSED" in problems(declared)
     for op in REGISTRY.ops:
-        if op.kind == "stage" and op.scope != "app":
+        if op.kind == "stage" and op.scope != "app" and op.answer_book:
             assert ErrorCode.REQUEST_ID_REUSED in op.errors, op.name
 
 
@@ -482,6 +527,48 @@ def test_s0311_a_bound_below_one_is_refused(n: int) -> None:
 
 def test_s0311_a_bound_on_an_operation_not_offered_to_agents_is_refused() -> None:
     assert "only an operation offered to agents" in problems(op(agents_at_once=1, agents=False))
+
+
+def test_only_a_window_only_stage_of_its_own_is_kept_out_of_the_answer_book() -> None:
+    """S1506 (shared-layer §2.8 "Named exemptions"; T23): `answer_book=False` is for a stage the window alone calls,
+    with no answers and no queue of its own (`secrets.set`, `secrets.clear`); it need not declare `REQUEST_ID_REUSED`,
+    which only the answer book raises. Anything else declaring it is refused."""
+    rule = "only a window-only stage with no answers or queue of its own is kept out of the answer book (S1506)"
+    fine = Op("area.verb", 1, "stage", "config", "s", Staged, Out, (), run, agents=False, answer_book=False)
+    assert registry_problems((fine,)) == []
+    for wrong in (
+        Op("area.verb", 1, "query", "config", "s", NoInput, Out, (), run, agents=False, answer_book=False),
+        Op("area.verb", 1, "stage", "config", "s", Staged, Out, (ErrorCode.REQUEST_ID_REUSED,), run, answer_book=False),
+        Op(
+            "area.verb",
+            1,
+            "stage",
+            "config",
+            "s",
+            Staged,
+            Out,
+            (),
+            run,
+            agents=False,
+            own_answers=True,
+            answer_book=False,
+        ),
+        Op(
+            "area.verb",
+            1,
+            "stage",
+            "config",
+            "s",
+            Staged,
+            Out,
+            (),
+            run,
+            agents=False,
+            queues=lambda c, i: ("k",),
+            answer_book=False,
+        ),
+    ):
+        assert rule in problems(wrong)
 
 
 # -- S1038 (BL-1036, Θ2 P1; OQ-1 B): an operation declares a config write ----------------------------------------------
@@ -546,6 +633,14 @@ def test_s1038_every_config_write_of_the_product_is_window_only() -> None:
         "agents.keys.change",
         "agents.keys.revoke",
         "agents.keys.remove",
+        "ai.provider.set",  # S1513: lane/import's window-only writes meet S1038's rule at the merge
+        "ai.provider.key.set",
+        "ai.provider.key.clear",
+        "ai.provider.header.set",
+        "ai.provider.header.clear",
+        "ai.provider.test",
+        "secrets.set",
+        "secrets.clear",
     }
     assert all(o.kind == "stage" and not o.agents for o in writers)
 

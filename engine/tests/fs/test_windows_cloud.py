@@ -34,7 +34,7 @@ import pytest
 from ledger_engine.fs.port import DirHandle
 from ledger_engine.fs.this_os import for_this_os
 from tests.fresh_engine import fresh_engine
-from tests.test_save_ops import POST, PRE, Channel, engine, published_save, request
+from tests.save_ops_support import POST, PRE, Channel, engine, published_save, request
 
 WINDOWS_ONLY = "the cloud filter is Windows' (OneDrive's placeholders; S0149, BL-0283)"
 

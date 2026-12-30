@@ -39,7 +39,7 @@
 //   ("Outside change, no Undo"), a record by a newer Finzytrack, while the list is stale, and while an undo runs ("Undo
 //   is running."). An agent's change also offers "Undo this and every later change by <name>…" (D8: one by one, newest
 //   first; `requestUndoChain`, which asks first).
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -48,7 +48,6 @@ import type { ActivityRow, ListedChange } from '../../api/schemas'
 import { isAiApp, partyName } from '../../components/app/party'
 import { requestUndo, requestUndoChain, tellUndoBlocked, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
 import { queryLimitsOf } from '../../api/limits'
-import { newRequestId } from '../../api/requestId'
 import type { ReadParams } from '../../api/keys'
 import { useCursorPages } from '../../api/pages'
 import EmptyState from '../../components/app/EmptyState.vue'
@@ -67,7 +66,6 @@ import type { PageKey, RowMenuItem } from '../../components/app/table/types'
 import { Button } from '../../components/ui/button'
 import UpdatingNote from '../../components/app/UpdatingNote.vue'
 import type { ErrorFacts } from '../../components/app/errorFacts'
-import { useConfirm } from '../../components/app/useConfirm'
 import { useQueryState } from '../../components/app/useQueryState'
 import { showToast } from '../../components/app/useToasts'
 import { formatCount } from '../../domain/format'
@@ -88,11 +86,11 @@ import { leftCountQuery, markAllBody, markAllLabel, nextNotReviewed, shownReview
 import { markers } from './rows'
 import { showTransactions } from './showTransactions'
 import { useMarkReviewed } from './useMarkReviewed'
+import { useSetAside } from './useSetAside'
 import { NO_CHANGE, useShowInActivity } from './useShowInActivity'
 import { activityBlocks, type BlockCache, type RowView } from './view'
 
 const LIST = '/api/w/{ws}/ops/changes.list' as const
-const SET_ASIDE = '/api/w/{ws}/ops/changes.set_aside_damaged' as const
 const GET = '/api/w/{ws}/ops/changes.get' as const
 const DAMAGED = 'TRAIL_RECORDS_DAMAGED'
 
@@ -100,7 +98,6 @@ const route = useRoute()
 const router = useRouter()
 const api = useApi()
 const client = useQueryClient()
-const confirm = useConfirm()
 const ws = String(route.params['ws'] ?? '')
 const zone = useTimeZone()()
 const copyText = useClipboard()
@@ -462,29 +459,9 @@ const rowLabel = (v: RowView) =>
       ? `${NEWER_WORDS}, ${v.when}`
       : `Outside change, ${v.when}`
 
-// --- Set aside (board 8) ------------------------------------------------------------------------------------------
-const setAsideOp = useMutation({
-  mutationFn: (requestId: string) => api.post(SET_ASIDE, { path: { ws } }, { request_id: requestId }),
-  onSuccess: (answer) => {
-    const n = answer.data.moved
-    showToast({ tone: 'success', title: `Set aside ${formatCount(n)} damaged ${n === 1 ? 'change' : 'changes'}.` })
-  },
-  onSettled: () => {
-    // the list reads again either way: the records moved stay moved (`TRAIL_SET_ASIDE_FAILED`), and a trail that cannot
-    // be read shows its own card
-    void pages.query.refetch()
-  },
-})
+// --- Set aside (board 8; `useSetAside`) ---------------------------------------------------------------------------
+const setAsideFlow = useSetAside(ws)
 const errorAction = (facts: ErrorFacts) => (facts.code === DAMAGED ? 'Set aside damaged records…' : null)
-async function onSetAside(): Promise<void> {
-  if (setAsideOp.isPending.value) return
-  const yes = await confirm({
-    title: 'Set aside the damaged change records?',
-    body: 'Finzytrack moves them out of the activity list into a folder beside it. Nothing is deleted, and nothing in your ledger changes. The changes they belong to can no longer be undone.',
-    action: 'Set aside',
-  })
-  if (yes) setAsideOp.mutate(newRequestId())
-}
 
 // --- Keys ---------------------------------------------------------------------------------------------------------
 const bar = useTemplateRef<{ focusText(): void }>('bar')
@@ -559,8 +536,8 @@ function clearFilters(): void {
       table
       class="min-h-72 flex-1"
       :error-action="errorAction"
-      :error-action-busy="setAsideOp.isPending.value"
-      @error-action="onSetAside"
+      :error-action-busy="setAsideFlow.busy.value"
+      @error-action="setAsideFlow.start"
     >
       <template #table>
         <DataTable

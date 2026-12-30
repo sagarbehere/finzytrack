@@ -27,9 +27,13 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   kind but a stage or a propose
   (S1013: a propose from staged state, `transactions.propose_changes` from a draft, reads and records the draft in its
   turn, so a stage of it waits; A-transactions B.2.2); and `own_answers` on any kind but a stage;
+- `answer_book` false (S1506; shared-layer §2.8 "Named exemptions") on anything but a window-only stage with no answers
+  and no queue of its own (`secrets.set`, `secrets.clear`); such a stage need not declare `REQUEST_ID_REUSED`, which
+  only the answer book raises;
 - a config write (`declared_writes="config"`, S1038, BL-1036) on any kind but a stage, or on a stage an AI may call
   (`agents=True`): the owner's OQ-1 B (2026-12-18) makes an AI-allowed config write a propose that `changes.apply`
-  applies, with its trail entry and Undo (BL-1134), never a direct write;
+  applies, with its trail entry and Undo (BL-1134), never a direct write; a change-log write (`declared_writes="trail"`,
+  S1057, BL-1043) on any kind but a stage, or on an app-scope stage (the change log is a workspace's);
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -121,16 +125,22 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield "only a stage, or a propose from staged state, runs in a session's queue"
     if op.own_answers and op.kind != "stage":
         yield "only a stage keeps its own answers"
-    if op.kind == "stage" and op.scope != "app" and ErrorCode.REQUEST_ID_REUSED not in op.errors:
+    if op.kind == "stage" and op.scope != "app" and op.answer_book and ErrorCode.REQUEST_ID_REUSED not in op.errors:
         yield "a stage declares REQUEST_ID_REUSED (a request id sent again with another body; §2.8)"
-    if op.declared_writes != "none":
-        if op.kind != "stage":
-            yield "only a stage declares a config write (a query and a propose write nothing; the apply a ledger)"
-        elif op.agents:
-            yield (
-                "a config write an AI may call goes through propose and changes.apply (OQ-1 B): a direct config "
-                "write is window-only (agents=False)"
-            )
+    if not op.answer_book and (op.kind != "stage" or op.own_answers or op.queues is not None or op.agents):
+        yield "only a window-only stage with no answers or queue of its own is kept out of the answer book (S1506)"
+    if op.declared_writes != "none" and op.kind != "stage":
+        yield (
+            f"only a stage declares a {op.declared_writes} write (a query and a propose write nothing; the apply a "
+            "ledger)"
+        )
+    elif op.declared_writes == "config" and op.agents:
+        yield (
+            "a config write an AI may call goes through propose and changes.apply (OQ-1 B): a direct config "
+            "write is window-only (agents=False)"
+        )
+    elif op.declared_writes == "trail" and op.scope == "app":
+        yield "the change log is a workspace's: an app-scope stage cannot declare a trail write (S1057)"
     wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"

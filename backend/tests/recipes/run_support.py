@@ -16,7 +16,7 @@ from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContain
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 from tests.mirror.support import DDL, META, publish
-from tests.ops.test_dispatcher import Everyone
+from tests.ops.dispatcher_support import Everyone
 
 K = WorkspaceKey("000000000000000d")
 NOW = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)

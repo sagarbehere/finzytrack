@@ -123,6 +123,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "WRITE_REFUSED_CHECK_FAILED": ErrorClass.CONTRACT_REFUSED,
         "ENCRYPTED_FILE_NOT_EDITABLE": ErrorClass.CONTRACT_REFUSED,
         "LEDGER_FILE_TOO_LARGE": ErrorClass.CONTRACT_REFUSED,  # S0120: a preview answer over the protocol's guard
+        "CHANGE_TOO_LARGE": ErrorClass.CONTRACT_REFUSED,  # S1060: a change too large for one activity-list record
+        "UNDO_TOO_LARGE": ErrorClass.CONTRACT_REFUSED,  # S1060 round 1: an undo too large for one record
         "PLAN_EXPIRED": ErrorClass.NOT_FOUND,
         "PLAN_ALREADY_CONFIRMED": ErrorClass.CONFLICT,  # S0117 round 1 (red team RT-F2)
         "PLAN_UNKNOWN": ErrorClass.NOT_FOUND,  # S0117 round 3 (verifier V-R3-5)
@@ -213,6 +215,21 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "SESSION_HELD": ErrorClass.CONFLICT,  # S0307: its save has no known outcome yet
         "REQUEST_ID_REUSED": ErrorClass.INVALID,  # S0307 fix round 3 (RT2-3): the caller's id, sent for another call
         "SESSION_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0307 (INV-22): refused whole until discarded
+        "FILE_UNREADABLE": ErrorClass.INVALID,  # S1500 (shared-layer §4.3): the path or the file the caller named
+        "IMPORT_SESSIONS_FULL": ErrorClass.CONFLICT,  # S1500: until one of the caller's imports ends
+        "IMPORT_TOO_LARGE": ErrorClass.CONFLICT,  # S1510 fix round 2 (owner, 2026-12-27): an import's 64 MiB bound
+        "ANCHOR_NEEDED": ErrorClass.INVALID,  # S1500: the caller names the account
+        "ANCHOR_WRONG_KIND": ErrorClass.INVALID,
+        "ANCHOR_NOT_OPEN": ErrorClass.INVALID,
+        "ANCHOR_WRONG_CURRENCY": ErrorClass.INVALID,  # S1500 fix round 2 (RF-4): the account's open lists others
+        # S1509 (BL-1500): CSV, XLS and XLSX by rule; each refuses the call before anything is staged
+        "CURRENCY_NEEDED": ErrorClass.INVALID,
+        "RULE_NONE_FITS": ErrorClass.INVALID,
+        "RULE_SEVERAL_FIT": ErrorClass.INVALID,
+        "RULE_UNKNOWN": ErrorClass.INVALID,
+        "RULE_INVALID": ErrorClass.INVALID,
+        "COLUMNS_NOT_CONFIRMED": ErrorClass.INVALID,
+        "SOURCE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1500 fix round 1 (V-7): a source id the import does not hold
         "DRAFT_UNKNOWN": ErrorClass.NOT_FOUND,  # S1012: another caller's draft is not told
         "DRAFT_STALE": ErrorClass.CONFLICT,  # S1012: another call changed the draft since it was read
         "DRAFTS_FULL": ErrorClass.CONFLICT,  # S1012: one draft per caller, none evicted
@@ -229,6 +246,23 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "TARGET_NOT_EDITABLE": ErrorClass.CONTRACT_REFUSED,
         "IDENTITY_KEY": ErrorClass.CONTRACT_REFUSED,
         "NOTHING_TO_CHANGE": ErrorClass.INVALID,
+        # S1506 (A-email-import EM0): the window's secrets
+        "SIGN_INS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
+        "SIGN_IN_NOT_SAVED": ErrorClass.UNAVAILABLE,
+        "SIGN_INS_FULL": ErrorClass.CONFLICT,
+        # S1508 (L-assistant AI0a2): the AI provider's settings and calls
+        "AI_NOT_SET_UP": ErrorClass.CONFLICT,
+        "AI_FAILED": ErrorClass.UNAVAILABLE,
+        "PROVIDER_URL_INSECURE": ErrorClass.INVALID,
+        "HEADER_NAME_INVALID": ErrorClass.INVALID,
+        "AI_HEADERS_FULL": ErrorClass.CONFLICT,
+        "AI_ADDRESS_QUESTION": ErrorClass.CONFLICT,
+        "AI_SETTINGS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
+        "AI_SETTINGS_NOT_SAVED": ErrorClass.UNAVAILABLE,
+        "AI_KEYS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
+        "AI_KEY_NOT_SAVED": ErrorClass.UNAVAILABLE,
+        "AI_KEY_NOT_MOVED": ErrorClass.UNAVAILABLE,
+        "SETTINGS_CHANGED": ErrorClass.CONFLICT,  # S1508 round 1 (F-5, T28)
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
@@ -289,6 +323,11 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "DRAFT_HELD",  # S1013: once the save running now has ended
         "RUN_BUSY",  # S2514: once one of the two dashboard runs under way has ended
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
+        "SIGN_IN_NOT_SAVED",  # S1506: a write of the secrets file that failed just now may pass
+        "AI_FAILED",  # S1508: the AI service may answer on another try
+        "AI_SETTINGS_NOT_SAVED",  # S1508: a write that failed just now may pass
+        "AI_KEY_NOT_SAVED",  # S1508: as above
+        "AI_KEY_NOT_MOVED",  # S1508: saving the address again with the same answer may pass
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

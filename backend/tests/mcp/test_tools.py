@@ -30,7 +30,8 @@ from app.platform.errors import ErrorCode, spec_for
 from app.workspaces.access import NotOpen, Unknown, WorkspaceKey
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 from tests.mcp.support import Agent, data_of, error_of
-from tests.query.test_query_ops import K, Rig
+from tests.mcp.tools_support import tools, wraps
+from tests.query.query_ops_support import K, Rig
 
 REPO = Path(__file__).resolve().parents[3]
 CATALOGUE: list[dict[str, Any]] = json.loads((REPO / "contracts" / "operations.json").read_text("utf-8"))["operations"]
@@ -57,28 +58,6 @@ def unwrapped(node: Any) -> Any:
     if isinstance(node, list):
         return [unwrapped(v) for v in cast("list[Any]", node)]
     return node
-
-
-def wraps(node: Any) -> int:
-    """How many `{"untrusted": …}` objects a schema declares."""
-    if isinstance(node, dict):
-        obj = cast("dict[str, Any]", node)
-        props = obj.get("properties")
-        here = (
-            obj.get("type") == "object"
-            and isinstance(props, dict)
-            and set(cast("dict[str, Any]", props)) == {"untrusted"}
-        )
-        return int(here) + sum(wraps(v) for v in obj.values())
-    if isinstance(node, list):
-        return sum(wraps(v) for v in cast("list[Any]", node))
-    return 0
-
-
-def tools(agent: Agent) -> dict[str, dict[str, Any]]:
-    listed = agent.result("tools/list")
-    assert "nextCursor" not in listed or listed["nextCursor"] is None
-    return {t["name"]: t for t in listed["tools"]}
 
 
 @pytest.fixture
@@ -340,7 +319,16 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
         "transactions.drafts.discard",
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
+        "import.parse_file",  # S1500
         "import.sessions.discard",
+        "secrets.set",  # S1506: the window's alone, no tool
+        "secrets.clear",
+        "ai.provider.set",  # S1508: the window's alone, no tool
+        "ai.provider.key.set",
+        "ai.provider.key.clear",
+        "ai.provider.header.set",
+        "ai.provider.header.clear",
+        "ai.provider.test",
         "agents.allow",  # S1038
         "agents.keys.create",
         "agents.keys.change",
@@ -420,7 +408,7 @@ def test_an_agents_query_at_its_row_cap_is_whole_and_one_more_is_cut(
 
 
 def add_rig(tmp_path: Path) -> Any:
-    from tests.transactions.test_add_operation import AddRig
+    from tests.transactions.add_operation_support import AddRig
 
     r = AddRig(tmp_path)
     r.container.agents = True
@@ -431,7 +419,7 @@ def add_rig(tmp_path: Path) -> Any:
 def test_transactions_add_is_a_read_only_tool_that_proposes_with_every_ledger_text_wrapped(tmp_path: Path) -> None:
     """§4.4: a propose is `readOnlyHint` (it writes nothing) and not idempotent (each call makes a new plan); its
     answer wraps every ledger text, and our own summary stays bare."""
-    from tests.transactions.test_add_operation import dinner
+    from tests.transactions.add_operation_support import dinner
 
     r = add_rig(tmp_path)
     agent = Agent(create_app(lambda: r.container, routers=()))
@@ -462,7 +450,7 @@ def test_an_agents_propose_while_another_ai_preview_runs_is_busy_at_once(tmp_pat
     """S0236 round 1 (SR-F1): the workspace's previews answer `BUSY` to an AI caller while another AI preview is queued
     or running; the tool error says to try again."""
     from app.platform.errors import error as make_error
-    from tests.transactions.test_add_operation import dinner
+    from tests.transactions.add_operation_support import dinner
 
     r = add_rig(tmp_path)
     r.previews.answer = make_error(ErrorCode.BUSY)
@@ -474,7 +462,7 @@ def test_an_agents_propose_while_another_ai_preview_runs_is_busy_at_once(tmp_pat
 @pytest.mark.op("transactions.add")
 @pytest.mark.error_code("ACCOUNT_UNKNOWN")
 def test_an_agents_unknown_account_is_refused_with_the_names_wrapped_and_nothing_planned(tmp_path: Path) -> None:
-    from tests.transactions.test_add_operation import dinner
+    from tests.transactions.add_operation_support import dinner
 
     r = add_rig(tmp_path)
     agent = Agent(create_app(lambda: r.container, routers=()))
@@ -541,7 +529,7 @@ def test_s0333_an_edit_sent_to_transactions_add_is_refused_as_the_wrong_tool_and
     edit's target) is refused with the code whose next step says what to do; before S0333 it was `VALIDATION_FAILED`
     ("Extra inputs are not permitted"), after which a model drops the id and adds a second copy. Since S1013 (BL-0627)
     the edit tool exists, and `see` names it."""
-    from tests.transactions.test_add_operation import dinner
+    from tests.transactions.add_operation_support import dinner
 
     r = add_rig(tmp_path)
     agent = Agent(create_app(lambda: r.container, routers=()))
@@ -560,7 +548,7 @@ def test_s0333_a_well_formed_add_and_an_identity_word_inside_a_posting_are_not_t
     """@regression-guard (passes on 05c85c52): the wrong-tool check's must-pass side: only a top-level key counts; a
     well-formed add still proposes, and an `id` inside a posting is the posting's own unknown field
     (`VALIDATION_FAILED` at it, as before)."""
-    from tests.transactions.test_add_operation import dinner
+    from tests.transactions.add_operation_support import dinner
 
     r = add_rig(tmp_path)
     agent = Agent(create_app(lambda: r.container, routers=()))
@@ -580,7 +568,7 @@ def test_s0333_a_new_transaction_copied_from_a_listed_one_is_told_how_to_add_it(
     `transactions_list` answered, with its id, content_hash and key_digest, and a new date. The input cannot tell that
     from an edit, so the refusal leaves both paths open: drop those keys for a new one, or ask the user to change the
     existing one. It never says not to add."""
-    from tests.transactions.test_add_operation import dinner
+    from tests.transactions.add_operation_support import dinner
 
     r = add_rig(tmp_path)
     agent = Agent(create_app(lambda: r.container, routers=()))
@@ -606,7 +594,7 @@ def test_s0333_a_real_add_with_every_optional_field_is_not_the_wrong_tool(tmp_pa
     """@regression-guard (passes on 05c85c52; verifier V2, its `test_v2`): the must-pass side for every field of the
     add's input, so a wrong-tool key that is one of them (`tags`, `links`, `flag`) fails here as well as in the
     guidance check (`WRONG_KEY_IS_INPUT`)."""
-    from tests.transactions.test_add_operation import dinner
+    from tests.transactions.add_operation_support import dinner
 
     r = add_rig(tmp_path)
     agent = Agent(create_app(lambda: r.container, routers=()))
@@ -619,7 +607,7 @@ def test_s0333_a_real_add_with_every_optional_field_is_not_the_wrong_tool(tmp_pa
 def test_s0333_the_windows_add_route_never_reaches_the_wrong_tool_check(tmp_path: Path) -> None:
     """@regression-guard (passes on 05c85c52): the window's body is validated by its route first (FastAPI), so its
     answer is unchanged."""
-    from tests.transactions.test_add_operation import dinner
+    from tests.transactions.add_operation_support import dinner
 
     r = add_rig(tmp_path)
     url = f"/api/w/{K}/ops/transactions.add"

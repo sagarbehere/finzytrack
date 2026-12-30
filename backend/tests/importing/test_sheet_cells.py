@@ -11,7 +11,7 @@ journal. The table is counted from the sheet's stated range, as v0.3 counted it 
 from __future__ import annotations
 
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 from hypothesis import given
@@ -21,6 +21,7 @@ from app.domain.parse import DateFormat, Unreadable, date_format, parse_amount, 
 from app.importing.core.buckets import UnreadableFile
 from app.importing.core.rows import GridRow
 from app.importing.core.sheet_rows import (
+    FORMAT_SIDE_UNCHECKED,
     FORMULA_NOT_SAVED,
     MAX_CELL,
     MAX_COLUMNS,
@@ -31,7 +32,6 @@ from app.importing.core.sheet_rows import (
     SheetCell,
     SheetRow,
     cell_text,
-    decimals_shown,
     extent,
     is_date_format,
     number_format,
@@ -39,7 +39,9 @@ from app.importing.core.sheet_rows import (
     parse_range,
     serial_datetime,
     shown_by_word,
+    shown_scale,
     shown_sign,
+    shows_unchecked_side,
     table,
 )
 from app.importing.rules.model import RuleRead, TabularRule, read_rule
@@ -73,7 +75,7 @@ NUMBERS = [
     ("-5", "#,##0.00;[Red]-#,##0.00", "-5.00", "-5,00"),
     ("0.30000000000000004", "0.00", "0.30", "0,30"),  # Excel writes 17 digits; the 16th and 17th are not the bank's
     ("2.9999999999999996", "0.00", "3.00", "3,00"),
-    ("1234.567", "0.00", "1234.567", "1234,567"),  # more decimals than shown: unrounded, pending the owner (V3)
+    ("1234.567", "0.00", "1234.57", "1234,57"),  # more decimals than shown: as shown, half up (owner; S0320)
     ("7", "0.00", "7.00", "7,00"),
     ("1000", "General", "1000", "1000"),
     ("12345678.9", "#,##0.00", "12345678.90", "12345678,90"),
@@ -88,7 +90,7 @@ NUMBERS = [
     ("0", "General", "0", "0"),
     ("125000", "##,##,##0.00", "125000.00", "125000,00"),
     ("101", "000000", "000101", "000101"),  # a zero-padded whole number (a cheque number)
-    ("101.5", "000000", "101.5", "101,5"),  # not whole: not padded
+    ("101.5", "000000", "000102", "000102"),  # as the sheet shows it: rounded to a whole, then padded (S0320)
     ("1234567", "000000", "1234567", "1234567"),
     ("-42", "000000", "-000042", "-000042"),
 ]
@@ -143,31 +145,117 @@ def test_any_two_decimal_amount_excel_writes_reads_back_exactly(amount: Decimal)
     assert read.as_tuple().exponent == -2
 
 
-DECIMALS = [
-    ("General", None),
-    ("@", None),
-    ("0", 0),
-    ("0.00", 2),
-    ("#,##0.000", 3),
-    ("#,##0.00;(#,##0.00)", 2),
-    ("#,##0.0;[Red]-#,##0.00", 1),  # the first section decides
-    ('"Rs." #,##0.00', 2),  # a dot inside quoted text is text
-    ("[$Rs.-4009] #,##0.00", 2),  # a dot inside brackets is text
-    ("\\.0#,##0", 0),  # an escaped dot is text
-    ("0.00_);(0.00)", 2),
-    ("0.0??", 1),  # only the fixed zeros: `?` and `#` show a digit only when there is one
-    ("0.##", 0),
-    ("0%", None),
-    ("0.00%", None),
-    ("0.00E+00", None),
-    ("# ?/?", None),
-    ("", None),
+SCALES = [
+    # (format, value, (the decimals the value's section always shows, the most it shows), or None: no stated scale)
+    ("General", "1", None),
+    ("@", "1", None),
+    ("0", "1", (0, 0)),
+    ("0.00", "1", (2, 2)),
+    ("#,##0.000", "1", (3, 3)),
+    ("#,##0.00;(#,##0.00)", "1", (2, 2)),
+    ("#,##0.0;[Red]-#,##0.00", "1", (1, 1)),  # a positive value takes the first section
+    ("#,##0.0;[Red]-#,##0.00", "-1", (2, 2)),  # a negative value its own (S0320)
+    ("#,##0.0", "-1", (1, 1)),  # one section: a negative value takes it too
+    ("0.00;;0.00", "-1", None),  # an empty negative section shows no digit: the value is hidden (IR13 c)
+    ('0.00;"overdrawn"', "-1", None),  # text only: no digit shown
+    ("0.00;(0.00);\\-", "0", (2, 2)),  # a zero keeps the first section's scale (S0320 decision)
+    ('"Rs." #,##0.00', "1", (2, 2)),  # a dot inside quoted text is text
+    ("[$Rs.-4009] #,##0.00", "1", (2, 2)),  # a dot inside brackets is text
+    ("\\.0#,##0", "1", (0, 0)),  # an escaped dot is text
+    ("0.00_);(0.00)", "1", (2, 2)),
+    ("0.0??", "1", (1, 3)),  # `?` and `#` show a digit only when there is one: fixed zeros, then the most
+    ("0.##", "1", (0, 2)),
+    ("0.0#,", "1", (1, 2)),  # a digit group mark after the digits is no digit
+    ("[>=10000000]##\\,##\\,##\\,##0.00;[>=100000]##\\,##\\,##0.00;##,##0.00", "1", (2, 2)),  # sections agree
+    ("[>=1000]0;0.00", "1", None),  # conditions whose sections disagree: not judged (IR13)
+    ("0%", "1", None),
+    ("0.00%", "1", None),
+    ("0.00E+00", "1", None),
+    ("# ?/?", "1", None),
+    ("", "1", None),
 ]
 
 
-@pytest.mark.parametrize(("fmt", "shown"), DECIMALS)
-def test_the_decimals_a_number_format_shows(fmt: str, shown: int | None) -> None:
-    assert decimals_shown(fmt) == shown
+@pytest.mark.parametrize(("fmt", "value", "scale"), SCALES)
+def test_the_scale_a_number_formats_section_shows(fmt: str, value: str, scale: tuple[int, int] | None) -> None:
+    assert shown_scale(fmt, num(value)) == scale
+
+
+SHOWN = [
+    # (the cell's text as the file writes it, number format, the text read under a "." rule): as the sheet shows it,
+    # half up (away from zero) as Excel shows it (owner, 2026-12-12: "What the sheet shows (Recommended)"; S0320)
+    ("312.416666666667", "0.00", "312.42"),  # a formula's interest: the bank prints 312.42
+    ("312.41666666666669", "#,##0.00", "312.42"),  # as Excel writes its double, 17 digits
+    ("1.0049999999999999", "0.00", "1.01"),  # Excel's 1.005: 15 significant digits first, then half up
+    ("0.125", "0.00", "0.13"),
+    ("-0.125", "0.00", "-0.13"),  # away from zero
+    ("0.115", "0.00", "0.12"),  # half up, never half even (0.12 either way here)
+    ("0.145", "0.00", "0.15"),  # half even would give 0.14
+    ("2.5", "0", "3"),
+    ("-2.5", "#,##0", "-3"),
+    ("1234.567", "#,##0", "1235"),
+    ("-1.23456", "0.00;(0.000)", "-1.235"),  # the negative section's scale
+    ("-1.23456", "0.000;(0.00)", "-1.23"),
+    ("1.23456", "0.000;(0.00)", "1.235"),
+    ("-5", "0.0;(0.00)", "-5.00"),  # and its padding
+    ("1234.567", "0.0#", "1234.57"),
+    ("1234.501", "0.0#", "1234.5"),  # a `#` drops a trailing zero: the sheet shows 1234.5
+    ("1234.5", "0.0#", "1234.5"),
+    ("1234.5", "0.##", "1234.5"),
+    ("1234.996", "0.##", "1235"),  # Excel shows `1235.`; the amount is 1235
+    ("99.999", "0.0??", "99.999"),
+    ("99.9999", "0.0??", "100.0"),
+    ("-0.004", "0.00", "0.00"),  # rounds to zero: a zero is never negative
+    ("-0.004", "0.00;(0.00)", "0.00"),
+    ("0.004", "0", "0"),
+    ("1234567.891", "[>=10000000]##\\,##\\,##\\,##0.00;[>=100000]##\\,##\\,##0.00;##,##0.00", "1234567.89"),
+    ("500.555", '#,##0.00" Dr";#,##0.00" Cr"', "500.56"),
+    ("-500.555", '#,##0.00" Dr";#,##0.00" Cr"', "-500.56"),
+    ("5E-324", "0.00", "0.00"),
+    ("123456789012.345", "0.00", "123456789012.35"),  # 15 significant digits, then half up
+    ("1234.5678", "0." + "0" * 253, "1234.5678" + "0" * 249),  # more decimals shown than held: padded, as before
+]
+
+
+@pytest.mark.parametrize(("value", "fmt", "dot"), SHOWN)
+def test_a_number_cell_with_more_decimals_than_shown_reads_as_the_sheet_shows_it(
+    value: str, fmt: str, dot: str
+) -> None:
+    assert cell_text(num(value), fmt, DOT) == dot
+    assert cell_text(num(value), fmt, COMMA) == dot.replace(".", ",")
+
+
+UNSCALED = [
+    # @regression-guard: a format that states no scale keeps the value, at 15 significant digits (IR13)
+    ("312.416666666667", "General", "312.416666666667"),  # General's digits follow the column's width
+    ("0.05125", "0.00%", "0.05125"),  # a percent shows 5.13%; the cell holds 0.05125
+    ("123456.789", "0.00E+00", "123456.789"),
+    ("1.375", "# ?/?", "1.375"),
+    ("-312.416666666667", "0.00;;0.00", "-312.416666666667"),  # hidden (IR13 c)
+    ("-312.416666666667", "0.00;(-)", "-312.416666666667"),  # a section of marks with no digit hides it too
+    ("312.416666666667", "[>=1000]0;0.00", "312.416666666667"),  # sections disagree (IR13)
+    ("312.416666666667", "@", "312.416666666667"),
+]
+
+
+@pytest.mark.parametrize(("value", "fmt", "dot"), UNSCALED)
+def test_a_number_under_a_format_with_no_stated_scale_keeps_its_value(value: str, fmt: str, dot: str) -> None:
+    """@regression-guard"""
+    assert cell_text(num(value), fmt, DOT) == dot
+
+
+@given(
+    st.decimals(min_value=-(10**12), max_value=10**12, places=6, allow_nan=False, allow_infinity=False),
+    st.sampled_from(["0.00", "#,##0.00", "#,##0.00;(#,##0.00)", '#,##0.00" Dr";#,##0.00" Cr"']),
+)
+def test_any_amount_under_a_two_decimal_format_reads_half_up_to_two_decimals(amount: Decimal, fmt: str) -> None:
+    written = repr(float(str(amount)))  # the double Excel stores, at up to 17 digits
+    held = num(written)
+    expected = held.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    read = parse_amount(cell_text(held, fmt, DOT), ".")
+    assert read == (expected if expected != 0 else abs(expected))
+    assert isinstance(read, Decimal)
+    assert read.as_tuple().exponent == -2
 
 
 SIGNS = [
@@ -549,13 +637,14 @@ def test_the_sign_a_format_shows_as_excel_reads_it(fmt: str, value: str, sign: i
 
 def test_a_number_formats_facts_are_worked_out_once() -> None:
     fmt = number_format('#,##0.00" Dr";#,##0.00" Cr"')
-    assert (fmt.is_date, fmt.decimals, fmt.positive_sign, fmt.negative_sign) == (False, 2, -1, 1)
+    assert (fmt.is_date, fmt.positive_scale, fmt.negative_scale) == (False, (2, 2), (2, 2))
+    assert (fmt.positive_sign, fmt.negative_sign) == (-1, 1)
     assert (fmt.positive_word, fmt.negative_word) == (True, True)
     assert cell_text(num("1234.5"), fmt, DOT) == "1234.50"
     assert number_format("dd-mm-yyyy").is_date
     with pytest.raises(UnreadableFile, match="longer than 255"):
         number_format("0" * 256)
-    assert number_format("0." + "0" * 253).decimals == 253
+    assert number_format("0." + "0" * 253).positive_scale == (253, 253)
 
 
 # --- fix round 3 ------------------------------------------------------------------------------------------------------
@@ -585,3 +674,131 @@ def test_a_number_past_a_doubles_exact_range_is_no_number(text: str) -> None:
 @pytest.mark.parametrize("text", ["1.7976931348623157E+308", "5E-324", "4.9406564584124654E-324", "0E+5", "-0E-5"])
 def test_a_number_inside_a_doubles_range_is_read(text: str) -> None:
     assert number_value(text) is not None
+
+
+# --- S0320 fix: never fewer decimals than the currency ------------------------------------------------------------
+
+INR = rule(date_format="%d-%m-%Y", default_currency="INR")
+KWD = rule(date_format="%d-%m-%Y", default_currency="KWD")
+JPY = rule(date_format="%d-%m-%Y", default_currency="JPY")
+
+FLOORED = [
+    # (rule, the cell's text, number format, the money text): at the scale the sheet shows, but never fewer decimals
+    # than the rule's currency has (owner, 2026-12-13: "Never fewer than the currency (Recommended)")
+    (INR, "1234.5", "#,##0", "1234.50"),  # the sheet shows 1,235; the bank's paise are kept
+    (INR, "1234.567", "#,##0", "1234.57"),  # rounded to the currency's two decimals
+    (INR, "1234", "0", "1234.00"),
+    (INR, "312.416666666667", "0.00", "312.42"),  # the format shows the currency's scale: as before
+    (INR, "1234.501", "0.0#", "1234.50"),  # the `#` drops a zero the currency keeps
+    (INR, "1234.5678", "0.000", "1234.568"),  # more than the currency: the sheet's scale
+    (INR, "-1234.5", "#,##0;(#,##0)", "-1234.50"),
+    (KWD, "1.5", "0.00", "1.500"),  # three decimals
+    (KWD, "1.23456", "0.00", "1.235"),
+    (JPY, "1234.5", "#,##0", "1235"),  # no decimals: as shown
+    # no currency to take the decimals from: the sheet's scale when the format shows 2 decimals or more (owner,
+    # 2026-12-12: "What the sheet shows"); below 2 the stored value, never rounded, still padded, so no paise are
+    # lost (fix round 1, V2/F3; fix round 2, V2-1)
+    (DOT, "1234.5", "#,##0", "1234.5"),  # a rule without a currency
+    (DOT, "312.416666666667", "0.00", "312.42"),
+    (DOT, "1234.567", "0.0#", "1234.57"),  # at most 2 shown: rounded to 2
+    (DOT, "1234.5678", "0.000", "1234.568"),
+    (DOT, "1234.567", "0.0", "1234.567"),  # 1 shown: the stored value
+    (DOT, "-1234.567", "#,##0;(#,##0)", "-1234.567"),
+    (DOT, "-1234.567", "#,##0;(#,##0.00)", "-1234.57"),  # the negative's own section shows 2
+    (DOT, "-1234.567", "#,##0.00;(#,##0)", "-1234.567"),  # the negative's own section shows none
+    (DOT, "1234.5", "#,##0.00", "1234.50"),  # padded to the sheet's fixed zeros, as before
+    (rule(date_format="%d-%m-%Y", default_currency="XAU"), "1234.5", "#,##0", "1234.5"),  # no minor unit
+    (rule(date_format="%d-%m-%Y", default_currency="inr"), "1234.5", "#,##0", "1234.5"),  # no ISO 4217 code
+    (rule(date_format="%d-%m-%Y", default_currency="ABC"), "1234.567", "0.00", "1234.57"),  # not listed: as shown
+    (INR, "312.416666666667", "General", "312.416666666667"),  # no stated scale: the stored value, as before
+    (INR, "0.05125", "0.00%", "0.05125"),
+]
+
+
+@pytest.mark.parametrize(("r", "value", "fmt", "money"), FLOORED)
+def test_a_money_cell_is_never_read_with_fewer_decimals_than_the_currency_has(
+    r: TabularRule, value: str, fmt: str, money: str
+) -> None:
+    assert cell_text(num(value), fmt, r, money=True) == money
+
+
+def test_a_cell_outside_the_money_columns_keeps_the_sheets_scale() -> None:
+    """A reference or a count read as text is what the sheet shows: the currency's decimals are money's (S0320 fix);
+    with or without a currency."""
+    assert cell_text(num("1234.5"), "#,##0", INR) == "1235"
+    assert cell_text(num("1234.5"), "#,##0", DOT) == "1235"
+    assert cell_text(num("101"), "000000", INR) == "000101"
+
+
+@given(
+    st.decimals(min_value=-(10**12), max_value=10**12, places=6, allow_nan=False, allow_infinity=False),
+    st.sampled_from([("0", 0), ("#,##0", 0), ("0.000", 3), ("#,##0.000;(#,##0.000)", 3), ("0.0", 1)]),
+)
+def test_any_amount_reads_half_up_at_the_scale_its_format_shows(amount: Decimal, shown: tuple[str, int]) -> None:
+    """@regression-guard (red team F6): the half-up rule holds at 0, 1 and 3 decimals too, outside a money column."""
+    fmt, places = shown
+    held = num(repr(float(str(amount))))  # the double Excel stores, at up to 17 digits
+    expected = held.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    read = parse_amount(cell_text(held, fmt, DOT), ".")
+    assert read == (expected if expected != 0 else abs(expected))
+    assert isinstance(read, Decimal)
+    assert read.as_tuple().exponent == -places
+
+
+@given(
+    st.decimals(min_value=-(10**12), max_value=10**12, places=6, allow_nan=False, allow_infinity=False),
+    st.sampled_from([(INR, 2), (KWD, 3), (JPY, 0)]),
+)
+def test_any_money_amount_under_a_whole_number_format_reads_half_up_at_the_currencys_decimals(
+    amount: Decimal, currency: tuple[TabularRule, int]
+) -> None:
+    """@regression-guard (red team F6): in a money column the floor is the currency's minor unit, half up."""
+    r, places = currency
+    held = num(repr(float(str(amount))))
+    expected = held.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    read = parse_amount(cell_text(held, "#,##0", r, money=True), ".")
+    assert read == (expected if expected != 0 else abs(expected))
+    assert isinstance(read, Decimal)
+    assert read.as_tuple().exponent == -places
+
+
+@pytest.mark.parametrize(
+    ("fmt", "unchecked"),
+    [
+        ('[>0]#,##0.00" Dr";[<0]#,##0.00" Cr"', True),  # verifier V3-1: the condition picks the word
+        ('[<0]#,##0.00" Dr";#,##0.00" Cr"', True),
+        ("[<0]#,##0.00\\ \\D\\r;#,##0.00", True),  # an escaped Dr
+        ('[>=0]#,##0.00 "Debit";#,##0.00', True),  # Debit, Db, Credit as Dr and Cr
+        ('[>0]#,##0.00;[<0]#,##0.00;0.00" Db"', True),  # a word in any section
+        ('#,##0.00" Cr";[<0]#,##0.00" Dr"', True),  # a condition in a later section only
+        ('[>0]#,##0.00" Debit Card";#,##0.00', True),  # a side word among others: still unchecked
+        ('[Red][<0]#,##0.00" Dr";#,##0.00" Cr"', True),  # verifier V4-2: a colour before the condition, Excel's order
+        ('[Color10][>=0]#,##0.00" Cr";#,##0.00" Dr"', True),
+        ("[>=100000]##\\,##\\,##0.00;##,##0.00", False),  # the lakh format: no word
+        ('[>0]#,##0.00" Rs";#,##0.00', False),  # a word that names no side
+        ('[>0]#,##0.00" Crate";#,##0.00', False),  # a word holding "cr" is no Cr
+        ('#,##0.00" Dr";#,##0.00" Cr"', False),  # no condition: judged (`shown_sign`)
+        ('[Red]#,##0.00" Dr"', False),  # a colour is no condition
+    ],
+)
+def test_a_format_with_conditions_and_a_side_word_cannot_be_checked(fmt: str, unchecked: bool) -> None:
+    """Verifier V3-1 (owner, 2026-12-14: "As recommended for all 5 open questions", option 1): a format with
+    conditions picks its section by them, which is never evaluated, so a Dr, Db, Debit, Cr or Credit word in any of
+    its sections names a side that cannot be checked."""
+    assert shows_unchecked_side(fmt) is unchecked
+
+
+def test_an_unchecked_side_is_a_fault_only_in_an_amount_debit_or_credit_column() -> None:
+    """Verifier V3-1: the cell is listed in the columns a transaction's amount comes from; a Balance (its Dr labels an
+    overdraft) and a memo read it (A-import IR13 c)."""
+
+    def cell(column: int) -> SheetCell:
+        return SheetCell(column, "500.00", value_sign=1, unchecked_side=True)
+
+    single = rule(columns={"date": 1, "amount": 2, "balance": 3, "memo": 4}, column_count=4)
+    rows: list[SheetRow] = [(1, [c(1, "02-03-2026"), cell(2), cell(3), cell(4)])]
+    assert next(iter(table(rows, extent(rows, None), single))).faults == ((2, FORMAT_SIDE_UNCHECKED),)
+    split = rule(columns={"date": 1, "amount_debit": 2, "amount_credit": 3}, column_count=3)
+    rows = [(1, [c(1, "02-03-2026"), cell(2), cell(3)])]
+    faults = next(iter(table(rows, extent(rows, None), split))).faults
+    assert faults == ((2, FORMAT_SIDE_UNCHECKED), (3, FORMAT_SIDE_UNCHECKED))

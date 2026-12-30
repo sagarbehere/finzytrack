@@ -82,11 +82,11 @@ import fcntl
 import resource
 import signal
 
+from tests.platform.engine_client_support import ENGINE_VENV, REPO
+
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
 
-REPO = Path(__file__).resolve().parents[3]
-ENGINE_VENV = REPO / "engine" / ".venv"
 DEADLINE = 20.0
 HANG_GUARD = 15 * DEADLINE  # the test's own hang detector (below), far above its longest wait (a bytecode fill)
 

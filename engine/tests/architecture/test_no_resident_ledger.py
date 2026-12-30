@@ -31,7 +31,7 @@ from beancount.core import data
 
 from ledger_engine.ledger import beancount_port
 from ledger_engine.protocol.server import Engine
-from tests.test_save_ops import Channel, engine, request, save_setup
+from tests.save_ops_support import Channel, engine, request, save_setup
 
 pytestmark = pytest.mark.inv("INV-10")
 # The jobs need the real file-system port: macOS and Linux (S0125); on Windows the adapter under test (S0128 round 1,

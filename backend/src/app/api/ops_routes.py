@@ -9,8 +9,9 @@ One route per registered operation (`app.ops.registry.Registry`), and no other w
   an unknown parameter there is ignored, as every hand-written route ignores one (S0228 verifier V3). `ledger.errors`
   refuses one since S0228, where its hand-written route ignored it: an intended change;
 - a query declared `transport="post"`, a `propose` and a `stage` are `POST` with the input as the JSON body and
-  `x-ft-writes: none`, a window-only stage that declares a config write `x-ft-writes: config` (S1038); `changes.apply`
-  is the one `x-ft-writes: ledger` (`Op.writes`);
+  `x-ft-writes: none`, a window-only stage that declares a config write `x-ft-writes: config` (S1038), a stage that
+  changes only the change log `x-ft-writes: trail` (S1057); `changes.apply` is the one `x-ft-writes: ledger`
+  (`Op.writes`); `x-ft-scope` is the operation's scope (`app`, `config`, `ledger` or `trail`);
 - every answer, a refusal included, is `Cache-Control: no-store` (S1038: an operation answers the state of now, and
   the AI apps' key is told once; before S1038 only the key route said so): `app.api.no_store`, around the whole app;
 - each route's class carries its operation (`RegistryRoute.op`) and its endpoint is the one made for that operation

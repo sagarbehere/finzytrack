@@ -19,9 +19,9 @@
 //                  `minLength`, `pattern`, `minimum`, `maximum`; of the one non-null branch of an `anyOf`), so a page
 //                  leaves out a value the operation would refuse instead of sending it (S0227 fix round 1, V6);
 //                  a parameter whose schema the walk cannot read stops the generator.
-// Fails closed: an operation without both declarations, a scope that does not match its path (a ledger or config
-// operation outside /api/w/{ws}/, an app one inside it), or an error schema without its two constants, stops the
-// generator with a message instead of emitting a table that leaves it out. So does, for the decoders, a brand this
+// Fails closed: an operation without both declarations, a scope that does not match its path (a ledger, config or
+// trail operation outside /api/w/{ws}/, an app one inside it, a ledger or trail write outside it), or an error schema
+// without its two constants, stops the generator with a message instead of emitting a table that leaves it out. So does, for the decoders, a brand this
 // file does not know, a brand on anything but a string, an unresolved reference, and a brand the walk cannot reach by
 // a fixed path: inside a union of two object shapes, or under any keyword the walk does not follow (`allOf`,
 // `prefixItems`, `additionalProperties`, an `x-ft-type` beside a `$ref`, …; S0206 verifier F1). Stated limit: the decoders
@@ -30,8 +30,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']
-const SCOPES = new Set(['app', 'ledger', 'config'])
-const WRITES = new Set(['ledger', 'config', 'none'])
+// `trail`: the change log's reads and its log-only writes (S1057, BL-1043; ADR-0037 amendment of 2026-12-29)
+const SCOPES = new Set(['app', 'ledger', 'config', 'trail'])
+const WRITES = new Set(['ledger', 'config', 'trail', 'none'])
 
 function fail(message) {
   process.stderr.write(`gen-api-extras: ${message}\n`)
@@ -59,6 +60,10 @@ function keysModule(doc) {
       // Its key would sit outside the workspace's ['ws', ws] prefix, so a switch would not drop it.
       if (scope === 'app' && path.startsWith('/api/w/{ws}/')) {
         fail(`${method.toUpperCase()} ${path}: an app operation must not sit under /api/w/{ws}/`)
+      }
+      // The ledger and its change log are a workspace's: their refresh needs the workspace (S1057).
+      if ((writes === 'ledger' || writes === 'trail') && !path.startsWith('/api/w/{ws}/')) {
+        fail(`${method.toUpperCase()} ${path}: a ${writes} write must sit under /api/w/{ws}/`)
       }
       ops.push(`    ${method}: { scope: '${scope}', writes: '${writes}' },`)
     }

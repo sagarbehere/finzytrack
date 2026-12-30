@@ -1338,10 +1338,12 @@ class DocsSelectionInventory(unittest.TestCase):
     # Hits read by hand that reach nothing in design/: each walk starts inside its own package folder.
     NOT_READERS = {
         "backend/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
-        "backend/tests/workspaces/test_assess.py": "os.walk over the test's temp folder (S0173)",
+        "backend/tests/workspaces/assess_support.py": "os.walk over the test's temp folder (S0173)",
+        "backend/tests/platform/test_secrets_file.py": "os.walk over the test's own app folder (S1506)",
+        "backend/tests/recipes/test_run.py": "rglob over the package backend/src/app/recipes (S2514)",
         "engine/scripts/probe_windows_share_save.py": "os.walk over the probe's own scratch folder",
         "engine/src/ledger_engine/ledger/fingerprint.py": "os.walk over a ledger's documents root (corpora or temp)",
-        "engine/tests/ledger/test_save.py": "os.walk over the test's temp folder",
+        "engine/tests/ledger/save_support.py": "os.walk over the test's temp folder",
         "engine/tests/mirror/test_publish.py": "os.walk over a temp or cache folder the test made",
         "engine/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
         "frontend/tests/unit/app/galleryBuild.test.ts": "walks the gallery build's own output folder",
@@ -1355,6 +1357,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
         "frontend/tests/unit/app/heavyRunWorkers.test.ts": "readdirSync of its own scratch folder (S1002)",
         "frontend/tests/unit/sfcScriptCap.test.ts": "readdirSync under frontend/src (S1049: the SFC script cap)",
+        "frontend/tests/unit/api/afterWriteCallers.test.ts": "globSync of src/, cwd frontend/ (S1057)",
     }
 
     def test_every_package_file_that_can_reach_design_is_reviewed(self) -> None:

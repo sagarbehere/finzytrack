@@ -1110,6 +1110,112 @@
         "title": "AddTransaction",
         "type": "object"
       },
+      "AdvancedData": {
+        "properties": {
+          "answer_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Tokens"
+          },
+          "extra": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Extra",
+            "type": "object"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "wait": {
+            "title": "Wait",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "temperature",
+          "answer_tokens",
+          "steps",
+          "wait",
+          "extra"
+        ],
+        "title": "AdvancedData",
+        "type": "object"
+      },
+      "AdvancedInput": {
+        "additionalProperties": false,
+        "description": "The Advanced settings (§B.5's table); a field left out takes its default.",
+        "properties": {
+          "answer_tokens": {
+            "anyOf": [
+              {
+                "maximum": 200000.0,
+                "minimum": 256.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Tokens"
+          },
+          "extra": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Extra",
+            "type": "object"
+          },
+          "steps": {
+            "default": 12,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0.1,
+            "title": "Temperature"
+          },
+          "wait": {
+            "default": 120,
+            "maximum": 600.0,
+            "minimum": 10.0,
+            "title": "Wait",
+            "type": "integer"
+          }
+        },
+        "title": "AdvancedInput",
+        "type": "object"
+      },
       "AgentAccessOffError": {
         "properties": {
           "class": {
@@ -2455,6 +2561,759 @@
         "title": "AgentsData",
         "type": "object"
       },
+      "AiAddressQuestionDetails": {
+        "description": "The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):\n`host`, the address's host they would be kept for (\"keep them for api.example.net?\"); `saved_for`, the host they are\nsaved for now; `can_keep`, whether Keep is offered: only when they are saved for that one host (round 1, RT3: Keep\nnever moves a key the question did not name, so with two or more hosts only Remove is offered).",
+        "properties": {
+          "can_keep": {
+            "title": "Can Keep",
+            "type": "boolean"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "saved_for": {
+            "title": "Saved For",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "saved_for",
+          "can_keep"
+        ],
+        "title": "AiAddressQuestionDetails",
+        "type": "object"
+      },
+      "AiAddressQuestionError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_ADDRESS_QUESTION",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiAddressQuestionDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiAddressQuestionError",
+        "type": "object"
+      },
+      "AiFailWhy": {
+        "enum": [
+          "cannot_read_images",
+          "cannot_use_tools",
+          "address_refused",
+          "key_refused",
+          "rate_limited",
+          "provider_error",
+          "unreachable",
+          "timed_out",
+          "bad_answer",
+          "too_many_steps",
+          "bad_history",
+          "tool_failed",
+          "key_unreadable",
+          "setup_failed"
+        ],
+        "type": "string"
+      },
+      "AiFailedDetails": {
+        "description": "A call to the AI service failed (S1508; `app.platform.llm.LlmFailed`): `why` in one word, `words` the user's\nfixed words for it, never the service's own text (which may echo the key).",
+        "properties": {
+          "why": {
+            "$ref": "#/components/schemas/AiFailWhy"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "why",
+          "words"
+        ],
+        "title": "AiFailedDetails",
+        "type": "object"
+      },
+      "AiFailedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_FAILED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiFailedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiFailedError",
+        "type": "object"
+      },
+      "AiFileUnavailableDetails": {
+        "description": "Why the AI provider's settings file or its keys file cannot be used (S1508): `damaged` (keys only: not a file of\nours), `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read), `shared`\n(another user account may change it). It is never rewritten meanwhile, and no AI call is made.",
+        "properties": {
+          "why": {
+            "$ref": "#/components/schemas/AiFileUnavailableWhy"
+          }
+        },
+        "required": [
+          "why"
+        ],
+        "title": "AiFileUnavailableDetails",
+        "type": "object"
+      },
+      "AiFileUnavailableWhy": {
+        "enum": [
+          "newer",
+          "unreadable",
+          "shared",
+          "damaged"
+        ],
+        "type": "string"
+      },
+      "AiHeadersFullError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_HEADERS_FULL",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiHeadersFullError",
+        "type": "object"
+      },
+      "AiKeyNotMovedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_KEY_NOT_MOVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiAddressQuestionDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiKeyNotMovedError",
+        "type": "object"
+      },
+      "AiKeyNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_KEY_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiKeyNotSavedError",
+        "type": "object"
+      },
+      "AiKeysUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_KEYS_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiFileUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiKeysUnavailableError",
+        "type": "object"
+      },
+      "AiNotSetUpError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_NOT_SET_UP",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiNotSetUpError",
+        "type": "object"
+      },
+      "AiSettingsNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_SETTINGS_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiSettingsNotSavedError",
+        "type": "object"
+      },
+      "AiSettingsUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_SETTINGS_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiFileUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AiSettingsUnavailableError",
+        "type": "object"
+      },
       "AllScope": {
         "additionalProperties": false,
         "description": "Every transaction matching `filters` but the `excluded` ones (S.7, \"Select all N matching\").",
@@ -2514,6 +3373,421 @@
           "at_step"
         ],
         "title": "AllScopeAnswer",
+        "type": "object"
+      },
+      "AnchorNeededError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANCHOR_NEEDED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AnchorNeededError",
+        "type": "object"
+      },
+      "AnchorNotOpenDetails": {
+        "description": "The statement's account is not open on every line's date (CAP-IMP-ANCHOR-CHECK; S1500): the lines' first and\nlast dates and the account's `open` and `close` dates (`close_date` None while open).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "close_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Date"
+          },
+          "first": {
+            "title": "First",
+            "type": "string"
+          },
+          "last": {
+            "title": "Last",
+            "type": "string"
+          },
+          "open_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Date"
+          }
+        },
+        "required": [
+          "account",
+          "first",
+          "last",
+          "open_date",
+          "close_date"
+        ],
+        "title": "AnchorNotOpenDetails",
+        "type": "object"
+      },
+      "AnchorNotOpenError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANCHOR_NOT_OPEN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AnchorNotOpenDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AnchorNotOpenError",
+        "type": "object"
+      },
+      "AnchorPosting": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "amount",
+          "currency"
+        ],
+        "title": "AnchorPosting",
+        "type": "object"
+      },
+      "AnchorWrongCurrencyDetails": {
+        "description": "The statement's currency is not among those the account's `open` lists (Beancount refuses a posting in another;\nS1500 fix round 2, finance red team RF-4).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "currency"
+        ],
+        "title": "AnchorWrongCurrencyDetails",
+        "type": "object"
+      },
+      "AnchorWrongCurrencyError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANCHOR_WRONG_CURRENCY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AnchorWrongCurrencyDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AnchorWrongCurrencyError",
+        "type": "object"
+      },
+      "AnchorWrongKindDetails": {
+        "description": "The account given for a statement is not an Assets or Liabilities account (A-import F8; S1500).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "account_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Kind"
+          }
+        },
+        "required": [
+          "account",
+          "account_kind"
+        ],
+        "title": "AnchorWrongKindDetails",
+        "type": "object"
+      },
+      "AnchorWrongKindError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANCHOR_WRONG_KIND",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AnchorWrongKindDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AnchorWrongKindError",
         "type": "object"
       },
       "AppBoot": {
@@ -3595,6 +4869,74 @@
         "title": "BrokenBalanceItem",
         "type": "object"
       },
+      "BucketCounts": {
+        "description": "Every row of each bucket counted by its reason (`why`), listed or not.",
+        "properties": {
+          "not_transactions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Not Transactions",
+            "type": "object"
+          },
+          "rejected": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Rejected",
+            "type": "object"
+          }
+        },
+        "required": [
+          "not_transactions",
+          "rejected"
+        ],
+        "title": "BucketCounts",
+        "type": "object"
+      },
+      "Buckets": {
+        "description": "Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows `counts` counts in each bucket. A run\nof consecutive rows of one kind is one entry, covering `row` through `through` (or the one row `row` when `through`\nis null; S1509 RT-2); each bucket lists at most 1,000 entries (owner, 2026-12-26, BL-1528: \"Cap now, page later\"),\nso the rows its listed entries cover plus `unlisted` are the bucket's count. The rows past the cap are listed by\nI4c's paged list, which replaces the cap.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/BucketCounts"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "not_transactions": {
+            "items": {
+              "$ref": "#/components/schemas/NotTransactionRow"
+            },
+            "title": "Not Transactions",
+            "type": "array"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedRow"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "unlisted": {
+            "$ref": "#/components/schemas/Unlisted"
+          }
+        },
+        "required": [
+          "rows",
+          "lines",
+          "not_transactions",
+          "rejected",
+          "counts",
+          "unlisted"
+        ],
+        "title": "Buckets",
+        "type": "object"
+      },
       "BusyError": {
         "properties": {
           "class": {
@@ -3743,6 +5085,25 @@
           "outcome"
         ],
         "title": "CallerNotAllowedError",
+        "type": "object"
+      },
+      "CapsData": {
+        "description": "What Test connection found the model can do.",
+        "properties": {
+          "images": {
+            "title": "Images",
+            "type": "boolean"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tools",
+          "images"
+        ],
+        "title": "CapsData",
         "type": "object"
       },
       "CardOut": {
@@ -5351,6 +6712,81 @@
         "title": "ChangeRecordedByNewerError",
         "type": "object"
       },
+      "ChangeTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CHANGE_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ChangeTooLargeError",
+        "type": "object"
+      },
       "ChangeTouchedLaterDetails": {
         "description": "The later changes that edited the entries an undo would put back or remove, in the trail's order (S0267; the\nengine's `touched_later`, `PreviewAnswer.later`).",
         "properties": {
@@ -5663,6 +7099,65 @@
         "title": "CheckDoesNotAgreeError",
         "type": "object"
       },
+      "ClearHeader": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "name"
+        ],
+        "title": "ClearHeader",
+        "type": "object"
+      },
+      "ClearKey": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "ClearKey",
+        "type": "object"
+      },
+      "ClearPassword": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignInInput"
+          }
+        },
+        "required": [
+          "request_id",
+          "sign_in"
+        ],
+        "title": "ClearPassword",
+        "type": "object"
+      },
       "CloseLine": {
         "description": "The account's latest `close`, with its `reason` as written (null: none).",
         "properties": {
@@ -5801,6 +7296,126 @@
         ],
         "type": "string"
       },
+      "ColumnsNotConfirmedDetails": {
+        "description": "The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the\nnumber of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when\nthe proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none).",
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "title_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Row"
+          },
+          "titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Titles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rule",
+          "proposal",
+          "title_row",
+          "titles"
+        ],
+        "title": "ColumnsNotConfirmedDetails",
+        "type": "object"
+      },
+      "ColumnsNotConfirmedError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "COLUMNS_NOT_CONFIRMED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ColumnsNotConfirmedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ColumnsNotConfirmedError",
+        "type": "object"
+      },
       "CommodityBalance": {
         "description": "One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,\n`cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds\nitself, null when it has no sub-account holding postings.",
         "properties": {
@@ -5844,6 +7459,20 @@
           "own_units"
         ],
         "title": "CommodityBalance",
+        "type": "object"
+      },
+      "CommodityItem": {
+        "description": "One commodity: its code as the ledger writes it (`EUR`, `VTI`).",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CommodityItem",
         "type": "object"
       },
       "CommodityMark": {
@@ -6379,6 +8008,94 @@
         "title": "CreatedAgentKey",
         "type": "object"
       },
+      "CurrencyNeededDetails": {
+        "description": "No currency was given, the rule states none and the account's `open` lists not exactly one (S1509).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "title": "CurrencyNeededDetails",
+        "type": "object"
+      },
+      "CurrencyNeededError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CURRENCY_NEEDED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/CurrencyNeededDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "CurrencyNeededError",
+        "type": "object"
+      },
       "CurrentData": {
         "description": "The open workspace: its key (`null`: none is open), and whether a switch is under way.",
         "properties": {
@@ -6644,6 +8361,26 @@
         "title": "DashboardUnknownError",
         "type": "object"
       },
+      "Dates": {
+        "properties": {
+          "first": {
+            "title": "First",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "last": {
+            "title": "Last",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          }
+        },
+        "required": [
+          "first",
+          "last"
+        ],
+        "title": "Dates",
+        "type": "object"
+      },
       "DeleteAction": {
         "additionalProperties": false,
         "properties": {
@@ -6735,6 +8472,123 @@
         "description": "Nothing: the session is gone (or was never the caller's).",
         "properties": {},
         "title": "Discarded",
+        "type": "object"
+      },
+      "Draft": {
+        "description": "One line of an import (A-import B.2 \"The Draft\"; `app.importing.reading.draft_of`).",
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/AnchorPosting"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "flag": {
+            "title": "Flag",
+            "type": "string"
+          },
+          "keys": {
+            "description": "The import key elements the line is saved with (I5, I7).",
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "other": {
+            "items": {
+              "$ref": "#/components/schemas/OtherPosting"
+            },
+            "title": "Other",
+            "type": "array"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DraftStatus"
+          },
+          "tags": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draft_id",
+          "source_id",
+          "row",
+          "date",
+          "payee",
+          "narration",
+          "memo",
+          "reference",
+          "anchor",
+          "other",
+          "tags",
+          "links",
+          "flag",
+          "keys",
+          "status"
+        ],
+        "title": "Draft",
         "type": "object"
       },
       "DraftAnswer": {
@@ -6871,6 +8725,47 @@
           "outcome"
         ],
         "title": "DraftHeldError",
+        "type": "object"
+      },
+      "DraftMatch": {
+        "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEntry"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "strongest": {
+            "enum": [
+              "identical",
+              "transfer",
+              "same_details",
+              "same_id",
+              "nearby"
+            ],
+            "title": "Strongest",
+            "type": "string"
+          },
+          "total": {
+            "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_exact": {
+            "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+            "title": "Total Exact",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "strongest",
+          "total",
+          "total_exact",
+          "candidates"
+        ],
+        "title": "DraftMatch",
         "type": "object"
       },
       "DraftNewerError": {
@@ -7181,6 +9076,37 @@
           "outcome"
         ],
         "title": "DraftStaleError",
+        "type": "object"
+      },
+      "DraftStatus": {
+        "properties": {
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftMatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "needs": {
+            "items": {
+              "enum": [
+                "category",
+                "review"
+              ],
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "needs",
+          "match"
+        ],
+        "title": "DraftStatus",
         "type": "object"
       },
       "DraftTooLargeDetails": {
@@ -7602,6 +9528,64 @@
           "outcome"
         ],
         "title": "DraftsFullError",
+        "type": "object"
+      },
+      "DraftsPage": {
+        "description": "A page of an import's drafts and the import's revision, the one its decisions carry (B.2).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Draft"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total",
+          "session_revision"
+        ],
+        "title": "DraftsPage",
         "type": "object"
       },
       "DriveNotice": {
@@ -8834,6 +10818,22 @@
         "title": "Envelope[DraftDiscarded]",
         "type": "object"
       },
+      "Envelope_DraftsPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftsPage"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[DraftsPage]",
+        "type": "object"
+      },
       "Envelope_GetOutput_": {
         "properties": {
           "data": {
@@ -8930,6 +10930,22 @@
         "title": "Envelope[MarkedReviewed]",
         "type": "object"
       },
+      "Envelope_ModelsData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ModelsData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ModelsData]",
+        "type": "object"
+      },
       "Envelope_Page_AccountItem__": {
         "properties": {
           "data": {
@@ -8962,6 +10978,22 @@
         "title": "Envelope[Page[AccountMark]]",
         "type": "object"
       },
+      "Envelope_Page_CommodityItem__": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Page_CommodityItem_"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Page[CommodityItem]]",
+        "type": "object"
+      },
       "Envelope_Page_TransactionBlock__": {
         "properties": {
           "data": {
@@ -8978,6 +11010,38 @@
         "title": "Envelope[Page[TransactionBlock]]",
         "type": "object"
       },
+      "Envelope_Parsed_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Parsed"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Parsed]",
+        "type": "object"
+      },
+      "Envelope_PasswordState_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PasswordState"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[PasswordState]",
+        "type": "object"
+      },
       "Envelope_Proposal_": {
         "properties": {
           "data": {
@@ -8992,6 +11056,22 @@
           "meta"
         ],
         "title": "Envelope[Proposal]",
+        "type": "object"
+      },
+      "Envelope_ProviderData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProviderData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ProviderData]",
         "type": "object"
       },
       "Envelope_QuerySchema_": {
@@ -9136,6 +11216,22 @@
           "meta"
         ],
         "title": "Envelope[SwitchData]",
+        "type": "object"
+      },
+      "Envelope_TestData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TestData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[TestData]",
         "type": "object"
       },
       "Envelope_ThemesOutput_": {
@@ -9288,6 +11384,19 @@
                 "AGENT_NO_KEY": "#/components/schemas/AgentNoKeyError",
                 "AGENT_READ_ONLY": "#/components/schemas/AgentReadOnlyError",
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
+                "AI_ADDRESS_QUESTION": "#/components/schemas/AiAddressQuestionError",
+                "AI_FAILED": "#/components/schemas/AiFailedError",
+                "AI_HEADERS_FULL": "#/components/schemas/AiHeadersFullError",
+                "AI_KEYS_UNAVAILABLE": "#/components/schemas/AiKeysUnavailableError",
+                "AI_KEY_NOT_MOVED": "#/components/schemas/AiKeyNotMovedError",
+                "AI_KEY_NOT_SAVED": "#/components/schemas/AiKeyNotSavedError",
+                "AI_NOT_SET_UP": "#/components/schemas/AiNotSetUpError",
+                "AI_SETTINGS_NOT_SAVED": "#/components/schemas/AiSettingsNotSavedError",
+                "AI_SETTINGS_UNAVAILABLE": "#/components/schemas/AiSettingsUnavailableError",
+                "ANCHOR_NEEDED": "#/components/schemas/AnchorNeededError",
+                "ANCHOR_NOT_OPEN": "#/components/schemas/AnchorNotOpenError",
+                "ANCHOR_WRONG_CURRENCY": "#/components/schemas/AnchorWrongCurrencyError",
+                "ANCHOR_WRONG_KIND": "#/components/schemas/AnchorWrongKindError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
                 "BUSY": "#/components/schemas/BusyError",
@@ -9304,10 +11413,13 @@
                 "CHANGE_NOT_SETTLED": "#/components/schemas/ChangeNotSettledError",
                 "CHANGE_OUTCOME_UNKNOWN": "#/components/schemas/ChangeOutcomeUnknownError",
                 "CHANGE_RECORDED_BY_NEWER": "#/components/schemas/ChangeRecordedByNewerError",
+                "CHANGE_TOO_LARGE": "#/components/schemas/ChangeTooLargeError",
                 "CHANGE_TOUCHED_LATER": "#/components/schemas/ChangeTouchedLaterError",
                 "CHANGE_TOUCHED_LATER_UNDONE": "#/components/schemas/ChangeTouchedLaterUndoneError",
                 "CHECK_DOES_NOT_AGREE": "#/components/schemas/CheckDoesNotAgreeError",
+                "COLUMNS_NOT_CONFIRMED": "#/components/schemas/ColumnsNotConfirmedError",
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
+                "CURRENCY_NEEDED": "#/components/schemas/CurrencyNeededError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
                 "DASHBOARD_UNKNOWN": "#/components/schemas/DashboardUnknownError",
@@ -9327,8 +11439,12 @@
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
                 "ENGINE_UNAVAILABLE": "#/components/schemas/EngineUnavailableError",
+                "FILE_UNREADABLE": "#/components/schemas/FileUnreadableError",
                 "FORMAT_NEWER": "#/components/schemas/FormatNewerError",
+                "HEADER_NAME_INVALID": "#/components/schemas/HeaderNameInvalidError",
                 "IDENTITY_KEY": "#/components/schemas/IdentityKeyError",
+                "IMPORT_SESSIONS_FULL": "#/components/schemas/ImportSessionsFullError",
+                "IMPORT_TOO_LARGE": "#/components/schemas/ImportTooLargeError",
                 "INTERNAL": "#/components/schemas/InternalError",
                 "JOB_CANCELLED": "#/components/schemas/JobCancelledError",
                 "LEDGER_CHANGING": "#/components/schemas/LedgerChangingError",
@@ -9350,6 +11466,7 @@
                 "PLAN_NOT_PROPOSED_BY_CALLER": "#/components/schemas/PlanNotProposedByCallerError",
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
+                "PROVIDER_URL_INSECURE": "#/components/schemas/ProviderUrlInsecureError",
                 "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
                 "RECIPE_INVALID": "#/components/schemas/RecipeInvalidError",
                 "RECIPE_TOO_LARGE": "#/components/schemas/RecipeTooLargeError",
@@ -9357,11 +11474,20 @@
                 "REQUEST_ID_REUSED": "#/components/schemas/RequestIdReusedError",
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
+                "RULE_INVALID": "#/components/schemas/RuleInvalidError",
+                "RULE_NONE_FITS": "#/components/schemas/RuleNoneFitsError",
+                "RULE_SEVERAL_FIT": "#/components/schemas/RuleSeveralFitError",
+                "RULE_UNKNOWN": "#/components/schemas/RuleUnknownError",
                 "RUN_BUSY": "#/components/schemas/RunBusyError",
                 "RUN_DEADLINE": "#/components/schemas/RunDeadlineError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
+                "SETTINGS_CHANGED": "#/components/schemas/SettingsChangedError",
+                "SIGN_INS_FULL": "#/components/schemas/SignInsFullError",
+                "SIGN_INS_UNAVAILABLE": "#/components/schemas/SignInsUnavailableError",
+                "SIGN_IN_NOT_SAVED": "#/components/schemas/SignInNotSavedError",
+                "SOURCE_UNKNOWN": "#/components/schemas/SourceUnknownError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
                 "TARGET_AMBIGUOUS": "#/components/schemas/TargetAmbiguousError",
                 "TARGET_CHANGED": "#/components/schemas/TargetChangedError",
@@ -9374,6 +11500,7 @@
                 "TRAIL_UNAVAILABLE": "#/components/schemas/TrailUnavailableError",
                 "TRAIL_UNREADABLE": "#/components/schemas/TrailUnreadableError",
                 "UNDO_ORDER_UNKNOWN": "#/components/schemas/UndoOrderUnknownError",
+                "UNDO_TOO_LARGE": "#/components/schemas/UndoTooLargeError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
                 "VALIDATION_FAILED": "#/components/schemas/ValidationFailedError",
                 "WIDGET_UNKNOWN": "#/components/schemas/WidgetUnknownError",
@@ -9469,6 +11596,12 @@
               },
               {
                 "$ref": "#/components/schemas/LedgerFileTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/ChangeTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/UndoTooLargeError"
               },
               {
                 "$ref": "#/components/schemas/PlanExpiredError"
@@ -9624,6 +11757,48 @@
                 "$ref": "#/components/schemas/RequestIdReusedError"
               },
               {
+                "$ref": "#/components/schemas/FileUnreadableError"
+              },
+              {
+                "$ref": "#/components/schemas/ImportSessionsFullError"
+              },
+              {
+                "$ref": "#/components/schemas/ImportTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/AnchorNeededError"
+              },
+              {
+                "$ref": "#/components/schemas/AnchorWrongKindError"
+              },
+              {
+                "$ref": "#/components/schemas/AnchorNotOpenError"
+              },
+              {
+                "$ref": "#/components/schemas/AnchorWrongCurrencyError"
+              },
+              {
+                "$ref": "#/components/schemas/CurrencyNeededError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleNoneFitsError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleSeveralFitError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/ColumnsNotConfirmedError"
+              },
+              {
+                "$ref": "#/components/schemas/SourceUnknownError"
+              },
+              {
                 "$ref": "#/components/schemas/DraftUnknownError"
               },
               {
@@ -9724,6 +11899,51 @@
               },
               {
                 "$ref": "#/components/schemas/AgentKeyRevokeNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/SignInsUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/SignInNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/SignInsFullError"
+              },
+              {
+                "$ref": "#/components/schemas/AiNotSetUpError"
+              },
+              {
+                "$ref": "#/components/schemas/AiFailedError"
+              },
+              {
+                "$ref": "#/components/schemas/ProviderUrlInsecureError"
+              },
+              {
+                "$ref": "#/components/schemas/HeaderNameInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/AiHeadersFullError"
+              },
+              {
+                "$ref": "#/components/schemas/AiAddressQuestionError"
+              },
+              {
+                "$ref": "#/components/schemas/AiSettingsUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/AiSettingsNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/AiKeysUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/AiKeyNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/AiKeyNotMovedError"
+              },
+              {
+                "$ref": "#/components/schemas/SettingsChangedError"
               },
               {
                 "$ref": "#/components/schemas/BusyError"
@@ -9940,6 +12160,135 @@
         ],
         "title": "FileDiff",
         "type": "object"
+      },
+      "FileRef": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The statement file's full path on this computer, such as /Users/me/Downloads/march.ofx.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "FileRef",
+        "type": "object"
+      },
+      "FileUnreadableDetails": {
+        "description": "Why a file named by its path was not read (shared-layer §4.3's one code; `app.platform.file_read`; S1500):\n`why` one word; `reason` the reader's own words when it read the file and refused it (`unreadable`), which quote\nnothing of the file.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "why": {
+            "$ref": "#/components/schemas/FileUnreadableWhy"
+          }
+        },
+        "required": [
+          "why",
+          "reason"
+        ],
+        "title": "FileUnreadableDetails",
+        "type": "object"
+      },
+      "FileUnreadableError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "FILE_UNREADABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/FileUnreadableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "FileUnreadableError",
+        "type": "object"
+      },
+      "FileUnreadableWhy": {
+        "enum": [
+          "not_local",
+          "not_absolute",
+          "missing",
+          "not_a_file",
+          "link_out",
+          "extension",
+          "unreadable",
+          "changed"
+        ],
+        "type": "string"
       },
       "FiltersAnswer": {
         "description": "The list's filters as a scope step answers them (`TransactionFilters`): every field written.",
@@ -10543,6 +12892,81 @@
         "title": "GuideStep",
         "type": "object"
       },
+      "HeaderNameInvalidError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "HEADER_NAME_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "HeaderNameInvalidError",
+        "type": "object"
+      },
       "HealthData": {
         "properties": {
           "engine": {
@@ -10704,6 +13128,169 @@
           "outcome"
         ],
         "title": "IdentityKeyError",
+        "type": "object"
+      },
+      "ImportSessionsFullError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "IMPORT_SESSIONS_FULL",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ImportSessionsFullError",
+        "type": "object"
+      },
+      "ImportTooLargeDetails": {
+        "description": "An import's byte bound (S1510 fix round 2; owner, 2026-12-27: \"Same 64 MiB cap (Rec.)\"), in bytes.",
+        "properties": {
+          "bound": {
+            "title": "Bound",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bound"
+        ],
+        "title": "ImportTooLargeDetails",
+        "type": "object"
+      },
+      "ImportTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "IMPORT_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ImportTooLargeDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ImportTooLargeError",
         "type": "object"
       },
       "InClosedAccounts": {
@@ -12399,6 +14986,161 @@
         "title": "MarkedReviewed",
         "type": "object"
       },
+      "MatchEntry": {
+        "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "against": {
+            "enum": [
+              "ledger",
+              "session"
+            ],
+            "title": "Against",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "days_apart": {
+            "title": "Days Apart",
+            "type": "integer"
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          },
+          "evidence": {
+            "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
+            "enum": [
+              "identical",
+              "transfer",
+              "same_details",
+              "same_id",
+              "nearby"
+            ],
+            "title": "Evidence",
+            "type": "string"
+          },
+          "id_repeated": {
+            "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+            "title": "Id Repeated",
+            "type": "boolean"
+          },
+          "id_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bank",
+                  "content",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+            "title": "Id Source"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "payee_likeness": {
+            "title": "Payee Likeness",
+            "type": "integer"
+          },
+          "same_amount": {
+            "title": "Same Amount",
+            "type": "boolean"
+          },
+          "shared_id": {
+            "anyOf": [
+              {
+                "enum": [
+                  "key",
+                  "legacy",
+                  "reference"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+            "title": "Shared Id"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "against",
+          "target",
+          "draft_id",
+          "date",
+          "payee",
+          "amount",
+          "account",
+          "evidence",
+          "shared_id",
+          "id_source",
+          "id_repeated",
+          "same_amount",
+          "days_apart",
+          "payee_likeness"
+        ],
+        "title": "MatchEntry",
+        "type": "object"
+      },
+      "MatchTarget": {
+        "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "id",
+          "content_hash"
+        ],
+        "title": "MatchTarget",
+        "type": "object"
+      },
       "May": {
         "enum": [
           "read",
@@ -12920,6 +15662,22 @@
           "gone"
         ],
         "type": "string"
+      },
+      "ModelsData": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ModelsData",
+        "type": "object"
       },
       "Moved": {
         "additionalProperties": false,
@@ -13503,6 +16261,28 @@
         "title": "NewerWorkspaceProblem",
         "type": "object"
       },
+      "NotCheckedRow": {
+        "properties": {
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "why": {
+            "enum": [
+              "opening",
+              "after_last_balance"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "why"
+        ],
+        "title": "NotCheckedRow",
+        "type": "object"
+      },
       "NotReadyPhase": {
         "const": "WARMING",
         "type": "string"
@@ -13645,6 +16425,43 @@
           "args"
         ],
         "title": "NotShownOut",
+        "type": "object"
+      },
+      "NotTransactionRow": {
+        "description": "A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one\nrow `row`; S1509 RT-2).",
+        "properties": {
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through"
+          },
+          "why": {
+            "enum": [
+              "header",
+              "footer",
+              "blank",
+              "no_amount"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "through",
+          "why"
+        ],
+        "title": "NotTransactionRow",
         "type": "object"
       },
       "NothingToChangeError": {
@@ -14023,6 +16840,38 @@
           "version"
         ],
         "title": "OriginOut",
+        "type": "object"
+      },
+      "OtherPosting": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "amount",
+          "currency"
+        ],
+        "title": "OtherPosting",
         "type": "object"
       },
       "OutsideChange": {
@@ -14456,6 +17305,110 @@
         "title": "Page[BalanceCheck]",
         "type": "object"
       },
+      "Page_CommodityItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommodityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[CommodityItem]",
+        "type": "object"
+      },
+      "Page_Draft_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Draft"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[Draft]",
+        "type": "object"
+      },
       "Page_StepAnswer_": {
         "properties": {
           "items": {
@@ -14635,6 +17588,120 @@
         "title": "ParamUnknownError",
         "type": "object"
       },
+      "ParseFile": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id or its parsing rule.",
+            "title": "Anchor Account"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 24,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its account do not tell it.",
+            "title": "Currency"
+          },
+          "file": {
+            "$ref": "#/components/schemas/FileRef"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why you read this file, kept with the import.",
+            "title": "Reason"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The parsing rule that reads a CSV, XLS or XLSX file, by its name; leave it out to use the one rule that fits the file.",
+            "title": "Rule"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your open import to add the file to; leave it out to start a new import.",
+            "title": "Session Id"
+          }
+        },
+        "required": [
+          "request_id",
+          "file"
+        ],
+        "title": "ParseFile",
+        "type": "object"
+      },
+      "Parsed": {
+        "properties": {
+          "drafts_page": {
+            "$ref": "#/components/schemas/Page_Draft_"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceFacts"
+          }
+        },
+        "required": [
+          "session_id",
+          "session_revision",
+          "source",
+          "drafts_page"
+        ],
+        "title": "Parsed",
+        "type": "object"
+      },
       "Party": {
         "additionalProperties": false,
         "description": "Who proposed or applied a change: the window, an outside AI app or the assistant, with its name and its\nconversation, if any. An AI app's name is its key's at the change (S1006, K1c; before keys, the name it claimed),\nand `key` the key's id: who it is, whatever its name (`changes.list`'s `key` filter finds its changes).",
@@ -14692,6 +17759,24 @@
           "key"
         ],
         "title": "Party",
+        "type": "object"
+      },
+      "PasswordState": {
+        "description": "Whether a password is kept now for the sign-in; never its value.",
+        "properties": {
+          "state": {
+            "enum": [
+              "saved",
+              "needed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PasswordState",
         "type": "object"
       },
       "PausedReason": {
@@ -15700,6 +18785,45 @@
         "title": "PostingSpecAnswer",
         "type": "object"
       },
+      "PresetData": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "id": {
+            "$ref": "#/components/schemas/PresetId"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "address"
+        ],
+        "title": "PresetData",
+        "type": "object"
+      },
+      "PresetId": {
+        "enum": [
+          "anthropic",
+          "openai",
+          "lm_studio",
+          "ollama",
+          "other"
+        ],
+        "type": "string"
+      },
       "PreviewStaleError": {
         "properties": {
           "class": {
@@ -16332,6 +19456,221 @@
           "change_id"
         ],
         "title": "ProposeUndo",
+        "type": "object"
+      },
+      "ProviderData": {
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "fingerprint",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "ProviderUrlInsecureError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PROVIDER_URL_INSECURE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ProviderUrlInsecureError",
         "type": "object"
       },
       "QueryRefusedDetails": {
@@ -17708,6 +21047,47 @@
         ],
         "type": "string"
       },
+      "RejectedRow": {
+        "description": "A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`\nthrough `through` (null: the one row `row`; S1509 RT-2).",
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "through",
+          "column",
+          "why",
+          "message"
+        ],
+        "title": "RejectedRow",
+        "type": "object"
+      },
       "ReplaceAccount": {
         "additionalProperties": false,
         "description": "The postings on `from_account` (or, without it, the one posting the window's action names) moved to\n`to_account`.",
@@ -18020,6 +21400,378 @@
           "outcome"
         ],
         "title": "RouteNotFoundError",
+        "type": "object"
+      },
+      "RuleInvalidDetails": {
+        "description": "The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "key",
+          "why"
+        ],
+        "title": "RuleInvalidDetails",
+        "type": "object"
+      },
+      "RuleInvalidError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RuleInvalidDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RuleInvalidError",
+        "type": "object"
+      },
+      "RuleNoneFitsDetails": {
+        "description": "No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,\nis given to the window only (T15: an AI caller gets null), to help the user make a rule.",
+        "properties": {
+          "first_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Line"
+          }
+        },
+        "required": [
+          "first_line"
+        ],
+        "title": "RuleNoneFitsDetails",
+        "type": "object"
+      },
+      "RuleNoneFitsError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_NONE_FITS",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RuleNoneFitsDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RuleNoneFitsError",
+        "type": "object"
+      },
+      "RuleSeveralFitDetails": {
+        "description": "More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`).",
+        "properties": {
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "RuleSeveralFitDetails",
+        "type": "object"
+      },
+      "RuleSeveralFitError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_SEVERAL_FIT",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RuleSeveralFitDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RuleSeveralFitError",
+        "type": "object"
+      },
+      "RuleUnknownDetails": {
+        "description": "No rule file in the workspace's `.finzytrack/rules/` gives this name (S1509).",
+        "properties": {
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "RuleUnknownDetails",
+        "type": "object"
+      },
+      "RuleUnknownError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RuleUnknownDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RuleUnknownError",
         "type": "object"
       },
       "RunBusyError": {
@@ -18994,6 +22746,690 @@
         "title": "SetFieldAnswer",
         "type": "object"
       },
+      "SetHeader": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "value": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "request_id",
+          "name",
+          "value"
+        ],
+        "title": "SetHeader",
+        "type": "object"
+      },
+      "SetKey": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string",
+            "writeOnly": true
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "key"
+        ],
+        "title": "SetKey",
+        "type": "object"
+      },
+      "SetPassword": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignInInput"
+          }
+        },
+        "required": [
+          "request_id",
+          "sign_in",
+          "password"
+        ],
+        "title": "SetPassword",
+        "type": "object"
+      },
+      "SetProvider": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "advanced": {
+            "$ref": "#/components/schemas/AdvancedInput"
+          },
+          "expected_fingerprint": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Fingerprint",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "preset": {
+            "$ref": "#/components/schemas/PresetId"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "secrets": {
+            "anyOf": [
+              {
+                "enum": [
+                  "remove",
+                  "keep"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secrets"
+          }
+        },
+        "required": [
+          "request_id",
+          "preset",
+          "expected_fingerprint"
+        ],
+        "title": "SetProvider",
+        "type": "object"
+      },
+      "SettingsChangedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SETTINGS_CHANGED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SettingsChangedError",
+        "type": "object"
+      },
+      "SignInInput": {
+        "additionalProperties": false,
+        "description": "A mailbox sign-in as a rule names it: its server, port and user name (Q16).",
+        "properties": {
+          "port": {
+            "description": "The mail server's port.",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "server": {
+            "description": "The mail server's name.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Server",
+            "type": "string"
+          },
+          "user": {
+            "description": "The user name, exactly as the server knows it.",
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "port",
+          "user"
+        ],
+        "title": "SignInInput",
+        "type": "object"
+      },
+      "SignInNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SIGN_IN_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SignInNotSavedError",
+        "type": "object"
+      },
+      "SignInsFullError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SIGN_INS_FULL",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SignInsFullError",
+        "type": "object"
+      },
+      "SignInsUnavailableDetails": {
+        "description": "Why the workspace's secrets file cannot be used (S1506, `app.platform.adapters.secrets_file`): `damaged` (not a\nfile of ours: its content, a link, not a regular file), `newer` (made by a newer Finzytrack, INV-17), `unreadable`\n(the system refused the read), `shared` (another user account may change it). It is never rewritten meanwhile, and a\nrule that needs a password from it is disabled (INV-22, ADR-0021).",
+        "properties": {
+          "why": {
+            "$ref": "#/components/schemas/SignInsUnavailableWhy"
+          }
+        },
+        "required": [
+          "why"
+        ],
+        "title": "SignInsUnavailableDetails",
+        "type": "object"
+      },
+      "SignInsUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SIGN_INS_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SignInsUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SignInsUnavailableError",
+        "type": "object"
+      },
+      "SignInsUnavailableWhy": {
+        "enum": [
+          "damaged",
+          "newer",
+          "unreadable",
+          "shared"
+        ],
+        "type": "string"
+      },
+      "SourceFacts": {
+        "description": "One statement read into an import (`app.importing.reading`).",
+        "properties": {
+          "anchor_account": {
+            "title": "Anchor Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "anchor_from": {
+            "enum": [
+              "detected",
+              "given",
+              "rule"
+            ],
+            "title": "Anchor From",
+            "type": "string"
+          },
+          "buckets": {
+            "$ref": "#/components/schemas/Buckets"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "dates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Dates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "ofx",
+              "csv",
+              "xlsx",
+              "xls"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ledger_ends": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Ends"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/StatementCheck"
+          }
+        },
+        "required": [
+          "source_id",
+          "name",
+          "kind",
+          "rule",
+          "anchor_account",
+          "anchor_from",
+          "currency",
+          "dates",
+          "ledger_ends",
+          "buckets",
+          "statement"
+        ],
+        "title": "SourceFacts",
+        "type": "object"
+      },
+      "SourceUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SOURCE_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SourceUnknownError",
+        "type": "object"
+      },
       "SqlInput": {
         "additionalProperties": false,
         "properties": {
@@ -19166,6 +23602,318 @@
           "added"
         ],
         "title": "Staged",
+        "type": "object"
+      },
+      "StatementBreak": {
+        "description": "Where the file's balance and its lines disagree (`app.importing.core.statement.Break`).",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "off_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Off By"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row"
+          },
+          "stated": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "row",
+          "day",
+          "stated",
+          "expected",
+          "off_by",
+          "why",
+          "message"
+        ],
+        "title": "StatementBreak",
+        "type": "object"
+      },
+      "StatementCheck": {
+        "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "breaks": {
+            "items": {
+              "$ref": "#/components/schemas/StatementBreak"
+            },
+            "title": "Breaks",
+            "type": "array"
+          },
+          "checked_rows": {
+            "title": "Checked Rows",
+            "type": "integer"
+          },
+          "closed_day": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Day"
+          },
+          "closing": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing"
+          },
+          "closing_ledger_sign": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing Ledger Sign"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/StatementCounts"
+          },
+          "kind": {
+            "enum": [
+              "balance_column",
+              "ofx",
+              "none"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lines_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines After"
+          },
+          "lines_on_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines On Day"
+          },
+          "lines_sum": {
+            "title": "Lines Sum",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "not_checked": {
+            "items": {
+              "$ref": "#/components/schemas/NotCheckedRow"
+            },
+            "title": "Not Checked",
+            "type": "array"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening"
+          },
+          "sign_reversed": {
+            "title": "Sign Reversed",
+            "type": "boolean"
+          },
+          "stated_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated Time"
+          },
+          "unlisted": {
+            "$ref": "#/components/schemas/StatementUnlisted"
+          },
+          "zones_differ": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zones Differ"
+          }
+        },
+        "required": [
+          "kind",
+          "opening",
+          "closing",
+          "as_of",
+          "closing_ledger_sign",
+          "lines_sum",
+          "checked_rows",
+          "breaks",
+          "not_checked",
+          "counts",
+          "unlisted",
+          "sign_reversed",
+          "closed_day",
+          "lines_on_day",
+          "lines_after",
+          "stated_time",
+          "zones_differ"
+        ],
+        "title": "StatementCheck",
+        "type": "object"
+      },
+      "StatementCounts": {
+        "description": "Every break counted by its kind (`differs`: the balance and the lines disagree; else an unreadable balance\ncell's reason) and every row not checked by its reason, listed or not (BL-1528).",
+        "properties": {
+          "breaks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Breaks",
+            "type": "object"
+          },
+          "not_checked": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Not Checked",
+            "type": "object"
+          }
+        },
+        "required": [
+          "breaks",
+          "not_checked"
+        ],
+        "title": "StatementCounts",
+        "type": "object"
+      },
+      "StatementUnlisted": {
+        "description": "The breaks and the rows not checked past the first 1,000 of each, counted and not listed (owner, 2026-12-26,\nBL-1528: \"Same cap (Rec.)\"; I4c's paged list replaces the cap).",
+        "properties": {
+          "breaks": {
+            "title": "Breaks",
+            "type": "integer"
+          },
+          "not_checked": {
+            "title": "Not Checked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "breaks",
+          "not_checked"
+        ],
+        "title": "StatementUnlisted",
         "type": "object"
       },
       "StepAnswer": {
@@ -20089,6 +24837,50 @@
           "targets"
         ],
         "title": "TargetsScopeAnswer",
+        "type": "object"
+      },
+      "TestData": {
+        "properties": {
+          "images": {
+            "title": "Images",
+            "type": "boolean"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seconds",
+          "tools",
+          "images",
+          "recorded"
+        ],
+        "title": "TestData",
+        "type": "object"
+      },
+      "TestInput": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "TestInput",
         "type": "object"
       },
       "ThemeItem": {
@@ -21699,6 +26491,81 @@
         "title": "UndoProposal",
         "type": "object"
       },
+      "UndoTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "UNDO_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "UndoTooLargeError",
+        "type": "object"
+      },
       "Undoing": {
         "additionalProperties": false,
         "description": "The change the plan undoes: its id, when it was saved, who proposed and applied it, and its summary as its\nrecord holds it (untrusted).",
@@ -21732,6 +26599,25 @@
           "summary"
         ],
         "title": "Undoing",
+        "type": "object"
+      },
+      "Unlisted": {
+        "description": "The rows of each bucket that no listed entry covers (0: every row is listed).",
+        "properties": {
+          "not_transactions": {
+            "title": "Not Transactions",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "not_transactions",
+          "rejected"
+        ],
+        "title": "Unlisted",
         "type": "object"
       },
       "UnpromotedDetails": {
@@ -23649,6 +28535,306 @@
         "x-ft-writes": "config"
       }
     },
+    "/api/ops/ai.provider.get": {
+      "get": {
+        "operationId": "ai_provider_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The AI provider of this computer, whether a key is saved and the request headers' names (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.header.clear": {
+      "post": {
+        "operationId": "ai_provider_header_clear",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearHeader"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove a request header of the AI provider from this computer (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/ai.provider.header.set": {
+      "post": {
+        "operationId": "ai_provider_header_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetHeader"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Save a request header for the AI provider's address on this computer (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/ai.provider.key.clear": {
+      "post": {
+        "operationId": "ai_provider_key_clear",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove the AI provider's key from this computer (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/ai.provider.key.set": {
+      "post": {
+        "operationId": "ai_provider_key_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Save the AI provider's key for its address on this computer (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/ai.provider.models": {
+      "post": {
+        "operationId": "ai_provider_models",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ModelsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The model names the AI provider offers (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.set": {
+      "post": {
+        "operationId": "ai_provider_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProvider"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Save the AI provider of this computer: its preset, address, model and Advanced settings (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/ai.provider.test": {
+      "post": {
+        "operationId": "ai_provider_test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TestData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Test the connection to the AI provider and record what its model can do (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
     "/api/ops/dashboards.catalog": {
       "get": {
         "operationId": "dashboards_catalog",
@@ -24341,7 +29527,7 @@
           }
         },
         "summary": "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed.",
-        "x-ft-scope": "ledger",
+        "x-ft-scope": "trail",
         "x-ft-writes": "none"
       }
     },
@@ -24592,7 +29778,7 @@
           }
         },
         "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients).",
-        "x-ft-scope": "ledger",
+        "x-ft-scope": "trail",
         "x-ft-writes": "none"
       }
     },
@@ -24644,7 +29830,7 @@
         },
         "summary": "Mark changes in Finzytrack's activity list as reviewed: the changes named, or those the list's filters select at or before a change (through), leaving those that broke a reconciled balance when asked. The window only: no AI caller may mark a change reviewed.",
         "x-ft-scope": "ledger",
-        "x-ft-writes": "none"
+        "x-ft-writes": "trail"
       }
     },
     "/api/w/{ws}/ops/changes.propose_undo": {
@@ -24745,6 +29931,76 @@
           }
         },
         "summary": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "trail"
+      }
+    },
+    "/api/w/{ws}/ops/commodities.list": {
+      "get": {
+        "operationId": "commodities_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_CommodityItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "List the ledger's commodities (currencies and holdings such as EUR or VTI) by code, a page at a time: every code a commodity directive declares or the ledger uses in a posting, a price or a balance check, exactly as written. Use these codes for a posting's currency; never invent one.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -25000,6 +30256,156 @@
         },
         "summary": "Check a dashboard recipe (format 3) for mistakes before it is saved: each issue with its code, its words as a template with values, and its place (a JSON Pointer). Reads no ledger.",
         "x-ft-scope": "config",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.drafts.list": {
+      "get": {
+        "operationId": "import_drafts_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One source's drafts; leave it out for every source.",
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One source's drafts; leave it out for every source.",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DraftsPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.parse_file": {
+      "post": {
+        "operationId": "import_parse_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Parsed_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open import.",
+        "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
     },
@@ -25461,6 +30867,108 @@
         "summary": "How far each account is reconciled, per commodity, by Beancount's verdicts on its balance checks: the last day passing checks confirm, the newest failing check (the ledger's balance minus the check) and the transactions unconfirmed since. Reconciled means every commodity held in it or below it is covered by a passing check (Beancount's subtree rule). Lists only accounts with a check.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/secrets.clear": {
+      "post": {
+        "operationId": "secrets_clear",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_PasswordState_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove a mailbox sign-in's password for this workspace from this computer (the window only).",
+        "x-ft-scope": "config",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/w/{ws}/ops/secrets.set": {
+      "post": {
+        "operationId": "secrets_set",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_PasswordState_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Keep a mailbox sign-in's password for this workspace on this computer (the window only).",
+        "x-ft-scope": "config",
+        "x-ft-writes": "config"
       }
     },
     "/api/w/{ws}/ops/transactions.add": {

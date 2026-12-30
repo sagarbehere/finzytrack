@@ -12,12 +12,19 @@
 //   so a memo an import wrote on the transaction is seen on its postings.
 // - **#** numbers the loaded transactions in the list's order, from 1. Stated limit: past the page bound (10 pages)
 //   the pages that leave at the top take their numbers with them, so # counts from the first held row.
-// Not here yet: cost and price under the amount and as own columns (TS16), Balance (TS33).
+// - **Amount, Cost and Price** (S1058, TS16; Part A "A posting with a cost or a price shows it under its amount in
+//   Beancount's terms, as written"; D9; board 3): the amount, muted and marked "auto" when Beancount filled it in, with
+//   the cost and price as written under it (`PostingAmount`); Cost and Price are also own columns, in the column menu.
+//   ⌘C copies the plain amount, and the cost and price as written, never the "whole line:" mark (fix round 2, C1). On
+//   a line booked as several rows (a sale from two lots), the written cost and price show once, on its first row,
+//   marked "whole line:" (fix round 1, RT1-1).
+// Not here yet: Balance (TS33); editing (TS19).
 import { h, type FunctionalComponent } from 'vue'
 
 import type { TransactionItem, TransactionPosting } from '../../api/schemas'
-import MoneyText from '../../components/app/MoneyText.vue'
+import PostingAmount from '../../components/app/PostingAmount.vue'
 import type { CellProps, TableColumn } from '../../components/app/table/types'
+import { rowWritten, wholeLineText, writtenOf } from '../../domain/written'
 import StatusCell from './StatusCell.vue'
 import { statusText } from './status'
 
@@ -38,10 +45,26 @@ function text(get: (props: CellProps<TxnRow, TxnLine>) => string): Cell {
   cell.props = CELL_PROPS
   return cell
 }
+/** The row's written cost and price (RT1-1: on a line booked as several rows, once, marked "whole line:"). */
+const writtenAt = (row: TxnRow, l: TxnLine | undefined) =>
+  l === undefined ? null : writtenOf(row.item.postings, row.item.postings.indexOf(l))
+const costOf = (row: TxnRow, l: TxnLine | undefined): string => {
+  const w = writtenAt(row, l)
+  return w === null ? '' : wholeLineText(w.cost, w.whole)
+}
+const priceTextOf = (row: TxnRow, l: TxnLine | undefined): string => {
+  const w = writtenAt(row, l)
+  return w === null ? '' : wholeLineText(w.price, w.whole)
+}
 const AmountCell: Cell = (props) => {
   const l = props.line
   if (l?.amount == null) return null
-  return h(MoneyText, { amount: l.amount, commodity: l.commodity ?? '', hideCommodity: true })
+  return h(PostingAmount, {
+    amount: l.amount,
+    commodity: l.commodity ?? '',
+    auto: l.auto === true,
+    written: writtenAt(props.block, l),
+  })
 }
 AmountCell.props = CELL_PROPS
 
@@ -172,5 +195,26 @@ export const TRANSACTION_COLUMNS: readonly TableColumn<TxnRow, TxnLine>[] = [
     width: { initial: 90, min: 70 },
     cell: text((p) => p.line?.commodity ?? ''),
     copyText: (_b, l) => l?.commodity ?? '',
+  },
+  {
+    id: 'cost',
+    header: 'Cost',
+    kind: 'text',
+    scope: 'line',
+    hidden: true,
+    width: { initial: 200, min: 80 },
+    cell: text((p) => costOf(p.block, p.line)),
+    // C1: ⌘C copies the posting's written text, never the "whole line:" words
+    copyText: (_b, l) => (l === undefined ? '' : (rowWritten(l).cost ?? '')),
+  },
+  {
+    id: 'price',
+    header: 'Price',
+    kind: 'text',
+    scope: 'line',
+    hidden: true,
+    width: { initial: 150, min: 80 },
+    cell: text((p) => priceTextOf(p.block, p.line)),
+    copyText: (_b, l) => (l === undefined ? '' : (rowWritten(l).price ?? '')),
   },
 ]

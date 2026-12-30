@@ -583,6 +583,50 @@ describe('[L2-03][INV-10] every cached query has a bound (S0166)', () => {
   })
 })
 
+// S1057 (BL-1043; owner, 2026-12-29: "a lint stops ad-hoc refreshes"): after a write the screens are refreshed by the
+// one `afterWrite` (src/api) and the version tracker (src/app); a feature, a component or the catalog never invalidates
+// or re-reads the cache by hand.
+describe('[BL-1043] one refresh after a write', () => {
+  const calls = [
+    ['invalidateQueries', 'declare const c: { invalidateQueries(o: object): void }\nc.invalidateQueries({})\n'],
+    ['refetchQueries', 'declare const c: { refetchQueries(o: object): void }\nc.refetchQueries({})\n'],
+    ['resetQueries', 'declare const c: { resetQueries(o: object): void }\nc.resetQueries({})\n'],
+    // verifier round 1, F3: a literal computed name, and one query read again by hand
+    ["c['invalidateQueries']", "declare const c: { invalidateQueries(o: object): void }\nc['invalidateQueries']({})\n"],
+    ['refetch', 'declare const q: { refetch(): void }\nq.refetch()\n'],
+    ["q['refetch']", "declare const q: { refetch(): void }\nq['refetch']()\n"],
+  ] as const
+  it.each(calls)('refuses %s in a feature, a component and the catalog', async (_name, code) => {
+    expect(await ruleIds(code, 'useMarkReviewed.ts', 'src/features/activity')).toContain('no-restricted-syntax')
+    expect(await ruleIds(code, 'party.ts', 'src/components/app')).toContain('no-restricted-syntax')
+    expect(await ruleIds(code, 'accounts.ts', 'src/catalog')).toContain('no-restricted-syntax')
+  })
+
+  // @regression-guard: the must-pass beside the bans above
+  it.each(calls)('accepts %s in src/api and src/app', async (_name, code) => {
+    expect(await ruleIds(code, 'pages.ts', 'src/api')).not.toContain('no-restricted-syntax')
+    expect(await ruleIds(code, 'ledgerVersions.ts', 'src/app')).not.toContain('no-restricted-syntax')
+  })
+
+  // @regression-guard: a user's own Try again (the retry list) may read its query again; its other bans stay
+  it('accepts refetch in a file of the retry list, and keeps the cache bans there', async () => {
+    const refetch = 'declare const q: { refetch(): void }\nq.refetch()\n'
+    const invalidate = 'declare const c: { invalidateQueries(o: object): void }\nc.invalidateQueries({})\n'
+    expect(await ruleIds(refetch, 'useQueryState.ts', 'src/components/app')).not.toContain('no-restricted-syntax')
+    expect(await ruleIds(refetch, 'useActivityAlerts.ts', 'src/features/activity')).not.toContain(
+      'no-restricted-syntax',
+    )
+    expect(await ruleIds(invalidate, 'useQueryState.ts', 'src/components/app')).toContain('no-restricted-syntax')
+    expect(await ruleIds(invalidate, 'useActivityAlerts.ts', 'src/features/activity')).toContain('no-restricted-syntax')
+  })
+
+  it('keeps the other app bans in src/app', async () => {
+    expect(await ruleIds('export const d = new Date()\n', 'ledgerVersions.ts', 'src/app')).toContain(
+      'no-restricted-syntax',
+    )
+  })
+})
+
 describe('[L9-16][L9-17] UI primitives and icons have one source (ADR-0035; S0169)', () => {
   async function rulesFor(file: string): Promise<Partial<Linter.RulesRecord>> {
     const config = (await eslint.calculateConfigForFile(`${root}/${file}`)) as Linter.Config
