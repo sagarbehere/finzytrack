@@ -408,7 +408,8 @@ class SecretEntropy(unittest.TestCase):
 
     def test_network_verification_is_off(self) -> None:
         seen = self.tool("echo '{\"results\": {}}'")
-        ps.detect_secrets({"x.py": "x = 1\n"})
+        with self.assertRaises(ps.ToolError):  # a tool that does not say what it read is refused (S3004)
+            ps.detect_secrets({"x.py": "x = 1\n"})
         self.assertIn("--no-verify", seen.read_text().splitlines())
 
     def test_the_tool_failing_is_an_error_never_a_pass(self) -> None:
@@ -601,7 +602,8 @@ class SecretEntropy(unittest.TestCase):
 
     def test_the_lockfile_is_used(self) -> None:
         seen = self.tool("echo '{\"results\": {}}'")
-        ps.detect_secrets({"x.py": "x = 1\n"})
+        with self.assertRaises(ps.ToolError):  # a tool that does not say what it read is refused (S3004)
+            ps.detect_secrets({"x.py": "x = 1\n"})
         args = seen.read_text().splitlines()
         self.assertIn("--locked", args)
         self.assertLess(args.index("--no-verify"), args.index("--"))

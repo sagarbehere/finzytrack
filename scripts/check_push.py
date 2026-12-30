@@ -391,7 +391,8 @@ SCANNED = "scanned-tree"
 # scanners' imports): the two scanners, the module they import, the detect-secrets environment's definition (its
 # rules are its version's) and the MANIFEST; the owner's denylist, outside the repository, is keyed too.
 SCANNER_FILES = ("scripts/privacy_scan.py", "scripts/check_staged.py", "scripts/git_range.py",
-                 "scripts/secrets-scan/pyproject.toml", "scripts/secrets-scan/uv.lock", "corpora/MANIFEST.tsv")
+                 "scripts/secrets-scan/proven_scan.py", "scripts/secrets-scan/pyproject.toml",
+                 "scripts/secrets-scan/uv.lock", "corpora/MANIFEST.tsv")
 SCANNER_KEY = re.compile(r"[0-9a-f]{64}")
 SKIP, RUN = "skip", "run"
 MARK = "Gate: mid-slice"

@@ -9,11 +9,14 @@ the real tool. Planted values are assembled at runtime so this file stays clean 
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import io
 import json
+import multiprocessing
 import os
 import random
+import shutil
 import signal
 import subprocess
 import sys
@@ -32,7 +35,7 @@ import heavy_gate  # noqa: E402
 import privacy_scan as ps  # noqa: E402
 
 FAKE_UV = """#!{python}
-import glob, json, os, signal, subprocess, sys, time
+import glob, hashlib, json, os, signal, subprocess, sys, time
 names = sys.argv[sys.argv.index("--") + 1:]
 def say(**row):
     with open(os.environ["FAKE_LOG"], "a") as f:
@@ -65,17 +68,35 @@ if "STRANGER" in words:
     results["blob99999.txt"] = []
 if "NEIGHBOUR" in words:  # a file of the scan, but of another batch
     results["blob00000.txt"] = []
-out = json.dumps({{"results": results}})
+read = {{n: hashlib.sha256(open(n, "rb").read()).hexdigest() for n in names}}
+if "LEFTOUT" in words:
+    del read[names[-1]]
+if "CHANGED" in words:
+    read[names[-1]] = hashlib.sha256(b"other bytes").hexdigest()
+if "READSTRANGER" in words:
+    read["blob99999.txt"] = read[names[0]]
+out = json.dumps({{"results": results, "read": read}})
+if "NOREAD" in words:
+    out = json.dumps({{"results": results}})
+if "NORESULTS" in words:
+    out = json.dumps({{"read": read}})
+if "TRAILING" in words:
+    out += " and more"
+if "FLOOD" in words:
+    print("x" * 3_000_000, flush=True)
+    time.sleep(90)
 if "GARBAGE" in words:
     out = out[:-1]
 if "EMPTY" in words:
     out = ""
 if "SHAPE" in words:
-    out = json.dumps({{"results": list(results)}})
+    out = json.dumps({{"results": list(results), "read": read}})
 if "ROWS" in words:
-    out = json.dumps({{"results": {{names[0]: [{{"line_number": 1}}]}}}})
+    out = json.dumps({{"results": {{names[0]: [{{"line_number": 1}}]}}, "read": read}})
 say(event="end")
 print(out)
+if "LATE" in words:  # everything written, then what Python does when it cannot flush
+    sys.exit(120)
 """
 FAILURES = {
     "HANG": "no end after",
@@ -88,6 +109,14 @@ FAILURES = {
     "ORPHAN": "exit 3",
     "STRANGER": "unknown file",
     "NEIGHBOUR": "unknown file",
+    "READSTRANGER": "unknown file",
+    "LEFTOUT": "did not read 1 of its files as written",
+    "CHANGED": "did not read 1 of its files as written",
+    "NOREAD": "unreadable",
+    "NORESULTS": "unreadable",
+    "TRAILING": "unreadable",
+    "LATE": "exit 120",
+    "FLOOD": "of output",
 }
 
 
@@ -181,8 +210,8 @@ class EveryTextOnce(FakeTool):
         self.assertEqual(len(rows), 6)
         for r in rows:
             before = r["argv"][1:r["argv"].index("--")]
-            self.assertEqual(before, ["run", "--project", str(ps.SECRETS_ENV), "--locked", "--quiet", "detect-secrets",
-                                      "--cores", "1", "scan", "--no-verify",
+            self.assertEqual(before, ["run", "--project", str(ps.SECRETS_ENV), "--locked", "--quiet", "python",
+                                      str(SCRIPTS / "secrets-scan" / "proven_scan.py"), "--cores", "1", "scan", "--no-verify",
                                       "--disable-filter", "detect_secrets.filters.heuristic.is_lock_file",
                                       "--disable-filter", "detect_secrets.filters.heuristic.is_non_text_file"])
             self.assertEqual(r["utf8"], "1")
@@ -209,7 +238,7 @@ class EveryTextOnce(FakeTool):
             with self.subTest(files=len(texts), more=True):
                 self.log.write_text("")
                 ps.detect_secrets(texts)
-                self.assertEqual([r["argv"][6:9] for r in self.rows("start")], [["detect-secrets", "--cores", "1"]] * 2)
+                self.assertEqual([r["argv"][8:10] for r in self.rows("start")], [["--cores", "1"]] * 2)
 
 
 class Batches(unittest.TestCase):
@@ -282,7 +311,7 @@ class OneBatchFails(FakeTool):
     """One batch among many cannot run: the whole scan is refused, briefly, and nothing stays behind."""
 
     def failing(self, word: str) -> str:
-        self.limits(BATCH_FILES=2, LIMIT_BASE_S=60 if word != "HANG" else 2, LIMIT_LOAD_S=0)
+        self.limits(BATCH_FILES=2, LIMIT_BASE_S=60 if word != "HANG" else 2, LIMIT_LOAD_S=0, OUTPUT_MAX=1_000_000)
         with self.assertRaises(ps.ToolError) as caught:
             ps.detect_secrets(one_word(24, 13, word))
         return str(caught.exception)
@@ -299,7 +328,7 @@ class OneBatchFails(FakeTool):
                 self.assertNothingLeft()
 
     def test_the_command_exits_2(self) -> None:
-        self.limits(BATCH_FILES=2, LIMIT_BASE_S=60, LIMIT_LOAD_S=0)
+        self.limits(BATCH_FILES=2, LIMIT_BASE_S=60, LIMIT_LOAD_S=0, OUTPUT_MAX=1_000_000)
         paths = []
         for i in range(24):
             paths.append(str(self.base / f"f{i}.py"))
@@ -346,10 +375,22 @@ class OneBatchFails(FakeTool):
         self.assertNothingLeft()
 
     def test_a_disk_that_cannot_hold_a_batch(self) -> None:
-        with mock.patch.object(ps.Path, "write_text", side_effect=OSError("disk full")), \
+        with mock.patch.object(ps.Path, "write_bytes", side_effect=OSError("disk full")), \
                 self.assertRaisesRegex(ps.ToolError, "could not start: disk full"):
             ps.detect_secrets(one_word(3, 0, "plain"))
         self.assertNothingLeft()
+
+
+    def test_a_text_that_cannot_be_written_whole(self) -> None:
+        # A lone surrogate has no UTF-8 form; leaving it out would scan another text than the one pushed.
+        with self.assertRaisesRegex(ps.ToolError, "could not start: .*surrogate"):
+            ps.detect_secrets({"a.txt": "plain \ud800\n"})
+        self.assertNothingLeft()
+
+    def test_a_huge_text_is_scanned_like_any_other(self) -> None:
+        huge = "x" * 25_000_000 + "\nhit\n"
+        got = ps.detect_secrets({"a.txt": "hit\n", "huge.txt": huge, "z.txt": "hit\n"})
+        self.assertEqual(got, {"a.txt": [(1, "hit", ".txt")], "huge.txt": [(2, "hit", ".txt")], "z.txt": [(1, "hit", ".txt")]})
 
 
 class Limits(FakeTool):
@@ -399,6 +440,61 @@ class Stopped(FakeTool):
 
         with self.assertRaisesRegex(ValueError, "own rules"):
             ps.alongside_detect_secrets({"a.txt": "HANG\n"}, work)
+        self.assertNothingLeft()
+
+    def test_a_second_signal_at_any_point_of_the_first_ones_handler(self) -> None:
+        """Two signals close together: the second one's handler may run between any two steps of the first one's.
+        Whichever step that is, one Stopped comes out."""
+        names = [n for n in ("SIGTERM", "SIGINT", "SIGHUP") if hasattr(signal, n)]
+        for at in range(1, 12):
+            old = {n: signal.getsignal(getattr(signal, n)) for n in names}
+            try:
+                ps.raise_on_stop_signals()
+                handler = signal.getsignal(signal.SIGTERM)
+            finally:
+                for n, h in old.items():
+                    signal.signal(getattr(signal, n), h)
+            steps: list[int] = []
+
+            def trace(frame, event, _arg):
+                if frame.f_code is not handler.__code__:
+                    return None
+                frame.f_trace_opcodes = True
+                if event == "opcode":
+                    steps.append(1)
+                    if len(steps) == at:
+                        sys.settrace(None)
+                        handler(signal.SIGINT, None)
+                return trace
+
+            with self.subTest(at=at), self.assertRaises(ps.Stopped):
+                sys.settrace(trace)
+                try:
+                    handler(signal.SIGTERM, None)
+                finally:
+                    sys.settrace(None)
+        self.assertGreaterEqual(len(steps), 1)
+
+    def test_a_signal_just_before_the_wait_for_the_batches_is_not_held_until_their_end(self) -> None:
+        """Python runs a signal's handler between two steps of the main thread, so one that lands as the thread goes
+        to sleep waits for it to wake. An exception set from another thread is delivered the same way, never inside
+        a sleep, and so shows any wait without an end: the batch here hangs for 90 s."""
+        main = threading.main_thread().ident
+
+        def interrupt() -> None:
+            deadline = time.monotonic() + 60
+            while not self.rows("child") and time.monotonic() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.5)  # the main thread is in its wait by now
+            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(main), ctypes.py_object(KeyboardInterrupt))
+
+        helper = threading.Thread(target=interrupt)
+        helper.start()
+        start = time.monotonic()
+        with self.assertRaises(KeyboardInterrupt):
+            ps.alongside_detect_secrets({"a.txt": "HANG\n"}, lambda: None)
+        self.assertLess(time.monotonic() - start, 80)
+        helper.join()
         self.assertNothingLeft()
 
     def test_no_mode_starts_a_batch_in_the_thread_that_gets_signals(self) -> None:
@@ -500,9 +596,19 @@ def corpus() -> dict:
     return texts
 
 
-def one_pass(texts: dict) -> tuple[dict, set[str]]:
-    """What the scan did before S3004, written out here on its own: one run over every file, without a time limit.
-    ({text: its hits}, the types found)."""
+def command(*files: str) -> list[str]:
+    return ["uv", "run", "--project", str(SCRIPTS / "secrets-scan"), "--locked", "--quiet", "detect-secrets", "scan",
+            "--no-verify", "--disable-filter", "detect_secrets.filters.heuristic.is_lock_file",
+            "--disable-filter", "detect_secrets.filters.heuristic.is_non_text_file", "--", *files]
+
+
+# Types a pool process of detect-secrets 1.5.0 skips although its filter is off (proven_scan.py); alone, it reads them.
+SKIPPED_IN_A_POOL = (".css", ".svg", ".map", ".lock")
+
+
+def one_pass(texts: dict, alone: bool = True) -> tuple[dict, set[str]]:
+    """What the scan did before S3004, written out here on its own: one run over every file, without a time limit;
+    and, unless `alone` is off, a run for each file that run skips. ({text: its hits}, the types found)."""
     names: dict[str, tuple] = {}
     for i, key in enumerate(texts):
         ext = ps.suffix(key[0] if isinstance(key, tuple) else key)
@@ -512,16 +618,17 @@ def one_pass(texts: dict) -> tuple[dict, set[str]]:
     with tempfile.TemporaryDirectory() as tmp:
         for name, (key, _) in names.items():
             (Path(tmp) / name).write_text(texts[key], encoding="utf-8", newline="")
-        out = subprocess.run(
-            ["uv", "run", "--project", str(SCRIPTS / "secrets-scan"), "--locked", "--quiet", "detect-secrets", "scan",
-             "--no-verify", "--disable-filter", "detect_secrets.filters.heuristic.is_lock_file",
-             "--disable-filter", "detect_secrets.filters.heuristic.is_non_text_file", "--", *names],
-            cwd=tmp, capture_output=True, text=True, check=True, env={**os.environ, "PYTHONUTF8": "1"}).stdout
+        groups = [list(names)] + [[n] for n in names if alone and n.endswith(SKIPPED_IN_A_POOL)]
+        results: dict = {}
+        for group in groups:
+            out = subprocess.run(command(*group), cwd=tmp, capture_output=True, text=True, check=True,
+                                 env={**os.environ, "PYTHONUTF8": "1"}).stdout
+            results |= json.loads(out)["results"]
     hits: dict = {}
-    for name, found in json.loads(out)["results"].items():
+    for name in sorted(results):
         key, ext = names[name]
-        hits.setdefault(key, []).extend((r["line_number"], r["hashed_secret"], ext) for r in found)
-    return hits, {r["type"] for found in json.loads(out)["results"].values() for r in found}
+        hits.setdefault(key, []).extend((r["line_number"], r["hashed_secret"], ext) for r in results[name])
+    return hits, {r["type"] for found in results.values() for r in found}
 
 
 class SameAsOnePass(unittest.TestCase):
@@ -533,14 +640,112 @@ class SameAsOnePass(unittest.TestCase):
         # Every detector but the public IP one, whose hits detect-secrets' own `is_not_alphanumeric_string` filter
         # always drops (an address has no letter).
         self.assertEqual(kinds, set(planted("x")) - {"Public IP (ipv4)"}, "a detector not reached, or a new one")
-        reported = [str(f) for f in ps.entropy_findings(texts, want)]
+        reported = sorted(str(f) for f in ps.entropy_findings(texts, want))
+        before, _ = one_pass(texts, alone=False)
+        self.assertEqual(sorted(str(f) for f in ps.entropy_findings(texts, before)), reported)
         self.assertGreater(len(reported), 27 * len(SUFFIXES) // 2)
         for files, load in ((3, ps.BATCH_LOAD), (11, ps.BATCH_LOAD), (1000, 5_000), (ps.BATCH_FILES, ps.BATCH_LOAD)):
             with self.subTest(files=files, load=load), mock.patch.object(ps, "BATCH_FILES", files), \
                     mock.patch.object(ps, "BATCH_LOAD", load), mock.patch.object(ps, "ONE_RUN_LOAD", 0):
                 got = ps.detect_secrets(texts)
                 self.assertEqual({k: sorted(v) for k, v in got.items()}, {k: sorted(v) for k, v in want.items()})
-                self.assertEqual([str(f) for f in ps.entropy_findings(texts, got)], reported)
+                self.assertEqual(sorted(str(f) for f in ps.entropy_findings(texts, got)), reported)
+
+
+@unittest.skipIf(sys.platform == "win32", "the wrapper is a POSIX script; no hook runs there")
+class EveryFileRead(unittest.TestCase):
+    """V1 (S3004 fix round 1), with the real tool: detect-secrets says nothing, and exits 0, when it does not read a
+    file. The scan passes only on the tool's own digest of every file it was given."""
+
+    SECRET = f'token = "{raw("unread", MIXED + "+/", 64)}"\n'
+    HARM = {"cannot be opened": "chmod 000 {}", "is gone": "rm -f {}", "is empty": "for f in {}; do : > $f; done",
+            "is not UTF-8": "for f in {}; do printf '\\377' > $f; done",
+            "has other text": "for f in {}; do echo 'x = 1' > $f; done"}
+
+    def harmed(self, harm: str) -> None:
+        """A `uv` first on PATH that harms the files the tool is about to read, then runs the real one."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        uv = Path(tmp.name) / "uv"
+        uv.write_text(f'#!/bin/sh\n{harm}\nexec "{shutil.which("uv")}" "$@"\n')
+        uv.chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": f"{tmp.name}{os.pathsep}{os.environ['PATH']}"}))
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root opens every file")
+    def test_a_file_the_tool_does_not_read_refuses_the_scan(self) -> None:
+        shapes = {"alone": ({"a.txt": self.SECRET}, 200), "one run": ({"a.py": self.SECRET, "b.md": "x\n"}, 200),
+                  "batches": ({"a.py": self.SECRET} | {f"b{i}.md": "x\n" for i in range(3)}, 2),
+                  "batches of one": ({"a.py": self.SECRET, "b.md": "x\n"}, 1)}
+        for why, harm in self.HARM.items():
+            for shape, (texts, files) in shapes.items():
+                for glob in ("blob00000*", "blob00000.txt", "blob00000-t*"):
+                    if shape == "alone" and "-t" in glob:
+                        continue
+                    with self.subTest(why=why, shape=shape, glob=glob), mock.patch.dict(os.environ), \
+                            mock.patch.object(ps, "BATCH_FILES", files):
+                        self.harmed(f"if ls {glob} >/dev/null 2>&1; then {harm.format(glob)}; fi")
+                        with self.assertRaisesRegex(ps.ToolError, "did not read [12] of its files as written: .'blob00000"):
+                            ps.detect_secrets(texts)
+
+    def test_the_command_exits_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.py"
+            path.write_text(self.SECRET)
+            for harm, want in ((":", 1), ("chmod 000 blob00000*", 2), ("rm -f blob00000*", 2)):
+                with self.subTest(harm=harm), mock.patch.dict(os.environ), redirect_stderr(io.StringIO()):
+                    self.harmed(harm)
+                    self.assertEqual(ps.main([str(path), "--quiet"]), want)
+
+    def test_a_file_is_read_under_its_own_suffix_in_a_pool_too(self) -> None:
+        got = ps.detect_secrets({f"a{ext}": self.SECRET for ext in SKIPPED_IN_A_POOL})
+        for ext in SKIPPED_IN_A_POOL:
+            self.assertEqual({suffix for _, _, suffix in got[f"a{ext}"]}, {".txt", ext})
+
+    def run_as(self, before: str, *args: str, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        """`proven_scan.py` as the main module, after `before`, over `files`."""
+        script = str(SCRIPTS / "secrets-scan" / "proven_scan.py")
+        code = f"import sys, multiprocessing, runpy\n{before}\nsys.argv = sys.argv[1:]\n" \
+               "runpy.run_path(sys.argv[0], run_name='__main__')"
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                (Path(tmp) / name).write_text(text)
+            if "blocked.txt" in files:
+                (Path(tmp) / "blocked.txt").chmod(0)
+            return subprocess.run(["uv", "run", "--project", str(SCRIPTS / "secrets-scan"), "--locked", "--quiet", "python",
+                                   "-c", code, script, "--cores", "2", "scan", *args, "--", *files, "gone.txt"],
+                                  cwd=tmp, capture_output=True, text=True, check=False)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root opens every file")
+    def test_the_proof_holds_however_a_pool_starts_its_processes(self) -> None:
+        # macOS and Windows spawn them, Linux forks them; every way this system has is tried.
+        files = {"a.py": self.SECRET, "b.svg": self.SECRET, "blocked.txt": self.SECRET, "c.md": "x\n"}
+        want = {n: hashlib.sha256(t.encode()).hexdigest() for n, t in files.items() if n != "blocked.txt"}
+        for method in multiprocessing.get_all_start_methods():
+            with self.subTest(method=method):
+                r = self.run_as(f"multiprocessing.set_start_method({method!r})", "--no-verify", "--disable-filter",
+                                "detect_secrets.filters.heuristic.is_non_text_file", files=files)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                out = json.loads(r.stdout)
+                self.assertEqual(out["read"], want)
+                self.assertEqual(set(out["results"]), {"a.py", "b.svg"})
+
+    def test_a_tool_that_reads_another_way_proves_nothing(self) -> None:
+        # As an update might: the wrapped places are not used, or not there. Then no file is in `read`, or it fails.
+        other_way = ("from detect_secrets.core import scan\nold = scan.scan_file\n"
+                     "def scan_file(name):\n    list(open(name))\n    return iter(())\nscan.scan_file = scan_file")
+        r = self.run_as(other_way, "--no-verify", files={"a.py": self.SECRET, "b.py": "x\n"})
+        self.assertEqual((r.returncode, json.loads(r.stdout)["read"]), (0, {}), r.stderr)
+        r = self.run_as("from detect_secrets.core import scan\ndel scan._get_lines_from_file", "--no-verify",
+                        files={"a.py": self.SECRET})
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_it_refuses_to_run_with_verification_on(self) -> None:
+        # Texts without any token: nothing could be sent even if it ran.
+        for files in ({"a.py": "x\n"}, {}):
+            r = self.run_as("", files={"b.py": "y\n", **files})
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("run it with --no-verify", r.stderr)
+            self.assertEqual(r.stdout, "")
 
 
 if __name__ == "__main__":
