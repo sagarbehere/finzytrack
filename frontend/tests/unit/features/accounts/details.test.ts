@@ -225,6 +225,14 @@ describe('an empty figure is worded by its basis (S2007 fix round 1, V1)', () =>
   })
 })
 
+describe('an unread figure’s heading follows the account’s basis (S2007 round 2, V9)', () => {
+  it('a period basis from an earlier read heads the section as a total; none known: a neutral heading', () => {
+    expect(balanceSection('X', null, FACTS, 'period').heading).toBe('Total from 2026-01-01 to 2026-12-11')
+    expect(balanceSection('X', null, FACTS, 'balance').heading).toBe('Balance at the end of 2026-12-11')
+    expect(balanceSection('X', null, FACTS).heading).toBe('Balance or total')
+  })
+})
+
 describe('the count line (MR2-10, MR3-9: what Show Transactions lists)', () => {
   it('counts transactions with their first and last dates', () => {
     expect(spanLine({ total: 298, first: d('2019-01-02'), last: d('2026-11-29') }, null, d('2026-12-11'))).toBe(

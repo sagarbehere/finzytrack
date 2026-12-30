@@ -442,6 +442,7 @@ const target = computed(() => layer?.value ?? null)
         :item="dp.item"
         :figure="dp.figure"
         :figures-state="dp.figuresState"
+        :basis="dp.basis"
         :mark="dp.mark"
         :marks-state="dp.marksState"
         :facts="dp.facts"

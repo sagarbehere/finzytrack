@@ -39,6 +39,8 @@ const props = defineProps<{
   figure: AccountBalance | null
   /** Where the figures' read stands (S2007 fix round 1, V1): only a read figure is worded. */
   figuresState: ReadState
+  /** The account's basis from an earlier read, for the heading while this figure is unread (round 2, V9). */
+  basis: 'balance' | 'period' | null
   mark: AccountMark | undefined
   /** Where the marks' read stands (V2). */
   marksState: ReadState
@@ -66,7 +68,7 @@ const d = computed(() => {
   return v !== undefined && v.name === props.name ? v : null
 })
 const header = computed(() => (d.value === null ? null : headerLine(d.value)))
-const balance = computed(() => balanceSection(props.name, props.figure, props.facts))
+const balance = computed(() => balanceSection(props.name, props.figure, props.facts, props.basis))
 const spanWords = computed(() => {
   const s = counted.span.value
   const scope = props.span

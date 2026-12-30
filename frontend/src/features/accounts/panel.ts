@@ -8,7 +8,7 @@
 //   when its row is no longer drawn (a collapse, a search), focus goes to the tree's active row, else the page heading.
 // - What the page's reads are doing is said, never read as "nothing" (fix round 1, V1, V2): the figures and the marks
 //   each `read`, `reading` or `failed`; the count is read only once the figure says which scope it counts (V3).
-import { computed, nextTick, onBeforeUnmount, reactive, ref, type ComputedRef, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
 
 import type { AccountBalance, AccountItem, AccountMark } from '../../api/schemas'
 import { SETTLE_MS } from '../../components/app/filters/useFilters'
@@ -28,8 +28,12 @@ interface PanelInputs {
   } | null>
   /** The figures' and the marks' queries: their errors (a first read that failed) and the marks' data. */
   readonly reads: {
-    readonly figures: { readonly error: Ref<unknown> }
-    readonly marks: { readonly data: Ref<ReadonlyMap<string, AccountMark> | undefined>; readonly error: Ref<unknown> }
+    readonly figures: { readonly error: Ref<unknown>; readonly isPlaceholderData: Ref<boolean> }
+    readonly marks: {
+      readonly data: Ref<ReadonlyMap<string, AccountMark> | undefined>
+      readonly error: Ref<unknown>
+      readonly isPlaceholderData: Ref<boolean>
+    }
   }
   readonly accounts: { readonly data: Ref<readonly AccountItem[] | undefined> }
   readonly tree: ComputedRef<{ readonly inTree: ReadonlySet<string> }>
@@ -92,14 +96,30 @@ export function useDetailsPanel(p: PanelInputs) {
     inTree: p.tree.value.inTree,
   }))
   type ReadState = 'read' | 'reading' | 'failed'
-  const figuresState = computed((): ReadState =>
-    p.figures.value !== null ? 'read' : p.reads.figures.error.value != null ? 'failed' : 'reading',
+  // an answer kept while a newer period reads (Vue Query's placeholder) is the older period's: it is "reading", never
+  // worded under the new period's heading; a failed read is "failed" even with an older answer kept (round 2, V8)
+  const stateOf = (q: { readonly error: Ref<unknown>; readonly isPlaceholderData: Ref<boolean> }, has: boolean) =>
+    q.error.value != null ? 'failed' : has && !q.isPlaceholderData.value ? 'read' : 'reading'
+  const figuresState = computed((): ReadState => stateOf(p.reads.figures, p.figures.value !== null))
+  const marksState = computed((): ReadState => stateOf(p.reads.marks, p.reads.marks.data.value !== undefined))
+  const mark = computed(() =>
+    panel.value === null || marksState.value !== 'read' ? undefined : p.reads.marks.data.value?.get(panel.value),
   )
-  const marksState = computed((): ReadState =>
-    p.reads.marks.data.value !== undefined ? 'read' : p.reads.marks.error.value != null ? 'failed' : 'reading',
+  // an account's basis never changes with the period: any earlier answer says it, kept here per account while a newer
+  // read is under way or has failed (round 2, V9; the window never compares a kind's name, EP-23); never read: null
+  const rawFigure = computed(() => (panel.value === null ? null : (p.figures.value?.items.get(panel.value) ?? null)))
+  const bases = shallowRef(new Map<string, 'balance' | 'period'>())
+  watch(
+    () => p.figures.value,
+    (f) => {
+      if (f !== null) bases.value = new Map([...bases.value, ...[...f.items].map(([n, x]) => [n, x.basis] as const)])
+    },
+    { immediate: true },
   )
-  const mark = computed(() => (panel.value === null ? undefined : p.reads.marks.data.value?.get(panel.value)))
-  const panelFigure = computed(() => (panel.value === null ? null : (p.figures.value?.items.get(panel.value) ?? null)))
+  const basis = computed(() =>
+    panel.value === null ? null : (rawFigure.value?.basis ?? bases.value.get(panel.value) ?? null),
+  )
+  const panelFigure = computed(() => (figuresState.value === 'read' ? rawFigure.value : null))
   /** Show Transactions' filters for the panel's account, as the operation's input, and their dates (S2007 I1). */
   const panelSpan = computed(() => {
     const name = panel.value
@@ -115,7 +135,7 @@ export function useDetailsPanel(p: PanelInputs) {
     }
   })
   function panelTransactions(): void {
-    if (panel.value !== null) p.onOpen({ name: panel.value, basis: panelFigure.value?.basis ?? null })
+    if (panel.value !== null) p.onOpen({ name: panel.value, basis: basis.value })
   }
   function panelActivity(): void {
     if (panel.value !== null) p.showActivity({ name: panel.value })
@@ -139,6 +159,7 @@ export function useDetailsPanel(p: PanelInputs) {
     figure: panelFigure,
     figuresState,
     marksState,
+    basis,
     mark,
     span: panelSpan,
     transactions: panelTransactions,

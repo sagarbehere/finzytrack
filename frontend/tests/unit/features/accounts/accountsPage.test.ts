@@ -1015,6 +1015,43 @@ describe('[CAP-ACCT-DRAWER] [INV-02] [INV-33] the details panel (S2007, A-accoun
     expect(panelText(w)).toContain('Last agreed at the end of 2026-10-31, with a pad of 12.00')
   })
 
+  // --- S2007 round 2 (confirming check: V8, V9; the verifier's B1, B2 adopted) ------------------------------------
+  it('V8, V9: a newer period read: the older figure is never worded under the new heading; the heading keeps the basis', async () => {
+    const server = createAccountsServer({ balancesDelay: 300 })
+    const { w, router } = await page(server)
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    await pointTo(w, 'Expenses')
+    await press(w, ALT_O)
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(panelText(w)).toContain('Total 22,662.35')
+    await router.push(`/w/${WS}/accounts?dateFrom=2026-01-01&dateTo=2026-06-30`)
+    await settle()
+    const during = panelText(w) ?? ''
+    expect(during).toContain('Total from 2026-01-01 to 2026-06-30 Reading the balances…')
+    expect(during).not.toContain('22,662.35')
+    expect(during).not.toContain('transactions,')
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(panelText(w)).toContain('Total from 2026-01-01 to 2026-06-30 (EUR) Total 22,662.35')
+  })
+
+  it('V8: a newer period’s read failing: the panel says so, not the older figure (B2)', async () => {
+    const server = createAccountsServer()
+    const { w, router } = await page(server)
+    await pointTo(w, 'Expenses')
+    await press(w, ALT_O)
+    await settle()
+    server.failBalances(100)
+    await router.push(`/w/${WS}/accounts?dateFrom=2026-01-01&dateTo=2026-06-30`)
+    await settle()
+    await settle()
+    const t = panelText(w) ?? ''
+    expect(t).toContain('Total from 2026-01-01 to 2026-06-30 Could not read the balances.')
+    expect(t).not.toContain('22,662.35')
+  })
+
   it('the × closes the panel and gives focus back to its row', async () => {
     const { w } = await page(createAccountsServer())
     await pointTo(w, 'Cash')

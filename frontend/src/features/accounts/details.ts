@@ -89,20 +89,30 @@ export interface BalanceSection {
   readonly closed: boolean
 }
 
-/** The Balance section from the account's figure (null: no posting in scope, or not read). */
-export function balanceSection(name: string, f: AccountBalance | null, facts: DetailsFacts): BalanceSection {
-  const period = f?.basis === 'period'
+/** The Balance section from the account's figure (null: no posting in scope, or not read). `basis` is the account's
+ * from an earlier read when this figure is not read (S2007 round 2, V9); null with neither: a neutral heading. */
+export function balanceSection(
+  name: string,
+  f: AccountBalance | null,
+  facts: DetailsFacts,
+  basis: 'balance' | 'period' | null = null,
+): BalanceSection {
+  const known = f?.basis ?? basis
+  const period = known === 'period'
   const rows = f?.commodities ?? []
   const order = commodityOrder(
     rows.map((c) => c.commodity),
     facts.operating,
   )
   const code = order.length !== 1
-  const span = period
-    ? facts.periodFrom === undefined
-      ? `Total up to ${facts.asOf}`
-      : `Total from ${facts.periodFrom} to ${facts.asOf}`
-    : `Balance at the end of ${facts.asOf}`
+  const span =
+    known === null
+      ? 'Balance or total'
+      : period
+        ? facts.periodFrom === undefined
+          ? `Total up to ${facts.asOf}`
+          : `Total from ${facts.periodFrom} to ${facts.asOf}`
+        : `Balance at the end of ${facts.asOf}`
   const label = period ? 'Total' : 'Balance'
   const out: Row[] = []
   for (const commodity of order) {
