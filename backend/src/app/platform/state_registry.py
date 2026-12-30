@@ -145,15 +145,12 @@ REGISTRY: tuple[StateEntry, ...] = (
         "app.workspaces.run_places",
         "RunPlaces",
         "WorkspaceContainer",  # S2514 (B-core B.7, BC6a), S2517 (BC6b): dashboards.run
-        "one lock, at most MAX_RUNS (2) places and as many runs that wait for one that is coming back, each with its "
-        "caller's own words of what it shows (a view's id of at most 64 characters, a number and the names of at most "
-        "200 cards); each place held by one run of a dashboard (at most 64 MiB of rows, 64 MiB of "
-        "answer and one child process with 256 MiB of SQLite heap, for at most 60 s). Their peaks are higher, the "
-        "most measured: 800 MB in a child (a full heap, a printf of 100 long values and the widest row in one "
-        "statement), and 1,136 MB in the sidecar with two such runs (S2514, `run_apart`)",
-        "a place is given back when its run has ended, whatever ended it, and a wait ends with a place, a newer run, "
-        "its stop or its time; nothing is kept of a run that ended; the whole goes with its WorkspaceContainer at the "
-        "close",
+        "one lock and MAX_RUNS (2) places, each the stop of the run that holds it: one run of a dashboard (at most 64 "
+        "MiB of rows, 64 MiB of answer and one child process with 256 MiB of SQLite heap, for at most 60 s). Their "
+        "peaks are higher, the most measured: 800 MB in a child (a full heap, a printf of 100 long values and the "
+        "widest row in one statement), and 1,136 MB in the sidecar with two such runs (S2514, `run_apart`)",
+        "a place is given back when its run has ended, whatever ended it; nothing else is kept; the whole goes with "
+        "its WorkspaceContainer at the close",
     ),
     StateEntry(
         "app.workspaces.queues",

@@ -197,7 +197,6 @@ describe('[S0046] the generated API types', () => {
       | 'PARAM_UNKNOWN'
       | 'RUN_DEADLINE'
       | 'RUN_BUSY'
-      | 'RUN_CANCELLED' // S2517
       | 'INTERNAL'
     >()
   })

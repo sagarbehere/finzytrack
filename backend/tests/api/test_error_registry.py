@@ -176,7 +176,6 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "PARAM_UNKNOWN": ErrorClass.NOT_FOUND,
         "RUN_DEADLINE": ErrorClass.INVALID,
         "RUN_BUSY": ErrorClass.UNAVAILABLE,
-        "RUN_CANCELLED": ErrorClass.CONFLICT,  # S2517: a newer run took its place
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,

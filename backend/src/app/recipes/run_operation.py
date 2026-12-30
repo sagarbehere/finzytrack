@@ -7,12 +7,8 @@ for a card's own; `check_only` runs the same and answers issues and no frames (F
 checker (a stored one through the workspace's cache, so a changed parameter checks nothing again), then run on the one
 generation the call pinned (`app.recipes.usecases.run`, which states what may run and every bound). At most two runs at
 once in a workspace (`RUN_BUSY`, refused before anything starts; `app.workspaces.run_places`), and the run's time counts
-from its arrival, a wait for a place that is coming back and the check included.
-
-**What ends a run early** (S2517, BC6b) is one stop, which the check and the run both ask (`Place.stopped`): a newer run
-of the same `view` covers this one, its client has left (`OpContext.left`), or its workspace's open ended; the quit is
-added by `SqlChildren`. **A superseded run answers `RUN_CANCELLED`**, whatever it had found by then: what a run that was
-cut short says of its cards would be false.
+from its arrival, the wait for a place and the check included. The check and the run both stop when the client leaves
+(S2517, BC6b: a window that wants another run drops this one), the workspace's open ends or the app quits.
 
 **The answer.** `option_lists` holds each list once and a parameter names its own by its place, since many parameters
 may offer one long list (S2513). A frame's cells are texts, yes/no or null: every number is decimal text, exact at any
@@ -28,10 +24,9 @@ from typing import Annotated, Any, Final, Literal, Self
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from app.domain.accounts import KINDS, AccountKind
-from app.domain.errors import DomainError
 from app.mirror.apart import SqlChildren
 from app.mirror.files import MirrorUnavailable
-from app.ops.context import OpContext, ReadUnavailable, unavailable
+from app.ops.context import OpContext, unavailable
 from app.ops.fields import CivilDate, Untrusted
 from app.ops.op import Op
 from app.platform.errors import ErrorCode, MirrorUnavailableDetails, RecipeInvalidDetails, RecipeProblem, error
@@ -54,9 +49,9 @@ from app.recipes.usecases.run import (
     run,
 )
 from app.recipes.usecases.store import Unknown
-from app.workspaces.run_places import NoPlace, NotStarted, Place, Shows, Superseded
+from app.workspaces.run_places import NoPlace
 
-__all__ = ["OPERATIONS", "RUN", "RunInput", "RunOutput", "RunView"]
+__all__ = ["OPERATIONS", "RUN", "RunInput", "RunOutput"]
 
 Name = Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
 WidgetId = Annotated[str, Field(min_length=1, max_length=MAX_TEXT)]
@@ -67,23 +62,10 @@ Given = Text | StrictBool | Whole
 Values = Annotated[dict[Name, Given], Field(max_length=MAX_PARAMS)]
 
 
-MAX_VIEW: Final = 64
-
-
-class RunView(BaseModel, frozen=True, extra="forbid"):
-    """Where the answer is shown: `id`, made by the caller, is one place on one screen, which shows one dashboard; `run`
-    counts its runs up. A run ends the earlier runs of its view whose cards it covers: without `widgets` it covers every
-    one of them, and with `widgets` those whose cards are among its own. The ended ones answer `RUN_CANCELLED`."""
-
-    id: Annotated[StrictStr, Field(min_length=1, max_length=MAX_VIEW)]
-    run: Annotated[StrictInt, Field(ge=0, le=INT64[1])]
-
-
 class RunInput(BaseModel, frozen=True, extra="forbid"):
     """The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run
     (`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own
-    (`widget_params`, by the card's id); `check_only` for the issues alone; `view`, where the answer is shown (without
-    it the run ends no other, and no other ends it)."""
+    (`widget_params`, by the card's id); `check_only` for the issues alone."""
 
     id: DashboardId | None = None
     document: dict[str, Any] | None = None
@@ -91,7 +73,6 @@ class RunInput(BaseModel, frozen=True, extra="forbid"):
     params: Values = Field(default_factory=dict)
     widget_params: Annotated[dict[WidgetId, Values], Field(max_length=MAX_WIDGETS)] = Field(default_factory=dict)
     check_only: bool = False
-    view: RunView | None = None
 
     @model_validator(mode="after")
     def _exactly_one(self) -> Self:
@@ -196,17 +177,15 @@ def run_dashboard(ctx: OpContext, inp: RunInput) -> RunOutput:
     """One run in its place (the module's docstring)."""
     limits = RunLimits()
     deadline = time.monotonic() + limits.run_s
+
+    def stopped() -> bool:
+        return ctx.stopped() or ctx.left()
+
     try:
-        with ctx.ws.runs.held(lambda: ctx.stopped() or ctx.left(), deadline, _shows(inp)) as place:
-            return _unless_superseded(ctx, inp, limits, deadline, place)
+        with ctx.ws.runs.held(stopped, deadline):
+            return _run(ctx, inp, limits, deadline, ctx.app.sql_children.until(stopped))
     except NoPlace:
         raise error(ErrorCode.RUN_BUSY) from None
-    except Superseded:
-        raise error(ErrorCode.RUN_CANCELLED) from None
-    except NotStarted:
-        if time.monotonic() >= deadline:
-            raise error(ErrorCode.RUN_DEADLINE) from None
-        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
     except RecipeInvalid as found:
         problems = tuple(_problem(one) for one in found.issues)
         raise error(ErrorCode.RECIPE_INVALID, RecipeInvalidDetails(problems, found.total)) from None
@@ -214,33 +193,11 @@ def run_dashboard(ctx: OpContext, inp: RunInput) -> RunOutput:
         raise error(ErrorCode.RUN_DEADLINE) from None
     except NoMirror as found:
         raise unavailable(found.read) from None
-    except Stopped:  # the dispatcher asks the gate again, whose answer wins; a client that left hears nothing
+    except Stopped:  # the dispatcher asks the gate again, whose answer wins; nobody reads it when the client left
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
 
 
-def _unless_superseded(ctx: OpContext, inp: RunInput, limits: RunLimits, deadline: float, place: Place) -> RunOutput:
-    """The run's answer or refusal; `Superseded` instead of either once a newer run took its place, since what a run
-    that was cut short says of the dashboard may not be so."""
-    try:
-        answer = _run(ctx, inp, limits, deadline, place)
-    except (DomainError, ReadUnavailable, RecipeInvalid, RunDeadline, NoMirror, Stopped):
-        if place.superseded:
-            raise Superseded from None
-        raise
-    if place.superseded:
-        raise Superseded
-    return answer
-
-
-def _shows(inp: RunInput) -> Shows | None:
-    if inp.view is None:
-        return None
-    cards = None if inp.widgets is None else frozenset(inp.widgets)
-    return Shows(inp.view.id, inp.id, inp.view.run, cards, figures=not inp.check_only)
-
-
-def _run(ctx: OpContext, inp: RunInput, limits: RunLimits, deadline: float, place: Place) -> RunOutput:
-    children = ctx.app.sql_children.until(place.stopped)
+def _run(ctx: OpContext, inp: RunInput, limits: RunLimits, deadline: float, children: SqlChildren) -> RunOutput:
     checked, links = _checked(ctx, inp, children)
     asked = Asked(
         None if inp.widgets is None else frozenset(inp.widgets), inp.params, inp.widget_params, inp.check_only
@@ -401,7 +358,6 @@ RUN: Final = Op(
         ErrorCode.PARAM_UNKNOWN,
         ErrorCode.RUN_DEADLINE,
         ErrorCode.RUN_BUSY,
-        ErrorCode.RUN_CANCELLED,
     ),
     run=run_dashboard,
     agents=False,
