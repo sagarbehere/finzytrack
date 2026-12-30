@@ -13,8 +13,14 @@ from typing import Any
 
 import pytest
 
+from app.mirror.apart import SqlChildren
 from app.mirror.run_apart import RunSql
+from app.ops.context import OpContext
 from app.recipes import run_operation
+from app.recipes.run_operation import RunInput
+from app.recipes.usecases import stage6
+from app.recipes.usecases.run import RunLimits
+from app.workspaces.run_places import Place, Shows
 from tests.api.served_support import DEADLINE, ask, served
 from tests.api.support import create_app
 from tests.mirror.apart_support import ONE_STEP, SOON, in_thread, record_children, wait_until
@@ -27,8 +33,8 @@ pytestmark = [
 ]
 
 QUICK = board(card("a", sql("x", "SELECT 1 AS n")), card("b", sql("y", "SELECT 2 AS n")))
-SLOW = board(card("a", sql("x", ONE_STEP)), card("b", sql("y", "SELECT 2 AS n")))
-"""The same dashboard, whose first card is a single step of SQLite of about ten seconds."""
+SLOW = board(*(card(f"c{i}", sql(f"s{i}", ONE_STEP)) for i in range(8)))
+"""Eight single steps of SQLite of about ten seconds each: a run of it that ends within `SOON` was ended."""
 
 
 @pytest.fixture
@@ -112,6 +118,31 @@ def test_the_newest_waits_for_a_run_that_still_stops_and_another_is_busy(
     assert [[one["status"] for one in got[0]["widgets"]] for got in (got2, got4)] == [["ok", "ok"]] * 2
 
 
+def test_a_run_whose_time_passes_while_it_waits_says_so(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    inside, go = held_queries(monkeypatch)
+    olds = [
+        in_thread(lambda name=name: rig.post("dashboards.run", {"document": QUICK, "view": view(1, name)}))
+        for name in "vw"
+    ]
+    assert all(inside.acquire(timeout=SOON) for _ in olds)
+    monkeypatch.setattr(run_operation, "RunLimits", lambda: RunLimits(run_s=0.0))
+    assert rig.refused(QUICK, view=view(2))[1]["code"] == "RUN_DEADLINE"
+    go.set()
+    for thread, _ in olds:
+        thread.join(SOON)
+
+
+def test_what_a_run_shows_is_what_its_caller_said() -> None:
+    def shown(**given: Any) -> Shows | None:
+        return run_operation._shows(RunInput(**given))  # pyright: ignore[reportPrivateUsage]
+
+    at = {"view": {"id": "v", "run": 3}}
+    assert shown(id="board") is None
+    assert shown(id="board", **at) == Shows("v", "board", 3, None, figures=True)
+    assert shown(document=QUICK, widgets=["a", "a"], **at) == Shows("v", None, 3, frozenset({"a"}), figures=True)
+    assert shown(document=QUICK, check_only=True, **at) == Shows("v", None, 3, None, figures=False)
+
+
 def superseded_in(monkeypatch: pytest.MonkeyPatch, rig: Rig, where: str, before: bool) -> None:
     """The run at `run_operation`'s function `where` is superseded, before it or after it."""
     real: Callable[..., Any] = getattr(run_operation, where)
@@ -149,6 +180,48 @@ def test_a_superseded_run_says_so_wherever_it_was(
         assert (status, error["code"]) == (422, "RECIPE_INVALID")
     else:
         assert (status, error["code"]) == (409, "RUN_CANCELLED")
+
+
+@pytest.mark.parametrize("ends", ["a newer run", "the client leaves", "the workspace closes", "the app quits"])
+@pytest.mark.parametrize("doc", [QUICK, "kept"], ids=["a document", "a file"])
+def test_the_check_and_the_run_ask_one_stop(rig: Rig, monkeypatch: pytest.MonkeyPatch, doc: Any, ends: str) -> None:
+    given: list[SqlChildren] = []
+    places: list[Place] = []
+    left = threading.Event()
+    real_check, real_run, real_all = stage6.prepare_apart, run_operation.run, run_operation._run  # pyright: ignore[reportPrivateUsage]
+
+    def check(statements: Any, children: SqlChildren) -> Any:
+        given.append(children)
+        return real_check(statements, children)
+
+    def run(*args: Any) -> Any:
+        given.extend(one for one in args if isinstance(one, SqlChildren))
+        return real_run(*args)
+
+    def whole(*args: Any) -> Any:
+        places.extend(one for one in args if isinstance(one, Place))
+        return real_all(*args)
+
+    monkeypatch.setattr(stage6, "prepare_apart", check)
+    monkeypatch.setattr(run_operation, "run", run)
+    monkeypatch.setattr(run_operation, "_run", whole)
+
+    def gone(_: OpContext) -> bool:
+        return left.is_set()
+
+    monkeypatch.setattr(OpContext, "left", gone)
+    rig.write({**QUICK, "id": "kept"})
+    rig.run(doc, view=view(1))
+    assert [one.stopped() for one in given] == [False, False]
+    if ends == "a newer run":
+        places[0].superseded = True
+    elif ends == "the client leaves":
+        left.set()
+    elif ends == "the workspace closes":
+        rig.container.containers.clear()
+    else:
+        rig.container.sql_children.close()
+    assert [one.stopped() for one in given] == [True, True]
 
 
 def test_a_check_cut_short_is_not_kept_for_the_next_run(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,12 +264,12 @@ def test_a_run_whose_client_left_ends_its_statement_and_gives_its_place(
             client.sendall(ask(path, {"document": SLOW, "view": view(1, f"v{n}")}))
         assert wait_until(lambda: len(started) == 4)  # each run's check, then its own
         clients[0].close()
-        assert wait_until(lambda: sum(one.returncode is not None for one in started) == 3, 5)  # not the other's
+        assert wait_until(lambda: sum(one.returncode is not None for one in started) == 3)  # not the other's
         fresh = rig.run(QUICK)  # the page opened again: it says nothing of the old view, and has a place
         assert [one["status"] for one in fresh["widgets"]] == ["ok", "ok"]
         assert sum(one.returncode is None for one in started) == 1
         clients[1].close()
-        assert wait_until(lambda: all(one.returncode is not None for one in started), 5)
+        assert wait_until(lambda: all(one.returncode is not None for one in started))
 
 
 def test_a_superseded_run_is_no_failure_and_logs_no_text(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:

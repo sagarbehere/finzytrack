@@ -232,6 +232,54 @@ def test_a_run_whose_client_left_gives_way_and_one_that_waits_and_leaves_is_gone
     finish(third, other)
 
 
+def test_a_run_that_leaves_while_it_waits_keeps_no_turn_from_the_next() -> None:
+    """Before it has woken to go: the next one sees that it is told to stop, and counts it no more."""
+    places = RunPlaces()
+    first, other = Run(places, shows(1)), Run(places)
+    assert first.is_("runs")
+    assert other.is_("runs")
+    leaves = threading.Event()
+
+    def seen_by_others() -> bool:
+        return leaves.is_set() and threading.current_thread() is not waiter
+
+    def wait() -> None:
+        with places.held(seen_by_others, time.monotonic() + 600, shows(2)):
+            pass
+
+    waiter = threading.Thread(target=wait, daemon=True)
+    waiter.start()
+    assert wait_until(lambda: len(places.waiting) == 1)
+    assert Run(places).is_("NoPlace")
+    leaves.set()
+    next_one = Run(places)
+    assert wait_until(lambda: len(places.waiting) == 2)
+    finish(first, other)
+    waiter.join(SOON)
+    assert next_one.is_("runs")
+    finish(next_one)
+
+
+def test_a_place_that_comes_back_is_the_first_waiters() -> None:
+    """A run that arrives in that moment does not take it: the lock is held here while the place comes back."""
+    places = RunPlaces()
+    olds = [Run(places, shows(1, view=v)) for v in "vw"]
+    assert all(one.is_("runs") for one in olds)
+    first = Run(places, shows(2, view="v"))
+    assert wait_until(lambda: len(places.waiting) == 1)
+    for one in olds:
+        one.left.set()  # two places are coming back
+    clock = iter([0.0])
+    with places._changed:  # pyright: ignore[reportPrivateUsage]
+        given_back = places._held.pop(0)  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(NotStarted), places.held(lambda: False, 1.0, None, lambda: next(clock, 2.0)):
+            pass
+        places._held.append(given_back)  # pyright: ignore[reportPrivateUsage]
+    finish(*olds)
+    assert first.is_("runs")
+    finish(first)
+
+
 def test_a_wait_ends_at_the_runs_deadline() -> None:
     places = RunPlaces()
     olds = [Run(places, shows(1)), Run(places)]
