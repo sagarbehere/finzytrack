@@ -181,7 +181,7 @@ const NOT_YET = 'Not available yet.'
               <span v-if="c.pad !== null" class="text-muted-foreground block text-xs">{{ c.pad }}</span>
             </span>
             <span class="text-right tabular-nums">{{ c.amount }}</span>
-            <span :class="c.fails ? 'text-destructive font-medium' : 'text-muted-foreground'">{{ c.verdict }}</span>
+            <span :class="c.failing ? 'text-destructive font-medium' : 'text-muted-foreground'">{{ c.verdict }}</span>
           </li>
         </ul>
         <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">

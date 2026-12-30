@@ -405,15 +405,21 @@ describe('the Balance checks section (UX-D8, MR2-13, MR4-3)', () => {
     )
     expect(c.heading).toBe('Balance checks (EUR)')
     expect(c.lines).toEqual([
-      { day: 'End of 2026-11-30', amount: '6,992.00', verdict: 'needs +157.00', fails: true, pad: null },
+      { day: 'End of 2026-11-30', amount: '6,992.00', verdict: 'needs +157.00', failing: true, pad: null },
       {
         day: 'End of 2026-10-31',
         amount: '5,000.00',
         verdict: 'agrees',
-        fails: false,
+        failing: false,
         pad: 'padded 12.00 from Equity:Adj',
       },
-      { day: 'End of 2026-09-30', amount: '4,812.20', verdict: 'agrees', fails: false, pad: 'padded from Equity:Adj' },
+      {
+        day: 'End of 2026-09-30',
+        amount: '4,812.20',
+        verdict: 'agrees',
+        failing: false,
+        pad: 'padded from Equity:Adj',
+      },
     ])
   })
   it('writes codes with several commodities, and a failing check with no difference says it fails', () => {

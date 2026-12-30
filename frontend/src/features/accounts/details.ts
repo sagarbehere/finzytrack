@@ -303,7 +303,7 @@ export interface CheckLine {
   readonly amount: string
   /** "agrees", "needs +157.00", "fails". */
   readonly verdict: string
-  readonly fails: boolean
+  readonly failing: boolean
   /** "padded 12.00 from Equity:Adjustments" (MR2-13, MR4-3: always with its amount when served), or null. */
   readonly pad: string | null
 }
@@ -333,7 +333,7 @@ export function checkLines(
       day: `End of ${c.day_end}`,
       amount: money(c.amount, c.commodity, facts, code),
       verdict,
-      fails: !c.passes,
+      failing: !c.passes,
       pad,
     }
   })
