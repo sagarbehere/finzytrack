@@ -42,3 +42,10 @@ None.
   - ruff, pyright on three platforms and `lint-imports` for backend and engine; deptry; the check scripts; the generated files.
 - Not run: the engine suite, the oracle tests, the shell's checks and Playwright. The push gate runs all of these but Playwright, which CI runs.
 - New regexes: none. Checks added: none. Population: none claimed.
+
+## Verifier
+- Round 1 (Light), head 0377d2c0: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). The merge done again with `git merge-tree`; tests by ID on the four trees (merge 17,823; every absent ID was removed or renamed by the other side); the `NOT_READERS` line is true and loosens nothing; 306 test files, each in one Windows shard.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | BL-2517's evidence cell does not cite S1056, which fixed it. Not changed here: lane/import has the same cell, and a change on one lane would conflict. For `next`, once both lanes are in. |
