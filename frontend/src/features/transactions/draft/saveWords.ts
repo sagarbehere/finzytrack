@@ -89,10 +89,19 @@ export function remapKey(answer: Targets, key: RowKey): RowKey | null {
 }
 
 /** The page asks the server what became of its proposed draft once the save flow rests: nothing in flight, no plan
- * held for a Cannot tell, and the flow back at rest. Not while a Not saved or stale outcome is still shown (round 1,
- * RT-I): its "Save again" and "Preview again" use the plan, which a settle would let go; the settle follows its close.
- * A page left meanwhile settles from the store (`ensureSettled`). */
-export function mustSettle(flow: { readonly tag: string; readonly held: boolean; readonly calling: boolean }): boolean {
+ * held for a Cannot tell, and no press left that applies the plan shown. From the window save's statechart
+ * (`proposalMachine`): `idle` shows no plan; `stale` has no Save (only Preview again, which proposes anew); `notSaved`
+ * has Save again only when the refusal may pass (`canRetry`), and then the settle waits for its close (round 1, RT-I);
+ * `reviewing` still saves on a press; `unknown` holds its plan. Round 2 (V2-1): the stale row was wrong. Preview again
+ * settles first in any case (`useDraftSave`'s propose). A page left meanwhile settles from the store (`ensureSettled`). */
+export function mustSettle(flow: {
+  readonly tag: string
+  readonly held: boolean
+  readonly calling: boolean
+  /** `notSaved` only: its Save again may apply the plan. */
+  readonly canRetry?: boolean
+}): boolean {
   if (flow.held || flow.calling) return false
-  return flow.tag === 'idle'
+  if (flow.tag === 'notSaved') return flow.canRetry !== true
+  return flow.tag === 'idle' || flow.tag === 'stale'
 }

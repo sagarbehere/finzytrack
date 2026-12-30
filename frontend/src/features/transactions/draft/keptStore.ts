@@ -284,6 +284,9 @@ export function createKeptDraft(
   }
 
   async function ask(): Promise<void> {
+    // round 2 (V2-4): this ask supersedes a retry armed by an earlier one (it arms its own when needed), so no retry
+    // outlives the ask it was for: every way a draft unlocks for a new plan passes through an ask (or a discard)
+    clearTimeout(timer)
     const draftId = state.value.draftId
     if (draftId === null) {
       set({ sent: new Set(), phase: 'ready' })

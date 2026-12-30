@@ -495,3 +495,59 @@ describe('[CAP-TXN-SAVE] [INV-22] fix round 1 (S1066): the verifier’s and the 
     expect(k.state.value.sent.size).toBe(0)
   })
 })
+
+describe('[CAP-TXN-SAVE] round 2: a settle asked again later', () => {
+  const settles = (f: ReturnType<typeof fake>) => f.calls.filter((c) => c.op === 'settle').length
+
+  it('V2-4: must not pass: a retry armed before a settle that succeeded fires during the next plan’s review', async () => {
+    vi.useFakeTimers()
+    const answers: ({ last_save: string } | string)[] = ['lost', { last_save: 'not_saved' }]
+    const f = fake(() => answers.shift() ?? { last_save: 'not_saved' })
+    const k = kept(f, 1000)
+    k.make(add('one'))
+    await k.beginSave() // plan 1, its review closed with Esc
+    await k.settle() // the answer is lost: asked again in 1 s
+    expect(k.state.value.phase).toBe('checking')
+    k.ensureSettled() // ⌘S meanwhile: asked now, and answered
+    await vi.advanceTimersByTimeAsync(0)
+    expect(k.state.value.sent.size).toBe(0)
+    const answered = settles(f)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(settles(f)).toBe(answered) // nothing left to ask
+    await k.beginSave() // plan 2: its review is on screen
+    const before = settles(f)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(settles(f)).toBe(before) // plan 2 is never let go by plan 1's retry
+    expect(k.state.value.sent.size).toBe(1)
+  })
+
+  it('V2-4: a retry for the plan still locked still asks again (only a later plan or ask clears it)', async () => {
+    vi.useFakeTimers()
+    const f = fake(() => 'DRAFT_HELD')
+    const k = kept(f, 1000)
+    k.make(add('one'))
+    await k.beginSave()
+    await k.settle() // a save runs: asked again in 1 s
+    const before = settles(f)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(settles(f)).toBe(before + 1) // the wait asks again while the plan is the same
+  })
+
+  it('MU5: after a settle is answered, the next lost answer waits the first step again, never a doubled wait', async () => {
+    vi.useFakeTimers()
+    const answers: ({ last_save: string } | string)[] = ['lost', 'lost', { last_save: 'not_saved' }, 'lost']
+    const f = fake(() => answers.shift() ?? { last_save: 'not_saved' })
+    const k = kept(f, 1000)
+    k.make(add('one'))
+    await k.beginSave()
+    await k.settle() // lost: 1 s
+    await vi.advanceTimersByTimeAsync(1000) // lost again: 2 s
+    await vi.advanceTimersByTimeAsync(2000) // answered
+    expect(k.state.value.sent.size).toBe(0)
+    await k.beginSave()
+    await k.settle() // lost: 1 s again (the doubling starts over)
+    const before = settles(f)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(settles(f)).toBe(before + 1)
+  })
+})

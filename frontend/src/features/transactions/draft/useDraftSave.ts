@@ -5,8 +5,9 @@
 // - **Save** (⌘S anywhere on the page, the bar's Save; from an open cell after its edit is kept, R2-T8): the kept
 //   draft flushed and proposed by `{draft_id, expected_revision}`; the screen facts are the draft's (its rows' key
 //   digests, a step that reached rows off screen); the Proposal's `review_reasons` open the review (`decideSave`).
-// - **The settle**: whenever the flow rests (`mustSettle`) with steps sent, the page asks the server what became of
-//   the plan (owner, 2026-12-30: "Settle from this run's proof (Rec.)"); a Cannot tell keeps the steps locked while
+// - **The settle**: whenever the flow rests (`mustSettle`) with steps sent, and before a propose of a draft still
+//   locked by an earlier plan (Preview again; round 2, V2-1), the page asks the server what became of the plan
+//   (owner, 2026-12-30: "Settle from this run's proof (Rec.)"); a Cannot tell keeps the steps locked while
 //   `useProposal` holds its plan, and the next Save checks it first.
 // - **Saved**: the toast is `useProposal`'s (its counts the Proposal's, B-J2); the "Last save" line is kept until the
 //   next save or until the page is left (A-J28); the focused row follows the server's pair (`remapKey`, R2-D7).
@@ -153,10 +154,15 @@ export function useDraftSave(
     propose: async () => {
       let at: Awaited<ReturnType<KeptDraft['beginSave']>>
       try {
+        // round 2 (V2-1): a plan made before (a Not saved or Stale review's Preview again, a Save while a settle is
+        // asked again) is settled first, from the server's proof; a held plan is never (Save checks it, useProposal)
+        if (kept.state.value.sent.size > 0 && !flow.held.value) await kept.settle()
         at = await kept.beginSave()
       } catch (e) {
-        // round 1 (V2): a refusal of the window's own says its true words, and nothing else (never "quit")
-        if (e instanceof SaveRefused) showToast({ tone: 'info', title: e.message })
+        // round 1 (V2): a refusal of the window's own says its true words, and nothing else (never "quit"); round 2:
+        // none while a plan is held (a check that still cannot tell: the review says so, the steps stay locked)
+        if (e instanceof SaveRefused && !flow.held.value)
+          showToast({ tone: 'info', title: kept.state.value.phase === 'checking' ? CHECKING : e.message })
         throw e instanceof SaveRefused ? clientError('CLIENT_ABORTED') : e
       }
       try {
@@ -191,11 +197,12 @@ export function useDraftSave(
         flow.state.value.tag,
         flow.held.value,
         flow.calling.value,
+        'canRetry' in flow.state.value && flow.state.value.canRetry,
         kept.state.value.sent.size,
         kept.state.value.phase,
       ] as const,
-    ([tag, isHeld, calling, sent, phase]) => {
-      if (sent > 0 && phase === 'ready' && mustSettle({ tag, held: isHeld, calling })) kept.ensureSettled()
+    ([tag, isHeld, calling, canRetry, sent, phase]) => {
+      if (sent > 0 && phase === 'ready' && mustSettle({ tag, held: isHeld, calling, canRetry })) kept.ensureSettled()
     },
   )
 
@@ -246,7 +253,9 @@ export function useDraftSave(
     if (discardDisabled.value !== null) return
     const s = kept.state.value
     const unsettled = s.phase === 'unsettled'
-    if (!unsettled && (flow.held.value || s.sent.size > 0)) {
+    // round 2 (V2-3): a draft that cannot be read is discarded whole, its plan's fate unknown: the bar's one way out
+    const unreadable = s.phase === 'unreadable'
+    if (!unsettled && !unreadable && (flow.held.value || s.sent.size > 0)) {
       // R2-T6: while a save's outcome is not known, only the steps not sent go
       const unsent = s.unstaged.length
       if (unsent === 0) {
@@ -270,12 +279,14 @@ export function useDraftSave(
     const yes = await confirm({
       title: 'Discard the draft?',
       // round 1 (V5, RT-F): "not changed" only for a draft no plan was made of; else R2-D21's honest words
-      body: unsettled
-        ? 'Finzytrack cannot tell whether your last save went through, so some of these changes may already be in ' +
-          'your ledger. Check Activity first.'
-        : `${words.value.stepsLabel} and ${formatCount(n)} changed ${n === 1 ? 'transaction' : 'transactions'} ` +
-          'will be lost. Your ledger has not been changed.',
-      action: `Discard ${formatCount(n)} ${n === 1 ? 'change' : 'changes'}`,
+      body: unreadable
+        ? 'Finzytrack cannot read this draft, so it cannot tell whether any of it was saved. Check Activity first.'
+        : unsettled
+          ? 'Finzytrack cannot tell whether your last save went through, so some of these changes may already be in ' +
+            'your ledger. Check Activity first.'
+          : `${words.value.stepsLabel} and ${formatCount(n)} changed ${n === 1 ? 'transaction' : 'transactions'} ` +
+            'will be lost. Your ledger has not been changed.',
+      action: unreadable ? 'Discard the draft' : `Discard ${formatCount(n)} ${n === 1 ? 'change' : 'changes'}`,
       destructive: true,
     })
     if (!yes) return
@@ -304,8 +315,9 @@ export function useDraftSave(
   }
   const bar = computed((): BarProps | null => {
     const s = kept.state.value
-    if (s.draft.steps.length === 0) return null
-    const w = words.value
+    // round 2 (V2-3): a draft that cannot be read shows the bar too, so its Discard… is reachable
+    if (s.draft.steps.length === 0 && s.phase !== 'unreadable') return null
+    const w = s.phase === 'unreadable' ? { ...words.value, summary: 'cannot be read' } : words.value
     const st = status.value
     return {
       ...w,
@@ -329,10 +341,7 @@ export function useDraftSave(
     if (why !== null) showToast({ tone: 'info', title: why })
     else if (st.draft.steps.length === 0)
       showToast({ tone: 'info', title: 'Nothing to save.' }) // round 1, V2
-    else if (st.sent.size > 0 && !flow.held.value) {
-      showToast({ tone: 'info', title: CHECKING }) // a plan of it is being settled; Save waits for that
-      kept.ensureSettled()
-    } else flow.save() // a held plan is checked first (useProposal)
+    else flow.save() // a held plan is checked first (useProposal); a plan made before is settled first (`propose`)
   }
   usePageKeys([KEYS.transactions.save], save, page.root, [KEYS.transactions.save])
 

@@ -14,6 +14,7 @@ import {
   mustSettle,
   remapKey,
 } from '../../../../../src/features/transactions/draft/saveWords'
+import { proposalMachine } from '../../../../../src/features/changes/proposalMachine'
 
 const T = (n: number): HeldTarget => ({
   id: `id${String(n)}`,
@@ -92,8 +93,9 @@ describe('[CAP-TXN-SAVE] after a save', () => {
 
   it.each([
     [{ tag: 'idle', held: false, calling: false }, true],
-    [{ tag: 'notSaved', held: false, calling: false }, false], // RT-I: its Save again still uses the plan
-    [{ tag: 'stale', held: false, calling: false }, false],
+    [{ tag: 'notSaved', held: false, calling: false, canRetry: true }, false], // RT-I: its Save again uses the plan
+    [{ tag: 'notSaved', held: false, calling: false, canRetry: false }, true], // round 2 (V2-1): no Save again
+    [{ tag: 'stale', held: false, calling: false }, true], // round 2 (V2-1): stale has no Save
     [{ tag: 'idle', held: true, calling: false }, false],
     [{ tag: 'unknown', held: true, calling: false }, false],
     [{ tag: 'proposing', held: false, calling: true }, false],
@@ -102,5 +104,20 @@ describe('[CAP-TXN-SAVE] after a save', () => {
     [{ tag: 'checking', held: true, calling: true }, false],
   ])('settles when the flow rests: %o → %s', (flow, settle) => {
     expect(mustSettle(flow)).toBe(settle)
+  })
+
+  // round 2 (V2-1): the table read from the window save's statechart, not written by hand: a resting state settles
+  // exactly when no press there applies the plan shown (its CONFIRM, with its guard)
+  it.each([
+    ['idle', false],
+    ['reviewing', false],
+    ['notSaved', true],
+    ['notSaved', false],
+    ['stale', false],
+  ] as const)('a resting %s (may pass: %s) settles exactly when its CONFIRM cannot apply the plan', (tag, canRetry) => {
+    const states = proposalMachine.config.states as Record<string, { on?: Record<string, unknown> }>
+    const confirm = states[tag]?.on?.['CONFIRM'] as { guard?: unknown } | undefined
+    const applies = confirm !== undefined && (confirm.guard !== 'canRetry' || canRetry)
+    expect(mustSettle({ tag, held: false, calling: false, canRetry })).toBe(!applies)
   })
 })

@@ -21,6 +21,7 @@ const H = vi.hoisted(() => ({
   settle: [] as (string | { last_save: string })[],
   discardCode: null as string | null,
   noDraft: false,
+  damaged: false,
   asked: [] as { body?: string }[],
   toasts: [] as string[],
 }))
@@ -53,7 +54,8 @@ vi.mock('../../../../../src/api/client', () => ({
   useApi: () => ({
     get: (path: string) => {
       H.calls.push({ op: 'get', body: path })
-      if (H.noDraft) return Promise.resolve({ data: { draft: null, damaged: [] } })
+      if (H.noDraft || H.damaged)
+        return Promise.resolve({ data: { draft: null, damaged: H.damaged ? ['d-damaged'] : [] } })
       return Promise.resolve({
         data: {
           draft: { draft_id: 'd1', revision: H.rev, steps: { items: [STEP], next_cursor: null, total: 1 } },
@@ -134,6 +136,7 @@ beforeEach(() => {
   H.settle = []
   H.discardCode = null
   H.noDraft = false
+  H.damaged = false
   H.toasts = []
 })
 
@@ -204,5 +207,37 @@ describe('[CAP-TXN-SAVE] a refusal of the window’s own (round 1, V2)', () => {
     const a = await page('ws-empty-2')
     a.ds().save()
     expect(H.toasts).toContain('Nothing to save.')
+  })
+})
+
+describe('[CAP-TXN-SAVE] a draft that cannot be read (round 2, V2-3)', () => {
+  it('must not pass: a settle refused DRAFT_UNREADABLE leaves a Discard… that never discards', async () => {
+    H.settle = ['DRAFT_UNREADABLE']
+    const a = await page('ws-unreadable-settle')
+    expect(a.ds().state.value.phase).toBe('unreadable')
+    expect(a.ds().bar.value?.status).toContain('Discard it to start again')
+    H.asked.length = 0
+    const before = H.calls.filter((c) => c.op.endsWith('discard')).length
+    await a.ds().discard()
+    expect(H.asked).toHaveLength(1) // the question, its words never "Your ledger has not been changed."
+    expect(H.asked[0]?.body).not.toContain('Your ledger has not been changed')
+    expect(H.calls.filter((c) => c.op.endsWith('discard')).length).toBe(before + 1)
+    expect(a.ds().state.value.phase).toBe('ready')
+    expect(a.ds().state.value.draft.steps).toEqual([])
+    expect(a.ds().bar.value).toBeNull()
+  })
+
+  it('a kept draft that cannot be read on open: the bar shows, and its Discard… discards it', async () => {
+    H.damaged = true
+    const a = await page('ws-unreadable-open')
+    expect(a.ds().state.value.phase).toBe('unreadable')
+    expect(a.ds().bar.value?.summary).toBe('cannot be read')
+    H.asked.length = 0
+    H.damaged = false
+    H.noDraft = true
+    await a.ds().discard()
+    expect(H.asked).toHaveLength(1)
+    expect(H.calls.at(-1)?.body).toMatchObject({ draft_id: 'd-damaged' })
+    expect(a.ds().bar.value).toBeNull()
   })
 })
