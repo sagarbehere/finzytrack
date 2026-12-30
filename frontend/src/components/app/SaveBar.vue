@@ -44,6 +44,8 @@ const props = withDefaults(
     action?: { readonly label: string; readonly run: () => void } | null
     /** Show changes' state; undefined: the page does not offer it. */
     showChanges?: boolean | undefined
+    /** S1067 (A-transactions R2-D8): Show draft only's state; undefined: not offered now (no draft row is hidden). */
+    draftOnly?: boolean | undefined
   }>(),
   {
     name: 'Draft',
@@ -54,6 +56,7 @@ const props = withDefaults(
     statusTone: 'muted',
     action: null,
     showChanges: undefined,
+    draftOnly: undefined,
   },
 )
 const emit = defineEmits<{
@@ -62,6 +65,7 @@ const emit = defineEmits<{
   discard: []
   undo: [id: string]
   toggleChanges: []
+  toggleDraftOnly: []
 }>()
 
 const uid = useId()
@@ -131,6 +135,15 @@ function act(reason: string | null, run: () => void): void {
       </Popover>
       <span>· {{ props.summary }}</span>
       <span class="ml-auto flex flex-wrap items-center gap-2">
+        <Button
+          v-if="props.draftOnly !== undefined"
+          variant="outline"
+          size="sm"
+          :aria-pressed="props.draftOnly"
+          @click="emit('toggleDraftOnly')"
+        >
+          Show draft only
+        </Button>
         <Button
           v-if="props.showChanges !== undefined"
           variant="outline"

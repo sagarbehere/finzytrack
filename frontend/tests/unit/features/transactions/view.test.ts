@@ -8,13 +8,30 @@ import type { TransactionItem, TransactionPosting } from '../../../../src/api/sc
 import { emptySelection, selectAllMatching, toggle } from '../../../../src/components/app/table/selection'
 import type { TxnFilters } from '../../../../src/domain/transactionFilters'
 import { memoOf, tagsAndLinks, TRANSACTION_COLUMNS } from '../../../../src/features/transactions/columns'
-import {
-  blockId,
-  blockMaker,
-  nextUnbalancedIndex,
-  selectionLine,
-  sortWords,
-} from '../../../../src/features/transactions/view'
+import { EMPTY_DRAFT } from '../../../../src/features/transactions/draft/draft'
+import { rowMaker, type ShownLine, type TxnRow } from '../../../../src/features/transactions/rows'
+import { blockId, nextUnbalancedIndex, selectionLine, sortWords } from '../../../../src/features/transactions/view'
+
+/** S1067: the page's rows with no draft on them (`rowMaker`), as the reading slice's `blockMaker` made them. */
+function blockMaker() {
+  const make = rowMaker()
+  return (items: readonly TransactionItem[]) =>
+    make(items, { draft: EMPTY_DRAFT, locked: new Set(), showChanges: false, ambiguous: () => false })
+}
+/** A row with no step on it. */
+function listed(n: number, t: TransactionItem): TxnRow {
+  return {
+    n,
+    item: t,
+    view: { kind: 'listed', item: t, stale: false, steps: [], problems: [] },
+    locked: null,
+    showChanges: false,
+  }
+}
+/** A listed posting as the grid draws it. */
+function shownOf(p: TransactionPosting): ShownLine {
+  return { ...p, auto: p.auto === true, path: null, booked: p, removed: false, added: null }
+}
 
 function posting(over: Partial<TransactionPosting> = {}): TransactionPosting {
   return {
@@ -87,10 +104,10 @@ describe('[CAP-TXN-GRID] the columns', () => {
   it('B-J18: a posting’s Memo cell shows its own memo, else the transaction’s, else nothing', () => {
     const t = item(1, { memo: 'Imported memo' as TransactionItem['memo'] })
     const own = posting({ memo: 'on the card' as TransactionPosting['memo'] })
-    expect(memoOf({ n: 1, item: t }, own)).toBe('on the card')
-    expect(memoOf({ n: 1, item: t }, posting())).toBe('Imported memo')
-    expect(memoOf({ n: 1, item: item(2) }, posting())).toBe('')
-    expect(memoOf({ n: 1, item: t }, undefined)).toBe('Imported memo')
+    expect(memoOf({ item: t }, own)).toBe('on the card')
+    expect(memoOf({ item: t }, posting())).toBe('Imported memo')
+    expect(memoOf({ item: item(2) }, posting())).toBe('')
+    expect(memoOf({ item: t }, undefined)).toBe('Imported memo')
   })
 
   it('copies plain values: the amount as sent, the memo by its fallback, tags and links as the ledger writes them', () => {
@@ -99,9 +116,9 @@ describe('[CAP-TXN-GRID] the columns', () => {
       tags: ['trip', 'summer'] as TransactionItem['tags'],
       links: ['lease-2026'] as TransactionItem['links'],
     })
-    const row = { n: 7, item: t }
+    const row = listed(7, t)
     const line = posting({ amount: '-1234.50' as TransactionPosting['amount'] })
-    const text = (id: string) => TRANSACTION_COLUMNS.find((c) => c.id === id)?.copyText(row, line)
+    const text = (id: string) => TRANSACTION_COLUMNS.find((c) => c.id === id)?.copyText(row, shownOf(line))
     expect(text('n')).toBe('7')
     expect(text('amount')).toBe('-1234.50')
     expect(text('memo')).toBe('Imported memo')
@@ -109,8 +126,8 @@ describe('[CAP-TXN-GRID] the columns', () => {
     expect(tagsAndLinks(item(3))).toBe('')
     // S1046: the Status column copies its words; a row with no status copies nothing
     expect(text('status')).toBe('')
-    const pending = { n: 8, item: item(4, { flag: '!', document_count: 2 }) }
-    expect(TRANSACTION_COLUMNS.find((c) => c.id === 'status')?.copyText(pending, line)).toBe(
+    const pending = listed(8, item(4, { flag: '!', document_count: 2 }))
+    expect(TRANSACTION_COLUMNS.find((c) => c.id === 'status')?.copyText(pending, shownOf(line))).toBe(
       'Pending (flag !). 2 documents',
     )
   })
@@ -131,9 +148,9 @@ describe('[CAP-TXN-GRID] cost and price as written, and "auto" (S1058, TS16)', (
     price_written: { form: '@@', amount: '2300.00' } as TransactionPosting['price_written'],
     price_commodity: 'USD',
   })
-  const row = { n: 1, item: item(1, { postings: [sale] }) }
+  const row = listed(1, item(1, { postings: [sale] }))
   const text = (id: string, line: TransactionPosting, r = row) =>
-    TRANSACTION_COLUMNS.find((c) => c.id === id)?.copyText(r, line)
+    TRANSACTION_COLUMNS.find((c) => c.id === id)?.copyText(r, shownOf(line))
   it("the Cost and Price columns: board 3's posting as written", () => {
     expect(text('cost', sale)).toBe('{210.00 USD, 2024-01-03}')
     expect(text('price', sale)).toBe('@@ 2,300.00 USD')
@@ -151,7 +168,7 @@ describe('[CAP-TXN-GRID] cost and price as written, and "auto" (S1058, TS16)', (
       })
     const four = lot('-4')
     const six = lot('-6')
-    const split = { n: 2, item: item(2, { postings: [four, six] }) }
+    const split = listed(2, item(2, { postings: [four, six] }))
     // fix round 2, C1: ⌘C copies the posting's written text, never the "whole line:" words (the cells draw them:
     // `written.test.ts`, `postingAmount.test.ts`, e2e)
     expect(text('price', four, split)).toBe('@@ 2,300.00 USD')
@@ -160,7 +177,10 @@ describe('[CAP-TXN-GRID] cost and price as written, and "auto" (S1058, TS16)', (
     expect(text('cost', six, split)).toBe('{}')
     // what the Cost and Price cells draw: once, marked, on the first lot; nothing under the second lot's units
     const drawn = (id: string, line: TransactionPosting) =>
-      (TRANSACTION_COLUMNS.find((c) => c.id === id)?.cell as unknown as (p: object) => string)({ block: split, line })
+      (TRANSACTION_COLUMNS.find((c) => c.id === id)?.cell as unknown as (p: object) => string)({
+        block: split,
+        line: shownOf(line),
+      })
     expect(drawn('price', four)).toBe('whole line: @@ 2,300.00 USD')
     expect(drawn('cost', four)).toBe('whole line: {}')
     expect(drawn('price', six)).toBe('')

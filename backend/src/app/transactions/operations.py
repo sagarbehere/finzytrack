@@ -15,6 +15,10 @@
   (S0234; BL-0388, BL-0389).
 - **`transactions.add`** (ledger, propose; S0236): plans adding one transaction and answers a `Proposal`, writing
   nothing (`app.transactions.add`).
+- **`transactions.of_targets`** (ledger, query, POST, the window's only; S1067, A-transactions R2-D8): each
+  transaction the references `(id, content_hash)` name, as the list gives it, with whether the filters select it, in
+  the list's date order: the window counts its draft rows the filters hide, and shows only its draft's rows, from
+  this answer, never from the pages it loaded. A reference that names nothing is left out; twins are both answered.
 
 What each filter selects, the sort keys and the stated limits are `app.mirror.listing`'s docstring. Ledger text is
 `UntrustedText` (INV-09); amounts are `Money` in plain notation (O1; ADR-0038 S7), never a float (INV-06); dates are
@@ -452,4 +456,51 @@ TOTALS = Op(
     not_for=("accounts.balance", "txn.find"),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, TOTALS, ADD)
+# -- transactions.of_targets ------------------------------------------------------------------------------------------
+
+
+class RowRef(BaseModel, frozen=True, extra="forbid"):
+    """A transaction as the window's draft names it (BL-0059's reference): its id and content hash."""
+
+    id: str = Field(min_length=1)
+    content_hash: str = Field(min_length=1)
+
+
+class OfTargetsInput(BaseModel, frozen=True, extra="forbid"):
+    """The draft's rows and the page's filters."""
+
+    targets: list[RowRef]
+    filters: TransactionFilters = Field(default_factory=TransactionFilters)
+
+
+class TargetItem(BaseModel, frozen=True):
+    transaction: TransactionBlock
+    selected: bool = Field(description="Whether the filters select this transaction (the list holds it).")
+
+
+class OfTargets(BaseModel, frozen=True):
+    items: list[TargetItem]
+
+
+def of_targets(ctx: OpContext, inp: OfTargetsInput) -> OfTargets:
+    read = ctx.read().reader.of_targets(inp.filters.selection(), [(t.id, t.content_hash) for t in inp.targets])
+    if isinstance(read, MirrorUnavailable):
+        raise unavailable(read)
+    return OfTargets(items=[TargetItem(transaction=block(r), selected=s) for r, s in read])
+
+
+OF_TARGETS = Op(
+    name="transactions.of_targets",
+    version=1,
+    kind="query",
+    scope="ledger",
+    summary="The transactions the references name, each with whether the filters select it (the window's draft rows).",
+    input=OfTargetsInput,
+    output=OfTargets,
+    errors=(),
+    run=of_targets,
+    agents=False,  # the window's kept draft only; an AI app reads transactions.list
+    transport="post",
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, TOTALS, ADD, OF_TARGETS)

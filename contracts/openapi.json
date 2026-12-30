@@ -11647,6 +11647,22 @@
         "title": "Envelope[ModelsData]",
         "type": "object"
       },
+      "Envelope_OfTargets_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OfTargets"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[OfTargets]",
+        "type": "object"
+      },
       "Envelope_Page_AccountItem__": {
         "properties": {
           "data": {
@@ -17428,6 +17444,43 @@
         "title": "NothingToChangeError",
         "type": "object"
       },
+      "OfTargets": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TargetItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OfTargets",
+        "type": "object"
+      },
+      "OfTargetsInput": {
+        "additionalProperties": false,
+        "description": "The draft's rows and the page's filters.",
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/TransactionFilters"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/RowRef"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "title": "OfTargetsInput",
+        "type": "object"
+      },
       "OpenLine": {
         "description": "The account's `open` (its earliest): `currencies` null allows any; `booking` null: the ledger's default;\n`key_digest` null: no file holds it (a plugin's), so nothing can edit it.",
         "properties": {
@@ -22612,6 +22665,28 @@
         "title": "Row",
         "type": "object"
       },
+      "RowRef": {
+        "additionalProperties": false,
+        "description": "A transaction as the window's draft names it (BL-0059's reference): its id and content hash.",
+        "properties": {
+          "content_hash": {
+            "minLength": 1,
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content_hash"
+        ],
+        "title": "RowRef",
+        "type": "object"
+      },
       "RowsStaged": {
         "description": "As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.",
         "properties": {
@@ -26520,6 +26595,24 @@
           "outcome"
         ],
         "title": "TargetChangedError",
+        "type": "object"
+      },
+      "TargetItem": {
+        "properties": {
+          "selected": {
+            "description": "Whether the filters select this transaction (the list holds it).",
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "transaction": {
+            "$ref": "#/components/schemas/TransactionBlock"
+          }
+        },
+        "required": [
+          "transaction",
+          "selected"
+        ],
+        "title": "TargetItem",
         "type": "object"
       },
       "TargetMove": {
@@ -34026,6 +34119,57 @@
           }
         },
         "summary": "List the transactions that match the filters, a page at a time, each with all its postings, sorted by date (newest first), amount or payee; total says how many match.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/transactions.of_targets": {
+      "post": {
+        "operationId": "transactions_of_targets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfTargetsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_OfTargets_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The transactions the references name, each with whether the filters select it (the window's draft rows).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

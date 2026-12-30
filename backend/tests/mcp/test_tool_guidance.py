@@ -279,6 +279,7 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
     # S2514: dashboards_run until BC6c; S1506, S1508: the window's alone; S1038: the AI apps' switch and keys too
     assert hidden == [
+        "transactions_of_targets",  # S1067: the window's draft rows (R2-D8); an AI app reads transactions_list
         "transactions_drafts_settle",  # S1066: an AI app's draft is never proposed
         "changes_mark_reviewed",
         "secrets_set",

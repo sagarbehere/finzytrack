@@ -194,6 +194,9 @@ export const operations = {
   '/api/w/{ws}/ops/transactions.list': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/transactions.of_targets': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/transactions.propose_changes': {
     post: { scope: 'ledger', writes: 'none' },
   },

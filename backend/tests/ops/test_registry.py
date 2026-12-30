@@ -414,6 +414,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "transactions.drafts.stage",  # S1012
         "transactions.get",  # S1013
         "transactions.list",
+        "transactions.of_targets",  # S1067
         "transactions.propose_changes",  # S1013
         "transactions.propose_delete",
         "transactions.propose_edit",

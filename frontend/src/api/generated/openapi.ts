@@ -1089,6 +1089,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/transactions.of_targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The transactions the references name, each with whether the filters select it (the window's draft rows). */
+        post: operations["transactions_of_targets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/transactions.propose_changes": {
         parameters: {
             query?: never;
@@ -5867,6 +5884,11 @@ export interface components {
             data: components["schemas"]["ModelsData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[OfTargets] */
+        Envelope_OfTargets_: {
+            data: components["schemas"]["OfTargets"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Page[AccountItem]] */
         Envelope_Page_AccountItem__: {
             data: components["schemas"]["Page_AccountItem_"];
@@ -7793,6 +7815,20 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** OfTargets */
+        OfTargets: {
+            /** Items */
+            items: components["schemas"]["TargetItem"][];
+        };
+        /**
+         * OfTargetsInput
+         * @description The draft's rows and the page's filters.
+         */
+        OfTargetsInput: {
+            filters?: components["schemas"]["TransactionFilters"];
+            /** Targets */
+            targets: components["schemas"]["RowRef"][];
+        };
         /**
          * OpenLine
          * @description The account's `open` (its earliest): `currencies` null allows any; `booking` null: the ledger's default;
@@ -9656,6 +9692,16 @@ export interface components {
             reference?: string | null;
         };
         /**
+         * RowRef
+         * @description A transaction as the window's draft names it (BL-0059's reference): its id and content hash.
+         */
+        RowRef: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string;
+        };
+        /**
          * RowsStaged
          * @description As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.
          */
@@ -11143,6 +11189,15 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /** TargetItem */
+        TargetItem: {
+            /**
+             * Selected
+             * @description Whether the filters select this transaction (the list holds it).
+             */
+            selected: boolean;
+            transaction: components["schemas"]["TransactionBlock"];
         };
         /**
          * TargetMove
@@ -14660,6 +14715,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Page_TransactionBlock__"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_of_targets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfTargetsInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_OfTargets_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

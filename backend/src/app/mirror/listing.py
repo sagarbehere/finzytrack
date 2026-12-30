@@ -699,6 +699,40 @@ def referenced(
     return {k: tuple(v) for k, v in out.items()}
 
 
+def of_targets(
+    con: sqlite3.Connection, f: TxnFilter, refs: Sequence[tuple[str, str]]
+) -> tuple[tuple[TransactionRow, bool], ...]:
+    """Each transaction a reference `(id, content_hash)` names, once, with whether the filter selects it, in the list's
+    date order, newest first (S1067, A-transactions R2-D8: the window's draft rows the filters hide are counted by the
+    server, never from the pages it loaded). Every transaction a reference names is answered (twins too, BL-0059); a
+    reference that names none is absent. Two scans of the postings and the filter's own selection (`_selected`), so a
+    transaction is selected here exactly when the list holds it."""
+    require_table(con, "m_postings")
+    wanted = sorted(set(refs))
+    if not wanted:
+        return ()
+    named = (
+        "SELECT transaction_ordinal FROM m_postings WHERE (transaction_id, transaction_content_hash) IN"
+        " (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))"
+    )
+    keys = [
+        (_int(o), _int(ord_), _text(date))
+        for o, ord_, date in _run(
+            con,
+            "SELECT transaction_ordinal, MIN(posting_id), transaction_date FROM m_postings"  # noqa: S608 (fixed fragments, every value bound)
+            f" WHERE transaction_ordinal IN ({named}) GROUP BY transaction_ordinal",
+            [json.dumps(wanted)],
+        )
+    ]
+    params: list[object] = []
+    sql = _selected(f, "date", params) + f" SELECT txn FROM sel WHERE txn IN ({named})"  # noqa: S608 (fixed fragments, every value bound)
+    chosen = {_int(t) for (t,) in _run(con, sql, [*params, json.dumps(wanted)])}
+    keys.sort(key=lambda k: (k[2], k[1]), reverse=True)
+    blocks = _blocks(con, [(ord_, date) for _, ord_, date in keys])
+    selected = {ord_: o in chosen for o, ord_, _ in keys}
+    return tuple((b, selected[b.row_id]) for b in blocks)
+
+
 def posting_amounts(
     con: sqlite3.Connection, f: TxnFilter, account: str | None, subtree: bool
 ) -> tuple[PostingAmount, ...]:
