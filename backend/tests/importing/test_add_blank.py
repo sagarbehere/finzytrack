@@ -102,26 +102,27 @@ def test_the_currency_is_the_one_stated_or_the_accounts_only_one(hand: ByHand) -
         assert hand.blank(anchor_account=account, currency="A" if account != CHECKING else "EUR")["anchor"]["account"]
 
 
-@pytest.mark.parametrize(
-    ("facts", "code"),
-    [
-        ({"anchor_account": "Assets:Nope", "currency": "EUR"}, "ACCOUNT_UNKNOWN"),
-        ({"anchor_account": FOOD, "currency": "EUR"}, "ANCHOR_WRONG_KIND"),
-        ({"anchor_account": CARD, "currency": "EUR"}, "ANCHOR_WRONG_CURRENCY"),
-        ({"anchor_account": CHECKING, "currency": "eur"}, "CURRENCY_UNKNOWN"),
-        ({"currency": "eur"}, "CURRENCY_UNKNOWN"),
-        ({"anchor_account": "Assets:Late", "currency": "EUR", "date": "2026-03-04"}, "ANCHOR_NOT_OPEN"),
-        ({"date": "2026-02-30"}, "VALIDATION_FAILED"),
-        ({"date": "04/03/2026"}, "VALIDATION_FAILED"),
-        ({"amount": "1.00"}, "VALIDATION_FAILED"),  # no field: it is given with the line's other facts, in an edit
-        ({"session_id": uid()}, "VALIDATION_FAILED"),  # with its revision, always
-        ({"expected_revision": 1}, "VALIDATION_FAILED"),
-        ({"session_id": uid(), "expected_revision": 1}, "SESSION_UNKNOWN"),
-    ],
-)
-def test_a_line_that_cannot_be_is_refused_and_nothing_is_made(hand: ByHand, facts: dict[str, Any], code: str) -> None:
-    assert body(hand.ask(**facts))["error"]["code"] == code
-    assert hand.rig.files() == {}
+NO_LINE: list[tuple[dict[str, Any], str]] = [
+    ({"anchor_account": "Assets:Nope", "currency": "EUR"}, "ACCOUNT_UNKNOWN"),
+    ({"anchor_account": FOOD, "currency": "EUR"}, "ANCHOR_WRONG_KIND"),
+    ({"anchor_account": CARD, "currency": "EUR"}, "ANCHOR_WRONG_CURRENCY"),
+    ({"anchor_account": CHECKING, "currency": "eur"}, "CURRENCY_UNKNOWN"),
+    ({"currency": "eur"}, "CURRENCY_UNKNOWN"),
+    ({"anchor_account": "Assets:Late", "currency": "EUR", "date": "2026-03-04"}, "ANCHOR_NOT_OPEN"),
+    ({"date": "2026-02-30"}, "VALIDATION_FAILED"),
+    ({"date": "04/03/2026"}, "VALIDATION_FAILED"),
+    ({"amount": "1.00"}, "VALIDATION_FAILED"),  # no field: it is given with the line's other facts, in an edit
+    ({"session_id": uid()}, "VALIDATION_FAILED"),  # with its revision, always
+    ({"expected_revision": 1}, "VALIDATION_FAILED"),
+    ({"session_id": uid(), "expected_revision": 1}, "SESSION_UNKNOWN"),
+]
+"""What `import.add_blank` refuses, and its code."""
+
+
+def test_a_line_that_cannot_be_is_refused_and_nothing_is_made(hand: ByHand) -> None:
+    for facts, code in NO_LINE:
+        assert body(hand.ask(**facts))["error"]["code"] == code, facts
+        assert hand.rig.files() == {}
 
 
 @pytest.mark.error_code("SESSION_STALE")
@@ -177,32 +178,33 @@ def test_a_field_is_taken_away_by_name(hand: ByHand) -> None:
     assert hand.rig.files() == held
 
 
-@pytest.mark.parametrize(
-    ("change", "code"),
-    [
-        ({"set": {"anchor_account": "Assets:Nope"}}, "ACCOUNT_UNKNOWN"),
-        ({"set": {"anchor_account": FOOD}}, "ANCHOR_WRONG_KIND"),
-        ({"set": {"anchor_account": CARD}}, "ANCHOR_WRONG_CURRENCY"),  # judged with the line's own EUR
-        ({"set": {"currency": "eur"}}, "CURRENCY_UNKNOWN"),
-        ({"set": {"anchor_account": "Assets:Late"}}, "ANCHOR_NOT_OPEN"),  # and with its date
-        ({"set": {"date": "2025-12-31"}}, "ANCHOR_NOT_OPEN"),
-        ({"set": {"amount": "-7.255"}}, "VALIDATION_FAILED"),
-        ({"set": {"currency": "JPY"}}, "VALIDATION_FAILED"),  # its amount has decimals the yen has not
-        ({"set": {"amount": "1,234.50"}}, "VALIDATION_FAILED"),
-        ({"set": {"amount": "1e3"}}, "VALIDATION_FAILED"),
-        ({"set": {"amount": 7.25}}, "VALIDATION_FAILED"),
-        ({"set": {"date": "2026-3-4"}}, "VALIDATION_FAILED"),
-        ({"set": {"account": CHECKING}}, "VALIDATION_FAILED"),  # both sides on one account
-        ({"remove": True, "set": {"payee": "x"}}, "VALIDATION_FAILED"),
-        ({"remove": False}, "VALIDATION_FAILED"),
-        ({"set": {"read_by": None, "payee": "x"}}, "VALIDATION_FAILED"),
-    ],
-)
-def test_what_the_line_cannot_be_is_refused_whole(hand: ByHand, change: dict[str, Any], code: str) -> None:
+NO_CHANGE: list[tuple[dict[str, Any], str]] = [
+    ({"set": {"anchor_account": "Assets:Nope"}}, "ACCOUNT_UNKNOWN"),
+    ({"set": {"anchor_account": FOOD}}, "ANCHOR_WRONG_KIND"),
+    ({"set": {"anchor_account": CARD}}, "ANCHOR_WRONG_CURRENCY"),  # judged with the line's own EUR
+    ({"set": {"currency": "eur"}}, "CURRENCY_UNKNOWN"),
+    ({"set": {"anchor_account": "Assets:Late"}}, "ANCHOR_NOT_OPEN"),  # and with its date
+    ({"set": {"date": "2025-12-31"}}, "ANCHOR_NOT_OPEN"),
+    ({"set": {"amount": "-7.255"}}, "VALIDATION_FAILED"),
+    ({"set": {"currency": "JPY"}}, "VALIDATION_FAILED"),  # its amount has decimals the yen has not
+    ({"set": {"amount": "1,234.50"}}, "VALIDATION_FAILED"),
+    ({"set": {"amount": "1e3"}}, "VALIDATION_FAILED"),
+    ({"set": {"amount": 7.25}}, "VALIDATION_FAILED"),
+    ({"set": {"date": "2026-3-4"}}, "VALIDATION_FAILED"),
+    ({"set": {"account": CHECKING}}, "VALIDATION_FAILED"),  # both sides on one account
+    ({"remove": True, "set": {"payee": "x"}}, "VALIDATION_FAILED"),
+    ({"remove": False}, "VALIDATION_FAILED"),
+    ({"set": {"read_by": None, "payee": "x"}}, "VALIDATION_FAILED"),
+]
+"""What an edit of a line by hand refuses, and its code."""
+
+
+def test_what_the_line_cannot_be_is_refused_whole(hand: ByHand) -> None:
     """One bad edit of two: the good one is not applied either."""
     line, good = hand.cash("2026-03-04", "-7.25"), hand.blank()["draft_id"]
-    code_, _ = hand.refused(edits=[{"draft_id": good, "set": {"payee": "x"}}, {"draft_id": line, **change}])
-    assert code_ == code
+    for change, code in NO_CHANGE:
+        found, _ = hand.refused(edits=[{"draft_id": good, "set": {"payee": "x"}}, {"draft_id": line, **change}])
+        assert found == code, change
 
 
 def test_the_account_cannot_become_one_the_other_side_has(hand: ByHand) -> None:
@@ -226,25 +228,24 @@ def test_an_amount_is_kept_as_written_and_a_zero_has_no_sign(hand: ByHand) -> No
 # --- a statement's line -----------------------------------------------------------------------------------------------
 
 
+READ_ONLY: list[tuple[dict[str, Any], str]] = [
+    ({"set": {"date": "2026-03-05"}}, "date"),
+    ({"set": {"amount": "-12.50"}}, "amount"),  # its own value too (H5)
+    ({"set": {"anchor_account": CARD}}, "anchor_account"),
+    ({"set": {"currency": "EUR"}}, "currency"),
+    ({"clear": ["amount"]}, "amount"),
+    ({"remove": True}, "remove"),
+]
+"""What a statement's line never takes, and the field told."""
+
+
 @pytest.mark.error_code("DRAFT_FIELD_READ_ONLY")
-@pytest.mark.parametrize(
-    ("change", "field"),
-    [
-        ({"set": {"date": "2026-03-05"}}, "date"),
-        ({"set": {"amount": "-12.50"}}, "amount"),  # its own value too (H5)
-        ({"set": {"anchor_account": CARD}}, "anchor_account"),
-        ({"set": {"currency": "EUR"}}, "currency"),
-        ({"clear": ["amount"]}, "amount"),
-        ({"remove": True}, "remove"),
-    ],
-)
-def test_a_statements_own_fields_are_never_edited(
-    rig: SessionRig, tmp_path: Path, change: dict[str, Any], field: str
-) -> None:
+def test_a_statements_own_fields_are_never_edited(rig: SessionRig, tmp_path: Path) -> None:
     imp = Import(rig, tmp_path)
-    edits = [{"draft_id": imp.ids[1], "set": {"payee": "x"}}, {"draft_id": imp.ids[0], **change}]
-    told = {"draft_id": imp.ids[0], "field": field}
-    assert imp.refused(edits=edits) == ("DRAFT_FIELD_READ_ONLY", told)
+    for change, field in READ_ONLY:
+        edits = [{"draft_id": imp.ids[1], "set": {"payee": "x"}}, {"draft_id": imp.ids[0], **change}]
+        told = {"draft_id": imp.ids[0], "field": field}
+        assert imp.refused(edits=edits) == ("DRAFT_FIELD_READ_ONLY", told)
 
 
 def test_a_scope_has_no_place_for_a_lines_own_fields(hand: ByHand) -> None:
@@ -704,3 +705,23 @@ def test_after_any_calls_each_line_lists_what_the_spec_says(rig: SessionRig, tmp
             if want:
                 flagged.add(line["draft_id"])
             assert ("review" in line["status"]["needs"]) == (line["draft_id"] in flagged)
+
+
+@pytest.mark.inv("INV-22")
+@pytest.mark.op("import.sessions.list")
+def test_a_damaged_line_by_hand_is_damage_never_a_smaller_import(hand: ByHand) -> None:
+    """A line changed in place, which no size tells. Must not pass: the import counted without it, or one damaged import
+    that hides the others from the list."""
+    for _ in range(3):
+        hand.blank()
+    agent = hand.rig.agent()
+    data_of(agent.call("import_add_blank", {"workspace": K, "request_id": uid()}))
+    path = hand.rig.sessions_dir / hand.id / "edits.jsonl"
+    first, *rest = path.read_bytes().splitlines(keepends=True)
+    path.write_bytes(b"".join([b"x" * (len(first) - 1) + b"\n", *rest]))
+    told = hand.rig.get("import.sessions.list")["data"]["sessions"]
+    assert sorted((x["damaged"], x["drafts"]) for x in told) == [(False, 1), (True, 0)]
+    for op in ("import.sessions.get", "import.drafts.list", "import.drafts.totals"):
+        assert body(hand.rig.request(op, session_id=hand.id))["error"]["code"] == "SESSION_UNREADABLE"
+    hand.rig.ok("import.sessions.discard", {"request_id": uid(), "session_id": hand.id})
+    assert [x["damaged"] for x in hand.rig.get("import.sessions.list")["data"]["sessions"]] == [False]

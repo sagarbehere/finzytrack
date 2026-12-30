@@ -2141,10 +2141,10 @@ UPDATE: Final[Op[Any, Any]] = Op(
     version=1,
     scope="ledger",
     summary=(
-        "Change the lines of your open import in Finzytrack: categories, texts, flags, tags, links (edits or scope), "
-        "split a line (edits), or keep or leave out one line (decide). Ask the user about each flagged line before you "
-        "decide it, one line per call. All or nothing. A statement line's date and amount stay as read. Your ledger is "
-        "not changed."
+        "Change the lines of your open import: categories, texts, flags, tags, links (edits or scope), split a line "
+        "(edits), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, "
+        "one line per call. All or nothing. A statement line's date and amount stay as read. Your ledger is not "
+        "changed."
     ),
     input=UpdateDrafts,
     output=DraftsUpdated,

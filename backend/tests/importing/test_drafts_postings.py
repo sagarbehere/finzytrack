@@ -14,7 +14,6 @@ one named twice, or one that is not there; an amount, currency or account nobody
 from __future__ import annotations
 
 import itertools
-import json
 from pathlib import Path
 from typing import Any
 
@@ -132,9 +131,10 @@ SHAPES: list[Any] = [
 ]
 
 
-@pytest.mark.parametrize("postings", SHAPES, ids=lambda p: json.dumps(p)[:80])
-def test_an_edit_of_another_shape_is_refused(imp: Import, postings: list[Any]) -> None:
-    assert imp.refused(edits=[{"draft_id": imp.ids[0], "postings": postings}])[0] == "VALIDATION_FAILED"
+def test_an_edit_of_another_shape_is_refused(imp: Import) -> None:
+    for postings in SHAPES:
+        code, _ = imp.refused(edits=[{"draft_id": imp.ids[0], "postings": postings}])
+        assert code == "VALIDATION_FAILED", postings
 
 
 def test_the_category_is_given_one_way(imp: Import) -> None:
@@ -165,12 +165,12 @@ MISFITS: list[tuple[list[Any], str]] = [
 ]
 
 
-@pytest.mark.parametrize(("postings", "path"), MISFITS)
-def test_what_does_not_fit_the_line_is_refused_with_its_place(imp: Import, postings: list[Any], path: str) -> None:
+def test_what_does_not_fit_the_line_is_refused_with_its_place(imp: Import) -> None:
     held = imp.rig.files()
     good = {"draft_id": imp.ids[1], "set": {"payee": "x"}}
-    r = imp.send(edits=[good, {"draft_id": imp.ids[0], "postings": postings}])
-    assert [p for p, _ in told(r)] == [path]
+    for postings, path in MISFITS:
+        r = imp.send(edits=[good, {"draft_id": imp.ids[0], "postings": postings}])
+        assert [p for p, _ in told(r)] == [path], postings
     assert imp.rig.files() == held
 
 
