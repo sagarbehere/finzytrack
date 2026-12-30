@@ -214,6 +214,12 @@ class Reader:
         S1013)."""
         return self._read(lambda m: listing.referenced(m.con, refs))
 
+    def of_targets(
+        self, f: listing.TxnFilter, refs: Sequence[tuple[str, str]]
+    ) -> tuple[tuple[listing.TransactionRow, bool], ...] | MirrorUnavailable:
+        """Each transaction the references name, with whether `f` selects it (`listing.of_targets`; S1067)."""
+        return self._read(lambda m: listing.of_targets(m.con, f, refs))
+
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))

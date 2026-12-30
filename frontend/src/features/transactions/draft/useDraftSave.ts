@@ -107,6 +107,10 @@ interface BarProps {
   readonly status: string | null
   readonly statusTone: 'muted' | 'warning'
   readonly action: { readonly label: string; readonly run: () => void } | null
+  /** Show changes' state (S1067, R2-T25). */
+  readonly showChanges: boolean
+  /** Show draft only's state (R2-D8), or undefined while no draft row is hidden and it is off. */
+  readonly draftOnly: boolean | undefined
 }
 
 export interface DraftSave {
@@ -127,6 +131,8 @@ export interface DraftSave {
   review(): void
   discard(): Promise<void>
   undoStep(id: string): void
+  /** S1067: a step made by `build` (the kept draft's `make`); the refusal's words, or null. */
+  make(build: Parameters<KeptDraft['make']>[0]): string | null
 }
 
 export function useDraftSave(
@@ -134,6 +140,13 @@ export function useDraftSave(
   page: {
     /** The page's root: ⌘S anywhere in it, a field included (Δ1). */
     readonly root: Readonly<Ref<HTMLElement | null>>
+    /** S1067 (R2-D8): how many draft rows the filters do not select, from the server's answer. */
+    readonly hidden?: Readonly<Ref<number>>
+    /** S1067: Show changes (R2-T25) and Show draft only (R2-D8), the bar's toggles. */
+    readonly showChanges?: Readonly<Ref<boolean>>
+    readonly draftOnly?: Readonly<Ref<boolean>>
+    /** S1067: ⌘Z with no cell open (J-D4), bound with ⌘S on the page's root. */
+    readonly undoLast?: () => void
   },
 ): DraftSave {
   const api = useApi()
@@ -229,7 +242,7 @@ export function useDraftSave(
     },
   )
 
-  const words = computed(() => barWords(kept.state.value.draft))
+  const words = computed(() => barWords(kept.state.value.draft, page.hidden?.value ?? 0))
   const status = computed((): { text: string; tone: 'muted' | 'warning' } | null => {
     const s = kept.state.value
     const tag = flow.state.value.tag
@@ -336,6 +349,9 @@ export function useDraftSave(
       statusTone: st?.tone ?? 'muted',
       action:
         st?.tone === 'warning' ? { label: 'Open in Activity', run: () => void router.push(activityRoute(ws)) } : null,
+      showChanges: page.showChanges?.value ?? false,
+      draftOnly:
+        (page.hidden?.value ?? 0) > 0 || page.draftOnly?.value === true ? page.draftOnly?.value === true : undefined,
     }
   })
 
@@ -347,7 +363,18 @@ export function useDraftSave(
       showToast({ tone: 'info', title: 'Nothing to save.' }) // round 1, V2
     else flow.save() // a held plan is checked first (useProposal); a plan made before is settled first (`propose`)
   }
-  usePageKeys([KEYS.transactions.save], save, page.root, [KEYS.transactions.save])
+  // one binding for the page's root (the registry runs the newest binding holding focus, so a second one on the same
+  // root would shadow this): ⌘S, also from a field; S1067: ⌘Z, the draft's last step, never from a field (R2-T24)
+  const undoLast = page.undoLast
+  usePageKeys(
+    undoLast === undefined ? [KEYS.transactions.save] : [KEYS.transactions.save, KEYS.transactions.undo],
+    (a) => {
+      if (a === KEYS.transactions.undo) undoLast?.()
+      else save()
+    },
+    page.root,
+    [KEYS.transactions.save],
+  )
 
   return {
     flow,
@@ -369,5 +396,6 @@ export function useDraftSave(
       const why = kept.undoStep(id)
       if (why !== null) showToast({ tone: 'info', title: why })
     },
+    make: (build) => kept.make(build),
   }
 }

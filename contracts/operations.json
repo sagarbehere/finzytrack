@@ -18511,6 +18511,935 @@
       "description": "List the transactions that match the filters, a page at a time, each with all its postings, sorted by date (newest first), amount or payee; total says how many match.\nUse for: find transactions by date, account, payee, text, tag, link or amount, with all their postings.\nNot for: total the transactions that match a filter, such as everything paid to one payee last year (use transactions_totals)."
     },
     {
+      "name": "transactions.of_targets",
+      "mcp_name": "transactions_of_targets",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/transactions.of_targets",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "RowRef": {
+            "additionalProperties": false,
+            "description": "A transaction as the window's draft names it (BL-0059's reference): its id and content hash.",
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "title": "Id",
+                "type": "string"
+              },
+              "content_hash": {
+                "minLength": 1,
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "RowRef",
+            "type": "object"
+          },
+          "TransactionFilters": {
+            "additionalProperties": false,
+            "description": "The filters of shared-layer §5; each selects whole transactions, and they combine with AND.",
+            "properties": {
+              "date_from": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Date From"
+              },
+              "date_to": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Date To"
+              },
+              "text": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Search words, any case: the payee, narration, tags, links, any posting's account name and metadata values (never import identity keys). A number, such as 84.30 or 1,234.50, also finds postings of that amount in either sign.",
+                "title": "Text"
+              },
+              "payee_contains": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Payee Contains"
+              },
+              "narration_contains": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Narration Contains"
+              },
+              "tags_contain": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Tags Contain"
+              },
+              "links_contain": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Links Contain"
+              },
+              "tag": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Tag"
+              },
+              "link": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Link"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "maxLength": 1,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Flag"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Account"
+              },
+              "account_match": {
+                "default": "exact",
+                "enum": [
+                  "exact",
+                  "subtree"
+                ],
+                "title": "Account Match",
+                "type": "string"
+              },
+              "account_contains": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Account Contains"
+              },
+              "account_kind": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Account Kind"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Currency"
+              },
+              "amount_min": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{1,30}(\\.[0-9]{1,30})?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Amount Min"
+              },
+              "amount_max": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{1,30}(\\.[0-9]{1,30})?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Amount Max"
+              },
+              "docs": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "with",
+                      "without",
+                      "at_least",
+                      "at_most"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Docs"
+              },
+              "docs_count": {
+                "anyOf": [
+                  {
+                    "maximum": 1000000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Docs Count"
+              },
+              "meta_key": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Meta Key"
+              },
+              "meta_value": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Meta Value"
+              },
+              "unbalanced": {
+                "anyOf": [
+                  {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "true: only the transactions Beancount reports as not balancing (true only).",
+                "title": "Unbalanced"
+              }
+            },
+            "title": "TransactionFilters",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The draft's rows and the page's filters.",
+        "properties": {
+          "targets": {
+            "items": {
+              "$ref": "#/$defs/RowRef"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "filters": {
+            "$ref": "#/$defs/TransactionFilters",
+            "default": {
+              "date_from": null,
+              "date_to": null,
+              "text": null,
+              "payee_contains": null,
+              "narration_contains": null,
+              "tags_contain": null,
+              "links_contain": null,
+              "tag": null,
+              "link": null,
+              "flag": null,
+              "account": null,
+              "account_match": "exact",
+              "account_contains": null,
+              "account_kind": null,
+              "currency": null,
+              "amount_min": null,
+              "amount_max": null,
+              "docs": null,
+              "docs_count": null,
+              "meta_key": null,
+              "meta_value": null,
+              "unbalanced": null
+            }
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "title": "OfTargetsInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "BalanceAfter": {
+            "description": "One commodity of an account's balance after a posting, in units (S0319).",
+            "properties": {
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "units": {
+                "title": "Units",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "commodity",
+              "units"
+            ],
+            "title": "BalanceAfter",
+            "type": "object"
+          },
+          "CostWritten": {
+            "description": "A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.\nExample: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`.",
+            "properties": {
+              "form": {
+                "enum": [
+                  "{}",
+                  "{{}}"
+                ],
+                "title": "Form",
+                "type": "string"
+              },
+              "per": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Per"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Total"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Label"
+              }
+            },
+            "required": [
+              "form",
+              "per",
+              "total",
+              "commodity",
+              "date",
+              "label"
+            ],
+            "title": "CostWritten",
+            "type": "object"
+          },
+          "PostingItem": {
+            "description": "One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`. How it\nwas written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an\nedit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;\n`auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written\nposting stands at (a padding transaction's, one a plugin added with no metadata or with the transaction's own); a\nposting a plugin made by copying a written posting's metadata answers that posting's facts.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "account_kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account Kind"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              },
+              "cost_amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cost Amount"
+              },
+              "cost_commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cost Commodity"
+              },
+              "cost_date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cost Date"
+              },
+              "cost_label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cost Label"
+              },
+              "price_amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Price Amount"
+              },
+              "price_commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Price Commodity"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "source_index": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Index"
+              },
+              "price_written": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PriceWritten"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cost_written": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostWritten"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "auto": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Auto"
+              },
+              "balance_after": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/BalanceAfter"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Balance After"
+              }
+            },
+            "required": [
+              "account",
+              "account_kind",
+              "amount",
+              "commodity",
+              "cost_amount",
+              "cost_commodity",
+              "cost_date",
+              "cost_label",
+              "price_amount",
+              "price_commodity",
+              "memo",
+              "source_index",
+              "price_written",
+              "cost_written",
+              "auto",
+              "balance_after"
+            ],
+            "title": "PostingItem",
+            "type": "object"
+          },
+          "PriceWritten": {
+            "description": "A price as written: `form` `@` (per unit) or `@@` (for the whole amount), and `amount`, the number as written\n(the total for `@@`; null when left out). Example: `10 HOOL @@ 100.50 USD` is `{@@, 100.50}`, while the booked\n`price_amount` is `10.05`.",
+            "properties": {
+              "form": {
+                "enum": [
+                  "@",
+                  "@@"
+                ],
+                "title": "Form",
+                "type": "string"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              }
+            },
+            "required": [
+              "form",
+              "amount"
+            ],
+            "title": "PriceWritten",
+            "type": "object"
+          },
+          "TargetItem": {
+            "properties": {
+              "transaction": {
+                "$ref": "#/$defs/TransactionBlock"
+              },
+              "selected": {
+                "description": "Whether the filters select this transaction (the list holds it).",
+                "title": "Selected",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "transaction",
+              "selected"
+            ],
+            "title": "TargetItem",
+            "type": "object"
+          },
+          "TransactionBlock": {
+            "description": "One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but\ntwo transactions may share it (BL-0059) and an edit may change it. `key_digest` names the entry as written (the\ndigest a proposal's entries carry); `unbalanced` is null when the transaction balances, else the commodities it is\noff in (an empty list when Beancount reports it and no commodity is beyond its tolerance here).",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Flag"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "document_count": {
+                "title": "Document Count",
+                "type": "integer"
+              },
+              "key_digest": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Key Digest"
+              },
+              "unbalanced": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/Unbalanced"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unbalanced"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "postings": {
+                "items": {
+                  "$ref": "#/$defs/PostingItem"
+                },
+                "title": "Postings",
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "document_count",
+              "key_digest",
+              "unbalanced",
+              "memo",
+              "postings"
+            ],
+            "title": "TransactionBlock",
+            "type": "object"
+          },
+          "Unbalanced": {
+            "description": "One commodity a transaction is off in: Beancount's residual (the postings' sum: positive when the debits are\nlarger) and the tolerance it allows. Example: `10.10 INR` against `-10.00 INR` is `{INR, 0.10, 0.005}`, \"off by\n0.10 INR (tolerance 0.005)\".",
+            "properties": {
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "residual": {
+                "title": "Residual",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "tolerance": {
+                "title": "Tolerance",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "commodity",
+              "residual",
+              "tolerance"
+            ],
+            "title": "Unbalanced",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/TargetItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OfTargets",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "The transactions the references name, each with whether the filters select it (the window's draft rows)."
+    },
+    {
       "name": "transactions.propose_changes",
       "mcp_name": "transactions_propose_changes",
       "version": 1,

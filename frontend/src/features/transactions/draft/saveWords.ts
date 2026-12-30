@@ -56,12 +56,15 @@ export interface BarWords {
   readonly saveLabel: string
 }
 
-/** "3 steps" · "42 transactions changed · nothing is saved yet" · "Save 42 transactions" (Δ1, R2-D37). */
-export function barWords(draft: Draft): BarWords {
+/** "3 steps" · "42 transactions changed · nothing is saved yet" · "Save 42 transactions" (Δ1, R2-D37); with `hidden`
+ * draft rows the filters do not select (R2-D8, S1067: the server's count), "42 transactions changed (5 not shown by
+ * these filters) · …". */
+export function barWords(draft: Draft, hidden = 0): BarWords {
   const n = draftCount(draft)
+  const notShown = hidden > 0 ? ` (${formatCount(hidden)} not shown by these filters)` : ''
   return {
     stepsLabel: plural(draft.steps.length, 'step', 'steps'),
-    summary: `${plural(n, 'transaction', 'transactions')} changed · nothing is saved yet`,
+    summary: `${plural(n, 'transaction', 'transactions')} changed${notShown} · nothing is saved yet`,
     saveLabel: `Save ${plural(n, 'transaction', 'transactions')}`,
   }
 }
@@ -104,4 +107,21 @@ export function mustSettle(flow: {
   if (flow.held || flow.calling) return false
   if (flow.tag === 'notSaved') return flow.canRetry !== true
   return flow.tag === 'idle' || flow.tag === 'stale'
+}
+
+/** R2-D8 (S1067): how many of the draft's rows the filters do not select, from `transactions.of_targets`'s answer (the
+ * server's `selected`, never the pages loaded): a row (one reference; twins count once) is hidden when the answer
+ * holds it and selects none of its transactions; a row the answer does not hold (gone from the ledger) is not counted. */
+export function hiddenCount(
+  items: readonly {
+    readonly transaction: { readonly id: string; readonly content_hash: string }
+    readonly selected: boolean
+  }[],
+): number {
+  const shown = new Map<RowKey, boolean>()
+  for (const i of items) {
+    const k = rowKey(i.transaction)
+    shown.set(k, (shown.get(k) ?? false) || i.selected)
+  }
+  return [...shown.values()].filter((s) => !s).length
 }

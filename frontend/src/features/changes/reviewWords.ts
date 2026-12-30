@@ -74,7 +74,10 @@ export const saveKey = (apple: boolean): string => keysText(KEYS.review.confirm,
  * none. No Undo yet (U2-10). */
 export function savedToast(p: Pick<Proposal, 'entries' | 'summary'>): { title: string; body?: string } {
   if (p.entries === null) return { title: 'Saved.', body: p.summary }
-  return { title: `Saved ${plural(p.entries.length, 'transaction', 'transactions')}.` }
+  // Δ10 (S1067): the transactions the save deleted, counted from the same entries (B-J2), never the page's own count
+  const deleted = p.entries.filter((e) => e.change === 'removed').length
+  const also = deleted > 0 ? ` ${formatCount(deleted)} deleted.` : ''
+  return { title: `Saved ${plural(p.entries.length, 'transaction', 'transactions')}.${also}` }
 }
 
 const NOTHING_SAVED = 'Nothing was saved.'

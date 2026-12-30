@@ -1,6 +1,6 @@
 // The Transactions page's view, pure (S1045, A-transactions TS11; INV-12: logic out of components).
-// - **Blocks:** one table block per `transactions.list` item, made once per item object and its place (P3: an unchanged
-//   item keeps its block, so its drawn row is kept); a block's id is the item's `(id, content_hash)`.
+// - **Blocks:** one table block per `transactions.list` item, its id the item's `(id, content_hash)`; made with the
+//   draft on it by `rows.ts` (`rowMaker`, S1067).
 // - **The selection line** (Part A "Bulk edit", S.7, R2-D5; board 4): "40 selected (12 not on screen)" and whether
 //   "Select all N matching" is offered. "Not on screen" counts the selected transactions that are not in the loaded
 //   pages (a row scrolled out of view but loaded counts as on screen). Every count comes from the selection, the loaded
@@ -25,21 +25,6 @@ export type TxnBlock = TableBlock<TxnRow, TxnLine>
 /** The block id of a list item: its reference `(id, content_hash)` (BL-0059: the id alone may repeat). */
 export function blockId(item: TransactionItem): string {
   return `${item.id}\u0000${item.content_hash}`
-}
-
-/** A maker of the page's blocks: each item's block is made once per place and kept while the item object and its
- * place stay the same. */
-export function blockMaker(): (items: readonly TransactionItem[]) => readonly TxnBlock[] {
-  const made = new WeakMap<TransactionItem, TxnBlock>()
-  return (items) =>
-    items.map((item, i) => {
-      const n = i + 1
-      const kept = made.get(item)
-      if (kept?.block.n === n) return kept
-      const block: TxnBlock = { id: blockId(item), block: { n, item }, lines: item.postings }
-      made.set(item, block)
-      return block
-    })
 }
 
 export interface SelectionLine {

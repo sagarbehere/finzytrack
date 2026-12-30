@@ -17,9 +17,9 @@ const off = (commodity: string, residual: string, tolerance: string) =>
   ({ commodity, residual, tolerance }) as NonNullable<Facts['unbalanced']>[number]
 
 describe('[CAP-TXN-STATUS] the kinds, problems first (A-J21)', () => {
-  it('lists unbalanced, pending and documents in that order, and never “possible duplicate”', () => {
-    expect(STATUS_KINDS.map((k) => k.kind)).toEqual(['unbalanced', 'pending', 'documents'])
-    expect(STATUS_KINDS.map((k) => k.legend)).toEqual(['unbalanced', 'pending', 'documents'])
+  it('lists unbalanced, pending, documents and (S1067) changed in that order, and never “possible duplicate”', () => {
+    expect(STATUS_KINDS.map((k) => k.kind)).toEqual(['unbalanced', 'pending', 'documents', 'changed'])
+    expect(STATUS_KINDS.map((k) => k.legend)).toEqual(['unbalanced', 'pending', 'documents', 'changed in your draft'])
     expect(JSON.stringify(STATUS_KINDS)).not.toMatch(/duplicate/i)
   })
 

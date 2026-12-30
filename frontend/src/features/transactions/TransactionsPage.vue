@@ -28,15 +28,12 @@
 //   to the row. The footer reads in plain words and its "N unbalanced" adds the "Unbalanced only" chip (R2-D35);
 //   amounts are neutral (R2-D42, J-D8). Only a settled filter or sort change makes a Back step (R2-D31, `useFilters`): ⌥U, the ⋯ menu,
 //   selecting, moving and the column menu never touch the URL.
-// - **S1066 (TS18): saving the kept draft.** The draft kept on this computer (J-D2) is read back when the page opens and
-//   settled with the server before its steps unlock (`draft/useDraftSave.ts`, `draft/keptStore.ts`); while it has
-//   steps the bottom bar (`SaveBar`: the draft's line, its Steps with each one's Undo, Discard…, Review…, Save N
-//   transactions ⌘S) is pinned under the page; ⌘S saves from anywhere on the page, a field included, and from an open
-//   cell after its edit is kept (R2-T8); after a save "Last save: N transactions at 14:32. Show Activity" stays above
-//   the table until the next save or until the page is left (A-J28).
-// Not yet: making edits on this page (TS19, TS20); the bulk actions (TS21); the details panel (TS24); the statuses the page
-// has no facts for yet (changed elsewhere, reconciled, changed, a category's confidence: TS19, TS20, TS34, TS36).
-import { Paperclip, TriangleAlert } from '@lucide/vue'
+// - **S1066 (TS18), S1067 (TS19a): the kept draft and editing** (`usePageDraft`, `draft/useDraftSave.ts`): the grid in
+//   cell mode, each kept edit a step; the bottom bar (`SaveBar`), ⌘S from anywhere (an open cell's edit kept first,
+//   R2-T8), the "Last save" line (A-J28); ⌘⌫, ⌥K, ⌥A, the ⋯'s Remove line, ⌘Z, Show changes, hidden draft rows (R2-D8).
+// Not yet: New transaction (TS19b); changed elsewhere (TS20); the bulk actions (TS21); the details panel (TS24); the
+// statuses the page has no facts for yet (reconciled, a category's confidence: TS34, TS36).
+import { CircleDot, Paperclip, TriangleAlert } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -59,18 +56,21 @@ import { emptySelection, type Selection } from '../../components/app/table/selec
 import { useTablePort } from '../../components/app/table/tablePort'
 import TotalsFooter from '../../components/app/table/TotalsFooter.vue'
 import type { PageKey, RowMenuItem, TableSort } from '../../components/app/table/types'
+import { parseCivilDate } from '../../domain/brands'
 import UpdatingNote from '../../components/app/UpdatingNote.vue'
 import { useQueryState } from '../../components/app/useQueryState'
 import { showToast } from '../../components/app/useToasts'
 import { Button } from '../../components/ui/button'
 import { Kbd } from '../../components/ui/kbd'
 import { TRANSACTION_FILTERS } from '../../domain/transactionFilters'
-import { SORT_HELP_ID, TRANSACTION_COLUMNS, type TxnRow } from './columns'
+import { SORT_HELP_ID, type TxnRow } from './columns'
 import { STATUS_KINDS } from './status'
 import { activityLinkOf, NO_KEY, rowLabelOf } from './showActivity'
 import { useNextUnbalanced } from './useNextUnbalanced'
-import { blockId, blockMaker, selectionLine, sortWords } from './view'
-import { useDraftSave } from './draft/useDraftSave'
+import { blockId, selectionLine, sortWords } from './view'
+import AddLineDialog from './AddLineDialog.vue'
+import { fieldsOf } from './rows'
+import { usePageDraft } from './usePageDraft'
 import SaveBar from '../../components/app/SaveBar.vue'
 import { changeRoute } from '../../components/app/change/changeLink'
 import { ProposalReview } from '../changes'
@@ -106,8 +106,17 @@ const state = useQueryState(pages.query, { isEmpty: (rows) => rows.length === 0 
 const totals = useQuery(
   computed(() => ({ ...readAnswerQuery(api, TOTALS, totalsParams.value), meta: { errors: 'state' as const } })),
 )
-const makeBlocks = blockMaker()
-const blocks = computed(() => makeBlocks(pages.items.value ?? []))
+const pageRoot = useTemplateRef<HTMLElement>('pageRoot')
+const pd = usePageDraft(ws, {
+  root: pageRoot,
+  filters: computed(() => filters.input.value),
+  readKey,
+  listed: computed(() => pages.items.value),
+  ledgerVersion: pages.ledgerVersion,
+  accounts: computed(() => accounts.data.value),
+  table: () => table.value,
+})
+const { draftSave, showChanges, draftOnly, items, blocks, addLine, addOpen } = pd
 const sortLine = computed(() => sortWords(sort.value, filters.applied.value))
 
 // --- Selection (R2-D5, S.7) ----------------------------------------------------------------------------------------
@@ -126,6 +135,8 @@ const CLEAR = { text: keysText(KEYS.table.clear, port.apple), aria: ariaKeys(KEY
 const bar = useTemplateRef<{ focusText(): void }>('bar')
 const table = useTemplateRef<{
   activeCell(): HTMLElement | null
+  activeLine(): number | null
+  activeId(): string | null
   activateBlock(id: string): Promise<boolean>
   selectAll(): void
   clearSelection(): void
@@ -196,6 +207,7 @@ useReturnFocus({
 const rowMenu = (row: TxnRow): readonly RowMenuItem[] => {
   const keyless = row.item.key_digest === null
   return [
+    ...pd.menuItems(row),
     {
       label: 'Show Activity',
       keys: chordOf(KEYS.transactions.activity),
@@ -215,6 +227,7 @@ const keys: readonly PageKey<TxnRow>[] = [
   pageKey(KEYS.transactions.activity, ({ block }: { block: TxnRow | null }) => {
     if (block !== null) showActivity(block)
   }),
+  ...pd.keys,
 ]
 const ESC_STOPS = keysText(KEYS.table.clear, port.apple)
 /** Esc while ⌥U searches (R2-T24, "Esc stops"): the table asks the page first (`escapeFirst`), so Esc stops the
@@ -234,9 +247,6 @@ const LEGEND = STATUS_KINDS
  * with editing (TS15) and the details panel (TS24, ⌥O since S0237). */
 const HELP_KEYS = keysText(KEYS.shell.help, port.apple)
 
-// --- Saving the kept draft (S1066, TS18) ----------------------------------------------------------------------------
-const pageRoot = useTemplateRef<HTMLElement>('pageRoot')
-const draftSave = useDraftSave(ws, { root: pageRoot })
 /** R2-T8, R2-D1: ⌘S and ⌘↵ in an open cell keep its edit, then save. */
 const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
 </script>
@@ -248,8 +258,7 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
         <h1 ref="heading" v-bind="HEADING">Transactions</h1>
         <UpdatingNote :updating="state.updating.value" />
       </div>
-      <!-- board 1's line, without "edit" until editing comes (TS15) -->
-      <p class="text-muted-foreground mt-0.5">Find and check the transactions in this workspace.</p>
+      <p class="text-muted-foreground mt-0.5">Find, check and edit the transactions in this workspace.</p>
     </div>
     <FilterBar
       ref="bar"
@@ -297,6 +306,8 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
       </RouterLink>
     </p>
     <p v-if="sortLine !== null" :id="SORT_HELP_ID" class="text-muted-foreground text-sm">{{ sortLine }}</p>
+    <!-- R2-D8: Show draft only, until it is pressed again -->
+    <p v-if="draftOnly" role="status" class="text-sm">Showing only the transactions in your draft.</p>
     <!-- ⌥U past the loaded rows (R2-T24): what it does now, Esc's visible button; then how it stopped, if it did -->
     <div class="flex items-center gap-3 text-sm empty:hidden">
       <template v-if="next.searching.value">
@@ -306,19 +317,19 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
       <p v-else-if="next.said.value !== ''" role="status" class="text-muted-foreground">{{ next.said.value }}</p>
     </div>
     <!-- at least 18rem for the table: on a phone the wrapped filter bar would otherwise squeeze it to nothing -->
-    <QueryState :state="state" noun="transactions" :columns="TRANSACTION_COLUMNS.length" table class="min-h-72 flex-1">
+    <QueryState :state="state" noun="transactions" :columns="pd.columns.length" table class="min-h-72 flex-1">
       <template #table>
         <DataTable
           ref="table"
           class="min-h-72 flex-1"
           label="Transactions"
-          :columns="TRANSACTION_COLUMNS"
+          :columns="pd.columns"
           :blocks="blocks"
-          :total="pages.total.value"
+          :total="draftOnly ? items.length : pages.total.value"
           :noun="NOUN"
           :read-key="readKey"
           :state="state"
-          :paging="pages.paging.value"
+          :paging="draftOnly ? null : pages.paging.value"
           table-id="transactions"
           density-toggle
           selectable
@@ -333,6 +344,9 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
           :on-save="draftSave.save"
           :remap-focus="draftSave.remap"
           :save-actions="CELL_SAVE"
+          mode="cell"
+          :on-commit="pd.onCommit"
+          :read-only="pd.readOnly"
           @selection-change="(s) => (selection = s)"
         >
           <template #empty>
@@ -367,6 +381,7 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
         <span v-for="k in LEGEND" :key="k.kind" class="inline-flex items-center gap-1">
           <TriangleAlert v-if="k.kind === 'unbalanced'" aria-hidden="true" class="text-destructive size-3.25" />
           <b v-else-if="k.kind === 'pending'" aria-hidden="true">!</b>
+          <CircleDot v-else-if="k.kind === 'changed'" aria-hidden="true" class="text-primary size-3.25" />
           <Paperclip v-else aria-hidden="true" class="size-3.25" />
           {{ k.legend }}
         </span>
@@ -383,6 +398,18 @@ const CELL_SAVE = [KEYS.transactions.save, KEYS.review.confirm] as const
       @review="draftSave.review"
       @discard="() => void draftSave.discard()"
       @undo="draftSave.undoStep"
+      @toggle-changes="showChanges = !showChanges"
+      @toggle-draft-only="draftOnly = !draftOnly"
+    />
+    <AddLineDialog
+      v-if="addLine !== null"
+      v-model:open="addOpen"
+      :ws="ws"
+      :row-label="rowLabelOf(addLine.row.item)"
+      :open-on="parseCivilDate(fieldsOf(addLine.row).date) ?? undefined"
+      :currency="addLine.currency"
+      :refused="pd.addRefused.value"
+      @add="pd.onAddLine"
     />
     <ProposalReview :flow="draftSave.flow" />
   </div>

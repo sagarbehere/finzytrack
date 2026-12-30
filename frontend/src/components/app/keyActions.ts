@@ -144,6 +144,17 @@ export const KEYS = {
     /** S1066 (TS18; Δ1): the bottom bar's Save, from anywhere on the page, a field included; in an open cell its edit
      * is kept first (R2-T8: the table's editors take it, with the review's ⌘↵, from `DataTable`'s `saveActions`). */
     save: act('transactions.save', 'Save the draft', 'page', 'transactions', [mod('s')]),
+    /** S1067 (TS19a; R2-D32, conventions §5): marks the focused transaction deleted in the draft (no question: nothing
+     * is written until Save, and Keep reverses it, INV-16). In a field ⌘⌫ is the text's (Ctrl+Backspace there). */
+    delete: act('transactions.delete', 'Delete the transaction (in the draft)', 'page', 'transactions', [
+      mod('Backspace'),
+    ]),
+    /** S1067 (R2-D15): keeps the focused transaction marked deleted (the same key as Import's Keep). */
+    keep: act('transactions.keep', 'Keep a transaction marked for deletion', 'page', 'transactions', [alt('k')]),
+    /** S1067 (Part A "Add posting (⌥A or the ⋯ menu)"). */
+    add_line: act('transactions.add_line', 'Add a line to the transaction', 'page', 'transactions', [alt('a')]),
+    /** S1067 (J-D4, R2-T24): the draft's last step, with no cell open (in a field ⌘Z is the text's). */
+    undo: act('transactions.undo', 'Undo the draft’s last step', 'page', 'transactions', [mod('z')]),
   },
   /** The Activity list's page keys (`features/activity/ActivityPage.vue`; S-U2, S0294), on its table and menus. */
   activity: {

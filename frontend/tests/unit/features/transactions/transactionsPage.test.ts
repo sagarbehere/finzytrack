@@ -423,6 +423,7 @@ describe('[CAP-TXN-STATUS] [INV-18] the Status column (problems first; A-J21, A-
       'unbalanced',
       '! pending',
       'documents',
+      'changed in your draft', // S1067 (TS19a)
     ])
     expect(text(w)).not.toMatch(/duplicate/i)
     // board 1's hint at the line's end (verifier F6): the pinned columns and the key list's keys, for the platform

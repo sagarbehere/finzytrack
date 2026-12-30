@@ -66,6 +66,8 @@ export type UndoRefused = Schemas['Refused']
  * postings. */
 export type TransactionItem = Schemas['TransactionBlock']
 export type TransactionPosting = Schemas['PostingItem']
+/** The list's filters as a JSON body (S1067: `transactions.of_targets`). */
+export type TransactionFilters = Schemas['TransactionFilters']
 /** A Transactions draft's step as the window stages it, and as `transactions.drafts.get` answers it (S1012, TS8; S1059:
  * the window's draft model, `features/transactions/draft/`). */
 export type StepInput = Schemas['StepInput']
