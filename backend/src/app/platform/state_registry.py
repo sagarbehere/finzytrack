@@ -31,13 +31,13 @@ class StateEntry:
 
 REGISTRY: tuple[StateEntry, ...] = (
     StateEntry(
-        "app.mirror.prepare_apart",
+        "app.mirror.apart",
         "SqlChildren",
-        "UserContainer",  # S2504 round 2 (RT2-L2): a recipe check's SQL children, every check of the user container's
+        "UserContainer",  # S2504 round 2 (RT2-L2), S2514: the processes a recipe's SQL is checked and run in
         "one semaphore of DEFAULT_CHILDREN (4) places, each held by one check while one child of its own lives (16 MiB "
-        "of SQLite heap and about 25 MiB of Python), and the log sink",
-        "a place is given back when the check's child has ended (killed and waited for, `prepare_apart`); nothing "
-        "else is kept",
+        "of SQLite heap and about 25 MiB of Python), one flag that the app quits, and the log sink; a run's children "
+        "are bounded by RunPlaces",
+        "a place is given back when the check's child has ended (killed and waited for, `apart`); nothing else is kept",
     ),
     StateEntry(
         "app.platform.adapters.engine_client",
@@ -140,6 +140,17 @@ REGISTRY: tuple[StateEntry, ...] = (
         "(8 MiB) of the recipe bytes they were read from; one lock",
         "the least recently used check goes first past either bound; a check heavier than MAX_BYTES is not kept; "
         "the whole goes with its WorkspaceContainer at the close",
+    ),
+    StateEntry(
+        "app.workspaces.run_places",
+        "RunPlaces",
+        "WorkspaceContainer",  # S2514 (B-core B.7, BC6a), S2517 (BC6b): dashboards.run
+        "one lock and MAX_RUNS (2) places, each the stop of the run that holds it: one run of a dashboard (at most 64 "
+        "MiB of rows, 64 MiB of answer and one child process with 256 MiB of SQLite heap, for at most 60 s). Their "
+        "peaks are higher, the most measured: 800 MB in a child (a full heap, a printf of 100 long values and the "
+        "widest row in one statement), and 1,136 MB in the sidecar with two such runs (S2514, `run_apart`)",
+        "a place is given back when its run has ended, whatever ended it; nothing else is kept; the whole goes with "
+        "its WorkspaceContainer at the close",
     ),
     StateEntry(
         "app.workspaces.queues",

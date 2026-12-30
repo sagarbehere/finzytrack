@@ -30,14 +30,12 @@
 //   the items built so far: Show Transactions (Enter) and Show Activity (⌥H: Activity with the account and its
 //   sub-accounts). ⌥E opens "+3 more"'s list. One row popup is open at a time (`view.ts`). The row's accessible name
 //   adds the marker's title and lines.
-// Not here: the ⋯ menu's Reconcile…, Details, Edit…, Rename or move…, Close…, Merge into… and Delete… (their slices:
-// RC, UI1c, UI2a-UI2d); ◐ Reconciling (RC2a, BL-0601); the details panel and ⌥O (UI1c); New account and ⌥N (UI2a).
+// Not here: the ⋯ menu's Reconcile…, Edit…, Rename or move…, Close…, Merge into… and Delete… (their slices: RC,
+// UI2a-UI2d); ◐ Reconciling (RC2a, BL-0601); New account and ⌥N (UI2a). S2007: ⌥O's details panel is `panel.ts`.
 import { Info } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { computed, nextTick, provide, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-
-import type { AccountItem } from '../../api/schemas'
 
 import { useAccounts } from '../../catalog/accounts'
 import EmptyState from '../../components/app/EmptyState.vue'
@@ -59,20 +57,15 @@ import { showToast } from '../../components/app/useToasts'
 import { useQueryState } from '../../components/app/useQueryState'
 import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
+import DetailsPanel from './DetailsPanel.vue'
+import { useDetailsPanel } from './panel'
 import { ACCOUNTS_FILTERS, balancesInput } from './accountsFilters'
 import { ACCOUNT_COLUMNS, balanceText } from './columns'
-import {
-  collapsedMarker,
-  failingUnder,
-  markerOf,
-  nextNeedingYou,
-  treeOrder,
-  type Marker,
-  type MarkerFacts,
-} from './marker'
+import { nextNeedingYou, treeOrder } from './marker'
 import { watchInput } from './modality'
 import { useFigures, useMarks, useSearch } from './reads'
 import { buildTree, inclNotes, type AccountRow, type InclNote } from './tree'
+import { useMarkers } from './useMarkers'
 import { ACCOUNTS_VIEW, type OpenPopup } from './view'
 import { drillOf, headerLine, HELP_TEXT, noOpenMatch } from './words'
 
@@ -144,33 +137,16 @@ function turnOnClosed(): void {
 
 // --- The reconciliation markers (S0337) ------------------------------------------------------------------------------
 const today = computed(() => filters.today())
-const markerFacts = computed((): MarkerFacts => ({
-  accounts: new Map((accounts.data.value ?? []).map((a): [string, AccountItem] => [a.name, a])),
-  precision: figureData.value?.precision ?? new Map<string, number>(),
-  asOf: input.value.as_of,
-  today: today.value,
-}))
-/** Each account's own marker (every row of the tree, collapsed ones included), from the served marks. */
-const ownMarkers = computed(() => {
-  const out = new Map<string, Marker | null>()
-  const m = marks.data.value
-  if (m === undefined) return out
-  const facts = markerFacts.value
-  for (const a of accounts.data.value ?? [])
-    if (tree.value.inTree.has(a.name)) out.set(a.name, markerOf(a, m.get(a.name), facts))
-  return out
-})
-const failing = computed(() => failingUnder(tree.value.roots, ownMarkers.value))
-/** The drawn rows' markers: a collapsed row says what fails under it (MR2-6's "nothing that needs you hides"). */
-const markers = computed(() => {
-  const out = new Map<string, Marker>()
-  for (const b of blocks.value) {
-    const own = ownMarkers.value.get(b.id) ?? null
-    const collapsed = rows.value.tree.facts(b.id)?.expanded === false
-    const m = collapsed ? collapsedMarker(own, failing.value.get(b.id) ?? [], markerFacts.value) : own
-    if (m !== null) out.set(b.id, m)
-  }
-  return out
+const { ownMarkers, markers } = useMarkers({
+  accounts: () => accounts.data.value ?? [],
+  marks: () => marks.data.value,
+  precision: () => figureData.value?.precision ?? new Map<string, number>(),
+  asOf: () => input.value.as_of,
+  today,
+  roots: () => tree.value.roots,
+  inTree: () => tree.value.inTree,
+  shown: () => blocks.value.map((b) => b.id),
+  collapsed: (id) => rows.value.tree.facts(id)?.expanded === false,
 })
 const marksFailed = computed(() => marks.error.value !== null)
 
@@ -215,7 +191,7 @@ async function nextNeeding(block: AccountRow | null): Promise<void> {
 
 /** Show Activity (⌥H): the changes to the account and its sub-accounts (Activity's URL contract: `account`, with
  * sub-accounts by default, `features/activity/activityFilters.ts`). */
-function showActivity(r: AccountRow): void {
+function showActivity(r: Pick<AccountRow, 'name'>): void {
   recordReturn(`${RETURN_PREFIX}${r.name}`)
   void router.push({ name: 'activity', params: { ws }, query: { account: r.name } })
 }
@@ -226,6 +202,13 @@ const rowMenu = (r: AccountRow): readonly RowMenuItem[] => [
     keys: chordOf(KEYS.table.enter),
     run: () => {
       onOpen(r)
+    },
+  },
+  {
+    label: 'Details',
+    keys: chordOf(KEYS.accounts.details),
+    run: () => {
+      dp.open(r.name)
     },
   },
   {
@@ -251,7 +234,24 @@ const keys: readonly PageKey<AccountRow>[] = [
   pageKey(KEYS.accounts.breakdown, ({ block }: { block: AccountRow | null }) => {
     if (block?.balance?.more != null) open.value = { kind: 'breakdown', name: block.name, byFocus: false }
   }),
+  pageKey(KEYS.accounts.details, ({ block }: { block: AccountRow | null }) => {
+    dp.toggle(block?.name ?? null)
+  }),
 ]
+
+const dp = useDetailsPanel({
+  input,
+  figures: figureData,
+  reads: { figures, marks },
+  accounts,
+  tree,
+  showClosed,
+  today,
+  focusRow: (name) => table.value?.activateBlock(name),
+  focusTree: () => (table.value?.activeCell() ?? heading.value)?.focus(),
+  onOpen,
+  showActivity,
+})
 
 const state = useQueryState(accounts, { isEmpty: () => tree.value.roots.length === 0 })
 const figuresFailed = computed(() => figures.error.value !== null)
@@ -263,7 +263,7 @@ const header = computed(() => headerLine(input.value))
 const drill = useDrillLink()
 const recordReturn = useRecordReturnFocus()
 const RETURN_PREFIX = 'accounts-row:'
-function onOpen(r: AccountRow): void {
+function onOpen(r: Pick<AccountRow, 'name' | 'basis'>): void {
   const link = drillOf(r, input.value)
   recordReturn(`${RETURN_PREFIX}${r.name}`)
   void router.push(drill.to(link.filters, link.from))
@@ -382,54 +382,79 @@ const target = computed(() => layer?.value ?? null)
       Could not search the accounts.
       <Button variant="outline" size="sm" @click="() => void search.refetch()">Try again</Button>
     </p>
-    <QueryState :state="state" noun="accounts" :columns="2" table class="min-h-72 flex-1">
-      <template #table>
-        <DataTable
-          ref="table"
-          class="min-h-72 flex-1"
-          label="Accounts"
-          :columns="ACCOUNT_COLUMNS"
-          :blocks="blocks"
-          :noun="{ one: 'account', other: 'accounts' }"
-          :read-key="JSON.stringify({ input, search: text ?? null, closed: showClosed })"
-          :state="state"
-          table-id="accounts"
-          :tree="rows.tree"
-          :on-open="onOpen"
-          :row-menu="rowMenu"
-          open-words="Show Transactions"
-          :row-name="rowName"
-          :keys="keys"
-          keys-title="Accounts"
-          loading-words="Reading your accounts…"
-          menu-room
-          :focus-filter="focusFilter"
-        >
-          <template #toolbar>
-            <Button variant="link" size="sm" class="px-0" @click="rows.tree.expandAll()">Expand all</Button>
-            <span aria-hidden="true" class="text-muted-foreground">·</span>
-            <Button variant="link" size="sm" class="px-0" @click="rows.tree.collapseAll()">Collapse all</Button>
+    <div class="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+      <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- focusin only follows focus -->
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col" @focusin="dp.onTreeFocus">
+        <QueryState :state="state" noun="accounts" :columns="2" table class="min-h-72 flex-1">
+          <template #table>
+            <DataTable
+              ref="table"
+              class="min-h-72 flex-1"
+              label="Accounts"
+              :columns="ACCOUNT_COLUMNS"
+              :blocks="blocks"
+              :noun="{ one: 'account', other: 'accounts' }"
+              :read-key="JSON.stringify({ input, search: text ?? null, closed: showClosed })"
+              :state="state"
+              table-id="accounts"
+              :tree="rows.tree"
+              :on-open="onOpen"
+              :row-menu="rowMenu"
+              open-words="Show Transactions"
+              :row-name="rowName"
+              :keys="keys"
+              keys-title="Accounts"
+              loading-words="Reading your accounts…"
+              menu-room
+              :focus-filter="focusFilter"
+            >
+              <template #toolbar>
+                <Button variant="link" size="sm" class="px-0" @click="rows.tree.expandAll()">Expand all</Button>
+                <span aria-hidden="true" class="text-muted-foreground">·</span>
+                <Button variant="link" size="sm" class="px-0" @click="rows.tree.collapseAll()">Collapse all</Button>
+              </template>
+              <template #empty>
+                <EmptyState
+                  v-if="text !== undefined && tree.hiddenClosedMatches > 0"
+                  title="No open account matches."
+                  :body="noOpenMatch(tree.hiddenClosedMatches)"
+                  :action="tree.hiddenClosedMatches === 1 ? 'Show it' : 'Show them'"
+                  @action="turnOnClosed"
+                />
+                <EmptyState
+                  v-else-if="text !== undefined"
+                  title="No accounts match."
+                  body="Clear the search."
+                  action="Clear"
+                  @action="clearSearch"
+                />
+                <!-- New account joins with UI2a (A-accounts B.10) -->
+                <EmptyState v-else title="No accounts yet." body="Open your first account." />
+              </template>
+            </DataTable>
           </template>
-          <template #empty>
-            <EmptyState
-              v-if="text !== undefined && tree.hiddenClosedMatches > 0"
-              title="No open account matches."
-              :body="noOpenMatch(tree.hiddenClosedMatches)"
-              :action="tree.hiddenClosedMatches === 1 ? 'Show it' : 'Show them'"
-              @action="turnOnClosed"
-            />
-            <EmptyState
-              v-else-if="text !== undefined"
-              title="No accounts match."
-              body="Clear the search."
-              action="Clear"
-              @action="clearSearch"
-            />
-            <!-- New account joins with UI2a (A-accounts B.10) -->
-            <EmptyState v-else title="No accounts yet." body="Open your first account." />
-          </template>
-        </DataTable>
-      </template>
-    </QueryState>
+        </QueryState>
+      </div>
+      <DetailsPanel
+        v-if="dp.name !== null"
+        :ws="ws"
+        :name="dp.name"
+        :item="dp.item"
+        :figure="dp.figure"
+        :figures-state="dp.figuresState"
+        :basis="dp.basis"
+        :mark="dp.mark"
+        :marks-state="dp.marksState"
+        :facts="dp.facts"
+        :span="dp.span"
+        @close="dp.close"
+        @back="dp.back"
+        @show-closed="turnOnClosed"
+        @show-transactions="dp.transactions"
+        @show-activity="dp.activity"
+        @retry-figures="() => void figures.refetch()"
+        @retry-marks="() => void marks.refetch()"
+      />
+    </div>
   </div>
 </template>

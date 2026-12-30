@@ -313,6 +313,9 @@ TRUSTED_DETAILS: Final = frozenset(
         ("DRAFT_SAVED", "draft_id"),  # S1013 round 1
         ("DRAFT_UNSETTLED", "draft_id"),  # S1013 round 2
         ("DRAFT_PROPOSED", "draft_id"),
+        # S1516: an import's line ids: the store's, or the caller's own words held to the id pattern
+        ("IMPORT_LINE_UNKNOWN", "draft_ids"),
+        ("SEVERAL_CATEGORIES", "draft_ids"),
     }
 )
 """The free-text details an agent gets as they are: values of ours, most of which it passes back."""

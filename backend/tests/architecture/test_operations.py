@@ -133,13 +133,17 @@ OPERATIONS = [
     "dashboards.catalog",  # S2502
     "dashboards.get",  # S2505
     "dashboards.list",  # S2505
+    "dashboards.run",  # S2514
     "dashboards.validate",  # S2500
     "guide.get",
     "import.drafts.list",  # S1500
+    "import.drafts.totals",  # S1517
+    "import.drafts.update",  # S1516
     "import.parse_file",
     "import.sessions.discard",
     "import.sessions.get",
     "import.sessions.list",
+    "import.stage_rows",  # S1518
     "investments.get",
     "investments.holdings",
     "investments.layouts",  # S3003
@@ -154,6 +158,7 @@ OPERATIONS = [
     "transactions.add",
     "transactions.drafts.discard",
     "transactions.drafts.get",
+    "transactions.drafts.settle",
     "transactions.drafts.stage",
     "transactions.get",
     "transactions.list",
@@ -211,13 +216,17 @@ def test_the_lists_are_the_registrys() -> None:
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
+        "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
         "import.drafts.list",  # S1500
+        "import.drafts.totals",  # S1517
+        "import.drafts.update",  # S1516
         "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
+        "import.stage_rows",  # S1518
         "investments.get",
         "investments.holdings",
         "investments.layouts",  # S3003
@@ -232,6 +241,7 @@ def test_the_lists_are_the_registrys() -> None:
         "transactions.add",
         "transactions.drafts.discard",
         "transactions.drafts.get",
+        "transactions.drafts.settle",
         "transactions.drafts.stage",
         "transactions.get",
         "transactions.list",
@@ -295,13 +305,17 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
+        "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
         "import.drafts.list",  # S1500
+        "import.drafts.totals",  # S1517
+        "import.drafts.update",  # S1516
         "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
+        "import.stage_rows",  # S1518
         "investments.get",
         "investments.holdings",
         "investments.layouts",  # S3003
@@ -316,6 +330,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "transactions.add",
         "transactions.drafts.discard",
         "transactions.drafts.get",
+        "transactions.drafts.settle",
         "transactions.drafts.stage",
         "transactions.get",
         "transactions.list",

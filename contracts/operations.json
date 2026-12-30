@@ -7333,7 +7333,10 @@
               "PARAM_UNSET",
               "BAD_ARG",
               "NOT_BUILT_YET",
-              "LOW_CONTRAST"
+              "LOW_CONTRAST",
+              "SHAPE",
+              "RUN_TIMEOUT",
+              "ROWS_CAPPED"
             ],
             "title": "Code",
             "type": "string"
@@ -8095,7 +8098,10 @@
               "PARAM_UNSET",
               "BAD_ARG",
               "NOT_BUILT_YET",
-              "LOW_CONTRAST"
+              "LOW_CONTRAST",
+              "SHAPE",
+              "RUN_TIMEOUT",
+              "ROWS_CAPPED"
             ],
             "title": "Code",
             "type": "string"
@@ -8910,6 +8916,709 @@
       "description": "Every dashboard of the workspace: the shipped ones, edited copies of them and the workspace's own, each with its title, where it comes from, whether it has mistakes, and a newer shipped version when there is one. Reads no ledger.\nUse for: find which dashboards exist and what each shows."
     },
     {
+      "name": "dashboards.run",
+      "mcp_name": "dashboards_run",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/dashboards.run",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run\n(`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own\n(`widget_params`, by the card's id); `check_only` for the issues alone.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Document"
+          },
+          "widgets": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Widgets"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxProperties": 100,
+            "propertyNames": {
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "widget_params": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "maximum": 9223372036854775807,
+                    "minimum": -9223372036854775808,
+                    "type": "integer"
+                  }
+                ]
+              },
+              "maxProperties": 100,
+              "propertyNames": {
+                "maxLength": 64,
+                "minLength": 1
+              },
+              "type": "object"
+            },
+            "maxProperties": 200,
+            "propertyNames": {
+              "maxLength": 1000,
+              "minLength": 1
+            },
+            "title": "Widget Params",
+            "type": "object"
+          },
+          "check_only": {
+            "default": false,
+            "title": "Check Only",
+            "type": "boolean"
+          }
+        },
+        "title": "RunInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AccountKind": {
+            "enum": [
+              "Assets",
+              "Liabilities",
+              "Equity",
+              "Income",
+              "Expenses"
+            ],
+            "type": "string"
+          },
+          "CardOut": {
+            "description": "One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "empty",
+                  "error"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "frame": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FrameOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "issues": {
+                "items": {
+                  "$ref": "#/$defs/RecipeIssue"
+                },
+                "title": "Issues",
+                "type": "array"
+              },
+              "issues_total": {
+                "title": "Issues Total",
+                "type": "integer"
+              },
+              "params": {
+                "items": {
+                  "$ref": "#/$defs/RunParam"
+                },
+                "title": "Params",
+                "type": "array"
+              },
+              "help": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/HelpOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "frame",
+              "issues",
+              "issues_total",
+              "params",
+              "help"
+            ],
+            "title": "CardOut",
+            "type": "object"
+          },
+          "Code": {
+            "description": "The issue codes this slice gives (B.3's list; later stages add theirs).",
+            "enum": [
+              "JSON_SYNTAX",
+              "FORMAT_TOO_OLD",
+              "FORMAT_NOT_YET_READ",
+              "UNKNOWN_KEY",
+              "MISSING_KEY",
+              "BAD_VALUE",
+              "DUPLICATE_ID",
+              "UNKNOWN_REF",
+              "CYCLE",
+              "AREA_OVERLAP",
+              "NOT_SHOWN",
+              "TOO_MANY",
+              "UNKNOWN_NAME",
+              "DROPPED",
+              "DEPRECATED",
+              "MARKUP",
+              "URL_IN_OPTION",
+              "SQL_REFUSED",
+              "SQL_ERROR",
+              "SQL_UNCHECKED",
+              "BQL_REFUSED",
+              "DASHBOARD_LINK_TARGET",
+              "DASHBOARD_LINK_PARAM",
+              "PARAM_UNSET",
+              "BAD_ARG",
+              "NOT_BUILT_YET",
+              "LOW_CONTRAST",
+              "SHAPE",
+              "RUN_TIMEOUT",
+              "ROWS_CAPPED"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "ColumnType": {
+            "enum": [
+              "money",
+              "units",
+              "number",
+              "percent",
+              "text",
+              "date",
+              "bool",
+              "account"
+            ],
+            "type": "string"
+          },
+          "FrameColumn": {
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ColumnType"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "currency_column": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Currency Column"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "currency_column"
+            ],
+            "title": "FrameColumn",
+            "type": "object"
+          },
+          "FrameOut": {
+            "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.",
+            "properties": {
+              "shape": {
+                "enum": [
+                  "rows",
+                  "row",
+                  "scalar"
+                ],
+                "title": "Shape",
+                "type": "string"
+              },
+              "columns": {
+                "items": {
+                  "$ref": "#/$defs/FrameColumn"
+                },
+                "title": "Columns",
+                "type": "array"
+              },
+              "rows": {
+                "items": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "title": "Rows",
+                "type": "array",
+                "x-ft-untrusted-cells": true
+              },
+              "truncated": {
+                "title": "Truncated",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "shape",
+              "columns",
+              "rows",
+              "truncated"
+            ],
+            "title": "FrameOut",
+            "type": "object"
+          },
+          "Generated": {
+            "description": "Where a value came from when nobody gave it: the generator, and what it means in words.",
+            "properties": {
+              "gen": {
+                "title": "Gen",
+                "type": "string"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              }
+            },
+            "required": [
+              "gen",
+              "label"
+            ],
+            "title": "Generated",
+            "type": "object"
+          },
+          "HelpOut": {
+            "properties": {
+              "template": {
+                "title": "Template",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "template"
+            ],
+            "title": "HelpOut",
+            "type": "object"
+          },
+          "KindRoots": {
+            "description": "A canonical kind's top accounts, by the ledger's own names; none when the ledger has none.",
+            "properties": {
+              "kind": {
+                "$ref": "#/$defs/AccountKind"
+              },
+              "accounts": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Accounts",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "accounts"
+            ],
+            "title": "KindRoots",
+            "type": "object"
+          },
+          "OptionList": {
+            "properties": {
+              "options": {
+                "items": {
+                  "$ref": "#/$defs/OptionOut"
+                },
+                "title": "Options",
+                "type": "array"
+              },
+              "cut": {
+                "title": "Cut",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "options",
+              "cut"
+            ],
+            "title": "OptionList",
+            "type": "object"
+          },
+          "OptionOut": {
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Value",
+                "x-ft-untrusted-cells": true
+              },
+              "label": {
+                "title": "Label",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "title": "OptionOut",
+            "type": "object"
+          },
+          "RecipeIssue": {
+            "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
+            "properties": {
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "note"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "template": {
+                "title": "Template",
+                "type": "string"
+              },
+              "args": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "title": "Args",
+                "type": "object",
+                "x-ft-untrusted-cells": true
+              },
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "widget": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Widget"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Step"
+              },
+              "line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Line"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Column"
+              },
+              "suggestion": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Suggestion"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "template",
+              "args",
+              "path",
+              "widget",
+              "step",
+              "line",
+              "column",
+              "suggestion"
+            ],
+            "title": "RecipeIssue",
+            "type": "object"
+          },
+          "RunParam": {
+            "description": "A parameter's value in this run: null when it has none (the cards that read it say so); a number with a fraction\nis decimal text.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Value",
+                "x-ft-untrusted-cells": true
+              },
+              "options": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Options"
+              },
+              "generated": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Generated"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rejected": {
+                "title": "Rejected",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "value",
+              "options",
+              "generated",
+              "rejected"
+            ],
+            "title": "RunParam",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "today": {
+            "title": "Today",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/$defs/KindRoots"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "option_lists": {
+            "items": {
+              "$ref": "#/$defs/OptionList"
+            },
+            "title": "Option Lists",
+            "type": "array"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/$defs/RunParam"
+            },
+            "title": "Params",
+            "type": "array"
+          },
+          "widgets": {
+            "items": {
+              "$ref": "#/$defs/CardOut"
+            },
+            "title": "Widgets",
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/$defs/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "today",
+          "kinds",
+          "option_lists",
+          "params",
+          "widgets",
+          "issues"
+        ],
+        "title": "RunOutput",
+        "type": "object"
+      },
+      "errors": [
+        "DASHBOARD_UNKNOWN",
+        "FORMAT_NEWER",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "PARAM_UNKNOWN",
+        "RECIPE_INVALID",
+        "RECIPE_TOO_LARGE",
+        "RUN_BUSY",
+        "RUN_DEADLINE",
+        "TOO_MANY_DASHBOARDS",
+        "VALIDATION_FAILED",
+        "WIDGET_UNKNOWN",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone."
+    },
+    {
       "name": "dashboards.validate",
       "mcp_name": "dashboards_validate",
       "version": 1,
@@ -9002,7 +9711,10 @@
               "PARAM_UNSET",
               "BAD_ARG",
               "NOT_BUILT_YET",
-              "LOW_CONTRAST"
+              "LOW_CONTRAST",
+              "SHAPE",
+              "RUN_TIMEOUT",
+              "ROWS_CAPPED"
             ],
             "title": "Code",
             "type": "string"
@@ -9392,7 +10104,8 @@
               },
               "currency": {
                 "title": "Currency",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               }
             },
             "required": [
@@ -9535,12 +10248,12 @@
                 "type": "string"
               },
               "total": {
-                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.",
                 "title": "Total",
                 "type": "integer"
               },
               "total_exact": {
-                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "description": "False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.",
                 "title": "Total Exact",
                 "type": "boolean"
               },
@@ -9564,6 +10277,7 @@
           "DraftStatus": {
             "properties": {
               "needs": {
+                "description": "What is still open; nothing for a line left out.",
                 "items": {
                   "enum": [
                     "category",
@@ -9583,11 +10297,45 @@
                     "type": "null"
                   }
                 ]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "keep",
+                      "leave_out"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.",
+                "title": "Decision"
+              },
+              "reopened": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "keep",
+                      "leave_out"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.",
+                "title": "Reopened"
               }
             },
             "required": [
               "needs",
-              "match"
+              "match",
+              "decision",
+              "reopened"
             ],
             "title": "DraftStatus",
             "type": "object"
@@ -9768,7 +10516,8 @@
               },
               "currency": {
                 "title": "Currency",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               }
             },
             "required": [
@@ -9849,6 +10598,673 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.\nUse for: see the lines of an import in progress, a page at a time."
+    },
+    {
+      "name": "import.drafts.totals",
+      "mcp_name": "import_drafts_totals",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.drafts.totals",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "SessionRef",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "LineCounts": {
+            "description": "Every line of the import, each in one count.",
+            "properties": {
+              "to_decide": {
+                "description": "Flagged and not decided, or flagged again since.",
+                "title": "To Decide",
+                "type": "integer"
+              },
+              "left_out": {
+                "title": "Left Out",
+                "type": "integer"
+              },
+              "to_save": {
+                "title": "To Save",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "to_decide",
+              "left_out",
+              "to_save"
+            ],
+            "title": "LineCounts",
+            "type": "object"
+          },
+          "SourceAmounts": {
+            "description": "Money of one source, in its currency and the ledger's sign.",
+            "properties": {
+              "money_in": {
+                "title": "Money In",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "money_out": {
+                "description": "Without a minus.",
+                "title": "Money Out",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "net": {
+                "title": "Net",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "money_in",
+              "money_out",
+              "net"
+            ],
+            "title": "SourceAmounts",
+            "type": "object"
+          },
+          "SourceTotals": {
+            "properties": {
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "all_lines": {
+                "$ref": "#/$defs/SourceAmounts",
+                "description": "Every line of the file, those left out included, as its statement adds up."
+              },
+              "to_save": {
+                "$ref": "#/$defs/SourceAmounts",
+                "description": "The lines counted in `to_save` only."
+              },
+              "opening": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The statement's opening balance in the ledger's sign. Null when it has none, and for a file with a Balance column while a row of it is unread (`balances_not_checked` of `import.parse_file`).",
+                "title": "Opening"
+              },
+              "opening_known": {
+                "description": "False when the statement has an opening balance and its sign is not known (a file read by an earlier version of Finzytrack); `opening` is then null.",
+                "title": "Opening Known",
+                "type": "boolean"
+              },
+              "closing": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The statement's closing balance in the ledger's sign. Null when it states none, and for a file with a Balance column while a row of it is unread. Whether the lines add up to it is the statement check's to say (`import.parse_file`).",
+                "title": "Closing"
+              }
+            },
+            "required": [
+              "source_id",
+              "account",
+              "currency",
+              "all_lines",
+              "to_save",
+              "opening",
+              "opening_known",
+              "closing"
+            ],
+            "title": "SourceTotals",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "counts": {
+            "$ref": "#/$defs/LineCounts"
+          },
+          "kept": {
+            "description": "How many of the lines to save were kept by a decision.",
+            "title": "Kept",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "Each file apart: two files can hold the same lines, so they are never added up.",
+            "items": {
+              "$ref": "#/$defs/SourceTotals"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_revision",
+          "counts",
+          "kept",
+          "sources"
+        ],
+        "title": "DraftsTotals",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save.\nUse for: see what each file of an import adds up to and how many lines are still to decide."
+    },
+    {
+      "name": "import.drafts.update",
+      "mcp_name": "import_drafts_update",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.drafts.update",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "Decide": {
+            "additionalProperties": false,
+            "description": "One line's decision.",
+            "properties": {
+              "draft_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "decision": {
+                "description": "keep: save the line though your ledger or another file may have it; leave_out: do not save it; undecided: take the decision back.",
+                "enum": [
+                  "keep",
+                  "leave_out",
+                  "undecided"
+                ],
+                "title": "Decision",
+                "type": "string"
+              }
+            },
+            "required": [
+              "draft_id",
+              "decision"
+            ],
+            "title": "Decide",
+            "type": "object"
+          },
+          "DraftEdit": {
+            "additionalProperties": false,
+            "description": "One line's change.",
+            "properties": {
+              "set": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftSet"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "clear": {
+                "anyOf": [
+                  {
+                    "description": "Take the category away: the line needs one again.",
+                    "items": {
+                      "const": "account",
+                      "type": "string"
+                    },
+                    "maxItems": 1,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clear"
+              },
+              "draft_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NameEdit"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Tags to add and to remove, the others kept."
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NameEdit"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Links to add and to remove, the others kept."
+              }
+            },
+            "required": [
+              "draft_id"
+            ],
+            "title": "DraftEdit",
+            "type": "object"
+          },
+          "DraftScope": {
+            "additionalProperties": false,
+            "description": "One change for many lines: every line (`all`) or the lines named, but the excluded.",
+            "properties": {
+              "set": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftSet"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "clear": {
+                "anyOf": [
+                  {
+                    "description": "Take the category away: the line needs one again.",
+                    "items": {
+                      "const": "account",
+                      "type": "string"
+                    },
+                    "maxItems": 1,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clear"
+              },
+              "all": {
+                "anyOf": [
+                  {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Every line of the import, those with a category already included.",
+                "title": "All"
+              },
+              "draft_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Draft Ids"
+              },
+              "excluded": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Lines to leave as they are.",
+                "title": "Excluded"
+              }
+            },
+            "title": "DraftScope",
+            "type": "object"
+          },
+          "DraftSet": {
+            "additionalProperties": false,
+            "description": "The fields to set; one left out or null stays as it is.",
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The category: an account your ledger has.",
+                "title": "Account"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Narration"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "*",
+                      "!"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Flag"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The line's whole set of tags.",
+                "title": "Tags"
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The line's whole set of links.",
+                "title": "Links"
+              }
+            },
+            "title": "DraftSet",
+            "type": "object"
+          },
+          "NameEdit": {
+            "additionalProperties": false,
+            "properties": {
+              "add": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Add",
+                "type": "array"
+              },
+              "remove": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Remove",
+                "type": "array"
+              }
+            },
+            "title": "NameEdit",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "description": "The import's session_revision as you last read it. Another one changes nothing.",
+            "maximum": 1000000000000000,
+            "minimum": 1,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "edits": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/DraftEdit"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A change per line, each line once. Give edits, scope or decide.",
+            "title": "Edits"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DraftScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The same change for many lines, whatever their number. Give edits, scope or decide."
+          },
+          "decide": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Decide"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keep one line, leave it out, or take that back. One line per call: ask the user about each flagged line first. Give edits, scope or decide."
+          }
+        },
+        "required": [
+          "request_id",
+          "session_id",
+          "expected_revision"
+        ],
+        "title": "UpdateDrafts",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "ChangedLine": {
+            "properties": {
+              "draft_id": {
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "needs": {
+                "items": {
+                  "enum": [
+                    "category",
+                    "review"
+                  ],
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "array"
+              }
+            },
+            "required": [
+              "draft_id",
+              "needs"
+            ],
+            "title": "ChangedLine",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "How many lines the call wrote, those that had the value already included.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/ChangedLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What each line still needs after `edits` or `decide`, in the import's order; null for a `scope`.",
+            "title": "Lines"
+          }
+        },
+        "required": [
+          "session_revision",
+          "changed",
+          "lines"
+        ],
+        "title": "DraftsUpdated",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "IMPORT_LINE_UNKNOWN",
+        "IMPORT_TOO_LARGE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "SESSION_HELD",
+        "SESSION_STALE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "SEVERAL_CATEGORIES",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Change the lines of your open import in Finzytrack: categories, texts, flags, tags and links (edits or scope), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A line's date, amount and statement account stay as read. Your ledger is not changed.\nUse for: give the lines of an import in progress their categories, payees, narrations and tags; keep or leave out one flagged line of an import.\nNot for: change an existing transaction's date, payee, narration, tags, links or postings (use transactions_propose_edit)."
     },
     {
       "name": "import.parse_file",
@@ -9992,7 +11408,8 @@
               },
               "currency": {
                 "title": "Currency",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               }
             },
             "required": [
@@ -10001,6 +11418,26 @@
               "currency"
             ],
             "title": "AnchorPosting",
+            "type": "object"
+          },
+          "BalancesNotChecked": {
+            "description": "Why the statement's balances were not compared with its rows (S1518 fix round 1, V1; for a file's Balance\ncolumn, S1520).",
+            "properties": {
+              "unread_rows": {
+                "description": "How many rows of the statement could not be read, over all its batches.",
+                "title": "Unread Rows",
+                "type": "integer"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "unread_rows",
+              "message"
+            ],
+            "title": "BalancesNotChecked",
             "type": "object"
           },
           "BucketCounts": {
@@ -10223,12 +11660,12 @@
                 "type": "string"
               },
               "total": {
-                "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.",
                 "title": "Total",
                 "type": "integer"
               },
               "total_exact": {
-                "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+                "description": "False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.",
                 "title": "Total Exact",
                 "type": "boolean"
               },
@@ -10252,6 +11689,7 @@
           "DraftStatus": {
             "properties": {
               "needs": {
+                "description": "What is still open; nothing for a line left out.",
                 "items": {
                   "enum": [
                     "category",
@@ -10271,11 +11709,45 @@
                     "type": "null"
                   }
                 ]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "keep",
+                      "leave_out"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.",
+                "title": "Decision"
+              },
+              "reopened": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "keep",
+                      "leave_out"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.",
+                "title": "Reopened"
               }
             },
             "required": [
               "needs",
-              "match"
+              "match",
+              "decision",
+              "reopened"
             ],
             "title": "DraftStatus",
             "type": "object"
@@ -10515,7 +11987,8 @@
               },
               "currency": {
                 "title": "Currency",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               }
             },
             "required": [
@@ -10578,6 +12051,37 @@
             "title": "Page[Draft]",
             "type": "object"
           },
+          "ReadBy": {
+            "description": "The AI that read a statement's lines itself: an outside AI app, by its name, or the AI Assistant.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ai_app",
+                  "ai_assistant"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Name"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "title": "ReadBy",
+            "type": "object"
+          },
           "RejectedRow": {
             "description": "A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`\nthrough `through` (null: the one row `row`; S1509 RT-2).",
             "properties": {
@@ -10597,8 +12101,16 @@
                 "title": "Through"
               },
               "column": {
-                "title": "Column",
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The column at fault, or null for rows sent with `import.stage_rows`.",
+                "title": "Column"
               },
               "why": {
                 "title": "Why",
@@ -10627,19 +12139,39 @@
                 "type": "string"
               },
               "name": {
-                "title": "Name",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The file's name; null for rows sent with `import.stage_rows`.",
+                "title": "Name"
               },
               "kind": {
                 "enum": [
                   "ofx",
                   "csv",
                   "xlsx",
-                  "xls"
+                  "xls",
+                  "rows"
                 ],
                 "title": "Kind",
                 "type": "string"
+              },
+              "read_by": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReadBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The AI that read the lines itself; null when Finzytrack read them from a file."
               },
               "rule": {
                 "anyOf": [
@@ -10669,7 +12201,8 @@
               },
               "currency": {
                 "title": "Currency",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               },
               "dates": {
                 "anyOf": [
@@ -10704,6 +12237,7 @@
               "source_id",
               "name",
               "kind",
+              "read_by",
               "rule",
               "anchor_account",
               "anchor_from",
@@ -10817,9 +12351,11 @@
             "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
             "properties": {
               "kind": {
+                "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.",
                 "enum": [
                   "balance_column",
                   "ofx",
+                  "agent",
                   "none"
                 ],
                 "title": "Kind",
@@ -11062,13 +12598,25 @@
           },
           "drafts_page": {
             "$ref": "#/$defs/Page_Draft_"
+          },
+          "balances_not_checked": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BalancesNotChecked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown."
           }
         },
         "required": [
           "session_id",
           "session_revision",
           "source",
-          "drafts_page"
+          "drafts_page",
+          "balances_not_checked"
         ],
         "title": "Parsed",
         "type": "object"
@@ -11081,6 +12629,7 @@
         "ANCHOR_WRONG_KIND",
         "COLUMNS_NOT_CONFIRMED",
         "CURRENCY_NEEDED",
+        "CURRENCY_UNKNOWN",
         "FILE_UNREADABLE",
         "IMPORT_SESSIONS_FULL",
         "IMPORT_TOO_LARGE",
@@ -11091,6 +12640,7 @@
         "RULE_NONE_FITS",
         "RULE_SEVERAL_FIT",
         "RULE_UNKNOWN",
+        "SESSION_HELD",
         "SESSION_UNKNOWN",
         "SESSION_UNREADABLE",
         "VALIDATION_FAILED",
@@ -11394,6 +12944,1577 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "List your open imports in Finzytrack, oldest first, with their state, revision, last change and counts. An import stays until it is saved or discarded.\nUse for: see the imports in progress."
+    },
+    {
+      "name": "import.stage_rows",
+      "mcp_name": "import_stage_rows",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.stage_rows",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "Balance": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "description": "A plain number with the plus or minus of the same convention as the rows.",
+                "maxLength": 128,
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "title": "Amount",
+                "type": "string"
+              },
+              "statement_says": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "you_owe",
+                      "you_have"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (in credit). An available balance or available credit is what you may still spend, and can count a borrowing limit: it is not the balance, so never send it. Read the word from the statement, never from the kind of account. Required unless the balance is zero.",
+                "title": "Statement Says"
+              }
+            },
+            "required": [
+              "amount"
+            ],
+            "title": "Balance",
+            "type": "object"
+          },
+          "DateOrder": {
+            "enum": [
+              "year_month_day",
+              "day_month_year",
+              "month_day_year"
+            ],
+            "type": "string"
+          },
+          "Row": {
+            "additionalProperties": false,
+            "description": "One line of the statement, its date and amount as text.",
+            "properties": {
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "In the order date_order says, such as 2026-03-04.",
+                "title": "Date"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr. Never just drop a Dr or Cr, or the column an amount stands in: write what it says as the sign. With sign as_ledger, 500 Dr (a debit, money out) is -500 and 500 Cr is 500; with flip, 500 Dr is 500 and 500 Cr is -500.",
+                "title": "Amount"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Narration"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Memo"
+              },
+              "reference": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The statement's reference for the line: shown, never used to find duplicates.",
+                "title": "Reference"
+              }
+            },
+            "title": "Row",
+            "type": "object"
+          },
+          "StatedStatement": {
+            "additionalProperties": false,
+            "description": "The statement's balances.",
+            "properties": {
+              "opening": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Balance"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "closing": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Balance"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "as_of": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The closing balance's date, YYYY-MM-DD.",
+                "title": "As Of"
+              }
+            },
+            "title": "StatedStatement",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Your open import to add to; leave it out to start a new import.",
+            "title": "Session Id"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With session_id: the import's session_revision as you last read it. Another one adds nothing.",
+            "title": "Expected Revision"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The statement to add this batch to: the source_id its first batch answered. Leave it out for a statement's first batch.",
+            "title": "Source Id"
+          },
+          "anchor_account": {
+            "description": "The statement's account: an Assets or Liabilities account your ledger has.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Anchor Account",
+            "type": "string"
+          },
+          "currency": {
+            "description": "The statement's currency, such as EUR.",
+            "maxLength": 24,
+            "minLength": 1,
+            "title": "Currency",
+            "type": "string"
+          },
+          "date_order": {
+            "$ref": "#/$defs/DateOrder",
+            "description": "The order in which the rows' dates are written."
+          },
+          "sign": {
+            "description": "What a plus means in the rows and balances. as_ledger: money into the account, so money you owe is negative. flip: the other way round, as a card statement that prints purchases and the amount due without a minus.",
+            "enum": [
+              "as_ledger",
+              "flip"
+            ],
+            "title": "Sign",
+            "type": "string"
+          },
+          "rows": {
+            "description": "The lines, in the statement's order.",
+            "items": {
+              "$ref": "#/$defs/Row"
+            },
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/StatedStatement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The statement's balances, sent once, with its last batch: they are checked over all its rows, and it then takes no more. Leave it out when the statement prints none: nothing then checks the sign. Nor does anything when a row could not be read."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why you add these rows, kept with the import.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "request_id",
+          "anchor_account",
+          "currency",
+          "date_order",
+          "sign",
+          "rows"
+        ],
+        "title": "StageRows",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AnchorPosting": {
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "AnchorPosting",
+            "type": "object"
+          },
+          "BalancesNotChecked": {
+            "description": "Why the statement's balances were not compared with its rows (S1518 fix round 1, V1; for a file's Balance\ncolumn, S1520).",
+            "properties": {
+              "unread_rows": {
+                "description": "How many rows of the statement could not be read, over all its batches.",
+                "title": "Unread Rows",
+                "type": "integer"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "unread_rows",
+              "message"
+            ],
+            "title": "BalancesNotChecked",
+            "type": "object"
+          },
+          "BucketCounts": {
+            "description": "Every row of each bucket counted by its reason (`why`), listed or not.",
+            "properties": {
+              "not_transactions": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Not Transactions",
+                "type": "object"
+              },
+              "rejected": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Rejected",
+                "type": "object"
+              }
+            },
+            "required": [
+              "not_transactions",
+              "rejected"
+            ],
+            "title": "BucketCounts",
+            "type": "object"
+          },
+          "Buckets": {
+            "description": "Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows `counts` counts in each bucket. A run\nof consecutive rows of one kind is one entry, covering `row` through `through` (or the one row `row` when `through`\nis null; S1509 RT-2); each bucket lists at most 1,000 entries (owner, 2026-12-26, BL-1528: \"Cap now, page later\"),\nso the rows its listed entries cover plus `unlisted` are the bucket's count. The rows past the cap are listed by\nI4c's paged list, which replaces the cap.",
+            "properties": {
+              "rows": {
+                "title": "Rows",
+                "type": "integer"
+              },
+              "lines": {
+                "title": "Lines",
+                "type": "integer"
+              },
+              "not_transactions": {
+                "items": {
+                  "$ref": "#/$defs/NotTransactionRow"
+                },
+                "title": "Not Transactions",
+                "type": "array"
+              },
+              "rejected": {
+                "items": {
+                  "$ref": "#/$defs/RejectedRow"
+                },
+                "title": "Rejected",
+                "type": "array"
+              },
+              "counts": {
+                "$ref": "#/$defs/BucketCounts"
+              },
+              "unlisted": {
+                "$ref": "#/$defs/Unlisted"
+              }
+            },
+            "required": [
+              "rows",
+              "lines",
+              "not_transactions",
+              "rejected",
+              "counts",
+              "unlisted"
+            ],
+            "title": "Buckets",
+            "type": "object"
+          },
+          "Dates": {
+            "properties": {
+              "first": {
+                "title": "First",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "last": {
+                "title": "Last",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              }
+            },
+            "required": [
+              "first",
+              "last"
+            ],
+            "title": "Dates",
+            "type": "object"
+          },
+          "Draft": {
+            "description": "One line of an import (A-import B.2 \"The Draft\"; `app.importing.reading.draft_of`).",
+            "properties": {
+              "draft_id": {
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "reference": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reference"
+              },
+              "anchor": {
+                "$ref": "#/$defs/AnchorPosting"
+              },
+              "other": {
+                "items": {
+                  "$ref": "#/$defs/OtherPosting"
+                },
+                "title": "Other",
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "keys": {
+                "description": "The import key elements the line is saved with (I5, I7).",
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Keys",
+                "type": "array"
+              },
+              "status": {
+                "$ref": "#/$defs/DraftStatus"
+              }
+            },
+            "required": [
+              "draft_id",
+              "source_id",
+              "row",
+              "date",
+              "payee",
+              "narration",
+              "memo",
+              "reference",
+              "anchor",
+              "other",
+              "tags",
+              "links",
+              "flag",
+              "keys",
+              "status"
+            ],
+            "title": "Draft",
+            "type": "object"
+          },
+          "DraftMatch": {
+            "description": "The line's candidates (`app.domain.match.find`; I5; owner, 2026-12-27: \"Show, don't pair (Rec.)\"): every\nledger posting and line of another file that may be the same bank line, with its evidence, the strongest first;\nthe line needs review and nothing is decided for the user (owner, 2026-12-27: \"1. A\").",
+            "properties": {
+              "strongest": {
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Strongest",
+                "type": "string"
+              },
+              "total": {
+                "description": "How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.",
+                "title": "Total",
+                "type": "integer"
+              },
+              "total_exact": {
+                "description": "False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.",
+                "title": "Total Exact",
+                "type": "boolean"
+              },
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/MatchEntry"
+                },
+                "title": "Candidates",
+                "type": "array"
+              }
+            },
+            "required": [
+              "strongest",
+              "total",
+              "total_exact",
+              "candidates"
+            ],
+            "title": "DraftMatch",
+            "type": "object"
+          },
+          "DraftStatus": {
+            "properties": {
+              "needs": {
+                "description": "What is still open; nothing for a line left out.",
+                "items": {
+                  "enum": [
+                    "category",
+                    "review"
+                  ],
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "array"
+              },
+              "match": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "keep",
+                      "leave_out"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.",
+                "title": "Decision"
+              },
+              "reopened": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "keep",
+                      "leave_out"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.",
+                "title": "Reopened"
+              }
+            },
+            "required": [
+              "needs",
+              "match",
+              "decision",
+              "reopened"
+            ],
+            "title": "DraftStatus",
+            "type": "object"
+          },
+          "MatchEntry": {
+            "description": "One candidate of a line (A-import B.2 \"The Draft\"; `app.domain.match.find`): a ledger transaction (`target`,\n`against: ledger`) or a line of another file of this import (`draft_id`, `against: session`), with its date,\npayee, amount and account, and the evidence it is found by.",
+            "properties": {
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MatchTarget"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Draft Id"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "evidence": {
+                "description": "identical: the same bank-given id (one the bank does not repeat), amount and date; transfer: the other half of a transfer already in your ledger; same_details: the same date, amount and payee as written; same_id: the same id otherwise; nearby: the same amount within the window. A label only: every line with a candidate is decided by the user.",
+                "enum": [
+                  "identical",
+                  "transfer",
+                  "same_details",
+                  "same_id",
+                  "nearby"
+                ],
+                "title": "Evidence",
+                "type": "string"
+              },
+              "shared_id": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "key",
+                      "legacy",
+                      "reference"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The kind of the id both share (an import key, a legacy id, a bank reference alone), or null.",
+                "title": "Shared Id"
+              },
+              "id_source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "bank",
+                      "content",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Who made the id both share: bank (an id the bank gave), content (Finzytrack's key from the date, amount and payee), other; null when they share no id.",
+                "title": "Id Source"
+              },
+              "id_repeated": {
+                "description": "True when the bank repeats the shared id (so it does not tell lines apart).",
+                "title": "Id Repeated",
+                "type": "boolean"
+              },
+              "same_amount": {
+                "title": "Same Amount",
+                "type": "boolean"
+              },
+              "days_apart": {
+                "title": "Days Apart",
+                "type": "integer"
+              },
+              "payee_likeness": {
+                "title": "Payee Likeness",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "against",
+              "target",
+              "draft_id",
+              "date",
+              "payee",
+              "amount",
+              "account",
+              "evidence",
+              "shared_id",
+              "id_source",
+              "id_repeated",
+              "same_amount",
+              "days_apart",
+              "payee_likeness"
+            ],
+            "title": "MatchEntry",
+            "type": "object"
+          },
+          "MatchTarget": {
+            "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "MatchTarget",
+            "type": "object"
+          },
+          "NotCheckedRow": {
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "why": {
+                "enum": [
+                  "opening",
+                  "after_last_balance"
+                ],
+                "title": "Why",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "why"
+            ],
+            "title": "NotCheckedRow",
+            "type": "object"
+          },
+          "NotTransactionRow": {
+            "description": "A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one\nrow `row`; S1509 RT-2).",
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "through": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Through"
+              },
+              "why": {
+                "enum": [
+                  "header",
+                  "footer",
+                  "blank",
+                  "no_amount"
+                ],
+                "title": "Why",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "through",
+              "why"
+            ],
+            "title": "NotTransactionRow",
+            "type": "object"
+          },
+          "OtherPosting": {
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "OtherPosting",
+            "type": "object"
+          },
+          "Page_Draft_": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/Draft"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "prev_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Prev Cursor"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Total"
+              }
+            },
+            "required": [
+              "items",
+              "next_cursor",
+              "prev_cursor",
+              "total"
+            ],
+            "title": "Page[Draft]",
+            "type": "object"
+          },
+          "ReadBy": {
+            "description": "The AI that read a statement's lines itself: an outside AI app, by its name, or the AI Assistant.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ai_app",
+                  "ai_assistant"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Name"
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "title": "ReadBy",
+            "type": "object"
+          },
+          "RejectedRow": {
+            "description": "A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`\nthrough `through` (null: the one row `row`; S1509 RT-2).",
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "through": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Through"
+              },
+              "column": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The column at fault, or null for rows sent with `import.stage_rows`.",
+                "title": "Column"
+              },
+              "why": {
+                "title": "Why",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "through",
+              "column",
+              "why",
+              "message"
+            ],
+            "title": "RejectedRow",
+            "type": "object"
+          },
+          "SourceFacts": {
+            "description": "One statement read into an import (`app.importing.reading`).",
+            "properties": {
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The file's name; null for rows sent with `import.stage_rows`.",
+                "title": "Name"
+              },
+              "kind": {
+                "enum": [
+                  "ofx",
+                  "csv",
+                  "xlsx",
+                  "xls",
+                  "rows"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "read_by": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReadBy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The AI that read the lines itself; null when Finzytrack read them from a file."
+              },
+              "rule": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Rule"
+              },
+              "anchor_account": {
+                "title": "Anchor Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "anchor_from": {
+                "enum": [
+                  "detected",
+                  "given",
+                  "rule"
+                ],
+                "title": "Anchor From",
+                "type": "string"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "dates": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Dates"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ledger_ends": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Ledger Ends"
+              },
+              "buckets": {
+                "$ref": "#/$defs/Buckets"
+              },
+              "statement": {
+                "$ref": "#/$defs/StatementCheck"
+              }
+            },
+            "required": [
+              "source_id",
+              "name",
+              "kind",
+              "read_by",
+              "rule",
+              "anchor_account",
+              "anchor_from",
+              "currency",
+              "dates",
+              "ledger_ends",
+              "buckets",
+              "statement"
+            ],
+            "title": "SourceFacts",
+            "type": "object"
+          },
+          "StatementBreak": {
+            "description": "Where the file's balance and its lines disagree (`app.importing.core.statement.Break`).",
+            "properties": {
+              "row": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Row"
+              },
+              "day": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Day"
+              },
+              "stated": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Stated"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Expected"
+              },
+              "off_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Off By"
+              },
+              "why": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Why"
+              },
+              "message": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Message"
+              }
+            },
+            "required": [
+              "row",
+              "day",
+              "stated",
+              "expected",
+              "off_by",
+              "why",
+              "message"
+            ],
+            "title": "StatementBreak",
+            "type": "object"
+          },
+          "StatementCheck": {
+            "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
+            "properties": {
+              "kind": {
+                "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.",
+                "enum": [
+                  "balance_column",
+                  "ofx",
+                  "agent",
+                  "none"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "opening": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Opening"
+              },
+              "closing": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closing"
+              },
+              "as_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "As Of"
+              },
+              "closing_ledger_sign": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closing Ledger Sign"
+              },
+              "lines_sum": {
+                "title": "Lines Sum",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "checked_rows": {
+                "title": "Checked Rows",
+                "type": "integer"
+              },
+              "breaks": {
+                "items": {
+                  "$ref": "#/$defs/StatementBreak"
+                },
+                "title": "Breaks",
+                "type": "array"
+              },
+              "not_checked": {
+                "items": {
+                  "$ref": "#/$defs/NotCheckedRow"
+                },
+                "title": "Not Checked",
+                "type": "array"
+              },
+              "counts": {
+                "$ref": "#/$defs/StatementCounts"
+              },
+              "unlisted": {
+                "$ref": "#/$defs/StatementUnlisted"
+              },
+              "sign_reversed": {
+                "title": "Sign Reversed",
+                "type": "boolean"
+              },
+              "closed_day": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closed Day"
+              },
+              "lines_on_day": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Lines On Day"
+              },
+              "lines_after": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Lines After"
+              },
+              "stated_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Stated Time"
+              },
+              "zones_differ": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Zones Differ"
+              }
+            },
+            "required": [
+              "kind",
+              "opening",
+              "closing",
+              "as_of",
+              "closing_ledger_sign",
+              "lines_sum",
+              "checked_rows",
+              "breaks",
+              "not_checked",
+              "counts",
+              "unlisted",
+              "sign_reversed",
+              "closed_day",
+              "lines_on_day",
+              "lines_after",
+              "stated_time",
+              "zones_differ"
+            ],
+            "title": "StatementCheck",
+            "type": "object"
+          },
+          "StatementCounts": {
+            "description": "Every break counted by its kind (`differs`: the balance and the lines disagree; else an unreadable balance\ncell's reason) and every row not checked by its reason, listed or not (BL-1528).",
+            "properties": {
+              "breaks": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Breaks",
+                "type": "object"
+              },
+              "not_checked": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Not Checked",
+                "type": "object"
+              }
+            },
+            "required": [
+              "breaks",
+              "not_checked"
+            ],
+            "title": "StatementCounts",
+            "type": "object"
+          },
+          "StatementUnlisted": {
+            "description": "The breaks and the rows not checked past the first 1,000 of each, counted and not listed (owner, 2026-12-26,\nBL-1528: \"Same cap (Rec.)\"; I4c's paged list replaces the cap).",
+            "properties": {
+              "breaks": {
+                "title": "Breaks",
+                "type": "integer"
+              },
+              "not_checked": {
+                "title": "Not Checked",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "breaks",
+              "not_checked"
+            ],
+            "title": "StatementUnlisted",
+            "type": "object"
+          },
+          "Unlisted": {
+            "description": "The rows of each bucket that no listed entry covers (0: every row is listed).",
+            "properties": {
+              "not_transactions": {
+                "title": "Not Transactions",
+                "type": "integer"
+              },
+              "rejected": {
+                "title": "Rejected",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "not_transactions",
+              "rejected"
+            ],
+            "title": "Unlisted",
+            "type": "object"
+          }
+        },
+        "description": "As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.",
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/$defs/SourceFacts"
+          },
+          "drafts_page": {
+            "$ref": "#/$defs/Page_Draft_"
+          },
+          "balances_not_checked": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BalancesNotChecked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown."
+          },
+          "sign_checked": {
+            "description": "True only when both balances are given and the rows lead from one to the other with the sign you gave. False: nothing shows that the plus and minus are right, so tell the user to check them.",
+            "title": "Sign Checked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "session_revision",
+          "source",
+          "drafts_page",
+          "balances_not_checked",
+          "sign_checked"
+        ],
+        "title": "RowsStaged",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "ANCHOR_NOT_OPEN",
+        "ANCHOR_WRONG_CURRENCY",
+        "ANCHOR_WRONG_KIND",
+        "CURRENCY_UNKNOWN",
+        "IMPORT_SESSIONS_FULL",
+        "IMPORT_TOO_LARGE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "SESSION_HELD",
+        "SESSION_STALE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "SIGN_CONTRADICTS_BALANCE",
+        "SOURCE_COMPLETE",
+        "SOURCE_UNKNOWN",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Add the lines of a statement you read yourself to an import of your own in Finzytrack. State its account, currency, sign and date order; none is worked out for you. Send a long statement in batches (source_id), its balances with the last, each with what the statement calls it: money you owe or have. A line that cannot be read is listed with why. Your ledger is not changed.\nUse for: bring in the lines you read yourself from a PDF, a screenshot or pasted text.\nNot for: read a bank or card statement file into an import, to see its lines and its balance check before saving (use import_parse_file)."
     },
     {
       "name": "investments.get",
@@ -16646,6 +19767,87 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "Read your draft of transaction changes: its steps in order, a page at a time, and its revision.\nUse for: read back the changes collected in a draft."
+    },
+    {
+      "name": "transactions.drafts.settle",
+      "mcp_name": "transactions_drafts_settle",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/transactions.drafts.settle",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Draft Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "draft_id"
+        ],
+        "title": "SettleDraft",
+        "type": "object"
+      },
+      "output": {
+        "description": "What the settle found (`LastSave` but `unknown`, which it refuses): `none` (the draft was not proposed: nothing\nchanged), `not_saved` (its plan never saved: the draft takes stages again), `saved` (its save landed: the draft\nand the steps it held are gone, `revision` null).",
+        "properties": {
+          "last_save": {
+            "enum": [
+              "none",
+              "saved",
+              "not_saved"
+            ],
+            "title": "Last Save",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "last_save",
+          "revision"
+        ],
+        "title": "DraftSettled",
+        "type": "object"
+      },
+      "errors": [
+        "DRAFT_HELD",
+        "DRAFT_UNKNOWN",
+        "DRAFT_UNREADABLE",
+        "DRAFT_UNSETTLED",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Settle your proposed draft of transaction changes by what this run knows of its plan's save: saved, its steps leave; never saved, it takes changes again. The ledger is not changed."
     },
     {
       "name": "transactions.drafts.stage",

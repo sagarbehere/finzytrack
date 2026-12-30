@@ -47,7 +47,7 @@ from app.importing.core.buckets import CUT_SHORT, UnreadableFile
 from app.importing.core.csv_rows import open_csv
 from app.importing.core.rows import OpenRows, Part
 from app.importing.core.tabular import ColumnsNotConfirmed, read_rows, row_text
-from app.importing.reading import SourceKind, SourceRows
+from app.importing.reading import FileKind, SourceRows
 from app.importing.rules.model import RuleInvalid, TabularRule, read_rule
 
 __all__ = [
@@ -66,9 +66,6 @@ __all__ = [
     "head_check",
     "outcomes",
 ]
-
-type FileKind = SourceKind
-"""A statement file's type (`app.importing.reading.SourceKind`, the source's `kind`)."""
 
 OFX_EXTENSIONS: Final = frozenset({".ofx", ".qfx"})
 _SHEETS: Final = frozenset({".xls", ".xlsx"})

@@ -30,6 +30,7 @@ import { rovingIndex } from '../../components/app/roving'
 import { createSidebarWidth, MAX_WIDTH, MIN_WIDTH } from './sidebarWidth'
 import { useSidebarEdge } from './useSidebarEdge'
 import WorkspaceMenu from './WorkspaceMenu.vue'
+import { useDraftDot } from './draftDot'
 
 const props = defineProps<{
   active: boolean
@@ -59,6 +60,8 @@ const open = useOpenWorkspace()
 /** A page's link: under the open workspace (S0220); without one, the path the router rehomes once one is open. */
 const to = (page: Page) => (open.value === null ? page.path : pagePath(page, open.value))
 const width = createSidebarWidth(browserStorage())
+/** J-D2 (S1066): a dot on Transactions while the open workspace keeps a draft. */
+const draftDot = useDraftDot(() => open.value)
 
 // Roving focus: the current page's link is the Tab stop, and it follows ↑/↓.
 const currentIndex = computed(() =>
@@ -125,11 +128,17 @@ const inactiveClass = `${base} text-muted-foreground`
           :class="itemClass"
           :tabindex="i === stop ? 0 : -1"
           :aria-keyshortcuts="keys(KEYS.shell.go[page.id])"
+          :aria-label="page.id === 'transactions' && draftDot ? `${page.label}, unsaved draft` : undefined"
           @keydown="onListKey($event, i)"
           @focus="stop = i"
         >
           <component :is="ICONS[page.id]" aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />
           <span class="flex-1">{{ page.label }}</span>
+          <span
+            v-if="page.id === 'transactions' && draftDot"
+            aria-hidden="true"
+            class="draft-dot bg-primary size-2 shrink-0 rounded-full"
+          />
           <span aria-hidden="true" class="text-muted-foreground text-xs font-medium">{{
             hint(KEYS.shell.go[page.id])
           }}</span>

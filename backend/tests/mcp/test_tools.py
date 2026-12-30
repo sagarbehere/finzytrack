@@ -317,9 +317,12 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
     assert [op.name for op in REGISTRY.ops if op.kind == "stage"] == [
         "transactions.drafts.stage",  # S1012
         "transactions.drafts.discard",
+        "transactions.drafts.settle",  # S1066
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
         "import.parse_file",  # S1500
+        "import.stage_rows",  # S1518
+        "import.drafts.update",  # S1516
         "import.sessions.discard",
         "secrets.set",  # S1506: the window's alone, no tool
         "secrets.clear",

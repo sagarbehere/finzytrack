@@ -141,6 +141,9 @@ export const KEYS = {
       alt('u'),
     ]),
     activity: act('transactions.activity', 'Show Activity', 'page', 'transactions', [alt('h')]),
+    /** S1066 (TS18; Δ1): the bottom bar's Save, from anywhere on the page, a field included; in an open cell its edit
+     * is kept first (R2-T8: the table's editors take it, with the review's ⌘↵, from `DataTable`'s `saveActions`). */
+    save: act('transactions.save', 'Save the draft', 'page', 'transactions', [mod('s')]),
   },
   /** The Activity list's page keys (`features/activity/ActivityPage.vue`; S-U2, S0294), on its table and menus. */
   activity: {
@@ -166,6 +169,8 @@ export const KEYS = {
     activity: act('accounts.activity', 'Show Activity', 'page', 'accounts', [alt('h')]),
     /** S0337 (INV-33): "+3 more"'s list, every commodity of the balance (MR3-23; the words are no Tab stop). */
     breakdown: act('accounts.breakdown', 'Show every commodity of the balance', 'page', 'accounts', [alt('e')]),
+    /** S2007 (A-accounts UI1c): the details panel, open or close; focus stays on the row (board 11's words). */
+    details: act('accounts.details', 'Details panel', 'page', 'accounts', [alt('o')]),
   },
   /** A change's page (`features/activity/ChangeDetailPage.vue`). */
   change: {

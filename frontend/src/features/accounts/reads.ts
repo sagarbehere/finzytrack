@@ -15,11 +15,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 
-import { useApi, type Api } from '../../api/client'
-import { queryKey } from '../../api/keys'
+import { readQuery, useApi, type Api } from '../../api/client'
+import { queryKey, type ReadParams } from '../../api/keys'
 import { restartCursorOf } from '../../api/pages'
 import type { AccountBalance, AccountItem, AccountMark } from '../../api/schemas'
 import type { CivilDate } from '../../domain/brands'
+import type { Span } from './details'
 
 const BALANCES = '/api/w/{ws}/ops/accounts.balances' as const
 const LIST = '/api/w/{ws}/ops/accounts.list' as const
@@ -143,4 +144,74 @@ function marksQuery(api: Api, ws: string, asOf: CivilDate) {
 export function useMarks(ws: string, asOf: MaybeRefOrGetter<CivilDate>) {
   const api = useApi()
   return useQuery(computed(() => marksQuery(api, ws, toValue(asOf))))
+}
+
+// --- The details panel's reads (S2007, A-accounts UI1c) --------------------------------------------------------------
+// - **the account** (`accounts.get`): one account's open, close, checks, notes and documents (each list's first page of
+//   `DETAIL_PAGE`, newest first; S2007 shows five, then the rest of that page in place);
+// - **the vocabulary** (`metadata.vocabulary`): the labels of the recognised keys and the booking methods, one read;
+// - **the span** (`transactions.list`, `limit 1`, newest and oldest first): with Show Transactions' own filters (the
+//   row's drill, `words.ts` `drillOf`), so the count and the dates are what Enter lists (S2007 I1).
+// Each is ledger-scoped under its generated key (a newer ledger version reads it again); errors are state.
+
+const GET = '/api/w/{ws}/ops/accounts.get' as const
+const VOCABULARY = '/api/w/{ws}/ops/metadata.vocabulary' as const
+const TRANSACTIONS = '/api/w/{ws}/ops/transactions.list' as const
+/** Each list's page of `accounts.get`: the panel shows five and "Show all" the rest of this page. */
+const DETAIL_PAGE = 100
+
+/** One account's details (no read while `name` is null). */
+export function useAccountDetail(ws: string, name: MaybeRefOrGetter<string | null>) {
+  const api = useApi()
+  return useQuery(
+    computed(() => {
+      const account = toValue(name)
+      return {
+        ...readQuery(api, GET, { path: { ws }, query: { account: account ?? '', limit: DETAIL_PAGE } }),
+        enabled: account !== null,
+        meta: { errors: 'state' as const },
+      }
+    }),
+  )
+}
+
+/** The metadata vocabulary (no read while `enabled` is false). */
+export function useVocabulary(ws: string, enabled: MaybeRefOrGetter<boolean>) {
+  const api = useApi()
+  return useQuery(
+    computed(() => ({
+      ...readQuery(api, VOCABULARY, { path: { ws } }),
+      enabled: toValue(enabled),
+      meta: { errors: 'state' as const },
+    })),
+  )
+}
+
+type ListQuery = NonNullable<ReadParams<typeof TRANSACTIONS>['query']>
+
+/** The count and the first and last dates of the transactions `filters` selects (null: no read). */
+export function useSpan(ws: string, filters: MaybeRefOrGetter<Record<string, unknown> | null>) {
+  const api = useApi()
+  const end = (direction: 'asc' | 'desc') =>
+    useQuery(
+      computed(() => {
+        const f = toValue(filters)
+        const query = { ...(f ?? {}), limit: 1, sort: 'date', direction } as ListQuery
+        return {
+          ...readQuery(api, TRANSACTIONS, { path: { ws }, query }),
+          enabled: f !== null,
+          meta: { errors: 'state' as const },
+        }
+      }),
+    )
+  const newest = end('desc')
+  const oldest = end('asc')
+  const span = computed((): Span | null => {
+    const n = newest.data.value
+    const o = oldest.data.value
+    if (n === undefined || o === undefined) return null
+    return { total: n.total, last: n.items[0]?.date ?? null, first: o.items[0]?.date ?? null }
+  })
+  const error = computed(() => newest.error.value ?? oldest.error.value)
+  return { span, error, newest, oldest }
 }

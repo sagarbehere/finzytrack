@@ -1,0 +1,107 @@
+// What the Transactions page's save says and decides, pure (S1066, A-transactions TS18; INV-12): the bottom bar's words
+// (Δ1, R2-D37: counts are transactions, never lines), the "Last save" line (A-J28; its count the applied Proposal's,
+// B-J2), the focus remap after a save (R2-D7: by the server's `targets` only, a null pair remaps nothing), and when the
+// page asks the server to settle its draft (owner, 2026-12-30: "Settle from this run's proof (Rec.)").
+import type { Proposal } from '../../../api/schemas'
+import { formatCount } from '../../../domain/format'
+import { rowKey, type Draft, type RowKey } from './draft'
+
+const plural = (n: number, one: string, other: string): string => `${formatCount(n)} ${n === 1 ? one : other}`
+
+/** The transactions the draft changes, adds or deletes: each hand-targeted row once, each added transaction once. */
+export function draftCount(draft: Draft): number {
+  const rows = new Set<RowKey>()
+  let added = 0
+  for (const s of draft.steps) {
+    if (s.action.kind === 'add') added += 1
+    else if (s.scope?.kind === 'targets') for (const t of s.scope.targets) rows.add(rowKey(t))
+  }
+  return rows.size + added
+}
+
+interface RowRef {
+  readonly id: string
+  readonly content_hash: string
+}
+
+/** One of the plan's `targets`: a row and where the save puts it (`Moved`: its id and hash null when the server
+ * cannot name them, a content-fallback id; S1013). */
+interface PlanTarget {
+  readonly old: RowRef
+  readonly new: { readonly id: string | null; readonly content_hash: string | null; readonly key_digest: string } | null
+}
+
+/** The key digests of every row the draft holds (`ScreenFacts.heldKeys`, B.2.3 "Saving"): each target's base, and,
+ * from the plan's `targets` (the server's old → new pairs), the new key digest of each held row it changes, since a
+ * changed entry carries its new digest. A row the server paired with none is not counted (the review opens). */
+export function heldKeys(
+  draft: Draft,
+  plan: { readonly targets?: readonly PlanTarget[] | null } | null = null,
+): ReadonlySet<string> {
+  const keys = new Set<string>()
+  const rows = new Set<RowKey>()
+  for (const s of draft.steps)
+    if (s.scope?.kind === 'targets')
+      for (const t of s.scope.targets) {
+        keys.add(t.key_digest)
+        rows.add(rowKey(t))
+      }
+  for (const t of plan?.targets ?? []) if (t.new !== null && rows.has(rowKey(t.old))) keys.add(t.new.key_digest)
+  return keys
+}
+
+export interface BarWords {
+  readonly stepsLabel: string
+  readonly summary: string
+  readonly saveLabel: string
+}
+
+/** "3 steps" · "42 transactions changed · nothing is saved yet" · "Save 42 transactions" (Δ1, R2-D37). */
+export function barWords(draft: Draft): BarWords {
+  const n = draftCount(draft)
+  return {
+    stepsLabel: plural(draft.steps.length, 'step', 'steps'),
+    summary: `${plural(n, 'transaction', 'transactions')} changed · nothing is saved yet`,
+    saveLabel: `Save ${plural(n, 'transaction', 'transactions')}`,
+  }
+}
+
+/** "Last save: 3 transactions at 14:32." (A-J28); the count from the applied plan's entries (B-J2); `time` the clock
+ * when the window learned the outcome, in the workspace's zone (`domain/dates.localClock`). */
+export function lastSaveLine(p: Pick<Proposal, 'entries'>, time: string): string {
+  if (p.entries === null) return `Last save at ${time}.`
+  return `Last save: ${plural(p.entries.length, 'transaction', 'transactions')} at ${time}.`
+}
+
+type Targets = { readonly targets?: readonly PlanTarget[] | null }
+
+/** Where a row went in the save (`targets`, the server's old → new pairs): its new key, or null when the server paired
+ * it with none (never guessed by content, place or id alone). */
+export function remapKey(answer: Targets, key: RowKey): RowKey | null {
+  for (const t of answer.targets ?? []) {
+    if (rowKey(t.old) !== key) continue
+    const to = t.new
+    return to === null || to.id === null || to.content_hash === null
+      ? null
+      : rowKey({ id: to.id, content_hash: to.content_hash })
+  }
+  return null
+}
+
+/** The page asks the server what became of its proposed draft once the save flow rests: nothing in flight, no plan
+ * held for a Cannot tell, and no press left that applies the plan shown. From the window save's statechart
+ * (`proposalMachine`): `idle` shows no plan; `stale` has no Save (only Preview again, which proposes anew); `notSaved`
+ * has Save again only when the refusal may pass (`canRetry`), and then the settle waits for its close (round 1, RT-I);
+ * `reviewing` still saves on a press; `unknown` holds its plan. Round 2 (V2-1): the stale row was wrong. Preview again
+ * settles first in any case (`useDraftSave`'s propose). A page left meanwhile settles from the store (`ensureSettled`). */
+export function mustSettle(flow: {
+  readonly tag: string
+  readonly held: boolean
+  readonly calling: boolean
+  /** `notSaved` only: its Save again may apply the plan. */
+  readonly canRetry?: boolean
+}): boolean {
+  if (flow.held || flow.calling) return false
+  if (flow.tag === 'notSaved') return flow.canRetry !== true
+  return flow.tag === 'idle' || flow.tag === 'stale'
+}

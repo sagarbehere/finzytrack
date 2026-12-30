@@ -17,10 +17,13 @@ import site
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
 from app import selfcheck
+from app.mirror.files import MirrorUnavailable
+from app.mirror.run_apart import NoAnswer
 from app.mirror.schema_only import Unchecked
 
 REPO = Path(__file__).resolve().parents[1].parent
@@ -407,3 +410,31 @@ def test_a_sql_check_child_that_does_not_answer_is_the_reports_error(monkeypatch
     error = selfcheck.sql_child_error()
     assert error is not None
     assert error.startswith("sql child: ")
+
+
+@pytest.mark.parametrize("reason", ["not_a_mirror", "out_of_memory", "not_published"])
+def test_a_run_child_that_gives_another_reason_is_the_reports_error(
+    monkeypatch: pytest.MonkeyPatch, reason: Literal["not_a_mirror", "out_of_memory", "not_published"]
+) -> None:
+    """V4-F6: only "there is no such file" shows that the child looked for the one it was given."""
+
+    def another(*_: object, **__: object) -> MirrorUnavailable:
+        return MirrorUnavailable(reason, "")
+
+    monkeypatch.setattr(selfcheck.RunSql, "query", another)
+    error = selfcheck.sql_child_error()
+    assert error is not None
+    assert reason in error
+
+
+def test_a_run_child_that_does_not_answer_is_the_reports_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S2514: a dashboard's statements run in a child of the same interpreter, on another entry."""
+
+    def silent(*_: object, **__: object) -> NoAnswer:
+        return NoAnswer("failed")
+
+    monkeypatch.setattr(selfcheck.RunSql, "query", silent)
+    error = selfcheck.sql_child_error()
+    assert error is not None
+    assert error.startswith("sql child: ")
+    assert "NoAnswer" in error

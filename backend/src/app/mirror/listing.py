@@ -2276,6 +2276,40 @@ class AnchorFacts:
     currencies: tuple[str, ...] = ()
 
 
+_AMOUNT_TYPE: Final = "<class 'beancount.core.amount.Amount'>"
+"""The type tag of an amount among a `custom` directive's values (README "Metadata JSON")."""
+_STATED_CODES: Final = (
+    "SELECT 1 FROM m_commodities WHERE code = ?1"
+    " UNION ALL SELECT 1 FROM m_accounts a, json_each(a.currencies_json) c WHERE c.value = ?1"
+    " UNION ALL SELECT 1 FROM m_ledger_options o, json_each(o.value_json) k"
+    " WHERE o.key IN ('inferred_tolerance_default', 'display_precision') AND k.key = ?1 AND ?1 <> '*'"
+    " UNION ALL SELECT 1 FROM m_custom_directives d, json_each(d.values_json) v"
+    " WHERE CASE WHEN v.type = 'array' THEN"  # a plugin's value can be a bare text, which is no JSON of its own
+    " json_extract(v.value, '$[1]') = ?2 AND json_extract(v.value, '$[0][1]') = ?1 END LIMIT 1"
+)
+"""Every place but the operating currencies where the mirror holds a code as a code (`knows_currency`)."""
+
+
+def knows_currency(con: sqlite3.Connection, code: str) -> bool:
+    """Whether the ledger states the code `code`, compared exactly (S1520): a commodity of the `commodities` table (one
+    row per code declared, or used in a posting's units, cost or price, a price or a balance check); one an `open`
+    lists, whichever account's; an operating currency; one a tolerance or a display precision option is for (`*`, for
+    every code, names none); or one an amount of a `custom` directive is in. A code only an `open`, an option or a
+    `custom` directive names has no commodity row (the build's rule, `surface.toml` `commodities.row`). A code in
+    metadata does not count: the mirror keeps it as text, which nothing tells from any other text. A code Beancount read
+    from a ledger file is always well formed; one a plugin made, or an option names (Beancount takes any text there), is
+    what the ledger says, whatever its form."""
+    for table in ("m_commodities", "m_accounts", "m_ledger_options", "m_custom_directives"):
+        require_table(con, table)
+    if code in _operating_currencies(con):
+        return True
+    try:
+        code.encode()
+    except UnicodeEncodeError:  # a lone surrogate (a rule file can hold one): no ledger has it, and SQLite takes none
+        return False
+    return bool(_run(con, _STATED_CODES, (code, _AMOUNT_TYPE)))
+
+
 OFX_BANK_ID: Final = "ofx-bank-id"
 """The `open`'s key holding a set of OFX account ids, separated by single spaces (ADR-0026 amendment of 2026-12-11)."""
 

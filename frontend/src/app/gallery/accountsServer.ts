@@ -14,6 +14,9 @@
 // India:Savings and the card are reconciled through 2026-11-30, Brokerage's USD and VOO agree and VTI and
 // ZEN-MULTIASSET-G have no check; FD has bank ids and no check (no mark: the page's ○). Board 1's ◐ Reconciling on
 // Savings waits for the reconcile sessions (BL-0601), so Savings reads ✓ here. `failMarks(n)` fails the next n reads.
+// S2007 (A-accounts UI1c): the details panel's reads, `accounts.get`, `metadata.vocabulary` and `transactions.list`'s
+// `limit 1` count (`accountsDetails.ts`); `failDetail(n)` fails the next n `accounts.get` reads, `failSpan(n)` the next n `transactions.list` reads.
+import { detailAnswer, spanAnswer, VOCABULARY } from './accountsDetails'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface Fig {
@@ -221,6 +224,12 @@ const MARKS = [
         ...agrees('Assets:Bank:Checking', 'EUR', '6992.00', 23),
         state: 'fails',
         reconciled_through: '2026-10-31',
+        // the check of 2026-10-31 agrees through its pad, as `accounts.get`'s checks say (S2007 fix round 1, V6)
+        through_check: {
+          target: null,
+          amount: '5000.00',
+          pad: { date: '2026-10-01', source: 'Equity:Adjustments', units: '12.00' },
+        },
         newest_failing: { target: null, day_end: '2026-11-30', expected: '6992.00', off_by: '-157.00' },
       },
     ],
@@ -280,7 +289,14 @@ function zeroAt(units: string): string {
 }
 
 interface AccountsRead {
-  readonly path: 'accounts.list' | 'accounts.balances' | 'workspace.version' | 'reconcile.status'
+  readonly path:
+    | 'accounts.list'
+    | 'accounts.balances'
+    | 'workspace.version'
+    | 'reconcile.status'
+    | 'accounts.get'
+    | 'metadata.vocabulary'
+    | 'transactions.list'
   readonly query: Readonly<Record<string, string>>
 }
 
@@ -288,6 +304,8 @@ export interface AccountsServerOptions {
   readonly delay?: number
   /** `reconcile.status` answers this much later than the rest (the marks still being read; S0337 fix round 1, V3). */
   readonly marksDelay?: number
+  /** `accounts.balances` answers this much later than the rest (the figures still being read; S2007 fix round 1). */
+  readonly balancesDelay?: number
   readonly case?: 'board' | 'zero' | 'empty'
 }
 
@@ -302,6 +320,8 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
   let failBalances = 0
   let failList = 0
   let failMarks = 0
+  let failDetail = 0
+  let failSpan = 0
   const meta = () => ({
     request_id: 'invented-request',
     workspace_id: HARNESS_WORKSPACE,
@@ -369,17 +389,43 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
   async function respond(input: Request): Promise<Response> {
     const url = new URL(input.url)
     const query = Object.fromEntries(url.searchParams.entries())
-    const path = url.pathname.endsWith('/accounts.balances')
-      ? 'accounts.balances'
-      : url.pathname.endsWith('/workspace.version')
-        ? 'workspace.version'
-        : url.pathname.endsWith('/reconcile.status')
-          ? 'reconcile.status'
-          : 'accounts.list'
+    const named = (['accounts.get', 'metadata.vocabulary', 'transactions.list'] as const).find((n) =>
+      url.pathname.endsWith(`/${n}`),
+    )
+    const path =
+      named !== undefined
+        ? named
+        : url.pathname.endsWith('/accounts.balances')
+          ? 'accounts.balances'
+          : url.pathname.endsWith('/workspace.version')
+            ? 'workspace.version'
+            : url.pathname.endsWith('/reconcile.status')
+              ? 'reconcile.status'
+              : 'accounts.list'
     reads.push({ path, query })
     await wait(options.delay ?? 0, input.signal)
     if (path === 'workspace.version')
       return json(200, { data: { ledger_version: meta().ledger_version }, meta: meta() })
+    if (path === 'metadata.vocabulary') return json(200, { data: VOCABULARY, meta: meta() })
+    if (path === 'transactions.list') {
+      if (failSpan > 0) {
+        failSpan -= 1
+        return unavailable()
+      }
+      return json(200, { data: spanAnswer(query), meta: meta() })
+    }
+    if (path === 'accounts.get') {
+      if (failDetail > 0) {
+        failDetail -= 1
+        return unavailable()
+      }
+      const f = all.find((x) => x.name === query['account'])
+      if (f === undefined) return unavailable()
+      return json(200, {
+        data: detailAnswer(f.name, f.kind, f.spec.declared ?? true, f.spec.closed ?? null),
+        meta: meta(),
+      })
+    }
     if (path === 'reconcile.status') {
       await wait(options.marksDelay ?? 0, input.signal)
       if (failMarks > 0) {
@@ -403,6 +449,7 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
             )
       return json(200, { data: page(found.map(listItem), query), meta: meta() })
     }
+    await wait(options.balancesDelay ?? 0, input.signal)
     if (failBalances > 0) {
       failBalances -= 1
       return unavailable()
@@ -437,6 +484,13 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
     },
     failMarks(n: number): void {
       failMarks = n
+    },
+    failDetail(n: number): void {
+      failDetail = n
+    },
+    /** S2007 fix round 1 (V5): fail the next n `transactions.list` reads (the panel's count). */
+    failSpan(n: number): void {
+      failSpan = n
     },
     /** The last `reconcile.status` input the page sent. */
     lastMarks(): Readonly<Record<string, string>> | null {
