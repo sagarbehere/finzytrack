@@ -3,25 +3,17 @@
 // (a switch's or a quit's screen takes the page), so no toast outlives the workspace it was about; the boot's failed
 // read is shown by the boot's screen only, never also as a toast.
 import { QueryClient } from '@tanstack/vue-query'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
-import { createMemoryHistory } from 'vue-router'
 
-import App from '../../../../src/App.vue'
-import { installShellApp } from '../../../../src/app/install'
 import { dismissAllToasts, showToast, toastEntries } from '../../../../src/components/app/useToasts'
-import { readyAnswer } from '../../fixtures/boot'
 import { quitAnswers, switchAnswers } from '../../fixtures/switch'
+import { fakeServer, mountShell as mountOver, routes, unmountAll } from '../switch/shell'
 
-const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
-const answer = (data: unknown) => Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }))
-
-const mounted: VueWrapper[] = []
 afterEach(() => {
-  for (const w of mounted.splice(0)) w.unmount()
+  unmountAll()
   dismissAllToasts()
-  document.body.innerHTML = ''
 })
 
 interface State {
@@ -30,34 +22,26 @@ interface State {
   quit?: 'IDLE' | 'FINISHING_SAVE'
 }
 
+/** The Accounts page's reads, which these tests do not look at (S1068: named, so any other unanswered read fails). */
+const ACCOUNTS_READS = ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb'].flatMap((ws) =>
+  ['accounts.list', 'accounts.balances', 'reconcile.status'].map((op) => `GET /api/w/${ws}/ops/${op}`),
+)
+
+const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
+const answer = (data: unknown) => Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }))
+
+/** The shell on the Accounts page: the boot, the switch and the quit answer `state` as it is at each request; every
+ * other route goes to the unit fake server (S1068: its rule that every read is answered). */
 async function mountShell(state: State) {
-  const fetch: typeof globalThis.fetch = (input) => {
+  const server = fakeServer(routes({}), ACCOUNTS_READS)
+  const fetch: typeof globalThis.fetch = (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
     if (url.endsWith('/api/switch')) return answer(switchAnswers[state.switch])
     if (url.endsWith('/api/app/quiesce')) return answer(quitAnswers[state.quit ?? 'IDLE'])
-    if (url.endsWith('/api/boot'))
-      return state.boot === 'fail' ? Promise.reject(new TypeError('Failed to fetch')) : answer(readyAnswer)
-    return Promise.reject(new Error(`unexpected ${url}`))
+    if (url.endsWith('/api/boot') && state.boot === 'fail') return Promise.reject(new TypeError('Failed to fetch'))
+    return server.fetch(input, init)
   }
-  const wrapper = mount(App, {
-    attachTo: document.body,
-    global: {
-      plugins: [
-        {
-          install: (app) => {
-            installShellApp(app, {
-              api: { baseUrl: 'http://127.0.0.1:1', token: null, fetch },
-              history: createMemoryHistory(),
-              apple: true,
-            })
-          },
-        },
-      ],
-    },
-  })
-  mounted.push(wrapper)
-  await wrapper.vm.$router.push('/accounts')
-  await flushPromises()
+  const wrapper = await mountOver({ ...server, fetch }, '/accounts')
   const client = wrapper.vm.$.appContext.provides['VUE_QUERY_CLIENT'] as QueryClient
   return { wrapper, client }
 }

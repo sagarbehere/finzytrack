@@ -32,6 +32,10 @@ export type AccountBalance = Schemas['AccountBalance']
  * detail says (S0337: the Accounts page's marker). */
 export type AccountMark = Schemas['AccountMark']
 export type CommodityMark = Schemas['CommodityMark']
+/** One account in detail as `accounts.get` gives it (S0325), and the metadata vocabulary of `metadata.vocabulary`
+ * (S0327): the Accounts page's details panel reads both (S2007). */
+export type AccountDetails = Schemas['AccountDetails']
+export type Vocabulary = Schemas['Vocabulary']
 /** The answer of `agents.get` and of `agents.allow`: "Allow AI agents" and Claude Desktop's config (S0248; S1038). */
 export type AgentsData = Schemas['AgentsData']
 /** The body of `agents.keys.create` and its answer: a new AI app key, told once (S0323, BL-0518; S1038). */

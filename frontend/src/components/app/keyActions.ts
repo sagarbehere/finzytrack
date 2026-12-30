@@ -180,6 +180,8 @@ export const KEYS = {
     activity: act('accounts.activity', 'Show Activity', 'page', 'accounts', [alt('h')]),
     /** S0337 (INV-33): "+3 more"'s list, every commodity of the balance (MR3-23; the words are no Tab stop). */
     breakdown: act('accounts.breakdown', 'Show every commodity of the balance', 'page', 'accounts', [alt('e')]),
+    /** S2007 (A-accounts UI1c): the details panel, open or close; focus stays on the row (board 11's words). */
+    details: act('accounts.details', 'Details panel', 'page', 'accounts', [alt('o')]),
   },
   /** A change's page (`features/activity/ChangeDetailPage.vue`). */
   change: {
