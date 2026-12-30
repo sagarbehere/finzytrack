@@ -57,3 +57,10 @@
 - Time: `listing.exchanges` over 400,000 postings, 300,000 of them in the account asked: 0.3 s.
 - Stated limits: a folio written with spaces inside it reads as several folios (ADR-0026's list form); an I Bond with no `asset-class` counts as a security; a cash account opened with no list and never used says nothing ([R11-T14]).
 - Shared files changed: `mirror/listing.py` and `mirror/reader.py` (additions), `mcp/jobs.py` (one job), `main.py` (the registry line). No engine, DDL or protocol change.
+
+## The owner's answers (2026-12-30)
+Four questions, each answered with its option A ("A for all").
+1. BL-3007. Asked: "When your ledger doesn't clearly show an arrangement, what should Finzytrack do? For example, one stock plus some cash in one account could mean 'everything in one account', or just the first of several. A. Say it's unclear and ask you (recommended). B. Suggest the most likely one, as designed. C. Work nothing out: you choose once per institution and Finzytrack saves that in your ledger."
+2. BL-3005. Asked: "What about an account where one holding turned into another? A merger and a switch between two funds look the same in a ledger. A. Say it's unclear and ask (recommended): no extra work. B. Have Finzytrack mark mergers it records itself."
+3. BL-3003. Asked: "Your checking account has no bank ID or type set, and sits under an institution that also has your brokerage. Is it investment cash? A. Only if you mark it as cash for investments (recommended): everyday money never shows up among your holdings by mistake, but you'd have to mark real brokerage cash accounts once. B. Yes, unless you mark it as a checking or savings account (as designed)."
+4. BL-3006. Asked: "Beancount's strict bundle of checks, `pedantic`, includes two that limit how accounts can be arranged. Should Finzytrack notice them when you use the bundle? A. Yes (recommended): it avoids suggesting something your own checks would reject. B. No."
