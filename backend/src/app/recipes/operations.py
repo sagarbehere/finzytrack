@@ -43,6 +43,7 @@ from typing import Annotated, Any, Final, Literal, Self, cast
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
 
 from app.content.shipped_gen import manifest, pack
+from app.mirror.apart import SqlChildren
 from app.ops.context import OpContext
 from app.ops.fields import Untrusted
 from app.ops.op import Op
@@ -74,6 +75,7 @@ __all__ = [
     "VALIDATE",
     "CatalogInput",
     "CatalogOutput",
+    "DashboardId",
     "GetInput",
     "GetOutput",
     "ListInput",
@@ -84,6 +86,9 @@ __all__ = [
     "ThemesOutput",
     "ValidateInput",
     "ValidateOutput",
+    "issue_out",
+    "own_target",
+    "store_of",
 ]
 
 DashboardId = Annotated[str, Field(min_length=1, max_length=MAX_ID, pattern=ID_PATTERN)]
@@ -133,7 +138,7 @@ class ValidateOutput(BaseModel, frozen=True):
     """The version 3 document, written as JSON text."""
 
 
-def _issue(found: Issue) -> RecipeIssue:
+def issue_out(found: Issue) -> RecipeIssue:
     return RecipeIssue(
         severity=found.severity,
         code=found.code,
@@ -148,17 +153,19 @@ def _issue(found: Issue) -> RecipeIssue:
     )
 
 
-def _store(ctx: OpContext) -> Store:
-    """This call's view of the workspace's dashboards (`TOO_MANY_DASHBOARDS` past the folder's bound)."""
+def store_of(ctx: OpContext, children: SqlChildren | None = None) -> Store:
+    """This call's view of the workspace's dashboards (`TOO_MANY_DASHBOARDS` past the folder's bound). `children`, for a
+    call with a stop of its own (a run); else its checks stop when the workspace's open ends."""
     where = ctx.ws.folder()
     folder = NoFolder() if where is None else DashboardsFolder(where, MAX_RECIPE_BYTES)
     try:
-        return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, ctx.app.sql_children)
+        children = children or ctx.app.sql_children.until(ctx.stopped)
+        return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, children)
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_DASHBOARDS) from None
 
 
-def _own(value: object) -> dict[str, Target]:
+def own_target(value: object) -> dict[str, Target]:
     """The recipe checked as a link target under its own id (it exists once saved)."""
     if not isinstance(value, dict):
         return {}
@@ -173,17 +180,17 @@ def _parsed(text: str) -> object:
         raise RecipeTooLarge
     try:
         return json.loads(text, parse_float=Decimal)  # only its id and parameters are read (INV-06)
-    except (ValueError, RecursionError):
+    except (ValueError, ArithmeticError, RecursionError):  # an exponent past what a Decimal holds (S2514 RT2-M1)
         return None
 
 
 def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
     """The checker over the recipe, with the workspace's dashboards as its links' targets; of the workspace only its
     dashboards are read, never its ledger or mirror (F19)."""
-    store = _store(ctx)
+    store = store_of(ctx)
     targets = store.targets()
     try:
-        children = ctx.app.sql_children  # at most DEFAULT_CHILDREN SQL checks' children at once (RT2-L2)
+        children = ctx.app.sql_children.until(ctx.stopped)  # at most DEFAULT_CHILDREN at once (RT2-L2)
         if inp.id is not None:
             try:
                 text = store.served(inp.id).text
@@ -191,15 +198,16 @@ def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
                 raise error(ErrorCode.DASHBOARD_UNKNOWN) from None
             checked: Checked = check_text(text, children, targets)
         elif inp.text is not None:
-            checked = check_text(inp.text, children, targets | _own(_parsed(inp.text)))
+            checked = check_text(inp.text, children, targets | own_target(_parsed(inp.text)))
         else:
-            checked = check_value(inp.document, children, targets | _own(inp.document))
+            checked = check_value(inp.document, children, targets | own_target(inp.document))
     except RecipeTooLarge:
         raise error(ErrorCode.RECIPE_TOO_LARGE) from None
     except FormatNewer:
         raise error(ErrorCode.FORMAT_NEWER) from None
     document = None if checked.document is None else json.dumps(checked.document, ensure_ascii=False)
-    return ValidateOutput(issues=[_issue(one) for one in checked.issues], issues_total=checked.total, document=document)
+    issues = [issue_out(one) for one in checked.issues]
+    return ValidateOutput(issues=issues, issues_total=checked.total, document=document)
 
 
 VALIDATE = Op(
@@ -427,7 +435,7 @@ def _item(entry: StoreEntry) -> ListItem:
 
 def list_dashboards(ctx: OpContext, inp: ListInput) -> ListOutput:
     """The store's entries: every dashboard by id, then the files that are not shown."""
-    return ListOutput(dashboards=[_item(one) for one in _store(ctx).entries()])
+    return ListOutput(dashboards=[_item(one) for one in store_of(ctx).entries()])
 
 
 LIST = Op(
@@ -482,14 +490,14 @@ class GetOutput(BaseModel, frozen=True):
 def get_dashboard(ctx: OpContext, inp: GetInput) -> GetOutput:
     """The served version of one dashboard (`DASHBOARD_UNKNOWN`, `NOT_SHIPPED`)."""
     try:
-        served = _store(ctx).served(inp.id, shipped_only=inp.source == "shipped")
+        served = store_of(ctx).served(inp.id, shipped_only=inp.source == "shipped")
     except Unknown:
         raise error(ErrorCode.DASHBOARD_UNKNOWN) from None
     except NotShipped:
         raise error(ErrorCode.NOT_SHIPPED) from None
     checked = served.reading.checked
     document = None if checked is None or checked.document is None else json.dumps(checked.document, ensure_ascii=False)
-    issues = [] if checked is None else [_issue(one) for one in checked.issues]
+    issues = [] if checked is None else [issue_out(one) for one in checked.issues]
     deps = None if checked is None else checked.param_deps
     return GetOutput(
         dashboard=_item(served.entry),
@@ -568,7 +576,7 @@ def _theme(entry: ThemeEntry) -> ThemeItem:
         description=entry.description,
         version=entry.version,
         status="ok" if entry.source is not None and document is not None else "errors",
-        issues=[] if checked is None else [_issue(one) for one in checked.issues[:MAX_THEME_ISSUES]],
+        issues=[] if checked is None else [issue_out(one) for one in checked.issues[:MAX_THEME_ISSUES]],
         issues_total=0 if checked is None else checked.total,
         document=None if document is None else json.dumps(document, ensure_ascii=False),
         sha256=entry.sha256,

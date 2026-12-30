@@ -9,12 +9,12 @@ composition root lists them in one explicit tuple (`app.main.REGISTRY`, checked 
 
 The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `version`, `kind` (closed: `query`, `propose`,
 `stage`, `apply`), `scope` (`ledger`, `config`, `app`, `trail`: the change log's reads, S1057), `input`, `output`,
-`errors`, `agents`, `run`; `idempotent` follows from the kind. Seven fields this file adds, each a policy the registry
+`errors`, `agents`, `run`; `idempotent` follows from the kind. Eight fields this file adds, each a policy the registry
 checks (the third, `queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`; the fourth,
 `own_answers`, S0307 fix round 1: a stage whose state keeps the answers its repeats get, else the kernel's answer book
 does, `app.workspaces.answers`; the fifth, `agents_at_once`, S0311: how many agent calls of it may run at once; the
 sixth, `declared_writes`, S1038 below; the seventh, `answer_book`, S1506: false for a window-only stage whose repeat
-keeps nothing of the call):
+keeps nothing of the call; the eighth, `stops_when_left`, S2517: a long read that ends once its client has gone):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
@@ -147,6 +147,9 @@ class Op[I: BaseModel, O: BaseModel]:
     declared_writes: DeclaredWrites = "none"
     """S1038 (the module's docstring): `config` for a window-only stage that writes a config file directly; `trail`
     (S1057) for a workspace stage that changes only the change log."""
+    stops_when_left: bool = False
+    """S2517 (B-core BC6b; shared-layer §2.1): a read that asks `OpContext.left()` and ends once its client has gone.
+    Only a query declares it: a write that started runs to its end whether or not anybody waits for its answer."""
 
     @property
     def idempotent(self) -> bool:
@@ -192,6 +195,7 @@ def query[I: BaseModel, O: BaseModel](
     use_for: tuple[str, ...] = (),
     not_for: tuple[str, ...] = (),
     wrong_tool: tuple[WrongTool, ...] = (),
+    stops_when_left: bool = False,
 ) -> Op[I, O]:
     """A `query` operation: reads the mirror or config, no effect (§2.1)."""
     return Op(
@@ -211,6 +215,7 @@ def query[I: BaseModel, O: BaseModel](
         use_for=use_for,
         not_for=not_for,
         wrong_tool=wrong_tool,
+        stops_when_left=stops_when_left,
     )
 
 

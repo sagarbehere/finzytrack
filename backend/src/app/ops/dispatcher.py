@@ -222,7 +222,10 @@ class Dispatcher:
         *,
         request_id: str | None = None,
         encode: Encoder = http_json,
+        left: Callable[[], bool] = lambda: False,
     ) -> Answered:
+        """`left`: whether the caller's client has gone, as its edge knows (S2517). It reaches only a query that
+        declares `stops_when_left`; the call itself is never ended for it."""
         may = self.check_caller(caller)
         op = self.registry.get(name)
         _offered(op, caller)
@@ -237,6 +240,7 @@ class Dispatcher:
             self.host.current_workspace,
             self.host,
             stopped=partial(self._stopped, admitted),
+            client_left=left if op.stops_when_left and op.kind == "query" else None,
             ai_provider=self.host.ai_provider,
         )
         if op.joined and admitted is not None:

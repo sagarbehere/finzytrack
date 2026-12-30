@@ -824,8 +824,9 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # RULE_NONE_FITS's first_line, RULE_SEVERAL_FIT's rules, RULE_UNKNOWN's rule, RULE_INVALID's rule, key and why,
     # COLUMNS_NOT_CONFIRMED's rule and titles (rule names and file text, wrapped); S2000: EARLIER_PAD_FILLS_SECURITY's
     # pad date, account, source and commodity, all wrapped; S1516: the line ids of IMPORT_LINE_UNKNOWN and
-    # SEVERAL_CATEGORIES (ours); S1520: CURRENCY_UNKNOWN's account, wrapped
-    assert seen == 71  # S1513: lane/import's 64 and next's 44 over a base of 40
+    # SEVERAL_CATEGORIES (ours); S1520: CURRENCY_UNKNOWN's account, wrapped; S2514: RECIPE_INVALID's issues, wrapped
+    assert seen == 72  # S1069: 68 at the base (S1513: lane/import's 64 and next's 44 over a base of 40), lane/import's
+    # three (S1516, S1520) and lane/dashboards' one (S2514)
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:

@@ -116,6 +116,9 @@ export const operations = {
   '/api/w/{ws}/ops/dashboards.list': {
     get: { scope: 'config', writes: 'none' },
   },
+  '/api/w/{ws}/ops/dashboards.run': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/dashboards.validate': {
     post: { scope: 'config', writes: 'none' },
   },

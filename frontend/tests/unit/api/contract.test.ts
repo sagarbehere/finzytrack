@@ -198,6 +198,11 @@ describe('[S0046] the generated API types', () => {
       | 'NOT_SHIPPED'
       | 'TOO_MANY_DASHBOARDS'
       | 'TOO_MANY_THEMES' // S2513: dashboard_themes.list
+      | 'RECIPE_INVALID' // S2514: dashboards.run
+      | 'WIDGET_UNKNOWN'
+      | 'PARAM_UNKNOWN'
+      | 'RUN_DEADLINE'
+      | 'RUN_BUSY'
       | 'INTERNAL'
     >()
   })
