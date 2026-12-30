@@ -5161,7 +5161,7 @@
         "type": "object"
       },
       "CardOut": {
-        "description": "One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.",
+        "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues`.",
         "properties": {
           "frame": {
             "anyOf": [
@@ -7357,7 +7357,9 @@
           "LOW_CONTRAST",
           "SHAPE",
           "RUN_TIMEOUT",
-          "ROWS_CAPPED"
+          "ROWS_CAPPED",
+          "LEDGER_ERRORS",
+          "STALE"
         ],
         "title": "Code",
         "type": "string"
@@ -23038,6 +23040,10 @@
             "title": "Issues",
             "type": "array"
           },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
           "kinds": {
             "items": {
               "$ref": "#/components/schemas/KindRoots"
@@ -23078,7 +23084,8 @@
           "option_lists",
           "params",
           "widgets",
-          "issues"
+          "issues",
+          "issues_total"
         ],
         "title": "RunOutput",
         "type": "object"
@@ -31896,7 +31903,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone.",
+        "summary": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone. An AI app gets at most 1000 rows in all (`truncated`): name fewer `widgets` for more of each.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

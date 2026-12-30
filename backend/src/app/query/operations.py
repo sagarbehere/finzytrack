@@ -15,7 +15,8 @@ item 2).
   integer, a text or null (money is text, INV-06: a float is `VALIDATION_FAILED`).
   - A cell is an integer, a real, a text or null, as SQLite returns it. A **blob** cell (only a query can make one;
     the mirror stores none) is refused, `QUERY_REFUSED {invalid}`, with a hint to use `hex()`.
-  - **Agents' queries run one at a time** (S0311, BL-0395): SQLite's heap limit is process-wide (no per-connection
+  - **Agents' queries run one at a time** (S0311, BL-0395), and never beside an agent's `dashboards.run`
+    (`SQL_GROUP`, S2520): SQLite's heap limit is process-wide (no per-connection
     limit, `app.mirror.query.QueryLimits`), so the queries running at once share it with the window's own reads;
     `AGENT_QUERIES` (1) of an agent's `query.sql` run at once, another answers `BUSY` (retryable, nothing started;
     `Op.agents_at_once`, the MCP server's bound). The window's queries are not counted. Stated limit: the one agent
@@ -52,6 +53,7 @@ __all__ = [
     "OPERATIONS",
     "SCHEMA",
     "SQL",
+    "SQL_GROUP",
     "QuerySchema",
     "SqlInput",
     "SqlRows",
@@ -180,6 +182,9 @@ AGENT_QUERIES: Final = 1
 MiB of SQLite's one 256 MiB heap, so two could fill it and leave the window's reads `MIRROR_UNAVAILABLE`; four agents
 running huge sorts at once did (S0232 round 2, R2-L1)."""
 
+SQL_GROUP: Final = "sql"
+"""The agents' calls that run SQL share those slots (S2520, B-core B.7): `query.sql` and `dashboards.run`."""
+
 AGENT_MAX_ROWS: Final = 1000
 """The most rows an AI caller's query answers (S0232): an agent reads its answer as text in its context, where 10,000
 rows of 29 cells (about 13 MB of JSON, its text block included) are of no use, and encoding them for four agents at
@@ -216,6 +221,7 @@ SQL = Op(
     run=sql,
     transport="post",
     agents_at_once=AGENT_QUERIES,
+    agent_heap_group=SQL_GROUP,
     use_for=("query.custom",),
     not_for=("accounts.balance", "txn.totals"),
 )

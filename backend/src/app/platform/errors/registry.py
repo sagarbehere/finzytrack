@@ -1753,6 +1753,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any query ran
             next_step="Correct the mistakes in the details, then run it again.",
             details=RecipeInvalidDetails,
+            see="dashboards_validate",  # B-core B.11 (S2520)
         ),
         ErrorSpec(
             ErrorCode.WIDGET_UNKNOWN,

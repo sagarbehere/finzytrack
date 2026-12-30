@@ -593,6 +593,6 @@ def test_s0311_query_sql_runs_one_agent_call_at_a_time() -> None:
     from app.query.operations import AGENT_QUERIES
 
     bounded = {op.name: op.agents_at_once for op in REGISTRY.ops if op.agents_at_once is not None}
-    assert bounded == {"query.sql": AGENT_QUERIES}
+    assert bounded == {"query.sql": AGENT_QUERIES, "dashboards.run": AGENT_QUERIES}  # S2520: one slot for both
     assert AGENT_QUERIES == 1
     assert McpServer(REGISTRY).limit == AGENT_CALLS

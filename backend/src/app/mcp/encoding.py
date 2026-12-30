@@ -30,7 +30,8 @@ issues, see}`, the words the window's error envelope carries (ARCHITECTURE.md §
 S0333; null when none), and no `structuredContent` (it would
 not conform to the success schema). **A refusal's details are marked too** (S0232 round 1, RT-F1; `error_fields`): a
 detail that is not one of our closed words, a number or a value of ours the agent passes back (`TRUSTED_DETAILS`) is
-wrapped (SQLite's message, which can quote ledger text; a ledger file's path), and then the message and next step
+wrapped (SQLite's message, which can quote ledger text; a ledger file's path; of an issue in a list of them, every
+field but those `OUR_FIELDS` names, S2520), and then the message and next step
 are the registry's own rather than the words the window composes from the same details.
 
 **Slices by bytes** (round 1, RT-F2): a long list is written in slices sized from the bytes the previous one wrote
@@ -43,7 +44,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass
-from types import UnionType
+from types import MappingProxyType, UnionType
 from typing import Any, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
@@ -321,6 +322,16 @@ TRUSTED_DETAILS: Final = frozenset(
 """The free-text details an agent gets as they are: values of ours, most of which it passes back."""
 
 
+OUR_FIELDS: Final[Mapping[tuple[str, str], frozenset[str]]] = MappingProxyType(
+    {
+        # S2520 (B-core B.3, [RR-F14]): an issue goes out as its code, our template and the marked values of its holes,
+        # as `dashboards.validate`'s do; `suggestion` is a key of our own models or catalog
+        ("RECIPE_INVALID", "issues"): frozenset({"severity", "code", "template", "suggestion"}),
+    }
+)
+"""Of a detail that is a list of records: the fields whose texts are ours. Every other field is wrapped."""
+
+
 def error_fields(err: DomainError, outcome: SaveOutcome | None = None) -> dict[str, Any]:
     """The refusal's words for an agent (S0232 round 1, RT-F1): the window's error envelope's fields
     (`app.api.errors.error_body`) and `see` (S0333: the registry's tool for it, or null), with every text of the
@@ -365,9 +376,15 @@ def _agent_details(code: str, details: object) -> tuple[dict[str, Any] | None, b
         if (code, f.name) in TRUSTED_DETAILS or _closed(hints.get(f.name)):
             out[f.name] = _plain(value)
             continue
-        out[f.name] = _deep(_plain(value))
+        ours = OUR_FIELDS.get((code, f.name), frozenset())
+        out[f.name] = _records(_plain(value), ours) if ours else _deep(_plain(value))
         wrapped = wrapped or out[f.name] != _plain(value)
     return out, wrapped
+
+
+def _records(records: list[dict[str, Any]], ours: frozenset[str]) -> list[dict[str, Any]]:
+    """Every text of the records wrapped but those of the fields `ours`."""
+    return [{k: v if k in ours else _deep(v) for k, v in one.items()} for one in records]
 
 
 def _plain(value: object) -> Any:

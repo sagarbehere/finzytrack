@@ -656,7 +656,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone. */
+        /** Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone. An AI app gets at most 1000 rows in all (`truncated`): name fewer `widgets` for more of each. */
         post: operations["dashboards_run"];
         delete?: never;
         options?: never;
@@ -3300,7 +3300,8 @@ export interface components {
         };
         /**
          * CardOut
-         * @description One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.
+         * @description One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,
+         *     `error` has at least one error in `issues`.
          */
         CardOut: {
             frame: components["schemas"]["FrameOut"] | null;
@@ -4143,7 +4144,7 @@ export interface components {
          * @description The issue codes this slice gives (B.3's list; later stages add theirs).
          * @enum {string}
          */
-        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED";
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE";
         /** @enum {string} */
         ColumnType: "money" | "units" | "number" | "percent" | "text" | "date" | "bool" | "account";
         /**
@@ -9781,6 +9782,8 @@ export interface components {
         RunOutput: {
             /** Issues */
             issues: components["schemas"]["RecipeIssue"][];
+            /** Issues Total */
+            issues_total: number;
             /** Kinds */
             kinds: components["schemas"]["KindRoots"][];
             /** Option Lists */
