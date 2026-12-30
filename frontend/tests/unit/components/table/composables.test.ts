@@ -59,6 +59,7 @@ function host<T>(setup: () => T): { value: T; unmount: () => void; errors: unkno
 const props = (over: Partial<TableProps<Txn, Posting>> = {}): TableProps<Txn, Posting> => ({
   ...TABLE_DEFAULTS,
   keys: [],
+  saveActions: [],
   label: 'Transactions',
   columns: COLUMNS,
   blocks: makeBlocks(5),

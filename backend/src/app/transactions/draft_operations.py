@@ -26,6 +26,11 @@ caller's: the window's is its kept draft (J-D2), an agent's the one it stages in
   that save did as this run knows it (`saved`, `not_saved`, `unknown`: its changes may already be in the ledger).
   A stage into a proposed draft is `DRAFT_PROPOSED`: a proposed draft is final (owner's policy A, 2026-12-18). The
   window's discard of a draft it cannot read removes it (a damaged draft's owner cannot be told).
+- **`transactions.drafts.settle`** (stage, the window's only; S1066, TS18; owner, 2026-12-30: "Settle from this run's
+  proof (Rec.)"): what became of the window's proposed draft, by the same proof (`_settle`): saved, the draft ends with
+  the steps its plan held; never saved, it takes stages again and its plan is let go; a save running now `DRAFT_HELD`;
+  one this run cannot tell about `DRAFT_UNSETTLED` (the steps stay locked); an open draft `none`, nothing written
+  (S1066 round 1, V9).
 
 **One owner** (shared-layer §2.8): a draft is read, staged into and discarded only by the caller that made it
 (`Caller.same`: kind, key, conversation; never the name, S1006); any other caller's id is `DRAFT_UNKNOWN`, as one
@@ -93,6 +98,7 @@ __all__ = ["OPERATIONS", "new_draft_id", "proposed_save"]
 STAGE_NAME: Final = "transactions.drafts.stage"
 GET_NAME: Final = "transactions.drafts.get"
 DISCARD_NAME: Final = "transactions.drafts.discard"
+SETTLE_NAME: Final = "transactions.drafts.settle"
 
 
 class StageDraft(BaseModel, frozen=True, extra="forbid"):
@@ -387,6 +393,71 @@ def _discard(ctx: OpContext, inp: DiscardDraft) -> DraftDiscarded:
             raise error(ErrorCode.INTERNAL)
 
 
+class SettleDraft(BaseModel, frozen=True, extra="forbid"):
+    request_id: RequestId
+    draft_id: SessionId
+
+
+class DraftSettled(BaseModel, frozen=True):
+    """What the settle found (`LastSave` but `unknown`, which it refuses): `none` (the draft was not proposed: nothing
+    changed), `not_saved` (its plan never saved: the draft takes stages again), `saved` (its save landed: the draft
+    and the steps it held are gone, `revision` null)."""
+
+    last_save: Literal["none", "saved", "not_saved"]
+    revision: int | None
+
+
+def _settled(last_save: LastSave, v: View) -> dict[str, Any]:
+    return {"last_save": last_save, "revision": None if last_save == "saved" else v.revision}
+
+
+SETTLE_EVENTS: Final[tuple[tuple[str, tuple[str, LastSave]], ...]] = (
+    ("free", ("reopened", "not_saved")),
+    ("applied", ("discarded", "saved")),
+)
+"""What a settle does for each plan answer this run proves (`release_plan`); `in_flight` and `unknown` are refused."""
+
+
+def _settle(ctx: OpContext, inp: SettleDraft) -> DraftSettled:
+    """The window's settle of its draft (S1066, TS18; owner, 2026-12-30: "Settle from this run's proof (Rec.)"): what
+    became of a proposed draft's plan, asked of this run's plan store only (`proposed_save`, policy A's one proof,
+    which also lets an unclaimed plan go, so it is never applied after). Saved: the draft ends with the steps its plan
+    held (a proposed draft took no stage after its plan, so that is all of them). Never saved: it takes stages again.
+    A save running now is `DRAFT_HELD`, one this run cannot tell about `DRAFT_UNSETTLED`, both changing nothing. An
+    open draft is answered `none` and nothing is written (round 1, V9: a page open never moves the revision). A
+    repeat answers as its first call, asking the plan store nothing
+    (a plan proposed since then is never let go by a retried call)."""
+    ctx.read()
+    store = _store(ctx)
+    owner = ctx.caller
+    try:
+        repeat = store.answer_of(owner, inp.draft_id, inp.request_id) is not None
+        save = None if repeat else proposed_save(ctx, store, owner, inp.draft_id)
+        if save == "in_flight":
+            raise error(ErrorCode.DRAFT_HELD, DraftDetails(inp.draft_id))
+        if save == "unknown":
+            raise error(ErrorCode.DRAFT_UNSETTLED, DraftDetails(inp.draft_id))
+        if save is None and not repeat:  # not proposed: nothing to settle, nothing written (V9: "none" is unchanged)
+            seen = store.view(owner, inp.draft_id)
+            if isinstance(seen, View) and seen.owner.same(owner) and seen.state == "open":
+                return DraftSettled(last_save="none", revision=seen.revision)
+            # ended (a repeat of the call that ended it is the store's to answer) or never this caller's
+        event, last = ("settled", "none") if save is None else dict(SETTLE_EVENTS)[save]
+        call = Call(event, partial(_settled, last), plan_id=None, body=request_digest(inp))
+        out = store.stage(owner, inp.draft_id, inp.request_id, call)
+    except Unreadable:
+        raise _unreadable(inp.draft_id) from None
+    match out:
+        case Answered(answer=answer):
+            return DraftSettled.model_validate(answer)
+        case Reused():
+            raise error(ErrorCode.REQUEST_ID_REUSED)
+        case Unknown():
+            raise error(ErrorCode.DRAFT_UNKNOWN)
+        case NotNow() | Stale() | Full() | StoppedWrite() | TooLarge():  # pragma: no cover (not a settle's outcome)
+            raise error(ErrorCode.INTERNAL)
+
+
 def _stage_queue(caller: Caller, inp: StageDraft) -> tuple[str, ...]:
     if inp.draft_id is None:  # a create adds to its owner's count
         kind, who = count_key(caller)
@@ -461,5 +532,34 @@ DISCARD: Final[Op[Any, Any]] = Op(
     not_for=("change.undo",),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (STAGE, GET, DISCARD)
+
+def _settle_queue(_caller: Caller, inp: SettleDraft) -> tuple[str, ...]:
+    return (session_key(NAME, inp.draft_id),)
+
+
+SETTLE: Final[Op[Any, Any]] = Op(
+    kind="stage",
+    name=SETTLE_NAME,
+    version=1,
+    scope="ledger",
+    summary=(
+        "Settle your proposed draft of transaction changes by what this run knows of its plan's save: saved, its "
+        "steps leave; never saved, it takes changes again. The ledger is not changed."
+    ),
+    input=SettleDraft,
+    output=DraftSettled,
+    errors=(
+        ErrorCode.DRAFT_UNKNOWN,
+        ErrorCode.DRAFT_UNREADABLE,
+        ErrorCode.DRAFT_HELD,
+        ErrorCode.DRAFT_UNSETTLED,
+        ErrorCode.REQUEST_ID_REUSED,
+    ),
+    run=_settle,
+    agents=False,  # an AI app's draft is never proposed (its propose drops it)
+    queues=_settle_queue,
+    own_answers=True,
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (STAGE, GET, DISCARD, SETTLE)
 """The Transactions drafts operations (S1012)."""

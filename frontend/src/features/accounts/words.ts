@@ -43,7 +43,10 @@ export const noOpenMatch = (n: number): string =>
 /** Show Transactions for a row (Flow 1; CAP-ACCT-DRILL, L8.M-6): the account and its sub-accounts; a balance's rows
  * up to the as-of day, a period's total's rows over the period (the figure's own scope). A row whose figure was not
  * read takes the balance's scope (every transaction up to the as-of day). */
-export function drillOf(r: AccountRow, input: BalancesInput): { filters: Partial<TxnFilters>; from: string } {
+export function drillOf(
+  r: Pick<AccountRow, 'name' | 'basis'>,
+  input: BalancesInput,
+): { filters: Partial<TxnFilters>; from: string } {
   const from = r.basis === 'period' && input.period_from !== undefined ? input.period_from : null
   return {
     filters: { account: { name: r.name, match: 'subtree' }, period: { range: { from, to: input.as_of } } },

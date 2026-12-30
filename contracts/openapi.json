@@ -3586,7 +3586,8 @@
           },
           "currency": {
             "title": "Currency",
-            "type": "string"
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           }
         },
         "required": [
@@ -4360,6 +4361,39 @@
         "title": "AtStepAnswer",
         "type": "object"
       },
+      "Balance": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "A plain number with the plus or minus of the same convention as the rows.",
+            "maxLength": 128,
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "statement_says": {
+            "anyOf": [
+              {
+                "enum": [
+                  "you_owe",
+                  "you_have"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (in credit). An available balance or available credit is what you may still spend, and can count a borrowing limit: it is not the balance, so never send it. Read the word from the statement, never from the kind of account. Required unless the balance is zero.",
+            "title": "Statement Says"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "Balance",
+        "type": "object"
+      },
       "BalanceAfter": {
         "description": "One commodity of an account's balance after a posting, in units (S0319).",
         "properties": {
@@ -4458,6 +4492,26 @@
           "tolerance"
         ],
         "title": "BalanceCheck",
+        "type": "object"
+      },
+      "BalancesNotChecked": {
+        "description": "Why the statement's balances were not compared with its rows (S1518 fix round 1, V1; for a file's Balance\ncolumn, S1520).",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "unread_rows": {
+            "description": "How many rows of the statement could not be read, over all its batches.",
+            "title": "Unread Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread_rows",
+          "message"
+        ],
+        "title": "BalancesNotChecked",
         "type": "object"
       },
       "BankId": {
@@ -5104,6 +5158,74 @@
           "images"
         ],
         "title": "CapsData",
+        "type": "object"
+      },
+      "CardOut": {
+        "description": "One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.",
+        "properties": {
+          "frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrameOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "help": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HelpOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/RunParam"
+            },
+            "title": "Params",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "empty",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "frame",
+          "issues",
+          "issues_total",
+          "params",
+          "help"
+        ],
+        "title": "CardOut",
         "type": "object"
       },
       "CardParams": {
@@ -6932,6 +7054,31 @@
         "title": "ChangedFile",
         "type": "object"
       },
+      "ChangedLine": {
+        "properties": {
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "enum": [
+                "category",
+                "review"
+              ],
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draft_id",
+          "needs"
+        ],
+        "title": "ChangedLine",
+        "type": "object"
+      },
       "CheckAmount": {
         "additionalProperties": false,
         "description": "What the statement says the account held of one commodity, with its sign as the ledger stores it (MR14:\nnever read from the account's kind): `{number: \"-1212.65\", commodity: \"EUR\"}` for a card that owes 1,212.65.",
@@ -7243,9 +7390,25 @@
           "PARAM_UNSET",
           "BAD_ARG",
           "NOT_BUILT_YET",
-          "LOW_CONTRAST"
+          "LOW_CONTRAST",
+          "SHAPE",
+          "RUN_TIMEOUT",
+          "ROWS_CAPPED"
         ],
         "title": "Code",
+        "type": "string"
+      },
+      "ColumnType": {
+        "enum": [
+          "money",
+          "units",
+          "number",
+          "percent",
+          "text",
+          "date",
+          "bool",
+          "account"
+        ],
         "type": "string"
       },
       "ColumnsNotConfirmedDetails": {
@@ -8048,6 +8211,104 @@
         "title": "CurrencyNeededError",
         "type": "object"
       },
+      "CurrencyUnknownDetails": {
+        "description": "A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217\nlists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing\nrule or the file). The code itself is not here: it may be any text.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "stated_in": {
+            "enum": [
+              "request",
+              "rule",
+              "file"
+            ],
+            "title": "Stated In",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "stated_in"
+        ],
+        "title": "CurrencyUnknownDetails",
+        "type": "object"
+      },
+      "CurrencyUnknownError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CURRENCY_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/CurrencyUnknownDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "CurrencyUnknownError",
+        "type": "object"
+      },
       "CurrentData": {
         "description": "The open workspace: its key (`null`: none is open), and whether a switch is under way.",
         "properties": {
@@ -8313,6 +8574,14 @@
         "title": "DashboardUnknownError",
         "type": "object"
       },
+      "DateOrder": {
+        "enum": [
+          "year_month_day",
+          "day_month_year",
+          "month_day_year"
+        ],
+        "type": "string"
+      },
       "Dates": {
         "properties": {
           "first": {
@@ -8331,6 +8600,33 @@
           "last"
         ],
         "title": "Dates",
+        "type": "object"
+      },
+      "Decide": {
+        "additionalProperties": false,
+        "description": "One line's decision.",
+        "properties": {
+          "decision": {
+            "description": "keep: save the line though your ledger or another file may have it; leave_out: do not save it; undecided: take the decision back.",
+            "enum": [
+              "keep",
+              "leave_out",
+              "undecided"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Draft Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id",
+          "decision"
+        ],
+        "title": "Decide",
         "type": "object"
       },
       "DeleteAction": {
@@ -8605,6 +8901,72 @@
         "title": "DraftDiscarded",
         "type": "object"
       },
+      "DraftEdit": {
+        "additionalProperties": false,
+        "description": "One line's change.",
+        "properties": {
+          "clear": {
+            "anyOf": [
+              {
+                "description": "Take the category away: the line needs one again.",
+                "items": {
+                  "const": "account",
+                  "type": "string"
+                },
+                "maxItems": 1,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clear"
+          },
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "links": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NameEdit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Links to add and to remove, the others kept."
+          },
+          "set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NameEdit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tags to add and to remove, the others kept."
+          }
+        },
+        "required": [
+          "draft_id"
+        ],
+        "title": "DraftEdit",
+        "type": "object"
+      },
       "DraftHeldError": {
         "properties": {
           "class": {
@@ -8701,12 +9063,12 @@
             "type": "string"
           },
           "total": {
-            "description": "How many candidates the line has; `candidates` lists at most 5 of them.",
+            "description": "How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.",
             "title": "Total",
             "type": "integer"
           },
           "total_exact": {
-            "description": "False when `total` is a lower bound (one id on hundreds of entries).",
+            "description": "False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.",
             "title": "Total Exact",
             "type": "boolean"
           }
@@ -8942,6 +9304,210 @@
         "title": "DraftSavedError",
         "type": "object"
       },
+      "DraftScope": {
+        "additionalProperties": false,
+        "description": "One change for many lines: every line (`all`) or the lines named, but the excluded.",
+        "properties": {
+          "all": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every line of the import, those with a category already included.",
+            "title": "All"
+          },
+          "clear": {
+            "anyOf": [
+              {
+                "description": "Take the category away: the line needs one again.",
+                "items": {
+                  "const": "account",
+                  "type": "string"
+                },
+                "maxItems": 1,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clear"
+          },
+          "draft_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Ids"
+          },
+          "excluded": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lines to leave as they are.",
+            "title": "Excluded"
+          },
+          "set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "DraftScope",
+        "type": "object"
+      },
+      "DraftSet": {
+        "additionalProperties": false,
+        "description": "The fields to set; one left out or null stays as it is.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The category: an account your ledger has.",
+            "title": "Account"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "enum": [
+                  "*",
+                  "!"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          },
+          "links": {
+            "anyOf": [
+              {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The line's whole set of links.",
+            "title": "Links"
+          },
+          "narration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The line's whole set of tags.",
+            "title": "Tags"
+          }
+        },
+        "title": "DraftSet",
+        "type": "object"
+      },
+      "DraftSettled": {
+        "description": "What the settle found (`LastSave` but `unknown`, which it refuses): `none` (the draft was not proposed: nothing\nchanged), `not_saved` (its plan never saved: the draft takes stages again), `saved` (its save landed: the draft\nand the steps it held are gone, `revision` null).",
+        "properties": {
+          "last_save": {
+            "enum": [
+              "none",
+              "saved",
+              "not_saved"
+            ],
+            "title": "Last Save",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "last_save",
+          "revision"
+        ],
+        "title": "DraftSettled",
+        "type": "object"
+      },
       "DraftStaleDetails": {
         "description": "The draft's revision now (S1012, A-transactions B.2.2 `transactions.drafts.stage`): the call named an older one,\nso another call changed the draft since the caller read it.",
         "properties": {
@@ -9032,6 +9598,22 @@
       },
       "DraftStatus": {
         "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "leave_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.",
+            "title": "Decision"
+          },
           "match": {
             "anyOf": [
               {
@@ -9043,6 +9625,7 @@
             ]
           },
           "needs": {
+            "description": "What is still open; nothing for a line left out.",
             "items": {
               "enum": [
                 "category",
@@ -9052,11 +9635,29 @@
             },
             "title": "Needs",
             "type": "array"
+          },
+          "reopened": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "leave_out"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.",
+            "title": "Reopened"
           }
         },
         "required": [
           "needs",
-          "match"
+          "match",
+          "decision",
+          "reopened"
         ],
         "title": "DraftStatus",
         "type": "object"
@@ -9538,6 +10139,73 @@
           "session_revision"
         ],
         "title": "DraftsPage",
+        "type": "object"
+      },
+      "DraftsTotals": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/LineCounts"
+          },
+          "kept": {
+            "description": "How many of the lines to save were kept by a decision.",
+            "title": "Kept",
+            "type": "integer"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "Each file apart: two files can hold the same lines, so they are never added up.",
+            "items": {
+              "$ref": "#/components/schemas/SourceTotals"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_revision",
+          "counts",
+          "kept",
+          "sources"
+        ],
+        "title": "DraftsTotals",
+        "type": "object"
+      },
+      "DraftsUpdated": {
+        "properties": {
+          "changed": {
+            "description": "How many lines the call wrote, those that had the value already included.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChangedLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What each line still needs after `edits` or `decide`, in the import's order; null for a `scope`.",
+            "title": "Lines"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_revision",
+          "changed",
+          "lines"
+        ],
+        "title": "DraftsUpdated",
         "type": "object"
       },
       "DriveNotice": {
@@ -10803,6 +11471,22 @@
         "title": "Envelope[DraftDiscarded]",
         "type": "object"
       },
+      "Envelope_DraftSettled_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftSettled"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[DraftSettled]",
+        "type": "object"
+      },
       "Envelope_DraftsPage_": {
         "properties": {
           "data": {
@@ -10817,6 +11501,38 @@
           "meta"
         ],
         "title": "Envelope[DraftsPage]",
+        "type": "object"
+      },
+      "Envelope_DraftsTotals_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftsTotals"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[DraftsTotals]",
+        "type": "object"
+      },
+      "Envelope_DraftsUpdated_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftsUpdated"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[DraftsUpdated]",
         "type": "object"
       },
       "Envelope_GetOutput_": {
@@ -11089,6 +11805,38 @@
           "meta"
         ],
         "title": "Envelope[QuitData]",
+        "type": "object"
+      },
+      "Envelope_RowsStaged_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RowsStaged"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[RowsStaged]",
+        "type": "object"
+      },
+      "Envelope_RunOutput_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RunOutput"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[RunOutput]",
         "type": "object"
       },
       "Envelope_SessionInfo_": {
@@ -11389,6 +12137,7 @@
                 "COLUMNS_NOT_CONFIRMED": "#/components/schemas/ColumnsNotConfirmedError",
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "CURRENCY_NEEDED": "#/components/schemas/CurrencyNeededError",
+                "CURRENCY_UNKNOWN": "#/components/schemas/CurrencyUnknownError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
                 "DASHBOARD_UNKNOWN": "#/components/schemas/DashboardUnknownError",
@@ -11412,6 +12161,7 @@
                 "FORMAT_NEWER": "#/components/schemas/FormatNewerError",
                 "HEADER_NAME_INVALID": "#/components/schemas/HeaderNameInvalidError",
                 "IDENTITY_KEY": "#/components/schemas/IdentityKeyError",
+                "IMPORT_LINE_UNKNOWN": "#/components/schemas/ImportLineUnknownError",
                 "IMPORT_SESSIONS_FULL": "#/components/schemas/ImportSessionsFullError",
                 "IMPORT_TOO_LARGE": "#/components/schemas/ImportTooLargeError",
                 "INTERNAL": "#/components/schemas/InternalError",
@@ -11430,6 +12180,7 @@
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PAD_AMBIGUOUS": "#/components/schemas/PadAmbiguousError",
                 "PAD_NOT_OFFERED": "#/components/schemas/PadNotOfferedError",
+                "PARAM_UNKNOWN": "#/components/schemas/ParamUnknownError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_NOT_PROPOSED_BY_CALLER": "#/components/schemas/PlanNotProposedByCallerError",
@@ -11437,6 +12188,7 @@
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
                 "PROVIDER_URL_INSECURE": "#/components/schemas/ProviderUrlInsecureError",
                 "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
+                "RECIPE_INVALID": "#/components/schemas/RecipeInvalidError",
                 "RECIPE_TOO_LARGE": "#/components/schemas/RecipeTooLargeError",
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
                 "REQUEST_ID_REUSED": "#/components/schemas/RequestIdReusedError",
@@ -11446,13 +12198,19 @@
                 "RULE_NONE_FITS": "#/components/schemas/RuleNoneFitsError",
                 "RULE_SEVERAL_FIT": "#/components/schemas/RuleSeveralFitError",
                 "RULE_UNKNOWN": "#/components/schemas/RuleUnknownError",
+                "RUN_BUSY": "#/components/schemas/RunBusyError",
+                "RUN_DEADLINE": "#/components/schemas/RunDeadlineError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
+                "SESSION_STALE": "#/components/schemas/SessionStaleError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
                 "SETTINGS_CHANGED": "#/components/schemas/SettingsChangedError",
+                "SEVERAL_CATEGORIES": "#/components/schemas/SeveralCategoriesError",
+                "SIGN_CONTRADICTS_BALANCE": "#/components/schemas/SignContradictsBalanceError",
                 "SIGN_INS_FULL": "#/components/schemas/SignInsFullError",
                 "SIGN_INS_UNAVAILABLE": "#/components/schemas/SignInsUnavailableError",
                 "SIGN_IN_NOT_SAVED": "#/components/schemas/SignInNotSavedError",
+                "SOURCE_COMPLETE": "#/components/schemas/SourceCompleteError",
                 "SOURCE_UNKNOWN": "#/components/schemas/SourceUnknownError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
                 "TARGET_AMBIGUOUS": "#/components/schemas/TargetAmbiguousError",
@@ -11469,6 +12227,7 @@
                 "UNDO_TOO_LARGE": "#/components/schemas/UndoTooLargeError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
                 "VALIDATION_FAILED": "#/components/schemas/ValidationFailedError",
+                "WIDGET_UNKNOWN": "#/components/schemas/WidgetUnknownError",
                 "WORKSPACE_NOT_OPEN": "#/components/schemas/WorkspaceNotOpenError",
                 "WORKSPACE_NOT_OPENED": "#/components/schemas/WorkspaceNotOpenedError",
                 "WORKSPACE_NOT_READY": "#/components/schemas/WorkspaceNotReadyError",
@@ -11701,6 +12460,21 @@
                 "$ref": "#/components/schemas/TooManyThemesError"
               },
               {
+                "$ref": "#/components/schemas/RecipeInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/WidgetUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/ParamUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/RunDeadlineError"
+              },
+              {
+                "$ref": "#/components/schemas/RunBusyError"
+              },
+              {
                 "$ref": "#/components/schemas/SessionUnknownError"
               },
               {
@@ -11734,6 +12508,9 @@
                 "$ref": "#/components/schemas/CurrencyNeededError"
               },
               {
+                "$ref": "#/components/schemas/CurrencyUnknownError"
+              },
+              {
                 "$ref": "#/components/schemas/RuleNoneFitsError"
               },
               {
@@ -11750,6 +12527,21 @@
               },
               {
                 "$ref": "#/components/schemas/SourceUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/SessionStaleError"
+              },
+              {
+                "$ref": "#/components/schemas/ImportLineUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/SeveralCategoriesError"
+              },
+              {
+                "$ref": "#/components/schemas/SignContradictsBalanceError"
+              },
+              {
+                "$ref": "#/components/schemas/SourceCompleteError"
               },
               {
                 "$ref": "#/components/schemas/DraftUnknownError"
@@ -12594,6 +13386,117 @@
         "title": "FormatNewerError",
         "type": "object"
       },
+      "FrameColumn": {
+        "properties": {
+          "currency_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Column"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColumnType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "currency_column"
+        ],
+        "title": "FrameColumn",
+        "type": "object"
+      },
+      "FrameOut": {
+        "description": "What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/FrameColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array",
+            "x-ft-untrusted-cells": true
+          },
+          "shape": {
+            "enum": [
+              "rows",
+              "row",
+              "scalar"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shape",
+          "columns",
+          "rows",
+          "truncated"
+        ],
+        "title": "FrameOut",
+        "type": "object"
+      },
+      "Generated": {
+        "description": "Where a value came from when nobody gave it: the generator, and what it means in words.",
+        "properties": {
+          "gen": {
+            "title": "Gen",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gen",
+          "label"
+        ],
+        "title": "Generated",
+        "type": "object"
+      },
       "GetOutput": {
         "description": "The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the\nright shape).",
         "properties": {
@@ -12883,6 +13786,20 @@
         "title": "HeldTargetAnswer",
         "type": "object"
       },
+      "HelpOut": {
+        "properties": {
+          "template": {
+            "title": "Template",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "title": "HelpOut",
+        "type": "object"
+      },
       "IdentityKeyError": {
         "properties": {
           "class": {
@@ -12956,6 +13873,102 @@
           "outcome"
         ],
         "title": "IdentityKeyError",
+        "type": "object"
+      },
+      "ImportLineUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "IMPORT_LINE_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ImportLinesDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ImportLineUnknownError",
+        "type": "object"
+      },
+      "ImportLinesDetails": {
+        "description": "The import's lines a refusal is about (S1516): the first 100 by `draft_id`, and how many there are.",
+        "properties": {
+          "draft_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Draft Ids",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "draft_ids",
+          "total"
+        ],
+        "title": "ImportLinesDetails",
         "type": "object"
       },
       "ImportSessionsFullError": {
@@ -13550,6 +14563,28 @@
       "KeyName": {
         "type": "string"
       },
+      "KindRoots": {
+        "description": "A canonical kind's top accounts, by the ledger's own names; none when the ledger has none.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
+          }
+        },
+        "required": [
+          "kind",
+          "accounts"
+        ],
+        "title": "KindRoots",
+        "type": "object"
+      },
       "LastPad": {
         "description": "The account's newest `pad`: its date and the account it padded from.",
         "properties": {
@@ -14092,6 +15127,31 @@
           "unreadable"
         ],
         "type": "string"
+      },
+      "LineCounts": {
+        "description": "Every line of the import, each in one count.",
+        "properties": {
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "to_decide": {
+            "description": "Flagged and not decided, or flagged again since.",
+            "title": "To Decide",
+            "type": "integer"
+          },
+          "to_save": {
+            "title": "To Save",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "to_decide",
+          "left_out",
+          "to_save"
+        ],
+        "title": "LineCounts",
+        "type": "object"
       },
       "LinksEdit": {
         "additionalProperties": false,
@@ -15525,6 +16585,29 @@
         "title": "Moved",
         "type": "object"
       },
+      "NameEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Add",
+            "type": "array"
+          },
+          "remove": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Remove",
+            "type": "array"
+          }
+        },
+        "title": "NameEdit",
+        "type": "object"
+      },
       "NetEffect": {
         "additionalProperties": false,
         "description": "How much one account's balance in one commodity changes if the plan is applied (computed in the engine with\n`Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and\n`Liabilities:Card -45.00 USD`.",
@@ -16581,6 +17664,54 @@
         "title": "OperationUnknownError",
         "type": "object"
       },
+      "OptionList": {
+        "properties": {
+          "cut": {
+            "title": "Cut",
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "options",
+          "cut"
+        ],
+        "title": "OptionList",
+        "type": "object"
+      },
+      "OptionOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Value",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "OptionOut",
+        "type": "object"
+      },
       "OriginOut": {
         "description": "The shipped dashboard a file was made from (B.1 `origin`).",
         "properties": {
@@ -16621,7 +17752,8 @@
           },
           "currency": {
             "title": "Currency",
-            "type": "string"
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           }
         },
         "required": [
@@ -17386,6 +18518,81 @@
         "title": "Page[TransactionBlock]",
         "type": "object"
       },
+      "ParamUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PARAM_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "ParamUnknownError",
+        "type": "object"
+      },
       "ParseFile": {
         "additionalProperties": false,
         "properties": {
@@ -17476,6 +18683,17 @@
       },
       "Parsed": {
         "properties": {
+          "balances_not_checked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalancesNotChecked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown."
+          },
           "drafts_page": {
             "$ref": "#/components/schemas/Page_Draft_"
           },
@@ -17495,7 +18713,8 @@
           "session_id",
           "session_revision",
           "source",
-          "drafts_page"
+          "drafts_page",
+          "balances_not_checked"
         ],
         "title": "Parsed",
         "type": "object"
@@ -19790,6 +21009,133 @@
         "title": "QuitData",
         "type": "object"
       },
+      "ReadBy": {
+        "description": "The AI that read a statement's lines itself: an outside AI app, by its name, or the AI Assistant.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "ai_app",
+              "ai_assistant"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "ReadBy",
+        "type": "object"
+      },
+      "RecipeInvalidDetails": {
+        "description": "Why the dashboard cannot run as a whole (S2514, `dashboards.run`): its issues, errors first, at most 1,000 and\n256 KiB of them, and how many it has.",
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeProblem"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "issues",
+          "issues_total"
+        ],
+        "title": "RecipeInvalidDetails",
+        "type": "object"
+      },
+      "RecipeInvalidError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RECIPE_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RecipeInvalidDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RecipeInvalidError",
+        "type": "object"
+      },
       "RecipeIssue": {
         "description": "One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and\nputs the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never\nshown); `line` and `column` are in the text sent, when text was sent.",
         "properties": {
@@ -19918,6 +21264,115 @@
           "job"
         ],
         "title": "RecipeLine",
+        "type": "object"
+      },
+      "RecipeProblem": {
+        "description": "One issue of a dashboard that cannot run (S2514), in the fields of `dashboards.validate`'s issues: the words are\n`template` with `args` in its holes, never a sentence composed with the recipe's text (B-core B.3, [RR-F14]).",
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Args",
+            "type": "object"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning",
+              "note"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "template": {
+            "title": "Template",
+            "type": "string"
+          },
+          "widget": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widget"
+          }
+        },
+        "required": [
+          "severity",
+          "code",
+          "template",
+          "args",
+          "path",
+          "widget",
+          "step",
+          "line",
+          "column",
+          "suggestion"
+        ],
+        "title": "RecipeProblem",
         "type": "object"
       },
       "RecipeTooLargeError": {
@@ -20721,8 +22176,16 @@
         "description": "A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`\nthrough `through` (null: the one row `row`; S1509 RT-2).",
         "properties": {
           "column": {
-            "title": "Column",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The column at fault, or null for rows sent with `import.stage_rows`.",
+            "title": "Column"
           },
           "message": {
             "title": "Message",
@@ -21070,6 +22533,128 @@
           "outcome"
         ],
         "title": "RouteNotFoundError",
+        "type": "object"
+      },
+      "Row": {
+        "additionalProperties": false,
+        "description": "One line of the statement, its date and amount as text.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr. Never just drop a Dr or Cr, or the column an amount stands in: write what it says as the sign. With sign as_ledger, 500 Dr (a debit, money out) is -500 and 500 Cr is 500; with flip, 500 Dr is 500 and 500 Cr is -500.",
+            "title": "Amount"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In the order date_order says, such as 2026-03-04.",
+            "title": "Date"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
+          "narration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's reference for the line: shown, never used to find duplicates.",
+            "title": "Reference"
+          }
+        },
+        "title": "Row",
+        "type": "object"
+      },
+      "RowsStaged": {
+        "description": "As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.",
+        "properties": {
+          "balances_not_checked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalancesNotChecked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown."
+          },
+          "drafts_page": {
+            "$ref": "#/components/schemas/Page_Draft_"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "sign_checked": {
+            "description": "True only when both balances are given and the rows lead from one to the other with the sign you gave. False: nothing shows that the plus and minus are right, so tell the user to check them.",
+            "title": "Sign Checked",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceFacts"
+          }
+        },
+        "required": [
+          "session_id",
+          "session_revision",
+          "source",
+          "drafts_page",
+          "balances_not_checked",
+          "sign_checked"
+        ],
+        "title": "RowsStaged",
         "type": "object"
       },
       "RuleInvalidDetails": {
@@ -21444,6 +23029,387 @@
         "title": "RuleUnknownError",
         "type": "object"
       },
+      "RunBusyError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RUN_BUSY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RunBusyError",
+        "type": "object"
+      },
+      "RunDeadlineError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RUN_DEADLINE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "RunDeadlineError",
+        "type": "object"
+      },
+      "RunInput": {
+        "additionalProperties": false,
+        "description": "The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run\n(`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own\n(`widget_params`, by the card's id); `check_only` for the issues alone.",
+        "properties": {
+          "check_only": {
+            "default": false,
+            "title": "Check Only",
+            "type": "boolean"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "maximum": 9.223372036854776e+18,
+                  "minimum": -9.223372036854776e+18,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxProperties": 100,
+            "propertyNames": {
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "widget_params": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "maximum": 9.223372036854776e+18,
+                    "minimum": -9.223372036854776e+18,
+                    "type": "integer"
+                  }
+                ]
+              },
+              "maxProperties": 100,
+              "propertyNames": {
+                "maxLength": 64,
+                "minLength": 1
+              },
+              "type": "object"
+            },
+            "maxProperties": 200,
+            "propertyNames": {
+              "maxLength": 1000,
+              "minLength": 1
+            },
+            "title": "Widget Params",
+            "type": "object"
+          },
+          "widgets": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgets"
+          }
+        },
+        "title": "RunInput",
+        "type": "object"
+      },
+      "RunOutput": {
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindRoots"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "option_lists": {
+            "items": {
+              "$ref": "#/components/schemas/OptionList"
+            },
+            "title": "Option Lists",
+            "type": "array"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/RunParam"
+            },
+            "title": "Params",
+            "type": "array"
+          },
+          "today": {
+            "title": "Today",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "widgets": {
+            "items": {
+              "$ref": "#/components/schemas/CardOut"
+            },
+            "title": "Widgets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "today",
+          "kinds",
+          "option_lists",
+          "params",
+          "widgets",
+          "issues"
+        ],
+        "title": "RunOutput",
+        "type": "object"
+      },
+      "RunParam": {
+        "description": "A parameter's value in this run: null when it has none (the cards that read it say so); a number with a fraction\nis decimal text.",
+        "properties": {
+          "generated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Generated"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "x-ft-untrusted-cells": true
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "options",
+          "generated",
+          "rejected"
+        ],
+        "title": "RunParam",
+        "type": "object"
+      },
       "SchemaColumn": {
         "description": "One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the\nsign convention of an amount, null where it has none.",
         "properties": {
@@ -21758,6 +23724,94 @@
           "sessions"
         ],
         "title": "SessionList",
+        "type": "object"
+      },
+      "SessionStaleDetails": {
+        "description": "The import's revision now (S1516, A-import B.2 `import.drafts.update`): the call named another one.",
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "SessionStaleDetails",
+        "type": "object"
+      },
+      "SessionStaleError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_STALE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SessionStaleDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SessionStaleError",
         "type": "object"
       },
       "SessionUnknownError": {
@@ -22267,6 +24321,195 @@
         "title": "SettingsChangedError",
         "type": "object"
       },
+      "SettleDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "draft_id"
+        ],
+        "title": "SettleDraft",
+        "type": "object"
+      },
+      "SeveralCategoriesError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SEVERAL_CATEGORIES",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ImportLinesDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SeveralCategoriesError",
+        "type": "object"
+      },
+      "SignContradictsBalanceDetails": {
+        "description": "What contradicts the sign an AI app declared (S1518, A-import B.2 `import.stage_rows`): the opening or the\nclosing balance, by what the statement calls it, or the rows, which lead from one to the other only turned round.",
+        "properties": {
+          "contradicted_by": {
+            "enum": [
+              "opening",
+              "closing",
+              "rows"
+            ],
+            "title": "Contradicted By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contradicted_by"
+        ],
+        "title": "SignContradictsBalanceDetails",
+        "type": "object"
+      },
+      "SignContradictsBalanceError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SIGN_CONTRADICTS_BALANCE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SignContradictsBalanceDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SignContradictsBalanceError",
+        "type": "object"
+      },
       "SignInInput": {
         "additionalProperties": false,
         "description": "A mailbox sign-in as a rule names it: its server, port and user name (Q16).",
@@ -22547,6 +24790,109 @@
         ],
         "type": "string"
       },
+      "SourceAmounts": {
+        "description": "Money of one source, in its currency and the ledger's sign.",
+        "properties": {
+          "money_in": {
+            "title": "Money In",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "money_out": {
+            "description": "Without a minus.",
+            "title": "Money Out",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "net": {
+            "title": "Net",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "money_in",
+          "money_out",
+          "net"
+        ],
+        "title": "SourceAmounts",
+        "type": "object"
+      },
+      "SourceCompleteError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SOURCE_COMPLETE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "SourceCompleteError",
+        "type": "object"
+      },
       "SourceFacts": {
         "description": "One statement read into an import (`app.importing.reading`).",
         "properties": {
@@ -22569,7 +24915,8 @@
           },
           "currency": {
             "title": "Currency",
-            "type": "string"
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           },
           "dates": {
             "anyOf": [
@@ -22586,7 +24933,8 @@
               "ofx",
               "csv",
               "xlsx",
-              "xls"
+              "xls",
+              "rows"
             ],
             "title": "Kind",
             "type": "string"
@@ -22604,9 +24952,28 @@
             "title": "Ledger Ends"
           },
           "name": {
-            "title": "Name",
-            "type": "string",
-            "x-ft-type": "UntrustedText"
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file's name; null for rows sent with `import.stage_rows`.",
+            "title": "Name"
+          },
+          "read_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The AI that read the lines itself; null when Finzytrack read them from a file."
           },
           "rule": {
             "anyOf": [
@@ -22632,6 +24999,7 @@
           "source_id",
           "name",
           "kind",
+          "read_by",
           "rule",
           "anchor_account",
           "anchor_from",
@@ -22642,6 +25010,75 @@
           "statement"
         ],
         "title": "SourceFacts",
+        "type": "object"
+      },
+      "SourceTotals": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "all_lines": {
+            "$ref": "#/components/schemas/SourceAmounts",
+            "description": "Every line of the file, those left out included, as its statement adds up."
+          },
+          "closing": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's closing balance in the ledger's sign. Null when it states none, and for a file with a Balance column while a row of it is unread. Whether the lines add up to it is the statement check's to say (`import.parse_file`).",
+            "title": "Closing"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's opening balance in the ledger's sign. Null when it has none, and for a file with a Balance column while a row of it is unread (`balances_not_checked` of `import.parse_file`).",
+            "title": "Opening"
+          },
+          "opening_known": {
+            "description": "False when the statement has an opening balance and its sign is not known (a file read by an earlier version of Finzytrack); `opening` is then null.",
+            "title": "Opening Known",
+            "type": "boolean"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "to_save": {
+            "$ref": "#/components/schemas/SourceAmounts",
+            "description": "The lines counted in `to_save` only."
+          }
+        },
+        "required": [
+          "source_id",
+          "account",
+          "currency",
+          "all_lines",
+          "to_save",
+          "opening",
+          "opening_known",
+          "closing"
+        ],
+        "title": "SourceTotals",
         "type": "object"
       },
       "SourceUnknownError": {
@@ -22866,6 +25303,127 @@
         "title": "StageDraft",
         "type": "object"
       },
+      "StageRows": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_account": {
+            "description": "The statement's account: an Assets or Liabilities account your ledger has.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Anchor Account",
+            "type": "string"
+          },
+          "currency": {
+            "description": "The statement's currency, such as EUR.",
+            "maxLength": 24,
+            "minLength": 1,
+            "title": "Currency",
+            "type": "string"
+          },
+          "date_order": {
+            "$ref": "#/components/schemas/DateOrder",
+            "description": "The order in which the rows' dates are written."
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With session_id: the import's session_revision as you last read it. Another one adds nothing.",
+            "title": "Expected Revision"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why you add these rows, kept with the import.",
+            "title": "Reason"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "rows": {
+            "description": "The lines, in the statement's order.",
+            "items": {
+              "$ref": "#/components/schemas/Row"
+            },
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your open import to add to; leave it out to start a new import.",
+            "title": "Session Id"
+          },
+          "sign": {
+            "description": "What a plus means in the rows and balances. as_ledger: money into the account, so money you owe is negative. flip: the other way round, as a card statement that prints purchases and the amount due without a minus.",
+            "enum": [
+              "as_ledger",
+              "flip"
+            ],
+            "title": "Sign",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement to add this batch to: the source_id its first batch answered. Leave it out for a statement's first batch.",
+            "title": "Source Id"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatedStatement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's balances, sent once, with its last batch: they are checked over all its rows, and it then takes no more. Leave it out when the statement prints none: nothing then checks the sign. Nor does anything when a row could not be read."
+          }
+        },
+        "required": [
+          "request_id",
+          "anchor_account",
+          "currency",
+          "date_order",
+          "sign",
+          "rows"
+        ],
+        "title": "StageRows",
+        "type": "object"
+      },
       "Staged": {
         "description": "The draft after the call: its id, its revision, and the ids of the steps this call added, in order.",
         "properties": {
@@ -22891,6 +25449,47 @@
           "added"
         ],
         "title": "Staged",
+        "type": "object"
+      },
+      "StatedStatement": {
+        "additionalProperties": false,
+        "description": "The statement's balances.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The closing balance's date, YYYY-MM-DD.",
+            "title": "As Of"
+          },
+          "closing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Balance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Balance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "StatedStatement",
         "type": "object"
       },
       "StatementBreak": {
@@ -23055,9 +25654,11 @@
             "$ref": "#/components/schemas/StatementCounts"
           },
           "kind": {
+            "description": "Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.",
             "enum": [
               "balance_column",
               "ofx",
+              "agent",
               "none"
             ],
             "title": "Kind",
@@ -26005,6 +28606,74 @@
         "title": "UnpromotedMutatorOnRealLedgerError",
         "type": "object"
       },
+      "UpdateDrafts": {
+        "additionalProperties": false,
+        "properties": {
+          "decide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Decide"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep one line, leave it out, or take that back. One line per call: ask the user about each flagged line first. Give edits, scope or decide."
+          },
+          "edits": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DraftEdit"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A change per line, each line once. Give edits, scope or decide.",
+            "title": "Edits"
+          },
+          "expected_revision": {
+            "description": "The import's session_revision as you last read it. Another one changes nothing.",
+            "maximum": 1000000000000000.0,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same change for many lines, whatever their number. Give edits, scope or decide."
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "session_id",
+          "expected_revision"
+        ],
+        "title": "UpdateDrafts",
+        "type": "object"
+      },
       "ValidateInput": {
         "additionalProperties": false,
         "description": "The recipe to check: its `text` (JSON, as written in the editor), its `document` (a JSON object) or the `id` of a\ndashboard of the workspace; exactly one.",
@@ -26211,6 +28880,81 @@
           "default_booking"
         ],
         "title": "Vocabulary",
+        "type": "object"
+      },
+      "WidgetUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "WIDGET_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "WidgetUnknownError",
         "type": "object"
       },
       "WorkspaceEntry": {
@@ -29371,6 +32115,57 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/w/{ws}/ops/dashboards.run": {
+      "post": {
+        "operationId": "dashboards_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunOutput_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/w/{ws}/ops/dashboards.validate": {
       "post": {
         "operationId": "dashboards_validate",
@@ -29517,6 +32312,108 @@
           }
         },
         "summary": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.drafts.totals": {
+      "get": {
+        "operationId": "import_drafts_totals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DraftsTotals_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.drafts.update": {
+      "post": {
+        "operationId": "import_drafts_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDrafts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DraftsUpdated_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Change the lines of your open import in Finzytrack: categories, texts, flags, tags and links (edits or scope), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A line's date, amount and statement account stay as read. Your ledger is not changed.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -29711,6 +32608,57 @@
           }
         },
         "summary": "List your open imports in Finzytrack, oldest first, with their state, revision, last change and counts. An import stays until it is saved or discarded.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.stage_rows": {
+      "post": {
+        "operationId": "import_stage_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageRows"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RowsStaged_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Add the lines of a statement you read yourself to an import of your own in Finzytrack. State its account, currency, sign and date order; none is worked out for you. Send a long statement in batches (source_id), its balances with the last, each with what the statement calls it: money you owe or have. A line that cannot be read is listed with why. Your ledger is not changed.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -30421,6 +33369,57 @@
           }
         },
         "summary": "Read your draft of transaction changes: its steps in order, a page at a time, and its revision.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/transactions.drafts.settle": {
+      "post": {
+        "operationId": "transactions_drafts_settle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DraftSettled_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Settle your proposed draft of transaction changes by what this run knows of its plan's save: saved, its steps leave; never saved, it takes changes again. The ledger is not changed.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

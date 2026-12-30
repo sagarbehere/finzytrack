@@ -647,6 +647,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/dashboards.run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone. */
+        post: operations["dashboards_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/dashboards.validate": {
         parameters: {
             query?: never;
@@ -675,6 +692,40 @@ export interface paths {
         get: operations["import_drafts_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.drafts.totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save. */
+        get: operations["import_drafts_totals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.drafts.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change the lines of your open import in Finzytrack: categories, texts, flags, tags and links (edits or scope), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A line's date, amount and statement account stay as read. Your ledger is not changed. */
+        post: operations["import_drafts_update"];
         delete?: never;
         options?: never;
         head?: never;
@@ -743,6 +794,23 @@ export interface paths {
         get: operations["import_sessions_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.stage_rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the lines of a statement you read yourself to an import of your own in Finzytrack. State its account, currency, sign and date order; none is worked out for you. Send a long statement in batches (source_id), its balances with the last, each with what the statement calls it: money you owe or have. A line that cannot be read is listed with why. Your ledger is not changed. */
+        post: operations["import_stage_rows"];
         delete?: never;
         options?: never;
         head?: never;
@@ -947,6 +1015,23 @@ export interface paths {
         get: operations["transactions_drafts_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.drafts.settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Settle your proposed draft of transaction changes by what this run knows of its plan's save: saved, its steps leave; never saved, it takes changes again. The ledger is not changed. */
+        post: operations["transactions_drafts_settle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2584,7 +2669,9 @@ export interface components {
                 readonly __ftBrand: 'Money';
             };
             /** Currency */
-            currency: string;
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /**
          * AnchorWrongCurrencyDetails
@@ -2896,6 +2983,19 @@ export interface components {
             /** Ledger Version */
             ledger_version: string;
         };
+        /** Balance */
+        Balance: {
+            /**
+             * Amount
+             * @description A plain number with the plus or minus of the same convention as the rows.
+             */
+            amount: string;
+            /**
+             * Statement Says
+             * @description What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (in credit). An available balance or available credit is what you may still spend, and can count a borrowing limit: it is not the balance, so never send it. Read the word from the statement, never from the kind of account. Required unless the balance is zero.
+             */
+            statement_says?: ("you_owe" | "you_have") | null;
+        };
         /**
          * BalanceAfter
          * @description One commodity of an account's balance after a posting, in units (S0319).
@@ -2941,6 +3041,20 @@ export interface components {
             tolerance: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
+        };
+        /**
+         * BalancesNotChecked
+         * @description Why the statement's balances were not compared with its rows (S1518 fix round 1, V1; for a file's Balance
+         *     column, S1520).
+         */
+        BalancesNotChecked: {
+            /** Message */
+            message: string;
+            /**
+             * Unread Rows
+             * @description How many rows of the statement could not be read, over all its batches.
+             */
+            unread_rows: number;
         };
         /**
          * BankId
@@ -3217,6 +3331,29 @@ export interface components {
             images: boolean;
             /** Tools */
             tools: boolean;
+        };
+        /**
+         * CardOut
+         * @description One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.
+         */
+        CardOut: {
+            frame: components["schemas"]["FrameOut"] | null;
+            help: components["schemas"]["HelpOut"] | null;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Issues */
+            issues: components["schemas"]["RecipeIssue"][];
+            /** Issues Total */
+            issues_total: number;
+            /** Params */
+            params: components["schemas"]["RunParam"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "empty" | "error";
         };
         /**
          * CardParams
@@ -3917,6 +4054,13 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /** ChangedLine */
+        ChangedLine: {
+            /** Draft Id */
+            draft_id: string;
+            /** Needs */
+            needs: ("category" | "review")[];
+        };
         /**
          * CheckAmount
          * @description What the statement says the account held of one commodity, with its sign as the ledger stores it (MR14:
@@ -4053,7 +4197,9 @@ export interface components {
          * @description The issue codes this slice gives (B.3's list; later stages add theirs).
          * @enum {string}
          */
-        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST";
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED";
+        /** @enum {string} */
+        ColumnType: "money" | "units" | "number" | "percent" | "text" | "date" | "bool" | "account";
         /**
          * ColumnsNotConfirmedDetails
          * @description The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
@@ -4367,6 +4513,51 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * CurrencyUnknownDetails
+         * @description A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
+         *     lists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
+         *     rule or the file). The code itself is not here: it may be any text.
+         */
+        CurrencyUnknownDetails: {
+            /** Account */
+            account: string;
+            /**
+             * Stated In
+             * @enum {string}
+             */
+            stated_in: "request" | "rule" | "file";
+        };
+        /** CurrencyUnknownError */
+        CurrencyUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CURRENCY_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["CurrencyUnknownDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * CurrentData
          * @description The open workspace: its key (`null`: none is open), and whether a switch is under way.
          */
@@ -4480,6 +4671,8 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** @enum {string} */
+        DateOrder: "year_month_day" | "day_month_year" | "month_day_year";
         /** Dates */
         Dates: {
             /** First */
@@ -4490,6 +4683,20 @@ export interface components {
             last: string & {
                 readonly __ftBrand: 'CivilDate';
             };
+        };
+        /**
+         * Decide
+         * @description One line's decision.
+         */
+        Decide: {
+            /**
+             * Decision
+             * @description keep: save the line though your ledger or another file may have it; leave_out: do not save it; undecided: take the decision back.
+             * @enum {string}
+             */
+            decision: "keep" | "leave_out" | "undecided";
+            /** Draft Id */
+            draft_id: string;
         };
         /** DeleteAction */
         DeleteAction: {
@@ -4624,6 +4831,21 @@ export interface components {
              */
             last_save: "none" | "saved" | "not_saved" | "unknown";
         };
+        /**
+         * DraftEdit
+         * @description One line's change.
+         */
+        DraftEdit: {
+            /** Clear */
+            clear?: "account"[] | null;
+            /** Draft Id */
+            draft_id: string;
+            /** @description Links to add and to remove, the others kept. */
+            links?: components["schemas"]["NameEdit"] | null;
+            set?: components["schemas"]["DraftSet"] | null;
+            /** @description Tags to add and to remove, the others kept. */
+            tags?: components["schemas"]["NameEdit"] | null;
+        };
         /** DraftHeldError */
         DraftHeldError: {
             /**
@@ -4670,12 +4892,12 @@ export interface components {
             strongest: "identical" | "transfer" | "same_details" | "same_id" | "nearby";
             /**
              * Total
-             * @description How many candidates the line has; `candidates` lists at most 5 of them.
+             * @description How many candidates the line has; `candidates` lists at most 5 of them. A decision is made on all.
              */
             total: number;
             /**
              * Total Exact
-             * @description False when `total` is a lower bound (one id on hundreds of entries).
+             * @description False when `total` is a lower bound (one id on hundreds of entries). A decision on such a line is asked again after the next file of its account, since nobody can tell whether its candidates are the same.
              */
             total_exact: boolean;
         };
@@ -4770,6 +4992,69 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * DraftScope
+         * @description One change for many lines: every line (`all`) or the lines named, but the excluded.
+         */
+        DraftScope: {
+            /**
+             * All
+             * @description Every line of the import, those with a category already included.
+             */
+            all?: true | null;
+            /** Clear */
+            clear?: "account"[] | null;
+            /** Draft Ids */
+            draft_ids?: string[] | null;
+            /**
+             * Excluded
+             * @description Lines to leave as they are.
+             */
+            excluded?: string[] | null;
+            set?: components["schemas"]["DraftSet"] | null;
+        };
+        /**
+         * DraftSet
+         * @description The fields to set; one left out or null stays as it is.
+         */
+        DraftSet: {
+            /**
+             * Account
+             * @description The category: an account your ledger has.
+             */
+            account?: string | null;
+            /** Flag */
+            flag?: ("*" | "!") | null;
+            /**
+             * Links
+             * @description The line's whole set of links.
+             */
+            links?: string[] | null;
+            /** Narration */
+            narration?: string | null;
+            /** Payee */
+            payee?: string | null;
+            /**
+             * Tags
+             * @description The line's whole set of tags.
+             */
+            tags?: string[] | null;
+        };
+        /**
+         * DraftSettled
+         * @description What the settle found (`LastSave` but `unknown`, which it refuses): `none` (the draft was not proposed: nothing
+         *     changed), `not_saved` (its plan never saved: the draft takes stages again), `saved` (its save landed: the draft
+         *     and the steps it held are gone, `revision` null).
+         */
+        DraftSettled: {
+            /**
+             * Last Save
+             * @enum {string}
+             */
+            last_save: "none" | "saved" | "not_saved";
+            /** Revision */
+            revision: number | null;
+        };
+        /**
          * DraftStaleDetails
          * @description The draft's revision now (S1012, A-transactions B.2.2 `transactions.drafts.stage`): the call named an older one,
          *     so another call changed the draft since the caller read it.
@@ -4810,9 +5095,22 @@ export interface components {
         };
         /** DraftStatus */
         DraftStatus: {
+            /**
+             * Decision
+             * @description The decision on the line, made on all the candidates it has now (`match.total`), not only the 5 listed; null when there is none.
+             */
+            decision: ("keep" | "leave_out") | null;
             match: components["schemas"]["DraftMatch"] | null;
-            /** Needs */
+            /**
+             * Needs
+             * @description What is still open; nothing for a line left out.
+             */
             needs: ("category" | "review")[];
+            /**
+             * Reopened
+             * @description What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.
+             */
+            reopened: ("keep" | "leave_out") | null;
         };
         /**
          * DraftTooLargeDetails
@@ -5005,6 +5303,37 @@ export interface components {
             session_revision: number;
             /** Total */
             total: number | null;
+        };
+        /** DraftsTotals */
+        DraftsTotals: {
+            counts: components["schemas"]["LineCounts"];
+            /**
+             * Kept
+             * @description How many of the lines to save were kept by a decision.
+             */
+            kept: number;
+            /** Session Revision */
+            session_revision: number;
+            /**
+             * Sources
+             * @description Each file apart: two files can hold the same lines, so they are never added up.
+             */
+            sources: components["schemas"]["SourceTotals"][];
+        };
+        /** DraftsUpdated */
+        DraftsUpdated: {
+            /**
+             * Changed
+             * @description How many lines the call wrote, those that had the value already included.
+             */
+            changed: number;
+            /**
+             * Lines
+             * @description What each line still needs after `edits` or `decide`, in the import's order; null for a `scope`.
+             */
+            lines: components["schemas"]["ChangedLine"][] | null;
+            /** Session Revision */
+            session_revision: number;
         };
         /**
          * DriveNotice
@@ -5483,9 +5812,24 @@ export interface components {
             data: components["schemas"]["DraftDiscarded"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[DraftSettled] */
+        Envelope_DraftSettled_: {
+            data: components["schemas"]["DraftSettled"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[DraftsPage] */
         Envelope_DraftsPage_: {
             data: components["schemas"]["DraftsPage"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[DraftsTotals] */
+        Envelope_DraftsTotals_: {
+            data: components["schemas"]["DraftsTotals"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[DraftsUpdated] */
+        Envelope_DraftsUpdated_: {
+            data: components["schemas"]["DraftsUpdated"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[GetOutput] */
@@ -5573,6 +5917,16 @@ export interface components {
             data: components["schemas"]["QuitData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[RowsStaged] */
+        Envelope_RowsStaged_: {
+            data: components["schemas"]["RowsStaged"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[RunOutput] */
+        Envelope_RunOutput_: {
+            data: components["schemas"]["RunOutput"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[SessionInfo] */
         Envelope_SessionInfo_: {
             data: components["schemas"]["SessionInfo"];
@@ -5651,7 +6005,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["PadAmbiguousError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["PadAmbiguousError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["RecipeInvalidError"] | components["schemas"]["WidgetUnknownError"] | components["schemas"]["ParamUnknownError"] | components["schemas"]["RunDeadlineError"] | components["schemas"]["RunBusyError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["CurrencyUnknownError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["SessionStaleError"] | components["schemas"]["ImportLineUnknownError"] | components["schemas"]["SeveralCategoriesError"] | components["schemas"]["SignContradictsBalanceError"] | components["schemas"]["SourceCompleteError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -5872,6 +6226,45 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** FrameColumn */
+        FrameColumn: {
+            /** Currency Column */
+            currency_column: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            type: components["schemas"]["ColumnType"] | null;
+        };
+        /**
+         * FrameOut
+         * @description What a card draws: `row` has at most one row, `scalar` its value in the first column of one row.
+         */
+        FrameOut: {
+            /** Columns */
+            columns: components["schemas"]["FrameColumn"][];
+            /** Rows */
+            rows: (string | boolean | null)[][];
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "rows" | "row" | "scalar";
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * Generated
+         * @description Where a value came from when nobody gave it: the generator, and what it means in words.
+         */
+        Generated: {
+            /** Gen */
+            gen: string;
+            /** Label */
+            label: string;
+        };
         /**
          * GetOutput
          * @description The dashboard as served: its entry's facts, its text, its issues and its version 3 document (when it has the
@@ -5985,6 +6378,13 @@ export interface components {
             /** Key Digest */
             key_digest: string;
         };
+        /** HelpOut */
+        HelpOut: {
+            /** Template */
+            template: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
         /** IdentityKeyError */
         IdentityKeyError: {
             /**
@@ -6015,6 +6415,46 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /** ImportLineUnknownError */
+        ImportLineUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "IMPORT_LINE_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ImportLinesDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * ImportLinesDetails
+         * @description The import's lines a refusal is about (S1516): the first 100 by `draft_id`, and how many there are.
+         */
+        ImportLinesDetails: {
+            /** Draft Ids */
+            draft_ids: string[];
+            /** Total */
+            total: number;
         };
         /** ImportSessionsFullError */
         ImportSessionsFullError: {
@@ -6270,6 +6710,17 @@ export interface components {
         KeyId: string;
         KeyName: string;
         /**
+         * KindRoots
+         * @description A canonical kind's top accounts, by the ledger's own names; none when the ledger has none.
+         */
+        KindRoots: {
+            /** Accounts */
+            accounts: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            kind: components["schemas"]["AccountKind"];
+        };
+        /**
          * LastPad
          * @description The account's newest `pad`: its date and the account it padded from.
          */
@@ -6491,6 +6942,21 @@ export interface components {
         };
         /** @enum {string} */
         LedgerUnavailableReason: "folder_missing" | "not_a_folder" | "not_a_workspace" | "ledger_missing" | "ledger_not_a_file" | "ledger_elsewhere" | "unreadable";
+        /**
+         * LineCounts
+         * @description Every line of the import, each in one count.
+         */
+        LineCounts: {
+            /** Left Out */
+            left_out: number;
+            /**
+             * To Decide
+             * @description Flagged and not decided, or flagged again since.
+             */
+            to_decide: number;
+            /** To Save */
+            to_save: number;
+        };
         /** LinksEdit */
         LinksEdit: {
             /** Add */
@@ -6981,6 +7447,13 @@ export interface components {
             /** Key Digest */
             key_digest: string;
         };
+        /** NameEdit */
+        NameEdit: {
+            /** Add */
+            add?: string[];
+            /** Remove */
+            remove?: string[];
+        };
         /**
          * NetEffect
          * @description How much one account's balance in one commodity changes if the plan is applied (computed in the engine with
@@ -7415,6 +7888,22 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** OptionList */
+        OptionList: {
+            /** Cut */
+            cut: boolean;
+            /** Options */
+            options: components["schemas"]["OptionOut"][];
+        };
+        /** OptionOut */
+        OptionOut: {
+            /** Label */
+            label: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Value */
+            value: string | number;
+        };
         /**
          * OriginOut
          * @description The shipped dashboard a file was made from (B.1 `origin`).
@@ -7436,7 +7925,9 @@ export interface components {
                 readonly __ftBrand: 'Money';
             };
             /** Currency */
-            currency: string;
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /**
          * OutsideChange
@@ -7677,6 +8168,37 @@ export interface components {
             /** Total */
             total: number | null;
         };
+        /** ParamUnknownError */
+        ParamUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "PARAM_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** ParseFile */
         ParseFile: {
             /**
@@ -7713,6 +8235,8 @@ export interface components {
         };
         /** Parsed */
         Parsed: {
+            /** @description Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown. */
+            balances_not_checked: components["schemas"]["BalancesNotChecked"] | null;
             drafts_page: components["schemas"]["Page_Draft_"];
             /** Session Id */
             session_id: string;
@@ -8498,6 +9022,62 @@ export interface components {
             waiting: number;
         };
         /**
+         * ReadBy
+         * @description The AI that read a statement's lines itself: an outside AI app, by its name, or the AI Assistant.
+         */
+        ReadBy: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ai_app" | "ai_assistant";
+            /** Name */
+            name: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
+        /**
+         * RecipeInvalidDetails
+         * @description Why the dashboard cannot run as a whole (S2514, `dashboards.run`): its issues, errors first, at most 1,000 and
+         *     256 KiB of them, and how many it has.
+         */
+        RecipeInvalidDetails: {
+            /** Issues */
+            issues: components["schemas"]["RecipeProblem"][];
+            /** Issues Total */
+            issues_total: number;
+        };
+        /** RecipeInvalidError */
+        RecipeInvalidError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RECIPE_INVALID";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RecipeInvalidDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * RecipeIssue
          * @description One located issue (`app.recipes.core.issues`): the window composes its sentence from `template` and `args`, and
          *     puts the place in front from `widget` and `step`; `path` is the JSON Pointer of the value (an AI's place, never
@@ -8541,6 +9121,38 @@ export interface components {
             job: string;
             /** Topic */
             topic: string;
+        };
+        /**
+         * RecipeProblem
+         * @description One issue of a dashboard that cannot run (S2514), in the fields of `dashboards.validate`'s issues: the words are
+         *     `template` with `args` in its holes, never a sentence composed with the recipe's text (B-core B.3, [RR-F14]).
+         */
+        RecipeProblem: {
+            /** Args */
+            args: {
+                [key: string]: string | number;
+            };
+            /** Code */
+            code: string;
+            /** Column */
+            column: number | null;
+            /** Line */
+            line: number | null;
+            /** Path */
+            path: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "error" | "warning" | "note";
+            /** Step */
+            step: string | null;
+            /** Suggestion */
+            suggestion: string | null;
+            /** Template */
+            template: string;
+            /** Widget */
+            widget: string | null;
         };
         /** RecipeTooLargeError */
         RecipeTooLargeError: {
@@ -8870,8 +9482,11 @@ export interface components {
          *     through `through` (null: the one row `row`; S1509 RT-2).
          */
         RejectedRow: {
-            /** Column */
-            column: number;
+            /**
+             * Column
+             * @description The column at fault, or null for rows sent with `import.stage_rows`.
+             */
+            column: number | null;
             /** Message */
             message: string;
             /** Row */
@@ -9012,6 +9627,52 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * Row
+         * @description One line of the statement, its date and amount as text.
+         */
+        Row: {
+            /**
+             * Amount
+             * @description A plain number, such as 1234.50 or -1234.50: no thousands separator, currency, Dr or Cr. Never just drop a Dr or Cr, or the column an amount stands in: write what it says as the sign. With sign as_ledger, 500 Dr (a debit, money out) is -500 and 500 Cr is 500; with flip, 500 Dr is 500 and 500 Cr is -500.
+             */
+            amount?: string | null;
+            /**
+             * Date
+             * @description In the order date_order says, such as 2026-03-04.
+             */
+            date?: string | null;
+            /** Memo */
+            memo?: string | null;
+            /** Narration */
+            narration?: string | null;
+            /** Payee */
+            payee?: string | null;
+            /**
+             * Reference
+             * @description The statement's reference for the line: shown, never used to find duplicates.
+             */
+            reference?: string | null;
+        };
+        /**
+         * RowsStaged
+         * @description As `Parsed`: the source's facts over all its batches, and the first page of this batch's lines.
+         */
+        RowsStaged: {
+            /** @description Set when rows that were read state balances (a file's Balance column, or the opening and closing you gave) and they could not be checked, because other rows were not read: tell the user. Null otherwise, so also when no row that was read states a balance, and for an OFX file, whose closing is only shown. */
+            balances_not_checked: components["schemas"]["BalancesNotChecked"] | null;
+            drafts_page: components["schemas"]["Page_Draft_"];
+            /** Session Id */
+            session_id: string;
+            /** Session Revision */
+            session_revision: number;
+            /**
+             * Sign Checked
+             * @description True only when both balances are given and the rows lead from one to the other with the sign you gave. False: nothing shows that the plus and minus are right, so tell the user to check them.
+             */
+            sign_checked: boolean;
+            source: components["schemas"]["SourceFacts"];
         };
         /**
          * RuleInvalidDetails
@@ -9170,6 +9831,134 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** RunBusyError */
+        RunBusyError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RUN_BUSY";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** RunDeadlineError */
+        RunDeadlineError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RUN_DEADLINE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * RunInput
+         * @description The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run
+         *     (`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own
+         *     (`widget_params`, by the card's id); `check_only` for the issues alone.
+         */
+        RunInput: {
+            /**
+             * Check Only
+             * @default false
+             */
+            check_only: boolean;
+            /** Document */
+            document?: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id?: string | null;
+            /** Params */
+            params?: {
+                [key: string]: string | boolean | number;
+            };
+            /** Widget Params */
+            widget_params?: {
+                [key: string]: {
+                    [key: string]: string | boolean | number;
+                };
+            };
+            /** Widgets */
+            widgets?: string[] | null;
+        };
+        /** RunOutput */
+        RunOutput: {
+            /** Issues */
+            issues: components["schemas"]["RecipeIssue"][];
+            /** Kinds */
+            kinds: components["schemas"]["KindRoots"][];
+            /** Option Lists */
+            option_lists: components["schemas"]["OptionList"][];
+            /** Params */
+            params: components["schemas"]["RunParam"][];
+            /** Today */
+            today: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Widgets */
+            widgets: components["schemas"]["CardOut"][];
+        };
+        /**
+         * RunParam
+         * @description A parameter's value in this run: null when it has none (the cards that read it say so); a number with a fraction
+         *     is decimal text.
+         */
+        RunParam: {
+            generated: components["schemas"]["Generated"] | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Options */
+            options: number | null;
+            /** Rejected */
+            rejected: boolean;
+            /** Value */
+            value: string | number | boolean | null;
+        };
         /**
          * SchemaColumn
          * @description One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the
@@ -9295,6 +10084,44 @@ export interface components {
         SessionList: {
             /** Sessions */
             sessions: components["schemas"]["SessionInfo"][];
+        };
+        /**
+         * SessionStaleDetails
+         * @description The import's revision now (S1516, A-import B.2 `import.drafts.update`): the call named another one.
+         */
+        SessionStaleDetails: {
+            /** Revision */
+            revision: number;
+        };
+        /** SessionStaleError */
+        SessionStaleError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SESSION_STALE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["SessionStaleDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /** SessionUnknownError */
         SessionUnknownError: {
@@ -9504,6 +10331,88 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** SettleDraft */
+        SettleDraft: {
+            /** Draft Id */
+            draft_id: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+        };
+        /** SeveralCategoriesError */
+        SeveralCategoriesError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SEVERAL_CATEGORIES";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ImportLinesDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * SignContradictsBalanceDetails
+         * @description What contradicts the sign an AI app declared (S1518, A-import B.2 `import.stage_rows`): the opening or the
+         *     closing balance, by what the statement calls it, or the rows, which lead from one to the other only turned round.
+         */
+        SignContradictsBalanceDetails: {
+            /**
+             * Contradicted By
+             * @enum {string}
+             */
+            contradicted_by: "opening" | "closing" | "rows";
+        };
+        /** SignContradictsBalanceError */
+        SignContradictsBalanceError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SIGN_CONTRADICTS_BALANCE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["SignContradictsBalanceDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * SignInInput
          * @description A mailbox sign-in as a rule names it: its server, port and user name (Q16).
@@ -9630,6 +10539,58 @@ export interface components {
         /** @enum {string} */
         SignInsUnavailableWhy: "damaged" | "newer" | "unreadable" | "shared";
         /**
+         * SourceAmounts
+         * @description Money of one source, in its currency and the ledger's sign.
+         */
+        SourceAmounts: {
+            /** Money In */
+            money_in: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /**
+             * Money Out
+             * @description Without a minus.
+             */
+            money_out: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Net */
+            net: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /** SourceCompleteError */
+        SourceCompleteError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SOURCE_COMPLETE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * SourceFacts
          * @description One statement read into an import (`app.importing.reading`).
          */
@@ -9645,21 +10606,28 @@ export interface components {
             anchor_from: "detected" | "given" | "rule";
             buckets: components["schemas"]["Buckets"];
             /** Currency */
-            currency: string;
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
             dates: components["schemas"]["Dates"] | null;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "ofx" | "csv" | "xlsx" | "xls";
+            kind: "ofx" | "csv" | "xlsx" | "xls" | "rows";
             /** Ledger Ends */
             ledger_ends: (string & {
                 readonly __ftBrand: 'CivilDate';
             }) | null;
-            /** Name */
-            name: string & {
+            /**
+             * Name
+             * @description The file's name; null for rows sent with `import.stage_rows`.
+             */
+            name: (string & {
                 readonly __ftBrand: 'UntrustedText';
-            };
+            }) | null;
+            /** @description The AI that read the lines itself; null when Finzytrack read them from a file. */
+            read_by: components["schemas"]["ReadBy"] | null;
             /** Rule */
             rule: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -9667,6 +10635,42 @@ export interface components {
             /** Source Id */
             source_id: string;
             statement: components["schemas"]["StatementCheck"];
+        };
+        /** SourceTotals */
+        SourceTotals: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** @description Every line of the file, those left out included, as its statement adds up. */
+            all_lines: components["schemas"]["SourceAmounts"];
+            /**
+             * Closing
+             * @description The statement's closing balance in the ledger's sign. Null when it states none, and for a file with a Balance column while a row of it is unread. Whether the lines add up to it is the statement check's to say (`import.parse_file`).
+             */
+            closing: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Currency */
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /**
+             * Opening
+             * @description The statement's opening balance in the ledger's sign. Null when it has none, and for a file with a Balance column while a row of it is unread (`balances_not_checked` of `import.parse_file`).
+             */
+            opening: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /**
+             * Opening Known
+             * @description False when the statement has an opening balance and its sign is not known (a file read by an earlier version of Finzytrack); `opening` is then null.
+             */
+            opening_known: boolean;
+            /** Source Id */
+            source_id: string;
+            /** @description The lines counted in `to_save` only. */
+            to_save: components["schemas"]["SourceAmounts"];
         };
         /** SourceUnknownError */
         SourceUnknownError: {
@@ -9741,6 +10745,59 @@ export interface components {
              */
             request_id: string;
         };
+        /** StageRows */
+        StageRows: {
+            /**
+             * Anchor Account
+             * @description The statement's account: an Assets or Liabilities account your ledger has.
+             */
+            anchor_account: string;
+            /**
+             * Currency
+             * @description The statement's currency, such as EUR.
+             */
+            currency: string;
+            /** @description The order in which the rows' dates are written. */
+            date_order: components["schemas"]["DateOrder"];
+            /**
+             * Expected Revision
+             * @description With session_id: the import's session_revision as you last read it. Another one adds nothing.
+             */
+            expected_revision?: number | null;
+            /**
+             * Reason
+             * @description Why you add these rows, kept with the import.
+             */
+            reason?: string | null;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+            /**
+             * Rows
+             * @description The lines, in the statement's order.
+             */
+            rows: components["schemas"]["Row"][];
+            /**
+             * Session Id
+             * @description Your open import to add to; leave it out to start a new import.
+             */
+            session_id?: string | null;
+            /**
+             * Sign
+             * @description What a plus means in the rows and balances. as_ledger: money into the account, so money you owe is negative. flip: the other way round, as a card statement that prints purchases and the amount due without a minus.
+             * @enum {string}
+             */
+            sign: "as_ledger" | "flip";
+            /**
+             * Source Id
+             * @description The statement to add this batch to: the source_id its first batch answered. Leave it out for a statement's first batch.
+             */
+            source_id?: string | null;
+            /** @description The statement's balances, sent once, with its last batch: they are checked over all its rows, and it then takes no more. Leave it out when the statement prints none: nothing then checks the sign. Nor does anything when a row could not be read. */
+            statement?: components["schemas"]["StatedStatement"] | null;
+        };
         /**
          * Staged
          * @description The draft after the call: its id, its revision, and the ids of the steps this call added, in order.
@@ -9752,6 +10809,19 @@ export interface components {
             draft_id: string;
             /** Revision */
             revision: number;
+        };
+        /**
+         * StatedStatement
+         * @description The statement's balances.
+         */
+        StatedStatement: {
+            /**
+             * As Of
+             * @description The closing balance's date, YYYY-MM-DD.
+             */
+            as_of?: string | null;
+            closing?: components["schemas"]["Balance"] | null;
+            opening?: components["schemas"]["Balance"] | null;
         };
         /**
          * StatementBreak
@@ -9807,9 +10877,10 @@ export interface components {
             counts: components["schemas"]["StatementCounts"];
             /**
              * Kind
+             * @description Which balances it is about: the file's Balance column, an OFX file's closing balance, the balances an AI app stated (agent), or none. How many lines were compared with them is `checked_rows`.
              * @enum {string}
              */
-            kind: "balance_column" | "ofx" | "none";
+            kind: "balance_column" | "ofx" | "agent" | "none";
             /** Lines After */
             lines_after: number | null;
             /** Lines On Day */
@@ -10832,6 +11903,30 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** UpdateDrafts */
+        UpdateDrafts: {
+            /** @description Keep one line, leave it out, or take that back. One line per call: ask the user about each flagged line first. Give edits, scope or decide. */
+            decide?: components["schemas"]["Decide"] | null;
+            /**
+             * Edits
+             * @description A change per line, each line once. Give edits, scope or decide.
+             */
+            edits?: components["schemas"]["DraftEdit"][] | null;
+            /**
+             * Expected Revision
+             * @description The import's session_revision as you last read it. Another one changes nothing.
+             */
+            expected_revision: number;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+            /** @description The same change for many lines, whatever their number. Give edits, scope or decide. */
+            scope?: components["schemas"]["DraftScope"] | null;
+            /** Session Id */
+            session_id: string;
+        };
         /**
          * ValidateInput
          * @description The recipe to check: its `text` (JSON, as written in the editor), its `document` (a JSON object) or the `id` of a
@@ -10915,6 +12010,37 @@ export interface components {
             default_booking: string;
             /** Fields */
             fields: components["schemas"]["FieldItem"][];
+        };
+        /** WidgetUnknownError */
+        WidgetUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "WIDGET_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * WorkspaceEntry
@@ -12620,6 +13746,41 @@ export interface operations {
             };
         };
     };
+    dashboards_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RunOutput_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     dashboards_validate: {
         parameters: {
             query?: never;
@@ -12679,6 +13840,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_DraftsPage_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_drafts_totals: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftsTotals_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_drafts_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDrafts"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftsUpdated_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */
@@ -12813,6 +14042,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SessionList_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_stage_rows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StageRows"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RowsStaged_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */
@@ -13232,6 +14496,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_DraftAnswer_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_drafts_settle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettleDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftSettled_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

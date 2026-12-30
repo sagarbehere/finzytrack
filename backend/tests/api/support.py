@@ -30,7 +30,7 @@ from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
 from app.main import REGISTRY
 from app.mcp.bridge import BridgeCommand
-from app.mirror.prepare_apart import SqlChildren
+from app.mirror.apart import SqlChildren
 from app.ops.registry import Registry
 from app.platform.agent_keys import KeyEntry, May
 from app.platform.engine_jobs.queue import QueueState, QuitFacts

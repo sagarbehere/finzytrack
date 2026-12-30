@@ -4,7 +4,7 @@
 // workspace; fixes S.6). Values are JSON. Storage can be missing, full or refused (a private window, blocked site
 // data): a read then gives `undefined` and a write is dropped, so the app works the same without it, only forgetting
 // the setting. `unsaved` is the lost-edits flag (BL-0097, S0202): the open workspace's display name while the page
-// holds unsaved edits, never any edit content.
+// holds unsaved edits (S1066: the names of every workspace with steps not kept yet), never any edit content.
 import type { WorkspaceKey } from '../domain/brands'
 
 /** The settings kept in storage; one closed list, so a key cannot be misspelt. */

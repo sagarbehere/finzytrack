@@ -26,7 +26,7 @@ from anyio import to_thread
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.errors import DomainError
-from app.ops.context import OpContext, ReadUnavailable
+from app.ops.context import LeftNotDeclared, OpContext, ReadUnavailable
 from app.ops.dispatcher import (
     Dispatcher,
     MissingLedgerVersion,
@@ -898,3 +898,37 @@ def test_S1008_an_operation_offered_to_no_app_stays_unknown_to_a_read_only_key(r
 def test_S1008_the_level_rule(may: str, kind: str, allowed: bool) -> None:
     """Design §5: `query` needs `read`, every other kind `change`."""
     assert level_allows(may, kind) is allowed  # pyright: ignore[reportArgumentType]
+
+
+# -- S2517: whether the client left ------------------------------------------------------------------------------------
+
+
+def test_S2517_a_read_that_declares_it_may_ask_whether_its_client_left(rig: Rig) -> None:
+    said: list[bool] = []
+
+    def run(ctx: OpContext, inp: Limit) -> Out:
+        said.append(ctx.left())
+        ctx.answered(V1)
+        return Out(n=1)
+
+    registry = rig.registry(run=run, stops_when_left=True)
+    rig.call(registry=registry, left=lambda: True)
+    rig.call(registry=registry)  # a caller whose edge cannot say (MCP): it has not left
+    assert said == [True, False]
+
+
+@pytest.mark.parametrize("kind", ["query", "stage", "apply"])
+def test_S2517_an_operation_that_does_not_declare_it_cannot_ask(rig: Rig, kind: Any) -> None:
+    """Must not pass: a write that asks, and stops half way. A declaration on a write does not help it: the registry
+    refuses it, and past the registry (built around its check) the dispatcher still hands it nothing."""
+
+    def run(ctx: OpContext, inp: Staged) -> Out:
+        ctx.left()
+        raise AssertionError
+
+    for declared in (False, True) if kind != "query" else (False,):
+        op = Op("test.asks", 1, kind, "ledger", "s", Staged, Out, (), run, stops_when_left=declared)
+        registry = object.__new__(Registry)
+        object.__setattr__(registry, "ops", (op,))
+        with pytest.raises(LeftNotDeclared):
+            rig.call({"request_id": f"r{declared}"}, registry=registry, name="test.asks", left=lambda: True)

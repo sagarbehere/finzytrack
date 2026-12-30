@@ -72,7 +72,8 @@ read; S1510 fix round 7), then the ledger's before the import's, then the date, 
 `total` counts every candidate (those
 by amount by bisection, so a crowd is counted, never read); a line with a candidate is never answered None. The ids
 are read nearest dates first, at most `ID_SCAN` per id and list: past that (one id on hundreds of postings in two
-months) `total` is a lower bound and `total_exact` False.
+months) `total` is a lower bound and `total_exact` False. `mark` tells the counted set apart from another of the same
+number: the sum of its candidates' own marks, by prefix sums, so a crowd is not read for it either (S1517).
 
 **Reconcile: pairs** (`pair`; ADR-0028: "one-to-one assignment"; "First-match pairing" rejected; A-accounts B.3
 "Matching" 1; conventions: "probably the same line" is about pairing): a statement line against the ledger only,
@@ -335,20 +336,22 @@ def likeness(a: str, b: str) -> int:
 @dataclass(frozen=True, slots=True)
 class Item:
     """A statement line, or a line of the import: its date, amount (ledger sign), currency, payee for the likeness,
-    and its key elements."""
+    and its key elements; `mark` as a `Candidate`'s."""
 
     day: date
     amount: Decimal
     currency: str
     payee: str
     elements: tuple[str, ...]
+    mark: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class Candidate:
     """A ledger posting on the line's account: `elements` its own (its `import-key`, and the transaction's legacy keys
     when they are this account's), `legacy` those of them that came from legacy keys, `other_leg_keyed` when another
-    leg of its transaction carries another account's key (the transfer rule)."""
+    leg of its transaction carries another account's key (the transfer rule). `mark`: a number that stands for it, given
+    by the caller, so a line's `Listing.mark` tells one set of candidates from another."""
 
     day: date
     amount: Decimal
@@ -357,6 +360,7 @@ class Candidate:
     elements: frozenset[str]
     legacy: frozenset[str] = frozenset()
     other_leg_keyed: bool = False
+    mark: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,11 +384,13 @@ class Seen:
 @dataclass(frozen=True, slots=True)
 class Listing:
     """A line's candidates (`find`): at most `MAX_LISTED`, the strongest evidence first; `total` counts them all, a
-    lower bound when `total_exact` is False (the module's docstring)."""
+    lower bound when `total_exact` is False (the module's docstring); `mark` is the sum of the marks of those counted,
+    the ones not listed too (S1517)."""
 
     candidates: tuple[Seen, ...]
     total: int
     total_exact: bool
+    mark: int
 
     @property
     def strongest(self) -> Evidence:
@@ -431,13 +437,14 @@ def _gap(a: int, b: int) -> int:
 
 class _List:
     """Candidates of one list in date order (the import's lines: then file order): `codes[k]` is `day * width +
-    file`."""
+    file`; `marks[k]` is the sum of the marks of the first k."""
 
-    __slots__ = ("codes", "idx")
+    __slots__ = ("codes", "idx", "marks")
 
     def __init__(self) -> None:
         self.codes: list[int] = []
         self.idx: list[int] = []
+        self.marks: list[int] = [0]
 
 
 class _Pool:
@@ -464,7 +471,9 @@ class _Pool:
             for e in self.plains[j]:
                 _put(self.exact.setdefault((c.currency, e, c.amount), _List()), code, j)
                 _put(self.ids.setdefault((c.currency, e), _List()), code, j)
-            _put(self.amounts.setdefault((c.currency, c.amount, self.windows[j]), _List()), code, j)
+            amounts = self.amounts.setdefault((c.currency, c.amount, self.windows[j]), _List())
+            _put(amounts, code, j)
+            amounts.marks.append(amounts.marks[-1] + c.mark)
             if not c.elements and c.other_leg_keyed:
                 _put(self.transfers.setdefault((c.currency, c.amount), _List()), code, j)
 
@@ -505,7 +514,7 @@ def find(
     steps = _Steps(stopped)
     pools: list[tuple[_Pool, Literal["ledger", "session"]]] = [(_Pool(ledger, None), "ledger")]
     if files is not None:
-        own = [Candidate(x.day, x.amount, x.currency, x.payee, frozenset(x.elements)) for x in lines]
+        own = [Candidate(x.day, x.amount, x.currency, x.payee, frozenset(x.elements), mark=x.mark) for x in lines]
         pools.append((_Pool(own, files, windows), "session"))
     repeated = _repeated(lines, files, ledger)
     return [_listing(i, x, files, pools, repeated, windows[i], steps) for i, x in enumerate(lines)]
@@ -544,7 +553,7 @@ def _listing(
     at = x.day.toordinal()
     plains = frozenset(e for e in x.elements if _plain(e))
     exact = True
-    by_amount = 0
+    by_amount = mark = 0
     gathered: list[tuple[tuple[int, int, int, int, int, int], Seen]] = []
     extra = 0  # candidates by id alone: another amount, or past the narrow window
     for k, (pool, side) in enumerate(pools):
@@ -558,14 +567,15 @@ def _listing(
         for theirs in pool.spans:  # the pair's window: the wider of the line's and the candidate's (the ledger's: 0)
             if (amounts := pool.amounts.get((x.currency, x.amount, theirs))) is not None:
                 wider = max(window, theirs)
-                by_amount += _count(amounts, at, wider, pool.width, own)
+                counted, marks = _count(amounts, at, wider, pool.width, own)
+                by_amount, mark = by_amount + counted, mark + marks
                 _nearest(amounts, at, wider, pool.width, own, got, MAX_LISTED, steps)
         for j, days in got.items():
             steps.tick()
             c = pool.cands[j]
             evidence, basis, source, rep = _evidence(x, plains, c, pool.plains[j], repeated, ledger=side == "ledger")
             if not (c.amount == x.amount and days <= max(window, pool.windows[j])):
-                extra += 1
+                extra, mark = extra + 1, mark + c.mark
             key = (_order(evidence), days, basis is None, k, pool.codes[j], j)
             gathered.append((key, Seen(side, j, evidence, basis, source, rep, c.amount == x.amount, days, -1)))
     if not gathered:
@@ -578,7 +588,7 @@ def _listing(
         for _key, s in gathered[:MAX_LISTED]
         for alike in (likeness(x.payee, pools[0 if s.against == "ledger" else 1][0].cands[s.target].payee),)
     )
-    return Listing(listed, by_amount + extra, exact)
+    return Listing(listed, by_amount + extra, exact, mark)
 
 
 def _order(evidence: Evidence) -> int:
@@ -645,16 +655,17 @@ def _nearest(
     return False
 
 
-def _count(lst: _List, at: int, days: int, width: int, own: int | None) -> int:
-    """How many entries of `lst` are within `days` of day `at`, none of file `own` (by bisection)."""
+def _count(lst: _List, at: int, days: int, width: int, own: int | None) -> tuple[int, int]:
+    """How many entries of `lst` are within `days` of day `at`, none of file `own`, and the sum of their marks (by
+    bisection)."""
     lo = bisect_left(lst.codes, (at - days) * width)
     hi = bisect_left(lst.codes, (at + days + 1) * width, lo)
-    n = hi - lo
+    n, mark = hi - lo, lst.marks[hi] - lst.marks[lo]
     if own is not None and n:
         for d in range(at - days, at + days + 1):
             a, b = _span(lst, d * width + own, d * width + own + 1, lo, hi)
-            n -= b - a
-    return n
+            n, mark = n - (b - a), mark - (lst.marks[b] - lst.marks[a])
+    return n, mark
 
 
 # --- Reconcile: one pair per line, against the ledger only ----------------------------------------------------------

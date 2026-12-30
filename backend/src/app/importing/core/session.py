@@ -16,18 +16,26 @@ reviewing; BL-1154), the plan's outcome as `changes.get` tells it (`applied`,
 `not_applied`, `outcome_unknown`; I8) and `discarded`. A `held` session refuses a discard, the window's too (there is
 no take-over: owner, 2026-12-12).
 
+**A decision** (S1517, I6 part P3; BL-1542) is a line kept or left out, one line per edit: `decision: {decision, by,
+match}` on the draft, `by` the caller who made it (for the save's record, I8) and `match` a digest of all the
+candidates the line had then. It holds while the line has those candidates. Another status of the line, folded in when a
+file is added, opens it again for good when its candidates are others, none, or not all read: its digest is dropped, so
+only a decision takes the flag away, never a later file (fix round 1, V1; BL-1542 (4)).
+
 **A source's facts** (`Source.meta`) name its file as `SOURCE_NAME` (the file's name, never its path), shown in the
 window's line about an AI's import (I4b writes it).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from app.platform.staged import Chart, Row
 
-__all__ = ["CHART", "FOLDER", "SOURCE_NAME", "fold_draft", "set_fields"]
+__all__ = ["CHART", "FOLDER", "SOURCE_NAME", "canonical", "fold_draft", "match_digest", "set_fields", "shown_status"]
 
 FOLDER: Final = "import-sessions"
 SOURCE_NAME: Final = "name"
@@ -62,16 +70,80 @@ CHART: Final = Chart(
 
 
 def set_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
-    """The ops of an edit that sets a draft's fields (the one op I4 defines; I6 adds the others, J-D4)."""
+    """The ops of an edit that sets a draft's fields."""
     return {"set": dict(fields)}
 
 
+def canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def match_digest(match: Any) -> str:
+    """A line's `status.match` as it is compared: the SHA-256 of its canonical JSON."""
+    return hashlib.sha256(canonical(match).encode()).hexdigest()
+
+
+def shown_status(draft: Mapping[str, Any]) -> dict[str, Any]:
+    """A draft's status as every answer and count reads it: its stored one, with the `decision` that holds (or null)
+    and, once the line's candidates were others than those it was made about, `reopened`, what was decided then. A line
+    kept needs no review, one left out needs nothing, and one opened again needs review."""
+    status: Mapping[str, Any] = draft["status"]
+    made: Mapping[str, Any] | None = draft.get("decision")
+    holds = made is not None and made["match"] == match_digest(status["match"])
+    decision = made["decision"] if made is not None and holds else None
+    reopened = made["decision"] if made is not None and not holds else None
+    needs = [n for n in status["needs"] if n != "review"]
+    if decision == "leave_out":
+        needs = []
+    elif decision is None and (reopened is not None or "review" in status["needs"]):
+        needs.append("review")
+    return {**status, "needs": needs, "decision": decision, "reopened": reopened}
+
+
 def fold_draft(draft: dict[str, Any], ops: Any) -> dict[str, Any]:
-    """One edit's ops applied to a draft (the fold keyed by edit target): `set` replaces the fields it names; a
-    draft's own id is never changed."""
+    """One edit's ops applied to a draft (the fold keyed by edit target); a draft's own id is never changed:
+
+    - `set` replaces the fields it names. The first one of a statement line's payee or narration keeps the two as read
+      beside them (`as_read`), which matching reads (`app.importing.matching.earlier_line`; S1516, E15);
+    - `account` is the category (null: none), on the one posting beside the statement's own; a draft with several
+      keeps them (the operation refuses that edit). `needs` has `category` while a posting has no account;
+    - `tags`, `links`: names removed and added, the others kept in their order;
+    - `decide` is a decision `{decision, by}`, kept with a digest of the candidates the line lists at this edit;
+      `undecided` takes the one there is away. `needs` stays the matcher's: `shown_status` reads the two together."""
     if not isinstance(ops, dict):
         return draft
-    fields: Any = ops.get("set")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    if not isinstance(fields, dict):
-        return draft
-    return {**draft, **{k: v for k, v in fields.items() if k != "draft_id"}}  # pyright: ignore[reportUnknownVariableType]
+    given = cast("dict[str, Any]", ops)
+    out = dict(draft)
+    fields: Any = given.get("set")
+    if isinstance(fields, dict):
+        named = cast("dict[str, Any]", fields)
+        if draft.get("source_id") and "as_read" not in draft and ("payee" in named or "narration" in named):
+            out["as_read"] = {"payee": draft.get("payee"), "narration": draft.get("narration")}
+        out.update({k: v for k, v in named.items() if k != "draft_id"})
+        made: Any = out.get("decision")
+        if made is not None and "status" in named:
+            match = out["status"]["match"]
+            if match_digest(match) != made["match"] or (match is not None and not match["total_exact"]):
+                out["decision"] = {**made, "match": None}
+    for key in ("tags", "links"):
+        change: Any = given.get(key)
+        if isinstance(change, dict):
+            out[key] = _names(out.get(key) or [], cast("dict[str, list[str]]", change))
+    others: Any = out.get("other")
+    if "account" in given and isinstance(others, list) and len(cast("list[Any]", others)) == 1:
+        out["other"] = [{**others[0], "account": given["account"]}]
+        status: dict[str, Any] = out.get("status") or {}
+        needs = [n for n in status.get("needs") or () if n != "category"]
+        out["status"] = {**status, "needs": needs if given["account"] is not None else ["category", *needs]}
+    decide: Any = given.get("decide")
+    if isinstance(decide, dict):
+        asked = cast("dict[str, Any]", decide)
+        out.pop("decision", None)
+        if asked["decision"] != "undecided":
+            out["decision"] = {**asked, "match": match_digest(out["status"]["match"])}
+    return out
+
+
+def _names(held: list[str], change: Mapping[str, list[str]]) -> list[str]:
+    removed = set(change.get("remove") or ())
+    return list(dict.fromkeys([*(n for n in held if n not in removed), *(change.get("add") or ())]))

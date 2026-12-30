@@ -432,6 +432,9 @@ export function createListServer(options: ListServerOptions) {
   async function respond(input: Request): Promise<Response> {
     const url = new URL(input.url)
     const query = Object.fromEntries(url.searchParams.entries())
+    // S1066: the page reads its kept draft back on open; this server keeps none
+    if (url.pathname.endsWith('/transactions.drafts.get'))
+      return json(200, { data: { draft: null, damaged: [] }, meta: meta() })
     const op = url.pathname.endsWith('/transactions.totals')
       ? 'transactions.totals'
       : url.pathname.endsWith('/accounts.list')

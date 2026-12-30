@@ -340,18 +340,20 @@ MCP_RUN_FILE_NOT_REMOVED = Event(
 """The stop could not remove the MCP run file (S0232): the next start replaces it; a bridge meanwhile finds a dead
 port."""
 
-SQL_CHECK_CHILD_FAILED = Event(
-    "mirror.sql_check_child_failed",
-    "warning",  # a recipe check left some SQL unchecked: a note says so, and the run still checks it
+SQL_CHILD_FAILED = Event(
+    "mirror.sql_child_failed",
+    "warning",  # a check left some SQL unchecked, or a run a card without its figures: a note or an error says so
     "mirror",
     (
-        # how a recipe check's SQL child failed (`app.mirror.prepare_apart.ChildFailure`, held equal by a test; S2504
-        # round 2, V2-F3); never the SQL, which is the user's text (INV-23)
+        # what the process of a recipe's SQL was for, a check or a run, and how it failed (`app.mirror.apart.Work` and
+        # `ChildFailure`, held equal by a test; S2504 round 2, V2-F3; S2514); never the SQL, the user's text (INV-23)
+        Field("work", Kind.ENUM, frozenset({"prepare", "run"})),
         Field("outcome", Kind.ENUM, frozenset({"start_failed", "not_ready", "ended", "out_of_step"})),
     ),
 )
-"""A recipe check's SQL child could not start, ended before it was ready or without an answer, or answered out of
-step (`app.mirror.prepare_apart`)."""
+"""The process of a recipe's SQL could not start, ended before it was ready or without an answer, or answered out of
+step (`app.mirror.apart`). One the sidecar ended (its time was up, its workspace closed, the app quits) is no
+failure."""
 
 MIRROR_READ_UNAVAILABLE = Event(
     "mirror.read_unavailable",
@@ -892,7 +894,7 @@ EVENTS = (
     MCP_RUN_FILE_NOT_WRITTEN,
     MCP_RUN_FILE_NOT_REMOVED,
     MIRROR_READ_UNAVAILABLE,
-    SQL_CHECK_CHILD_FAILED,
+    SQL_CHILD_FAILED,
     OP_UNDECLARED_ERROR,
     OP_NO_LEDGER_VERSION,
     TRAIL_NOT_WRITTEN,

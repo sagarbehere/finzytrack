@@ -9,7 +9,7 @@ import { effectScope, ref, type EffectScope } from 'vue'
 
 import { createNotices } from '../../../src/app/notices'
 import { lostEditsNotice, useUnsavedFlag } from '../../../src/app/shell/unsavedFlag'
-import { discardEdits, useUnsavedGuard } from '../../../src/components/app/useUnsavedGuard'
+import { discardEdits, setUnkeptEdits, useUnsavedGuard } from '../../../src/components/app/useUnsavedGuard'
 import { browserStorage, type Storage } from '../../../src/platform/storage'
 
 const scopes: EffectScope[] = []
@@ -152,6 +152,74 @@ describe('[BL-0097] the flag while the page runs', () => {
     start(browserStorage())
     live(() => useUnsavedGuard(ref(true)))
     expect(window.localStorage.getItem('ft/v1/app/unsaved')).toBe('{"workspace":"Home Books"}')
+  })
+})
+
+// S1066 round 2 (V2-6): steps a page keeps but could not keep yet (`setUnkeptEdits`, by workspace key) count for their
+// own workspace whichever is shown, so one workspace's clean edits never take another's name off the flag.
+describe('[BL-0097] steps not kept yet, by workspace (S1066)', () => {
+  function shell(storage: Storage) {
+    const name = ref<string | null>('Books A')
+    const key = ref<string | null>('A')
+    const notices = createNotices()
+    live(() => {
+      useUnsavedFlag(storage, notices, () => name.value, key)
+      return true
+    })
+    const show = (n: string | null, k: string | null) => {
+      name.value = n
+      key.value = k
+    }
+    return { show }
+  }
+  afterEach(() => {
+    setUnkeptEdits('A', false)
+    setUnkeptEdits('B', false)
+  })
+
+  it('must not pass: A holds steps not kept, B keeps its own; the flag loses A', () => {
+    const storage = memory()
+    const { show } = shell(storage)
+    setUnkeptEdits('A', true)
+    expect(storage.data['unsaved']).toEqual({ workspace: 'Books A' })
+    show(null, null) // the switch's screen
+    show('Books B', 'B')
+    expect(storage.data['unsaved']).toEqual({ workspace: 'Books A' })
+    setUnkeptEdits('B', true) // a step in B waits while its save runs
+    expect(storage.data['unsaved']).toEqual({ workspaces: ['Books A', 'Books B'] })
+    setUnkeptEdits('B', false) // kept
+    expect(storage.data['unsaved']).toEqual({ workspace: 'Books A' })
+    setUnkeptEdits('A', false) // A's settle kept them, while B is shown
+    expect('unsaved' in storage.data).toBe(false)
+  })
+
+  it('V3-2: must not pass: A’s steps kept while the switch screen shows, B opens clean, the flag still names A', () => {
+    const storage = memory()
+    const { show } = shell(storage)
+    setUnkeptEdits('A', true)
+    expect(storage.data['unsaved']).toEqual({ workspace: 'Books A' })
+    show(null, null) // the switch's screen
+    setUnkeptEdits('A', false) // staged meanwhile: kept on this computer
+    show('Books B', 'B')
+    expect('unsaved' in storage.data).toBe(false)
+  })
+
+  it('MU2: names only the workspace whose steps wait, never the one shown with nothing waiting', () => {
+    const storage = memory()
+    const { show } = shell(storage)
+    show(null, null)
+    show('Books B', 'B')
+    setUnkeptEdits('A', true) // A was shown before: its name is known
+    expect(storage.data['unsaved']).toEqual({ workspace: 'Books A' })
+  })
+
+  it('the next start names every workspace the flag holds', () => {
+    expect(lostEditsNotice({ workspaces: ['Books A', 'Books B'] })?.title).toBe(
+      'Unsaved changes in Books A and Books B were lost.',
+    )
+    expect(lostEditsNotice({ workspaces: ['A', 'B', 'C'] })?.title).toBe('Unsaved changes in A, B and C were lost.')
+    for (const bad of [{ workspaces: [] }, { workspaces: [''] }, { workspaces: 'A' }, { workspaces: ['A', 3] }])
+      expect(lostEditsNotice(bad)).toBeNull()
   })
 })
 

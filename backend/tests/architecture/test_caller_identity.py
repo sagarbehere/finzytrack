@@ -36,6 +36,7 @@ SHOWN = frozenset(
         ("app.changes.party", "party_of"),  # the wire's `Party` (shown)
         ("app.platform.plans", "_binding_value"),  # the preview hash binds what was shown
         ("app.importing.operations", "_info"),  # an import's `client`, shown to the window
+        ("app.importing.operations", "_read_by"),  # S1518: a source's `read_by`, the AI that read its rows (shown)
         ("app.changes.activity", "_selects"),  # Activity's Who filter by the recorded name (display; BL-1006)
         ("app.changes.activity", "clients_of"),  # the Who filter's names
         ("app.ops.dispatcher", "_allowed"),  # S1008: the level's refusal names the key (its details, shown)

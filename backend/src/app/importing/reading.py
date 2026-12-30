@@ -4,14 +4,16 @@ store stores them (JSON objects) and the operations answer them. Pure: the file 
 checked (`app.importing.operations`).
 
 **A source's facts** (`source_facts`): its id, the file's own name (never its path: INV-23; the path and the sha256
-are kept beside the facts in the session's machine-local folder, for Read again, never answered), its kind (`ofx`,
-`csv`, `xlsx` or `xls`), its rule's name (none for OFX; S1509), its account and where it came from (`detected` from
+are kept beside the facts in the session's machine-local folder, for Read again, never answered; none for rows an AI
+app sent), its kind (`ofx`, `csv`, `xlsx`, `xls`, or `rows`: `import.stage_rows`, S1518), who read it when an AI did
+(`read_by`), its rule's name (none for OFX; S1509), its account and where it came from (`detected` from
 the file's OFX account id, `given`, or `rule`, the parsing rule's `default_account`),
 its currency, the lines' first and last dates, where the account's lines end in the ledger (`ledger_ends`, D3), its
 buckets (INV-14: the counts and, for the rows that are not lines, entries of their numbers and reason, a run of rows
 of one kind as one entry `{row, through, ...}`, `SourceRows`; S1509 RT-2), quoting nothing of the file:
 `raw_line` reaches the window only, with slice I6's window-only fields) and its statement check
-(`app.importing.core.statement`).
+(`app.importing.core.statement`). **A source sent in batches** (S1518) goes on from its facts as held (`before`): the
+row numbers, the buckets, the count of lines and the dates are those of every batch.
 
 **A draft** (one per line, in the file's order; "The Draft"): its id, its source, its row, date, payee, narration,
 memo and reference as read (untrusted text, INV-09), **the anchor posting** (the statement's account, the line's amount
@@ -37,6 +39,7 @@ from app.importing.core.statement import Statement
 __all__ = [
     "FLAG",
     "AnchorFrom",
+    "FileKind",
     "SourceKind",
     "SourceRows",
     "draft_of",
@@ -47,7 +50,10 @@ __all__ = [
 
 type AnchorFrom = Literal["detected", "given", "rule"]
 """Where the source's account came from: the file's OFX account id, the caller, or the parsing rule (S1509)."""
-type SourceKind = Literal["ofx", "csv", "xlsx", "xls"]
+type FileKind = Literal["ofx", "csv", "xlsx", "xls"]
+"""A statement file's type."""
+type SourceKind = FileKind | Literal["rows"]
+"""A source's kind: its file's type, or `rows` an AI app read and sent (`import.stage_rows`)."""
 
 FLAG: Final = "*"
 """A saved import line's flag unless the user changes it (A-J25)."""
@@ -83,6 +89,7 @@ def statement_json(s: Statement) -> dict[str, Any]:
         "closing": _money(s.closing),
         "as_of": _day(s.as_of),
         "closing_ledger_sign": _money(s.closing_ledger_sign),
+        "opening_ledger_sign": _money(s.opening_ledger_sign),  # kept for `import.drafts.totals`, which answers it
         "lines_sum": plain(s.lines_sum),
         "checked_rows": s.checked_rows,
         "breaks": [
@@ -114,12 +121,13 @@ def statement_json(s: Statement) -> dict[str, Any]:
 
 class Bucket:
     """One bucket's rows (`not_transactions` or `rejected`): at most `MAX_ENTRIES` entries, each a run of consecutive
-    rows of one kind; every row counted by its reason (`counts`); `unlisted`, the rows no listed entry covers."""
+    rows of one kind; every row counted by its reason (`counts`); `unlisted`, the rows no listed entry covers. `before`
+    and `name`: the buckets of the source's earlier batches, and this one's name in them."""
 
-    def __init__(self) -> None:
-        self.entries: list[dict[str, Any]] = []
-        self.counts: Counter[str] = Counter()
-        self.unlisted = 0
+    def __init__(self, before: Mapping[str, Any] | None, name: str) -> None:
+        self.entries: list[dict[str, Any]] = [] if before is None else [dict(e) for e in before[name]]
+        self.counts: Counter[str] = Counter(None if before is None else before["counts"][name])
+        self.unlisted: int = 0 if before is None else before["unlisted"][name]
 
     def add(self, row: int, kind: dict[str, Any]) -> None:
         """Row `row` of `kind` (its `why` and, for a rejected row, its column and message): the last entry's run when
@@ -145,14 +153,35 @@ class SourceRows:
     through, why}` (`through` its last row, null for a run of one): a run of not-transaction rows of one `why`, or of
     rejected rows of one column, `why` and message; **a bucket lists at most `MAX_ENTRIES`** and counts every row by its
     reason (owner, BL-1528), so INV-14's count stays exact: `rows = lines + the rows each bucket counts`. Raises
-    `ValueError` when the rows are not 1, 2, 3, ... in order (a row dropped or counted twice)."""
+    `ValueError` when the rows are not 1, 2, 3, ... in order (a row dropped or counted twice). `before`: the facts of
+    the source these rows are appended to, whose row numbers and buckets go on (`lines` and `kept`: the new ones)."""
 
-    def __init__(self) -> None:
-        self.rows = 0
+    def __init__(self, before: Mapping[str, Any] | None = None) -> None:
+        buckets = None if before is None else before["buckets"]
+        self.before = before
+        self.rows: int = 0 if buckets is None else buckets["rows"]
         self.lines: list[Line] = []
         self.kept: list[RowOutcome] = []
-        self.not_transactions = Bucket()
-        self.rejected = Bucket()
+        self.not_transactions = Bucket(buckets, "not_transactions")
+        self.rejected = Bucket(buckets, "rejected")
+
+    @property
+    def line_count(self) -> int:
+        """The source's lines, those of its earlier batches included."""
+        return len(self.lines) + (0 if self.before is None else self.before["buckets"]["lines"])
+
+    @property
+    def unread(self) -> int:
+        """How many of the source's rows could not be read, those of its earlier batches included."""
+        return self.rejected.counts.total()
+
+    @property
+    def dates(self) -> dict[str, str] | None:
+        """The first and last date of the source's lines, as ISO texts (which order as their days do)."""
+        days = [x.date.isoformat() for x in self.lines]
+        if self.before is not None and self.before["dates"] is not None:
+            days.extend(self.before["dates"].values())
+        return {"first": min(days), "last": max(days)} if days else None
 
     def add(self, outcome: RowOutcome) -> None:
         self.rows += 1
@@ -184,7 +213,7 @@ def source_rows(outcomes: Iterable[RowOutcome]) -> SourceRows:
 def source_facts(
     *,
     source_id: str,
-    name: str,
+    name: str | None,
     kind: SourceKind,
     rule: str | None,
     anchor: str,
@@ -193,9 +222,9 @@ def source_facts(
     rows: SourceRows,
     ledger_ends: str | None,
     statement: Statement,
+    read_by: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A source's facts (the module's docstring)."""
-    lines = rows.lines
     return {
         "source_id": source_id,
         "name": name,
@@ -204,13 +233,12 @@ def source_facts(
         "anchor_account": anchor,
         "anchor_from": anchor_from,
         "currency": currency,
-        "dates": None
-        if not lines
-        else {"first": min(x.date for x in lines).isoformat(), "last": max(x.date for x in lines).isoformat()},
+        "read_by": None if read_by is None else dict(read_by),
+        "dates": rows.dates,
         "ledger_ends": ledger_ends,
         "buckets": {
             "rows": rows.rows,
-            "lines": len(lines),
+            "lines": rows.line_count,
             "not_transactions": rows.not_transactions.entries,
             "rejected": rows.rejected.entries,
             "counts": {

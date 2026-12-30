@@ -8,6 +8,8 @@
 // S0337 (A-accounts UI1b): the reconciliation markers of board 1, their detail on a press and on keyboard focus (never
 // on hover), the collapsed Bank's "Check fails · Checking", ⌥J, the ⋯ menu by Shift+F10, ⌥H, "+2 more" by a press
 // and by ⌥E; screenshots of board 1's "Other states" for the board check.
+// S2007 (A-accounts UI1c): the details panel by keyboard (⌥O, following the row, Tab in, Esc back, ⌥O closes), the ?
+// list's ⌥O, axe with it open in both themes, and screenshots of board 2's states at 1440 px for the board check.
 // Invented data only (INV-23).
 import type { Page } from '@playwright/test'
 
@@ -284,7 +286,7 @@ test('[INV-33] keyboard only: focus shows a marker’s detail, ⌥J goes to Chec
   // Shift+F10: the row's menu
   await page.keyboard.press('Shift+F10')
   const menu = page.getByRole('menu')
-  await expect(menu.getByRole('menuitem')).toHaveText([/Show Transactions/, /Show Activity/])
+  await expect(menu.getByRole('menuitem')).toHaveText([/Show Transactions/, /Details/, /Show Activity/])
   await page.screenshot({ path: info.outputPath('accounts-row-menu.png') })
   await page.keyboard.press('Escape')
   await expect(page.locator(':focus')).toContainText('Brokerage')
@@ -306,6 +308,7 @@ test('[INV-33] keyboard only: focus shows a marker’s detail, ⌥J goes to Chec
   await page.keyboard.press('Shift+F10')
   await expect(menu).toBeVisible()
   await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown') // past Details (S2007)
   await expect(menu.getByRole('menuitem', { name: /Show Activity/ })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/activity$/)
@@ -319,7 +322,7 @@ test('a right-click on a row opens its ⋯ menu; a press on Show Transactions op
   await row(page, 'Bank').locator('.ft-tree-toggle').click()
   await row(page, 'Checking').locator('[role="gridcell"]').nth(1).click({ button: 'right' })
   const menu = page.getByRole('menu')
-  await expect(menu.getByRole('menuitem')).toHaveText([/Show Transactions/, /Show Activity/])
+  await expect(menu.getByRole('menuitem')).toHaveText([/Show Transactions/, /Details/, /Show Activity/])
   await menu.getByRole('menuitem', { name: /Show Transactions/ }).click()
   await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/transactions$/)
   expect(url(page)['account']).toBe('Assets:Bank:Checking')
@@ -372,4 +375,89 @@ test('[CAP-ACCT-BREAKDOWN] "+2 more" opens every commodity on a press (board 1, 
   await page.getByRole('textbox', { name: 'Find a commodity' }).fill('zzz')
   await expect(list).toContainText('No commodity matches.')
   await checkA11y(page)
+})
+
+// --- S2007: the details panel (board 2) --------------------------------------------------------------------------------
+const panel = (page: Page) => page.locator('section[aria-labelledby]')
+
+test.describe('the details panel at 1440 px (board 2)', () => {
+  test.use({ viewport: { width: 1440, height: 1400 } })
+
+  test('[INV-33] keyboard only: ⌥O opens it on the row, it follows ↓, Tab enters it, Esc back to the row, ⌥O closes it', async ({
+    page,
+  }, info) => {
+    await open(page)
+    await row(page, 'Assets').locator('[role="gridcell"]').first().click()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect(page.locator(':focus')).toContainText('Checking')
+    await page.keyboard.press('Alt+KeyO')
+    await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText('Assets:Bank:Checking')
+    await expect(panel(page)).toContainText('298 transactions, 2019-01-02 to 2026-11-29')
+    await expect(panel(page)).toContainText('Show all 14')
+    await expect(panel(page)).toContainText('The ledger’s default (STRICT)')
+    await expect(page.locator(':focus')).toContainText('Checking') // focus stays on the row
+    await page.screenshot({ path: info.outputPath('accounts-details-checking.png'), fullPage: true })
+    // it follows the row
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator(':focus')).toContainText('Savings')
+    await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText('Assets:Bank:Savings')
+    // Tab enters it: its first stop is the × (the disabled actions are no stops)
+    await page.keyboard.press('Tab')
+    await expect(page.locator(':focus')).toHaveAttribute('aria-label', 'Close the details panel')
+    const stops: string[] = []
+    for (let i = 0; i < 6; i += 1) {
+      await page.keyboard.press('Tab')
+      stops.push(((await page.locator(':focus').textContent()) ?? '').trim())
+      if (stops.at(-1) === 'Show Activity') break
+    }
+    expect(stops.at(-2)).toBe('Show Transactions')
+    // Esc: focus back to the row; the panel stays
+    await page.keyboard.press('Escape')
+    await expect(page.locator(':focus')).toContainText('Savings')
+    await expect(panel(page)).toBeVisible()
+    // ⌥O closes it; focus on the row
+    await page.keyboard.press('Alt+KeyO')
+    await expect(panel(page)).toHaveCount(0)
+    await expect(page.locator(':focus')).toContainText('Savings')
+    // the ? list names ⌥O in board 11's words
+    await page.keyboard.press('?')
+    await expect(page.getByRole('dialog').getByRole('region', { name: 'Accounts' })).toContainText('Details panel')
+    await page.keyboard.press('Escape')
+  })
+
+  test('board 2’s states: the fixed deposit, the parent’s Includes lines, an unknown value; axe in both themes', async ({
+    page,
+  }, info) => {
+    await open(page)
+    await row(page, 'India').locator('.ft-tree-toggle').click()
+    await row(page, 'FD').locator('[role="gridcell"]').first().click()
+    await page.keyboard.press('Alt+KeyO')
+    await expect(panel(page)).toContainText('CD or fixed deposit')
+    await expect(panel(page)).toContainText('Never reconciled')
+    await checkA11y(page)
+    await page.screenshot({ path: info.outputPath('accounts-details-fd.png'), fullPage: true })
+    await page.keyboard.press('ArrowDown')
+    await expect(panel(page)).toContainText('fd (not one of Finzytrack’s values)')
+    await expect(panel(page)).toContainText('2027-03-31 (not used for this account)')
+    await page.screenshot({ path: info.outputPath('accounts-details-unknown-value.png'), fullPage: true })
+    await row(page, 'Bank').locator('[role="gridcell"]').first().click()
+    await expect(panel(page)).toContainText('Includes 5.00 EUR posted to Assets:Bank itself.')
+    await expect(panel(page)).toContainText('Includes 12.40 EUR in 1 closed account: Assets:Bank:OldSavings.')
+    await page.screenshot({ path: info.outputPath('accounts-details-parent.png'), fullPage: true })
+    await panel(page).getByRole('button', { name: 'Show closed accounts' }).click()
+    await expect(page.getByRole('checkbox', { name: /Show closed accounts/ })).toBeChecked()
+    await expect(panel(page)).not.toContainText('closed account:')
+  })
+
+  test('the panel in the dark theme (axe)', async ({ page }, info) => {
+    await open(page, '', 'dark')
+    await row(page, 'Bank').locator('.ft-tree-toggle').click()
+    await row(page, 'Checking').locator('[role="gridcell"]').first().click()
+    await page.keyboard.press('Alt+KeyO')
+    await expect(panel(page)).toContainText('Your check says')
+    await checkA11y(page)
+    await page.screenshot({ path: info.outputPath('accounts-details-checking-dark.png'), fullPage: true })
+  })
 })

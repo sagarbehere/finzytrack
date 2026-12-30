@@ -31,8 +31,11 @@ account's balance after that row.
   chain with every amount the other way round, the end that chain gives; when two balances qualify, the one that is not
   the lines' own sum, then the last in check order; the old rule, the last stated balance, when none does), so an
   out-of-order day is off by its own error (V-3). The check then goes on **from that balance**, so a misread amount
-  breaks at its own row or day and the next one agrees, and a line missing from the file (or one that could not be read,
-  `Rejected`) breaks at the next read row.
+  breaks at its own row or day and the next one agrees, and a line missing from the file breaks at the next row.
+- **While any row of the file is unread (`Rejected`), nothing is compared** (`not_compared`; S1520, BL-1563), as with
+  the balances an AI app states (below): the row's amount and date are not known, so no sum it may belong to proves or
+  contradicts anything, and neither the opening nor the closing can be told from the read rows. `check_balance_column`
+  is for a file read whole.
 - **Empty balance cells** are carried: a group with no stated balance is checked with the next group that has one,
   and so are a day's rows after its last stated balance (above).
 - **A balance cell that is not an amount** is a break at its row with the reason (`Break.reason`), never a reason to
@@ -48,13 +51,13 @@ account's balance after that row.
   team RT-F6): no balance follows them.
 - **The sign** (D2): the check runs in the file's own sign (each line's `statement_amount`, the balances as written
   times the rule's `balance_sign`, which the reader applied), so it holds whatever the rule's `sign`; the opening,
-  closing and `lines_sum` are in that sign, and `closing_ledger_sign` is the closing after the rule's flip, which the
-  window words as "you owe" or "in credit" on a Liabilities account. **"The wrong way round"** (`sign_reversed`; Part
-  A, D2: "when **every** checked row is off by exactly twice its own amount"; V-1): when every checked day breaks
-  (none agrees), every break is an arithmetic one (an unreadable balance cell is not checked) and each is off by
-  exactly twice its own lines' amount (-2 x their sum, not zero), the amounts and the balances count in opposite
-  directions ("check the rule's sign"; or set `balance_sign: flip`). One sign misread among rows that agree is a break
-  at its row, never this advice.
+  closing and `lines_sum` are in that sign, and `closing_ledger_sign` and `opening_ledger_sign` are the two after the
+  rule's flip, which the window words as "you owe" or "in credit" on a Liabilities account.
+  **"The wrong way round"** (`sign_reversed`; Part A, D2: "when **every** checked row is off by exactly twice its
+  own amount"; V-1): when every checked day breaks (none agrees), every break is an arithmetic one (an unreadable
+  balance cell is not checked) and each is off by exactly twice its own lines' amount (-2 x their sum, not zero), the
+  amounts and the balances count in opposite directions ("check the rule's sign"; or set `balance_sign: flip`). One
+  sign misread among rows that agree is a break at its row, never this advice.
 
 **OFX's closing balance** (`check_ofx`; `LEDGERBAL`, D16; the owner's answer of 2026-12-12, "Closed day only if proven
 (Recommended)", `design/inbox/answered/20261212-ofx-closing-balance-meaning.md`): one figure and the date of DTASOF
@@ -73,6 +76,17 @@ given: 09:12)" (the answer's case 1, option 2; V-12). One flip turns the lines a
 case 2, option 1: stated). An unreadable LEDGERBAL is a break with its reason; no LEDGERBAL is "no balance"
 (`no_balance`).
 
+**The balances an AI app states** (`check_stated`; `import.stage_rows`, S1518, JA-9): an opening and a closing, each in
+the rows' own sign and each with what the statement calls it, money owed or money held (owner, 2026-12-29: "Ask what the
+statement says (recommended)"). Three things contradict the declared sign, and then nothing is staged (`Contradiction`):
+an opening or a closing that is owed but not negative in the ledger's sign, or held but not positive; and rows that lead
+from the opening to the closing only when turned round (S1515, E3). A balance of zero has no side. The account's type is
+never read. A sum that holds neither way is a break with its difference, a warning (D1). **While any row of the source
+is unread, the rows are not compared with the balances at all** (S1518 fix round 1, V1): their sum lacks an amount
+nobody knows, so it neither proves nor contradicts anything, and `checked_rows` is 0; each balance is still held to its
+own word. `proves_sign`: the sign is shown to be right only when the rows were compared with both balances, they agree,
+and the rows do not add up to zero, which reads the same both ways round.
+
 **`day_groups` and `day_end` are exported** (A-accounts JA-18): Reconcile's closing and its day-ends use the same
 functions, owned here; `day_end(before, rows)` is the one home of D5's rule (each row its amount and its stated
 balance, or None for an empty cell).
@@ -90,7 +104,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, time, timedelta
 from decimal import Decimal, localcontext
 from functools import wraps
@@ -104,16 +118,23 @@ __all__ = [
     "AFTER_LAST_BALANCE",
     "OPENING",
     "Break",
+    "Contradiction",
     "NotChecked",
+    "StatedBalance",
     "Statement",
     "check_balance_column",
     "check_ofx",
+    "check_stated",
     "day_end",
     "day_groups",
     "no_balance",
+    "not_compared",
+    "proves_sign",
 ]
 
-type Source = Literal["balance_column", "ofx", "none"]
+type Source = Literal["balance_column", "ofx", "agent", "none"]
+type Contradiction = Literal["opening", "closing", "rows"]
+"""What contradicts the declared sign (`check_stated`)."""
 type NotCheckedWhy = Literal["opening", "after_last_balance"]
 
 OPENING: Final[NotCheckedWhy] = "opening"
@@ -163,6 +184,7 @@ class Statement:
     lines_after: int | None = None
     stated_time: time | None = None
     zones_differ: bool | None = None
+    opening_ledger_sign: Decimal | None = None
 
 
 def _exact[**P, R](function: Callable[P, R]) -> Callable[P, R]:
@@ -233,7 +255,7 @@ def _chains(start: Decimal, rows: Sequence[tuple[Decimal, Decimal]]) -> bool:
 
     def root(x: Decimal) -> Decimal:
         while joined.setdefault(x, x) != x:
-            x = joined[x]
+            joined[x] = x = joined[joined[x]]  # each walk halves the path, so a long day costs what its rows do
         return x
 
     for amount, balance in rows:
@@ -273,9 +295,81 @@ def _lines(outcomes: Iterable[RowOutcome]) -> list[Line]:
     return [o for o in outcomes if isinstance(o, Line)]
 
 
-def no_balance(outcomes: Sequence[RowOutcome]) -> Statement:
-    """A source with nothing to check against: the lines' sum only."""
-    return Statement("none", None, None, None, None, exact_sum(x.statement_amount for x in _lines(outcomes)), 0, ())
+def no_balance(outcomes: Sequence[RowOutcome], before: Decimal = Decimal(0)) -> Statement:
+    """A source with nothing to check against: the lines' sum only, with that of the batches `before`."""
+    total = exact_sum([before, *(x.statement_amount for x in _lines(outcomes))])
+    return Statement("none", None, None, None, None, total, 0, ())
+
+
+def not_compared(outcomes: Sequence[RowOutcome]) -> Statement:
+    """A source with a Balance column and a row that could not be read (the module's docstring): the read lines' sum and
+    nothing else; `no_balance`'s answer when no read row states a balance."""
+    if all(o.balance is None for o in outcomes if isinstance(o, Line | NotTransaction)):
+        return no_balance(outcomes)
+    return replace(no_balance(outcomes), source="balance_column")
+
+
+# --- the balances an AI app states ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class StatedBalance:
+    """A balance as the caller states it: its amount in the rows' own sign and whether the statement calls it money
+    owed; `owed` is None for a balance of zero only."""
+
+    amount: Decimal
+    owed: bool | None
+
+
+@_exact
+def check_stated(
+    lines_sum: Decimal,
+    lines: int,
+    *,
+    unread: int,
+    opening: StatedBalance | None,
+    closing: StatedBalance | None,
+    as_of: date | None,
+    flip: bool,
+) -> Statement | Contradiction:
+    """A source whose balances the caller states (the module's docstring), its `lines` lines adding up to `lines_sum`
+    in the rows' own sign; `unread`: how many of its rows could not be read; `flip`: the declared sign flips amounts."""
+    ledger: dict[str, Decimal | None] = {"opening": None, "closing": None}
+    sides: tuple[tuple[Literal["opening", "closing"], StatedBalance | None], ...] = (
+        ("opening", opening),
+        ("closing", closing),
+    )
+    for name, stated in sides:
+        if stated is None:
+            continue
+        amount = negated(stated.amount) if flip else stated.amount
+        if amount != 0 and stated.owed is not (amount < 0):
+            return name
+        ledger[name] = amount
+    breaks: tuple[Break, ...] = ()
+    compared = opening is not None and closing is not None and unread == 0
+    if opening is not None and closing is not None and compared and opening.amount + lines_sum != closing.amount:
+        if opening.amount - lines_sum == closing.amount:
+            return "rows"
+        expected = opening.amount + lines_sum
+        breaks = (Break(None, as_of, closing.amount, expected, closing.amount - expected),)
+    return Statement(
+        source="agent",
+        opening=None if opening is None else opening.amount,
+        closing=None if closing is None else closing.amount,
+        as_of=as_of,
+        closing_ledger_sign=ledger["closing"],
+        lines_sum=lines_sum,
+        checked_rows=lines if compared else 0,
+        breaks=breaks,
+        opening_ledger_sign=ledger["opening"],
+    )
+
+
+def proves_sign(s: Statement) -> bool:
+    """Whether the balances of `check_stated`'s verdict, or `no_balance`'s, show that the declared sign is right (the
+    module's docstring)."""
+    return s.checked_rows > 0 and not s.breaks and s.lines_sum != 0
 
 
 # --- the Balance column -----------------------------------------------------------------------------------------------
@@ -395,6 +489,7 @@ def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> State
         breaks=breaks,
         not_checked=tuple(not_checked),
         sign_reversed=arithmetic > 0 and arithmetic == len(breaks) and twice,
+        opening_ledger_sign=None if opening is None else (negated(opening) if flip else opening),
     )
 
 
@@ -454,6 +549,7 @@ def check_ofx(
     after = sum(1 for x in lines if x.date > stated)
     listed = any(isinstance(o, Rejected) for o in outcomes)
     proven = on_day == 0 and not listed and isinstance(end, date) and end > stated and not zones_differ
+    proven = proven and stated > date.min  # the first date there is has no day before it
     return Statement(
         source="ofx",
         opening=None,

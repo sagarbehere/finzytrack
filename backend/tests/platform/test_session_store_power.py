@@ -41,6 +41,7 @@ from tests.platform.session_segments_support import (
     State,
     append_only,
     append_then_fold,
+    as_format,
     as_format_2,
     batch,
     begun,
@@ -468,7 +469,7 @@ LOST: dict[str, Callable[[list[bytes]], list[bytes]]] = {
 
 
 @pytest.mark.parametrize("lost", [*LOST, "missing"])
-@pytest.mark.parametrize("fold", ["never folded", "folded before", "an earlier format"])
+@pytest.mark.parametrize("fold", ["never folded", "folded before", "an earlier format", "format 3", "format 4"])
 def test_a_log_that_lost_lines_is_damage_to_every_read_and_call(
     store: SessionStore,
     tmp_path: Path,
@@ -491,6 +492,8 @@ def test_a_log_that_lost_lines_is_damage_to_every_read_and_call(
         ok(store.stage(owner, session_id, uid(), setting(f"d{k}", payee=f"E{k}")))
     if fold == "an earlier format":
         as_format_2(folder)
+    if fold in ("format 3", "format 4"):
+        as_format(int(fold[-1]), folder)
     assert state(store, session_id)[1][0][1][3]["payee"] == "E3"
     if lost == "missing":
         (folder / EDITS).unlink()

@@ -385,7 +385,13 @@ def _named(names: tuple[tuple[str, str], ...]) -> tuple[Entry, ...]:
 
 def _step_kinds() -> tuple[Entry, ...]:
     return (
-        Entry("sql", "One SQL query over the ledger's views.", 'One SELECT or WITH; parameters as ":name".'),
+        Entry(
+            "sql",
+            "One SQL query over the ledger's views.",
+            'One SELECT or WITH; parameters as ":name". `columns` may type its columns: "money:<currency column>" and'
+            ' "units:<commodity column>" (decimal text, never a REAL), number, percent, text, date, bool (1 or 0),'
+            " account.",
+        ),
         Entry("bql", "One BQL query.", 'SELECT, BALANCES, JOURNAL or PRINT; parameters as ":name".'),
         Entry("ledger", "Finzytrack's own figures.", "Balances, flows, values and budgets from the ledger."),
         Entry("fn", "One catalog function over earlier steps.", 'A function of the "functions" section.'),

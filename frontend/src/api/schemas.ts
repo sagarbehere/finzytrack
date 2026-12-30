@@ -32,6 +32,10 @@ export type AccountBalance = Schemas['AccountBalance']
  * detail says (S0337: the Accounts page's marker). */
 export type AccountMark = Schemas['AccountMark']
 export type CommodityMark = Schemas['CommodityMark']
+/** One account in detail as `accounts.get` gives it (S0325), and the metadata vocabulary of `metadata.vocabulary`
+ * (S0327): the Accounts page's details panel reads both (S2007). */
+export type AccountDetails = Schemas['AccountDetails']
+export type Vocabulary = Schemas['Vocabulary']
 /** The answer of `agents.get` and of `agents.allow`: "Allow AI agents" and Claude Desktop's config (S0248; S1038). */
 export type AgentsData = Schemas['AgentsData']
 /** The body of `agents.keys.create` and its answer: a new AI app key, told once (S0323, BL-0518; S1038). */
@@ -70,6 +74,14 @@ export type TransactionPosting = Schemas['PostingItem']
  * the window's draft model, `features/transactions/draft/`). */
 export type StepInput = Schemas['StepInput']
 export type StepAnswer = Schemas['StepAnswer']
+/** The kept draft's calls (S1012, S1066: `transactions.drafts.*`). */
+export type DraftAnswer = Schemas['DraftAnswer']
+export type StageDraft = Schemas['StageDraft']
+export type Staged = Schemas['Staged']
+export type SettleDraft = Schemas['SettleDraft']
+export type DraftSettled = Schemas['DraftSettled']
+export type DiscardDraft = Schemas['DiscardDraft']
+export type DraftDiscarded = Schemas['DraftDiscarded']
 /** A transaction as a step read it: `(id, content_hash)` locates it, `key_digest` is the entry read (R2-T1). */
 export type HeldTarget = Schemas['HeldTarget']
 export type TargetsScope = Schemas['TargetsScope']
