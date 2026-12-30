@@ -278,13 +278,17 @@ MAX_PRINTF_VALUES: Final = 100
 """The most values a call of either takes after its format in a dashboard (the owner, 2026-12-30: "keep our printf
 version and limit it to 100 values"): Python makes a text of each before `Printf` is asked."""
 PRINTF_VALUES: Final = "printf and format take a format and at most 100 values in a dashboard"
-PRINTF_NOTHING: Final = "printf or format gave nothing for its format; check its % conversions"
+PRINTF_NOTHING: Final = (
+    "printf or format gave no text: SQLite does not know a % conversion of its format, or cannot make it so wide"
+)
 PRINTF_CUT: Final = (
-    "printf or format made a text that is not valid: a precision counts bytes and can cut a character; with ! it counts"
-    " characters, as in %!.10s"
+    "printf or format made a text that is not valid UTF-8: it was given binary data, or a precision cut a character (a"
+    " precision counts bytes; with !, as in %!.10s, characters)"
 )
 PRINTF_GIVEN: Final = "printf or format was given a text that is not valid UTF-8"
-NO_LIMIT: Final = 1_000_000_000  # SQLite's own most for a value's length: its heap ends a text long before
+NO_LIMIT: Final = 1_000_000_000
+"""SQLite's own most for a value's length. Its heap ends a text long before; a conversion that asks for a wider one is
+still NULL."""
 
 
 def register_printf(con: sqlite3.Connection, function: Callable[..., SqlValue]) -> None:
@@ -312,13 +316,15 @@ class Printf:
     these two do (`test_query.py::test_only_printf_is_silent_past_the_length_limit`).
 
     **A NULL is asked about, never read** (RT3-L3): the same call is made again with no length limit. A text now means
-    it was too long, an error as SQLite's other functions give it; NULL again means the format itself gives nothing (a
-    conversion SQLite does not know stands before any text), an error that says so. No format, and an empty one, give
-    NULL as SQLite's do. A text that is not UTF-8, given or made, is an error with its own words (`why`): Python holds
-    none, and a precision without `!` counts bytes.
+    it was too long, an error as SQLite's other functions give it; NULL again means SQLite makes no text of this
+    format at all (before any text stands a conversion it does not know, or one is wider than SQLite's own most), an
+    error that says both. No format, and an empty one, give NULL as SQLite's do. A text that is not UTF-8, given or
+    made, is an error with its own words (`why`): Python holds none, and binary data, or a precision without `!`,
+    which counts bytes, can make one.
 
     **Memory**: one call's values are Python texts while it runs, `MAX_PRINTF_VALUES` and the format of at most
-    `max_value_bytes` each; calls in one another run one after the other, their answers in SQLite's heap."""
+    `max_value_bytes` each; calls in one another run one after the other, their answers in SQLite's heap. The call made
+    again may fill that heap beside them: 378 MB in all, the most measured (S2514's review round 4)."""
 
     __slots__ = ("_con", "_problem")
 

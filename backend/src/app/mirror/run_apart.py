@@ -12,10 +12,13 @@ is doing, and the next statement gets a new one; so is a run whose workspace clo
 reads and `query.sql` keep their heap: a run has its own.
 
 **What an answer costs while it crosses.** The rows are counted as Python holds them, and a line of JSON can be much
-larger: six bytes for a control character, and four bytes a character of the whole line once one character of it is past
-U+FFFF. Measured (Linux x86-64), one row of 63 such texts of 250,000 bytes, within 64 MiB: 510 MB more in the sidecar,
-535 MB in the child; plain letters, 90 MB more. **Stated limit**: a child taken over could send one line of
-`longest_line` bytes (97 MB) of nested lists, which Python reads into about 2.5 GB before any rule here sees it.
+larger: six bytes for a control character, and four bytes a character of the whole line once one character of it is
+past U+FFFF. Measured (Linux x86-64), one row of 63 such texts of 250,000 bytes, within 64 MiB: 510 MB more in the
+sidecar, 535 MB in the child; plain letters, 90 MB more. SQLite's heap and `printf`'s values stand beside it: one
+statement that fills the heap, calls `printf` with 100 values and sends such a row took the child to 800 MB (714 MB
+without `printf`), and two such runs at once the sidecar to 1,136 MB: the most measured, not a bound. **Stated
+limit**: a child taken over could send one line of `longest_line` bytes (97 MB) of nested lists, which Python reads
+into about 2.5 GB before any rule here sees it.
 
 **What comes back is not trusted** (`_read`): `[place, "columns", [name, …]]`, then `[place, "rows", [[cell, …], …]]` as
 often as needed, then `[place, "end", cap, count]`; or one `refused` or `unavailable`. Each line has a bounded length

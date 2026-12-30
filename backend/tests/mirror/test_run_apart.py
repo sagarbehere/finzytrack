@@ -188,6 +188,9 @@ def test_no_number_of_values_reaches_the_silent_one(mirror: Path, function: str,
     assert got == QueryRefused("too_large", "The query made or read a text or blob that is too long.")
 
 
+NO_TEXT = "printf or format gave no text: SQLite does not know a % conversion of its format, or cannot make it so wide"
+
+
 def test_a_format_that_gives_nothing_is_not_called_too_long(mirror: Path) -> None:
     """RT3-L3, V3-F1: SQLite's own `printf` stops at a conversion it does not know, and gives NULL when nothing stood
     before it. Asked of every letter: the NULLs are those, whatever the length limit."""
@@ -198,18 +201,21 @@ def test_a_format_that_gives_nothing_is_not_called_too_long(mirror: Path) -> Non
         own, got = here.run_user_sql(UserSql(sql)), run_one(mirror, sql)
         if isinstance(own, QueryRows) and own.rows == ((None,),):
             unknown += 1
-            assert got == QueryRefused(
-                "invalid", "printf or format gave nothing for its format; check its % conversions"
-            )
+            assert got == QueryRefused("invalid", NO_TEXT)
         else:
             assert got == own
     assert unknown > 20
 
 
+def test_a_conversion_wider_than_sqlite_makes_gives_the_words_that_name_it(mirror: Path) -> None:
+    """V4-F3: a known conversion, and still no text without the length limit."""
+    assert run_one(mirror, "SELECT printf('%2000000000d', 1) AS x") == QueryRefused("invalid", NO_TEXT)
+
+
 HINDI = "'नमस्ते दुकान'"
 CUT = (
-    "printf or format made a text that is not valid: a precision counts bytes and can cut a character; with ! it"
-    " counts characters, as in %!.10s"
+    "printf or format made a text that is not valid UTF-8: it was given binary data, or a precision cut a character (a"
+    " precision counts bytes; with !, as in %!.10s, characters)"
 )
 
 
@@ -219,6 +225,8 @@ CUT = (
         (f"printf('%.4s', {HINDI})", CUT),
         (f"length(format('%.4s|', {HINDI}))", CUT),
         (f"printf('%.*s', 5, {HINDI})", CUT),
+        ("printf('%s', x'ff')", CUT),
+        ("printf(x'2573ff', 'a')", CUT),
         (f"printf('%s', {NOT_UTF8})", "printf or format was given a text that is not valid UTF-8"),
         (f"printf({NOT_UTF8})", "printf or format was given a text that is not valid UTF-8"),
     ],

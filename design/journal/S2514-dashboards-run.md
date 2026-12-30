@@ -187,7 +187,7 @@ The owner's choice A. Before anything else: **what a statement costs is ended fr
 ## Fix round 3, design
 - **Policy question.** The mechanism is `query.Printf`, in its second round; the owner kept it and gave its bound (above). What a user meets: v0.3's Month Summary, `printf('%02d', :month)`; nothing shipped gives it more than one value.
 - **The bound is SQLite's own refusal** (agent). SQLite's program does not say how many values a call has (`EXPLAIN` gives `printf(-1)` for 1 and for 150), and a check of ours inside the function comes after Python has read every value. But SQLite chooses a function by its name and its number of arguments. So `printf` and `format` are given for no argument and for a format with 0 to 100 values, and SQLite's own, which take any number, are taken away on that connection (`create_window_function(name, -1, None)`, Python's documented way to remove a function). A longer call has no function: SQLite refuses it while it prepares the statement. The check's database and the run's connection are set by the one function `register_printf`, so they cannot differ. `SQLITE_LIMIT_FUNCTION_ARG` was not needed: `json_array`, `json_object`, `coalesce`, `max` and `min` still take 200 values, held by a test.
-- **A NULL is asked about, not read** (agent): the call is made again with no length limit. A text then means "too long"; NULL again means that the format gives nothing. Both are errors; each has its own words. A conversion SQLite does not know after some text (`abc%y`) still gives that text, as SQLite's does.
+- **A NULL is asked about, not read** (agent): the call is made again with no length limit. A text then means "too long"; NULL again means that SQLite makes no text of this format: it does not know a conversion, or the conversion is too wide for it. Both are errors; each has its own words. A conversion SQLite does not know after some text (`abc%y`) still gives that text, as SQLite's does.
 - **Siblings.** The child has no other Python function: `dsum` and `price_asof` are stubs of the check, never called, and BC7, which brings the real ones, takes one and three arguments. Calls in one another, or many in a row, run one after the other, and what they answer lies in SQLite's heap.
 
 ## Hand-off, fix round 3
@@ -213,12 +213,26 @@ The owner's choice A. Before anything else: **what a statement costs is ended fr
 | 101 or 999 values | 18 MB, refused (999: 1,456 MB before) |
 | 20 calls in one another, 100 values each | 175 MB |
 | 40 calls in one row, their long answers kept | 178 MB |
-| 100 values, each a `printf`'s own 250 KB answer; or a call asked again | 189 MB |
+| 100 values, each a `printf`'s own 250 KB answer; or a call too long, asked again | 189 MB |
+| a call asked again that also fills SQLite's heap (`%200000000d` and 99 texts; the round 4 review) | 378 MB |
 | 20 such calls a row over a heap almost full | 459 MB |
+| a full heap, one call of 100 values and the widest row (the round 4 review) | 800 MB; 714 MB without `printf` |
 
-  So the owner's "about 165 MB" is one call's cost; calls in one another take it to about 190 MB. It adds to what a statement may hold anyway (256 MiB of SQLite's heap, 64 MiB of rows): 459 MB is the most seen with all three, below the 535 MB of RT3-L1. Two runs with one such card each (`pf2.py`, 99 values and a number): 355 MB together, ended at their deadline.
+  So the owner's "about 165 MB" is one call's cost; calls in one another take it to about 190 MB, and a call asked again that fills the heap to 378 MB. It adds to what a statement may hold anyway: SQLite's heap, the rows, and the widest row while it crosses (528 MB alone, 581 MB with `printf`). All of them in one statement took the child to 800 MB, and two such runs over HTTP the sidecar to 1,136 MB: the most measured, not a bound. Two runs with one hostile `printf` card each (`pf2.py`, 99 values and a number): 355 MB together, ended at their deadline.
 - **Inferences added**: none; round 2's is gone. The words are chosen by a message of SQLite's or Python's that has no code (`printf_values`, `Printf.why`); a mismatch leaves the plain message, still an error.
 - Tests first, on 196ed2f4's code: 15 failed, 234 passed in the three files; each failure is one of the tests above.
 - Mutants on the changed guards (`scripts/mutants.py`, 21: the number, both names, SQLite's own taken away, the check's and the run's use of it, each cause and its words): 20 killed. The survivor set the length limit back after the second question, which does nothing, since the statement ends there: the line is removed.
 - **Suites** (Linux, at 36a0042c): mirror, recipes, architecture, operations, API, MCP and the self-check: 5,074 passed, 2 skipped (Windows' own). pyright for Linux and Windows, ruff, the import contracts, the generated contracts, the invariants, capabilities and money checks are green. The rest of the suite was not run again: nothing outside `app.mirror` changed but one text of the state registry.
 - **Untested here**: Windows and macOS, as before; taking a function away needs SQLite 3.25, and the app brings its own.
+
+## Reviews of fix round 3
+- Fresh review, round 4, head 055dbe29: PASS WITH FINDINGS (0 High, 0 Medium, 6 Low). Closed with words, stated figures, a row and tests; no mechanism changed.
+
+| ID | Severity | Disposition |
+|---|---|---|
+| V4-F1 | Low | "459 MB is the most seen" was not right: a full heap, a `printf` of 100 values and the widest row in one statement take the child to 800 MB, two such runs the sidecar to 1,136 MB. The state registry, `run_apart`, B.7 and the table above say so, as the most measured. |
+| V4-F2 | Low | A call asked again without the limit can fill SQLite's heap: 378 MB. In `Printf`, B.7 and the table. |
+| V4-F3 | Low | The words for "no text" name both causes, a conversion SQLite does not know and one too wide: `test_a_conversion_wider_than_sqlite_makes_gives_the_words_that_name_it`. |
+| V4-F4 | Low | The words for a text that is not UTF-8 name binary data too: two cases more in `test_a_text_cut_inside_a_character_says_so`. |
+| V4-F5 | Low | Seven more readers in BL-2522. |
+| V4-F6 | Low | `test_selfcheck.py::test_a_run_child_that_gives_another_reason_is_the_reports_error`. |

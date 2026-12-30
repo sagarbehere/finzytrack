@@ -146,9 +146,9 @@ REGISTRY: tuple[StateEntry, ...] = (
         "RunPlaces",
         "WorkspaceContainer",  # S2514 (B-core B.7, BC6a): dashboards.run
         "one semaphore of MAX_RUNS (2) places, each held by one run of a dashboard (at most 64 MiB of rows, 64 MiB of "
-        "answer and one child process with 256 MiB of SQLite heap, for at most 60 s). Their peaks are higher: one row "
-        "within the 64 MiB took 510 MB in the sidecar and 535 MB in the child while it crossed (S2514, `run_apart`); a "
-        "full heap with a printf of 100 long values, 459 MB in the child",
+        "answer and one child process with 256 MiB of SQLite heap, for at most 60 s). Their peaks are higher, the "
+        "most measured: 800 MB in a child (a full heap, a printf of 100 long values and the widest row in one "
+        "statement), and 1,136 MB in the sidecar with two such runs (S2514, `run_apart`)",
         "a place is given back when its run ends, whatever ended it; nothing else is kept; the whole goes with its "
         "WorkspaceContainer at the close",
     ),
