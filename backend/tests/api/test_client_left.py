@@ -6,6 +6,7 @@ the watch beside a call never ends the call. Over a real server, since only a co
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import socket
 import threading
@@ -175,8 +176,15 @@ def test_a_watch_that_fails_says_nothing_of_the_client_and_is_not_logged(caplog:
     async def gone() -> Any:
         return {"type": "http.disconnect"}
 
+    said = iter([{"type": "http.request", "body": b"", "more_body": False}])
+
+    async def body_first() -> Any:  # a request with no body, not read before
+        return next(said, None) or await never()
+
     with caplog.at_level(logging.DEBUG):
         assert [asyncio.run(_watched(one), debug=True) for one in (breaks, never, gone)] == [False, False, True]
+        assert not asyncio.run(_watched(body_first))
+        gc.collect()  # a task whose error nobody read says so when it is dropped
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 

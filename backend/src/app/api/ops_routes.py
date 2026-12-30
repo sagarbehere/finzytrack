@@ -168,16 +168,15 @@ async def watch_client(
     gone = asyncio.Event()
 
     async def watch() -> None:
-        with contextlib.suppress(Exception):
-            while (await receive())["type"] != "http.disconnect":
-                pass
-            gone.set()
+        while (await receive())["type"] != "http.disconnect":
+            pass
+        gone.set()
 
     task = asyncio.create_task(watch())
     try:
         yield gone.is_set
     finally:
-        task.cancel()
+        task.cancel()  # one that failed already is not asked, and says nothing (asyncio logs none that was cancelled)
         await asyncio.wait((task,))
 
 

@@ -167,6 +167,12 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.ops_routes:_endpoint.endpoint", "Response"): (
         "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop, BL-0126)"
     ),
+    # S2517: the watch for a client that leaves, beside the call of an operation that declares `stops_when_left`
+    ("app.api.ops_routes:_endpoint.endpoint", "partial"): "binds the call's arguments (memory)",
+    ("app.api.ops_routes:watch_client", "asyncio.Event"): MEMORY,
+    ("app.api.ops_routes:watch_client", "asyncio.create_task"): "schedules the watch, which only awaits `receive`",
+    ("app.api.ops_routes:watch_client", "task.cancel"): MEMORY,
+    ("app.api.ops_routes:watch_client.watch", "gone.set"): MEMORY,
     ("app.ops.dispatcher:Dispatcher.call", "self.registry.get"): "a scan of the registry's tuple (memory)",
     ("app.ops.dispatcher:Dispatcher.call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
     ("app.ops.dispatcher:Dispatcher.call", "partial"): "builds a callable for the worker thread (memory)",
