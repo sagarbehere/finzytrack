@@ -12,7 +12,8 @@ list. A shared step runs once, with the dashboard's values, whatever a card's ow
 A parameter called `period_from` or `period_to` is what SQL of that name reads, never the period (`params.bind`).
 
 `param_deps` names the dashboard's parameters only: a card's own parameter re-runs that card anyway. A card's own
-parameter hides the dashboard's of its name, unless it `inherits` it.
+parameter hides the dashboard's of its name, unless it `inherits` it: then the card depends on the dashboard's, read or
+not, since a parameter without a value stops its card.
 
 Read on a document whose broken parts hold their id or name alone (`app.recipes.usecases.check`, S2524);
 a reference to nothing and a circle (stage 3's errors) end the walk there. Pure.
@@ -285,7 +286,9 @@ def param_deps(
                 shared_names |= _with_period(found, doc.get("period"))
             else:
                 own_names |= _with_period(found, period)
-        out[wid] = tuple(sorted(dashboard & (shared_names | (own_names - _hidden(card)))))
+        hidden = _hidden(card)
+        inherited = _named(card.get("params")) - hidden
+        out[wid] = tuple(sorted(dashboard & (shared_names | inherited | (own_names - hidden))))
 
     for i, card in enumerate(_list(doc.get("widgets"))):
         wid = card.get("id")

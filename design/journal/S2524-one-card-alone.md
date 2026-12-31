@@ -133,3 +133,22 @@
 - Self-mutation, changed lines only: 14 loosening mutants, the unmutated code first; 13 killed. The survivor (a shared step taken to see a card's own `period_from`) got a case in R2-2's test and is killed.
 - Contracts: none changed (`check_generated.py --all`). New regexes: none.
 - Not run: CI, any test on Windows or macOS, an acceptance flow (no screen changed).
+
+## Verifier, round 3
+- Round 3 (fresh), head accc4042: PASS WITH FINDINGS (0 High, 2 Medium, 1 Low). No wrong figure, and no card taken down by another part. Attacks: 101 random boards with each dashboard parameter changed and lost in turn (4,284 cards compared, 0 bad), 45 good boards against da277a3e, 19 made by hand through run, MCP, `validate` and `get`, 19 mutants (7 survived).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R3-1 | Medium | a | `param_deps` left out a dashboard parameter that a card inherits and does not read, though the card waits for its value (older than this slice; round 2 made one more case of it). It names it: `test_r3_1_a_card_depends_on_what_its_parameters_inherit_read_or_not`. |
+| R3-2 | Medium | c | Four mutants of whose `period_from` is meant survived. `test_r3_2_a_parameter_called_as_the_periods_day_is_whose_it_is`. |
+| R3-3 | Low | c | Three more survivors (order of issues, the second of two cards, both lost names of a period). `test_r3_3_the_order_of_a_cards_issues_and_the_first_of_two_cards`. |
+
+- Options note: not needed: R3-1 is in `param_deps`, what the window runs again, and not in what stops a card, the mechanism of rounds 1 and 2; the change is one term.
+
+## Decisions, fix round 3
+- **A card depends on every dashboard parameter it inherits** (agent): not stopping a card for an own parameter it never reads was the other way; it would change what a card shows of its parameters.
+
+
+## Hand-off, fix round 3
+- Tests first: `test_r3_1_…` failed at accc4042; `test_r3_2_…` and `test_r3_3_…` hold code that was right. Mutants: round 3's seven survivors and one on the new term, all 8 killed.
+- Run: `test_contained.py` (26 tests, 152 s with six workers), the named, plan, store and run operation tests, pyright on the slice. Not run: CI, Windows, macOS.

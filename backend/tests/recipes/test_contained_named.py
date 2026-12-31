@@ -356,6 +356,47 @@ def test_r2_2_a_parameter_called_as_the_periods_day_reads_no_period(rig: Rig) ->
     assert (got["status"], got["frame"]["rows"]) == ("ok", [["7"]])
 
 
+def test_r3_1_a_card_depends_on_what_its_parameters_inherit_read_or_not(rig: Rig) -> None:
+    """A card is stopped by a parameter of its own without a value, and an inheriting one has the dashboard's: the card
+    is run again when that one gets a value (B.11 `param_deps`)."""
+    day = {"name": "period_from", "type": "number", "default": 7}
+    unset = {"name": "year", "type": "number"}
+    c = card("c", sql("s", "SELECT :period_from AS n"), params=[{**unset, "inherits": True}, day])
+    doc = board(c, ok(params=[{**unset, "default": 1}]), params=[unset], period={"year": "year"})
+    rig.write(doc)
+    assert served(rig)["param_deps"] == [{"widget": "c", "params": ["year"]}, {"widget": "good", "params": []}]
+    waits = rig.run(doc)["widgets"][0]
+    assert (waits["status"], set(codes(waits))) == ("error", {"PARAM_UNSET"})
+    assert rig.run(doc, params={"year": 2026})["widgets"][0]["status"] == "ok"
+
+
+def test_r3_2_a_parameter_called_as_the_periods_day_is_whose_it_is(rig: Rig) -> None:
+    """A card's own is unknown to a shared step; the dashboard's is what every card and shared step reads."""
+    days, day = "SELECT :period_from AS n", {"name": "period_from", "type": "number", "default": 7}
+    cards = [card("own", sql("s", days), params=[day]), card("lent", output="all", params=[day])]
+    doc = board(*cards, params=[YEAR], period={"year": "year"}, steps=[sql("all", days)])
+    rig.write(doc)
+    assert [one["params"] for one in served(rig)["param_deps"]] == [[], ["year"]]
+    doc = board(card("mine", sql("s", days)), card("lent", output="all"), params=[day, YEAR], period={"year": "year"})
+    doc["steps"] = [sql("all", days)]
+    rig.write(doc)
+    assert [one["params"] for one in served(rig)["param_deps"]] == [["period_from"], ["period_from"]]
+    doc["params"][1] = {"type": "number", "default": 1}  # the year lost its name, and no card reads it
+    assert [(one["status"], one["frame"]["rows"]) for one in rig.run(doc)["widgets"]] == [("ok", [["7"]])] * 2
+
+
+def test_r3_3_the_order_of_a_cards_issues_and_the_first_of_two_cards(rig: Rig) -> None:
+    lost = {"name": "p", "type": "number", "default": 4, "minParam": "low"}
+    a = card("a", sql("s", "SELECT 1 AS n"), params=[lost], area="1 / 1 / 2 / 5")
+    got = rig.run(board(a, ok("b", area="1 / 1 / 2 / 5")))["widgets"][0]
+    assert ([one["severity"] for one in got["issues"]], got["status"]) == (["error", "warning"], "ok")
+    twice = rig.run(board(ok("a"), ok("a")), widget_params={"a": {"x": 1}})
+    assert [one["path"] for one in twice["issues"] if one["code"] == "NOT_THERE"] == ["/widgets/0"]
+    reads = card("r", sql("s", "SELECT :period_from AS n"))
+    both = rig.run(board(reads, params=[YEAR], period={"year": "y", "month": "m"}))["widgets"][0]
+    assert [one["path"] for one in both["issues"]] == ["/period/year"]
+
+
 def test_r2_3_what_is_not_there_says_of_whom(rig: Rig) -> None:
     """A dashboard's parameter given to a card that has none of the name: it is the dashboard's, and not that card's."""
     a = card("a", sql("s", "SELECT :low AS n"), title="Food")
