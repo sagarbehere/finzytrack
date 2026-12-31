@@ -322,13 +322,13 @@ function stepsModule(doc) {
       ? Object.entries(x).flatMap(([k, v]) => (k === '$ref' ? [refName(v)] : refs(v)))
       : []
   const names = new Set()
-  const walk = (name) => {
+  const visit = (name) => {
     if (names.has(name) || OPAQUE.has(name)) return
     if (schemas[name] === undefined) fail(`an unresolved step schema ${name}`)
     names.add(name)
-    for (const r of refs(schemas[name].properties ?? {})) walk(r)
+    for (const r of refs(schemas[name].properties ?? {})) visit(r)
   }
-  for (const n of [...Object.values(actions), ...Object.values(scopes)]) walk(n)
+  for (const n of [...Object.values(actions), ...Object.values(scopes)]) visit(n)
   const kinds = (v) => {
     if (Array.isArray(v.anyOf)) return v.anyOf.flatMap(kinds)
     if ('$ref' in v) return [names.has(refName(v.$ref)) ? 'part' : 'object']

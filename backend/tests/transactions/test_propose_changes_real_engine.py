@@ -298,3 +298,61 @@ def test_r1_a_twins_id_is_never_told_wrong(copy: main.UserContainer) -> None:
     [left] = call(copy, "transactions.list", key, {"limit": 200, "text": "Twin by round 1"}).envelope.data.items
     assert told.id is None or told.id == left.id
     assert told.key_digest == left.key_digest
+
+
+# -- transactions.check_steps on the real engine (S1074, BL-1178): the posting editor's former refusals asked of the
+# server. The engine refuses a negative price, zero units under `@@` and units left out under `@@` (its read-back);
+# Beancount's booking errors (zero units with a cost, a negative cost of one unit) and a `{{}}` with no amount are
+# planned, with Beancount's errors as advice at the save (ADR-0067), so the check does not refuse them. A check keeps no
+# plan: after more checks than the window's store holds, the plan the user reviews still saves.
+
+REFUSED: dict[str, dict[str, Any]] = {
+    "a negative price": {"set": {"price": {"form": "@", "number": "-2", "currency": "EUR"}}},
+    "zero units under a total price": {
+        "set": {"units": "0", "price": {"form": "@@", "number": "10", "currency": "EUR"}}
+    },
+    "units left out under a total price": {
+        "set": {"price": {"form": "@@", "number": "10", "currency": "EUR"}},
+        "clear": ["units"],
+    },
+}
+PLANNED: dict[str, dict[str, Any]] = {
+    "a price": {"set": {"price": {"form": "@", "number": "2", "currency": "EUR"}}},
+    "zero units with a cost (Beancount's error: advice)": {
+        "set": {"units": "0", "cost": {"form": "{}", "per": "10", "currency": "EUR"}}
+    },
+    "a negative cost of one unit (Beancount's error: advice)": {
+        "set": {"cost": {"form": "{}", "per": "-5", "currency": "EUR"}}
+    },
+    "a total cost with no amount": {"set": {"cost": {"form": "{{}}", "currency": "EUR"}}},
+}
+
+
+def posting_step(block: Any, part: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "scope": {"kind": "targets", "targets": [ref(block)]},
+        "action": {"kind": "posting", "source_index": 0, **part},
+    }
+
+
+@pytest.mark.op("transactions.check_steps")
+@pytest.mark.inv("INV-22")
+def test_the_engine_refuses_and_plans_as_it_does_at_save_and_no_check_pushes_out_a_plan(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    key = copy.current_workspace().key
+    assert key is not None
+    first, second = plain_blocks(copy, key)[:2]
+    review = {"scope": {"kind": "targets", "targets": [ref(second)]}, "action": {"kind": "delete"}}
+    plan = call(copy, "transactions.propose_changes", key, {"steps": [review]}).envelope.data
+    before = ledger_bytes(tmp_path / "Demo")
+    for name, part in REFUSED.items():
+        answer = call(copy, "transactions.check_steps", key, {"steps": [posting_step(first, part)]}).envelope.data
+        assert answer.refused is not None, name
+        assert answer.refused.code == "VALIDATION_FAILED", name
+        assert answer.refused.message.startswith("Beancount would not read this"), name
+    for name, part in PLANNED.items():
+        answer = call(copy, "transactions.check_steps", key, {"steps": [posting_step(first, part)]}).envelope.data
+        assert answer.refused is None, name
+    assert ledger_bytes(tmp_path / "Demo") == before  # a check writes nothing (INV-13)
+    saved(copy, key, plan)  # seven checks, and the store (four window plans) still holds the plan under review
