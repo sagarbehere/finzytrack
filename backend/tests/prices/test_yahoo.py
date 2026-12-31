@@ -170,7 +170,7 @@ def test_a_past_day_uses_the_offset_of_that_day_not_todays() -> None:
 
 
 @pytest.mark.parametrize(
-    "zone", [None, "", "Mars/Olympus", "America", "../../etc/passwd", "/etc/localtime", "A" * 5000, "UTC\x00", 5]
+    "zone", [None, "", "Mars/Olympus", "America", "../../etc/passwd", "/etc/localtime", "A" * 300, "UTC\x00", 5]
 )
 def test_a_zone_not_stated_or_not_known_is_refused(zone: object) -> None:
     assert yahoo.read_latest("VOO", ok(chart(exchangeTimezoneName=zone))) == refused("day")
