@@ -142,3 +142,13 @@
 | longest without a look at the stop | 1.6 s | 0.06 s | 11.8 s | 0.9 s |
 
 - **Stated limit**: what is left on the large ledger is the exact sums themselves, 18,000 for each period, so a day series there meets the run's 60 s, as before.
+
+## Hand-off, fix round 2
+- Tests first, on 2e255ef4's code: V10's one case (`exclude` with both measures) and V12's test failed. V11's tests give the read a consumer, which the old one has no place for, so they fail for that; its memory and time before are in the table above. V13's three and the two mutants of round 1 hold what was right: an entry on `as_of` itself, an amount that is none, postings out of date order; `test_a_card_that_failed_later_still_says_what_its_step_counted`, `test_lines_the_answer_has_no_room_for_are_not_given`.
+- Self-mutation, on the changed lines, the unmutated code first: 27 mutants, 21 killed at first. Three survivors got a test and are killed: a currency that did not move forgotten, a cut at a period's end not said, a read that failed taken for no figure. Three are equivalent: a period given again what did not change (twice), and every series read by the one pass, which is only slower.
+- Two tests of round 1 were lost while this round's were written and are back (`test_a_series_has_every_posting_of_a_day_its_last_day_too`, `test_rows_that_just_fit_are_not_cut`), compared by name with 2e255ef4.
+- Contracts, new regexes, rows filed: none. The run's error handling is not touched (S2524).
+- **Stated limits**: B.7 "What a balance series reads"; a flow's postings are still fetched at once (`dated_amounts`), and one index read of a very large ledger looks at no stop for up to 0.9 s.
+
+## Retro
+- A test that failed once and passed on its rerun, first sighting: `tests/api/test_client_left.py::test_a_watch_that_fails_says_nothing_of_the_client_and_is_not_logged`, in the eleven suites at 2e255ef4 (load 5 to 8): asyncio's debug mode warned of a step of 0.546 s, and the test allows no warning. Three passes alone.

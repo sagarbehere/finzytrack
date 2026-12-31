@@ -502,6 +502,67 @@ def test_postings_out_of_date_order_are_no_mirror(tmp_path: Path) -> None:
     assert got.reason == "not_a_mirror"
 
 
+def test_a_series_has_every_posting_of_a_day_its_last_day_too(tmp_path: Path) -> None:
+    cash = [(d, n) for d, n in (("01-05", "1.00"), ("01-05", "2.00"), ("01-07", "4.00"), ("01-07", "8.00"))]
+    r = rig(tmp_path, Book(txns=[txn(f"2026-{d}", ("Assets:Cash", n, "USD")) for d, n in cash], closed={}))
+    got = r.card(step(measure="balance", every="day", start="2026-01-05", as_of="2026-01-07"))
+    assert table(got, "period_to", "balance") == [
+        ("2026-01-05", "3.00"),
+        ("2026-01-06", "3.00"),
+        ("2026-01-07", "15.00"),
+    ]
+
+
+def test_rows_that_just_fit_are_not_cut(tmp_path: Path) -> None:
+    Book().build(tmp_path / GEN1)
+    day = date(2026, 3, 31)
+    ask = Ask(("balance",), as_of=day, end=day, by=("account",))
+    reader = Reader(str(tmp_path / GEN1))
+    accounts = reader.measured_accounts()
+    assert isinstance(accounts, MeasuredAccounts)
+
+    def of(limit: int) -> tuple[int, bool]:
+        got = measured(ask, accounts, reader, ("USD",), date(2026, 12, 14), limit, lambda: None)
+        return len(got.rows), got.cut
+
+    # Checking, Old, Cash, Card, Opening, Salary, Groceries, Food and Dining
+    assert (of(9), of(8)) == ((9, False), (8, True))
+
+
+def test_a_series_keeps_the_currency_that_did_not_move(tmp_path: Path) -> None:
+    """5.00 EUR came on the 1st and only dollars move after it: each later day still holds them."""
+    days = [txn(f"2026-01-{d:02}", ("Assets:Cash", "1.00", "USD")) for d in range(2, 21)]
+    r = rig(tmp_path, Book(txns=[txn("2026-01-01", ("Assets:Cash", "5.00", "EUR")), *days], closed={}))
+    spec: dict[str, Any] = {"measure": "balance", "every": "day", "start": "2026-01-01"}
+    for count in (3, 20):  # by the index, and by the one pass
+        got = table(r.card(step(**spec, as_of=f"2026-01-{count:02}")), "currency", "balance")
+        assert [row for row in got if row[0] == "EUR"] == [("EUR", "5.00")] * count
+
+
+def test_rows_cut_where_a_period_ends_are_said_to_be_cut(tmp_path: Path) -> None:
+    Book().build(tmp_path / GEN1)
+    days: dict[str, Any] = {"as_of": date(2026, 2, 28), "end": date(2026, 2, 28), "start": date(2026, 1, 1)}
+    reader = Reader(str(tmp_path / GEN1))
+    accounts = reader.measured_accounts()
+    assert isinstance(accounts, MeasuredAccounts)
+    ask = Ask(("balance",), by=("account",), every="month", **days)  # Checking, Old and Opening in each month
+    cuts = {
+        limit: measured(ask, accounts, reader, ("USD",), date(2026, 12, 14), limit, lambda: None).cut
+        for limit in (3, 5, 6)
+    }
+    assert cuts == {3: True, 5: True, 6: False}
+
+
+def test_running_sums_that_cannot_be_read_give_no_figure(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    con = sqlite3.connect(r.mirror / GEN1)
+    con.execute("UPDATE m_running_balances SET units = 'x'")
+    con.commit()
+    con.close()
+    status, error = r.refused(board(card("c", step(measure="balance"))))
+    assert (status >= 500, error["code"]) == (True, "MIRROR_UNAVAILABLE")
+
+
 def test_a_series_looks_at_the_clock_before_each_period(tmp_path: Path) -> None:
     Book().build(tmp_path / GEN1)
     looks: list[int] = []
