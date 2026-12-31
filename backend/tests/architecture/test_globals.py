@@ -31,6 +31,7 @@ from app.platform.plans import Binding
 from app.platform.sessions import Family
 from app.platform.staged import Chart, FamilyBound, Row
 from app.platform.state_registry import REGISTRY, StateEntry
+from app.prices.core.sources import Source
 from app.query.surface import SurfaceColumn, SurfaceTable
 from tests.architecture.globals_support import RECORD_CALLS, Found, scan, targets
 
@@ -258,6 +259,7 @@ def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
         "Family": Family,
         "Preset": Preset,
         "Tuning": Tuning,
+        "Source": Source,
     }
     assert set(records) == RECORD_CALLS
     for name, cls in records.items():

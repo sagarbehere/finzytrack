@@ -14,7 +14,8 @@ include_external_packages = True
 [importlinter:contract:kernel-layers]
 # S0228 (shared-layer §2.2): main → api → mcp → slices → ops → boot → workspaces → categorizer → mirror → platform →
 # domain (`categorizer`: S1514, below the slices that call it and the container that will hold its model); the
-# slices on one line are independent of each other (`|`), and a slice joins that line with its first operation.
+# slices on one line are independent of each other (`|`), and a slice joins that line with its first operation
+# (`prices`: S3008, clients only, so a layer of its own until I-investments P6 brings its operations).
 name = Kernel layers (ARCHITECTURE.md §2.4 rule 1)
 type = layers
 layers =
@@ -22,6 +23,7 @@ layers =
     app.api
     app.mcp
     app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing | app.secrets | app.ai | app.metadata | app.agents | app.recipes | app.investments
+    app.prices
     app.ops
     app.boot
     app.workspaces
@@ -64,6 +66,7 @@ source_modules =
     app.categorizer.core
     app.importing.core
     app.importing.email.core
+    app.prices.core
     app.recipes.core
 forbidden_modules =
     fastapi
