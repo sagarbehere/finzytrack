@@ -34,6 +34,7 @@ NO_DAY: Final = "price_asof was given no date (NULL): it takes a date as YYYY-MM
 NOT_A_DAY: Final = "price_asof takes a date as YYYY-MM-DD, such as 2026-12-31, as its third value"
 NOT_CODES: Final = "price_asof takes a commodity and a currency, as text, as its first two values"
 
+_NOT_A_PRICE: Final = "prices has a row whose values are not of their columns' kinds"
 PRICES_SQL: Final[LiteralString] = "SELECT date, base_currency, quote_number, quote_currency FROM m_prices ORDER BY id"
 
 
@@ -74,9 +75,6 @@ def _written(rows: sqlite3.Cursor) -> Iterator[WrittenPrice]:
                 raise NotAMirrorError(_NOT_A_PRICE)
             days[day_text] = day
         yield WrittenPrice(day, codes.setdefault(base, base), _number(number), codes.setdefault(quote, quote))
-
-
-_NOT_A_PRICE: Final = "prices has a row whose values are not of their columns' kinds"
 
 
 def _number(text: str) -> Decimal:

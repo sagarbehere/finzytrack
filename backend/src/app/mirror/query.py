@@ -408,8 +408,8 @@ class QueryRunner:
     `price_asof` (`app.mirror.prices`) is there when the runner is given `today`, the caller's civil day (INV-07). Its
     index is made at the first call of it, once for the runner's life (one request, or one run's process), within that
     statement's time. It is held in Python beside SQLite's heap, one number for each pair and day, so what bounds it is
-    how many prices the generation has: measured (Linux x86-64), 100,000 take 19 MB and 0.23 s, 1,000,000 take 168 MB
-    and 2.5 s; a call about 2 microseconds.
+    how many prices the generation has: measured (Linux x86-64), 100,000 take 19 MB and 0.3 s, 1,000,000 take 168 MB
+    and 3 s; a call about 2 microseconds.
     """
 
     __slots__ = ("_index", "_limits", "_monotonic", "_never_silent", "_today", "path")
