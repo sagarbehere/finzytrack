@@ -401,7 +401,7 @@ class Store:
             checked = None
         made = Reading(sha, checked)
         if checked is None or checked.settled:
-            self.cache.put(key, made, len(data))
+            self.cache.put(key, made, len(data) + (0 if checked is None else checked.kept_bytes))
         return made
 
     def _pack_facts(self, fid: str) -> Facts:

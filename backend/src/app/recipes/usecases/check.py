@@ -165,6 +165,12 @@ class Checked:
         return self.counts[0] - sum(one.errors for one in self.parts.values())
 
     @property
+    def kept_bytes(self) -> int:
+        """The bytes of the parts' own issues, which a cache counts beside the recipe's (S2524): 20 for each part can
+        be far more than the file."""
+        return sum(issue_size(one) for part in self.parts.values() for one in part.issues)
+
+    @property
     def served(self) -> dict[str, Any] | None:
         """The document as an answer carries it: null in the place of each broken part."""
         if self.document is None or not self.broken:

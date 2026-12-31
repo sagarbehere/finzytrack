@@ -7,7 +7,8 @@ check, its id and title. The key is exact (the file's bytes and the catalog's ve
 fresh check would; what a check answers by the machine's load is never put here (the store's rule).
 
 **Bound and eviction** (`app.platform.state_registry`): at most `MAX_ENTRIES` values and `MAX_BYTES` of the recipes'
-bytes they were read from (a value's weight; the check's own objects are a small multiple of it), the least recently
+bytes they were read from and of the parts' own issues (a value's weight; its objects are a small multiple of it), the
+least recently
 used going first; a value heavier than `MAX_BYTES` alone is not kept. It lives in the open workspace's container, so a
 switch drops it with the container. One lock; two calls that miss on one key both check (no single flight: a check
 is bounded, and a list reads its files one at a time).

@@ -10,16 +10,18 @@ import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, override
+from typing import Any, get_args, override
 
 import pytest
 
 from app.mirror import run_apart
+from app.platform.observability.events import RECIPE_PART_FAILED
 from app.recipes import agent_answer, run_operation
 from app.recipes.adapters import folder
 from app.recipes.agent_answer import AgentLimits
 from app.recipes.core import dashboard_links, params
 from app.recipes.usecases import check, run, stage6, store, themes
+from app.recipes.usecases.contained import Part
 from app.recipes.usecases.run import RunLimits
 from tests.recipes.contained_support import but, cards_of, ran_as_agent, read, served
 from tests.recipes.run_support import Rig, board, card, codes, fn, sql
@@ -198,6 +200,19 @@ def test_an_exception_in_one_cards_work_is_that_cards(rig: Rig, monkeypatch: pyt
     assert line["exception_type"] == "RuntimeError"
     assert "secret" not in repr({k: v for k, v in line.items() if k != "exception"})
     assert "secret" not in json.dumps(got)
+
+
+def test_the_log_names_each_kind_of_part() -> None:
+    (part, *_) = RECIPE_PART_FAILED.fields
+    assert part.values == frozenset(get_args(Part.__value__))
+
+
+def test_a_check_of_many_mistakes_weighs_them_in_the_cache(rig: Rig) -> None:
+    """20 issues are kept for each part, up to 500 parts: a small file must not hold megabytes nobody counts."""
+    rig.write(board(ok(), *({**{f"k{j}": 1 for j in range(30)}, "id": f"c{i}"} for i in range(100))))
+    read(rig, "dashboards.list")
+    size = (rig.folder / "board.json").stat().st_size
+    assert rig.ws.recipe_cache.weight > size + 100 * 20 * 100
 
 
 STAGES = ("references", "stage4", "scan", "stage6", "over_limits")
