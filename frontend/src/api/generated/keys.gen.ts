@@ -149,6 +149,15 @@ export const operations = {
   '/api/w/{ws}/ops/import.stage_rows': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/investments.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/investments.holdings': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/investments.layouts': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },

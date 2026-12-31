@@ -519,6 +519,39 @@
         ],
         "type": "string"
       },
+      "AccountUnits": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution"
+          },
+          "units": {
+            "title": "Units",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "account",
+          "units",
+          "institution"
+        ],
+        "title": "AccountUnits",
+        "type": "object"
+      },
       "AccountUnknownDetails": {
         "description": "The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in\nthe order the request gave them, or the one name `accounts.get` was asked for that the ledger does not have\n(S0325). Compared exactly as written: no case folding, no Unicode normalizing.",
         "properties": {
@@ -4449,10 +4482,14 @@
         "type": "object"
       },
       "AppliesTo": {
-        "description": "The accounts a field belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when `cash_only`, only an\naccount that holds or allows no security: every commodity its `open` names and every commodity it or an account\nunder it has a posting in is money (an `open` that names none counts until a security is posted). A commodity is\nmoney when the ledger marks it a currency; one with no record yet is money when it is an operating currency or a\ncode that was ever a country's money in ISO 4217 (EUR, or BEF), and a security otherwise (a fund's code, or gold:\nXAU).",
+        "description": "The accounts a field written on an `open` belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when\n`cash_only`, only an account that holds or allows no security: every commodity its `open` names and every\ncommodity it or an account under it has a posting in is money (an `open` that names none counts until a security\nis posted); when `holds_security`, only an account that does hold or allow one (the same test, its complement).\nBoth false: any account of those kinds. A commodity is money when the ledger marks it a currency; one with no\nrecord yet is money when it is an operating currency or a code that was ever a country's money in ISO 4217 (EUR, or\nBEF), and a security otherwise (a fund's code, or gold: XAU). A field written on a commodity or a transaction has\nno kinds.",
         "properties": {
           "cash_only": {
             "title": "Cash Only",
+            "type": "boolean"
+          },
+          "holds_security": {
+            "title": "Holds Security",
             "type": "boolean"
           },
           "kinds": {
@@ -4465,7 +4502,8 @@
         },
         "required": [
           "kinds",
-          "cash_only"
+          "cash_only",
+          "holds_security"
         ],
         "title": "AppliesTo",
         "type": "object"
@@ -4540,39 +4578,6 @@
           "count"
         ],
         "title": "AtStepAnswer",
-        "type": "object"
-      },
-      "Balance": {
-        "additionalProperties": false,
-        "properties": {
-          "amount": {
-            "description": "A plain number with the plus or minus of the same convention as the rows.",
-            "maxLength": 128,
-            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
-            "title": "Amount",
-            "type": "string"
-          },
-          "statement_says": {
-            "anyOf": [
-              {
-                "enum": [
-                  "you_owe",
-                  "you_have"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (in credit). An available balance or available credit is what you may still spend, and can count a borrowing limit: it is not the balance, so never send it. Read the word from the statement, never from the kind of account. Required unless the balance is zero.",
-            "title": "Statement Says"
-          }
-        },
-        "required": [
-          "amount"
-        ],
-        "title": "Balance",
         "type": "object"
       },
       "BalanceAfter": {
@@ -5438,6 +5443,55 @@
           "params"
         ],
         "title": "CardParams",
+        "type": "object"
+      },
+      "Cash": {
+        "enum": [
+          "marked",
+          "not_marked"
+        ],
+        "type": "string"
+      },
+      "CashRow": {
+        "description": "One commodity held as cash at the day, summed over `accounts`, each of which names it in its `cash-position`: a\ncurrency, or a sweep fund in its own units (never added to a currency); in Beancount's notation; may be 0.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution"
+          },
+          "units": {
+            "title": "Units",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "commodity",
+          "units",
+          "accounts",
+          "institution"
+        ],
+        "title": "CashRow",
         "type": "object"
       },
       "CatalogEntry": {
@@ -7256,6 +7310,13 @@
         "title": "ChangedLine",
         "type": "object"
       },
+      "Check": {
+        "enum": [
+          "one_commodity",
+          "no_unused"
+        ],
+        "type": "string"
+      },
       "CheckAmount": {
         "additionalProperties": false,
         "description": "What the statement says the account held of one commodity, with its sign as the ledger stores it (MR14:\nnever read from the account's kind): `{number: \"-1212.65\", commodity: \"EUR\"}` for a card that owes 1,212.65.",
@@ -8843,6 +8904,104 @@
         ],
         "title": "DeleteActionAnswer",
         "type": "object"
+      },
+      "DepositRow": {
+        "description": "A deposit (`account-type` cd or bond): what it holds at the day (its balance, interest compounded into it\nincluded), its type, the day it opened, and its rate, maturity and where its interest lands as written (null:\nnot written). Its principal is not here (I-investments B.2a: M2's atom).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "balances": {
+            "items": {
+              "$ref": "#/components/schemas/app__investments__operations__Balance"
+            },
+            "title": "Balances",
+            "type": "array"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution"
+          },
+          "kind": {
+            "enum": [
+              "cd",
+              "bond"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "matures": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matures"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "paid_into": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Into"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          }
+        },
+        "required": [
+          "account",
+          "kind",
+          "balances",
+          "opened",
+          "rate",
+          "matures",
+          "paid_into",
+          "institution"
+        ],
+        "title": "DepositRow",
+        "type": "object"
+      },
+      "Directive": {
+        "enum": [
+          "open",
+          "commodity",
+          "transaction"
+        ],
+        "type": "string"
       },
       "DirectiveRef": {
         "description": "A reference to a directive that is not a transaction (conventions §4): what an edit or delete targets.",
@@ -11974,6 +12133,54 @@
         "title": "Envelope[HealthData]",
         "type": "object"
       },
+      "Envelope_HoldingDetails_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HoldingDetails"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[HoldingDetails]",
+        "type": "object"
+      },
+      "Envelope_Holdings_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Holdings"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Holdings]",
+        "type": "object"
+      },
+      "Envelope_Layouts_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Layouts"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Layouts]",
+        "type": "object"
+      },
       "Envelope_LedgerErrorsData_": {
         "properties": {
           "data": {
@@ -13180,7 +13387,7 @@
         "type": "object"
       },
       "FieldItem": {
-        "description": "One account key Finzytrack knows. `spellings`: every spelling it reads, the kebab-case one first (write a new\nvalue under the spelling the account already has). `kind`: `list` (one of `values`), `text`, `date` (a Beancount\ndate), `percent` (written as typed, `4.50%`), `account` (an existing account of `account_kinds`), `commodity`.\n`values` is null for a field that is not a list, `requires` for one that needs no other key, `account_kinds` for\none that is not an account.",
+        "description": "One metadata key Finzytrack knows. `scope`: where it is written, on an account's `open`, a `commodity` or a\ntransaction (a key written in two places is two fields, `dividend-of`). `spellings`: every spelling it reads, the\nkebab-case one first (write a new value under the spelling found). `kind`: `list` (one of `values`), `text`,\n`date` (a Beancount date), `month` (`2024-03`), `number`, `percent` (written as typed, `4.50%`), `account` (an\nexisting account of `account_kinds`), `commodity`. `many`: the value holds several, separated by single spaces.\n`values` is null for a field that is not a list, `requires` for one that needs no other key (the other key is\nwritten in the same place), `account_kinds` for one that is not an account.",
         "properties": {
           "account_kinds": {
             "anyOf": [
@@ -13214,6 +13421,10 @@
             "title": "Label",
             "type": "string"
           },
+          "many": {
+            "title": "Many",
+            "type": "boolean"
+          },
           "requires": {
             "anyOf": [
               {
@@ -13223,6 +13434,9 @@
                 "type": "null"
               }
             ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Directive"
           },
           "spellings": {
             "items": {
@@ -13248,6 +13462,7 @@
         },
         "required": [
           "key",
+          "scope",
           "spellings",
           "label",
           "hint",
@@ -13255,7 +13470,8 @@
           "values",
           "requires",
           "applies_to",
-          "account_kinds"
+          "account_kinds",
+          "many"
         ],
         "title": "FieldItem",
         "type": "object"
@@ -13265,6 +13481,8 @@
           "list",
           "text",
           "date",
+          "month",
+          "number",
           "percent",
           "account",
           "commodity"
@@ -14306,6 +14524,235 @@
         "title": "HelpOut",
         "type": "object"
       },
+      "HoldingDetails": {
+        "description": "One commodity at the end of `as_of` (the module's docstring).",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountUnits"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "known": {
+            "title": "Known",
+            "type": "boolean"
+          },
+          "lots": {
+            "items": {
+              "$ref": "#/components/schemas/LotItem"
+            },
+            "title": "Lots",
+            "type": "array"
+          },
+          "metadata": {
+            "items": {
+              "$ref": "#/components/schemas/app__investments__operations__MetaItem"
+            },
+            "title": "Metadata",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "price_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Source"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/PriceItem"
+            },
+            "title": "Prices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "commodity",
+          "known",
+          "name",
+          "kind",
+          "price_source",
+          "metadata",
+          "accounts",
+          "lots",
+          "prices"
+        ],
+        "title": "HoldingDetails",
+        "type": "object"
+      },
+      "HoldingRow": {
+        "description": "One commodity in one account: its units at the day exactly as Beancount holds them (`15.312`, never rounded),\nits `name` and kind (`asset-class`, folded; null: not set), the account's booking method (null: the ledger's\ndefault), its price source (`fetch-symbol`, or bean-price's `price`; null: none), the account's folios, and the\naccount's institution.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "booking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "folios": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Folios",
+            "type": "array"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "price_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Source"
+          },
+          "units": {
+            "title": "Units",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "account",
+          "commodity",
+          "name",
+          "kind",
+          "units",
+          "booking",
+          "price_source",
+          "folios",
+          "institution"
+        ],
+        "title": "HoldingRow",
+        "type": "object"
+      },
+      "Holdings": {
+        "description": "What you hold at the end of `as_of`, in sections (the module's docstring). `cash_not_marked`: the money left out\nof every section's cash, because the account's own `open` does not name its currency in `cash-position`: in the\naccounts listed, those holding securities included, and in every other account of an institution listed. Accounts\nwhose `account-type` is checking or savings are not listed here, whatever they hold. Naming the currency in\n`cash-position` (`cash-position: USD`; several separated by spaces, as `\"USD SPAXX\"`) counts it.",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "cash_not_marked": {
+            "items": {
+              "$ref": "#/components/schemas/UnmarkedCash"
+            },
+            "title": "Cash Not Marked",
+            "type": "array"
+          },
+          "group_by": {
+            "enum": [
+              "institution",
+              "kind"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            },
+            "title": "Sections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "group_by",
+          "sections",
+          "cash_not_marked"
+        ],
+        "title": "Holdings",
+        "type": "object"
+      },
       "IdentityKeyError": {
         "properties": {
           "class": {
@@ -14692,6 +15139,86 @@
         "title": "InputSpec",
         "type": "object"
       },
+      "InstitutionInfo": {
+        "description": "An institution: its name as written, the accounts whose `open` carries it for this section's accounts, and,\nwhen that is one account, that account, which is or is above every account of the section (null: the fact is\nwritten on several accounts).",
+        "properties": {
+          "common_parent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Common Parent"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "written_on": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Written On",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "written_on",
+          "common_parent"
+        ],
+        "title": "InstitutionInfo",
+        "type": "object"
+      },
+      "InstitutionLayout": {
+        "description": "How one institution's accounts are kept: `kind` is null when only some of its accounts carry a folio.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "institution": {
+            "title": "Institution",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Kind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layout": {
+            "$ref": "#/components/schemas/Layout"
+          },
+          "why": {
+            "$ref": "#/components/schemas/Why",
+            "description": "Why. The layout's own reason: folios_in_one_account, folio_on_several_accounts (one account per fund), account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash, several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account that names no currency of its own in cash-position, so whose cash it is is not known); not_enough (too few holdings to tell, or an unused account that does not fit). No accounts: no_accounts. Across a kind: all_one_way, several_ways, all_unclear."
+          }
+        },
+        "required": [
+          "institution",
+          "kind",
+          "layout",
+          "why",
+          "accounts"
+        ],
+        "title": "InstitutionLayout",
+        "type": "object"
+      },
       "InternalError": {
         "properties": {
           "class": {
@@ -15069,6 +15596,13 @@
       "KeyName": {
         "type": "string"
       },
+      "Kind": {
+        "enum": [
+          "broker",
+          "fund_house"
+        ],
+        "type": "string"
+      },
       "KindRoots": {
         "description": "A canonical kind's top accounts, by the ledger's own names; none when the ledger has none.",
         "properties": {
@@ -15110,6 +15644,95 @@
           "source"
         ],
         "title": "LastPad",
+        "type": "object"
+      },
+      "Layout": {
+        "enum": [
+          "account",
+          "account_and_cash",
+          "institution",
+          "holding",
+          "unclear",
+          "mixed",
+          "none"
+        ],
+        "type": "string"
+      },
+      "LayoutAccount": {
+        "description": "One account the layout was read from: its folios, the securities it has held on any date (not its cash\nposition, nor I Bonds), and its `cash` when it holds only money: marked, its `cash-position` naming a commodity\nit holds, or not (null: an account for securities).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "cash": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cash"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "folios": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Folios",
+            "type": "array"
+          },
+          "securities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Securities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account",
+          "folios",
+          "securities",
+          "cash"
+        ],
+        "title": "LayoutAccount",
+        "type": "object"
+      },
+      "Layouts": {
+        "description": "The layout asked for, the reason, each institution it was read from in name order, and the ledger's `plugin`\nlines that check how accounts are kept (the module's docstring).",
+        "properties": {
+          "institutions": {
+            "items": {
+              "$ref": "#/components/schemas/InstitutionLayout"
+            },
+            "title": "Institutions",
+            "type": "array"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/Layout"
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerPlugin"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "why": {
+            "$ref": "#/components/schemas/Why",
+            "description": "Why. The layout's own reason: folios_in_one_account, folio_on_several_accounts (one account per fund), account_per_folio, several_and_single (some accounts of one holding, one of several), securities_beside_cash, several_securities (several in one account), one_security_each. Why unclear: folio_on_some (only some accounts carry a folio); exchanged (one transaction replaced a security by another: a merger or a switch, the ledger does not say); cash_elsewhere (the marked cash account is not beside the securities); cash_not_marked (a money account that names no currency of its own in cash-position, so whose cash it is is not known); not_enough (too few holdings to tell, or an unused account that does not fit). No accounts: no_accounts. Across a kind: all_one_way, several_ways, all_unclear."
+          }
+        },
+        "required": [
+          "layout",
+          "why",
+          "institutions",
+          "plugins"
+        ],
+        "title": "Layouts",
         "type": "object"
       },
       "LedgerChangingError": {
@@ -15466,6 +16089,41 @@
           "outcome"
         ],
         "title": "LedgerFileTooLargeError",
+        "type": "object"
+      },
+      "LedgerPlugin": {
+        "description": "One of the ledger's `plugin` lines, its configuration as written (null: none), and the checks it runs:\n`one_commodity` (an account holds one commodity) and `no_unused` (every account is used).",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "config",
+          "checks"
+        ],
+        "title": "LedgerPlugin",
         "type": "object"
       },
       "LedgerUnavailableDetails": {
@@ -16399,6 +17057,91 @@
           "account_kind"
         ],
         "title": "ListedDelta",
+        "type": "object"
+      },
+      "LotItem": {
+        "description": "One lot at the day, as Beancount holds it: units, cost per unit and its currency, acquisition date, label, and\nthe exact total cost (null when the cost has no number).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "acquired": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquired"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "cost_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Currency"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "total_cost": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost"
+          },
+          "units": {
+            "title": "Units",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "account",
+          "units",
+          "cost",
+          "cost_currency",
+          "acquired",
+          "label",
+          "total_cost"
+        ],
+        "title": "LotItem",
         "type": "object"
       },
       "MarkReviewed": {
@@ -20806,6 +21549,31 @@
         "title": "PreviewStaleError",
         "type": "object"
       },
+      "PriceItem": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "date",
+          "number",
+          "currency"
+        ],
+        "title": "PriceItem",
+        "type": "object"
+      },
       "PriceSpec": {
         "additionalProperties": false,
         "properties": {
@@ -24399,6 +25167,77 @@
         ],
         "type": "string"
       },
+      "Section": {
+        "description": "One section. By institution: `institution` set, or `not_grouped` true for the accounts with no fact. By kind:\n`kind` the folded `asset-class` value, `cd` or `bond` for deposits, `cash` for the institutions' cash, null for\n\"Kind not set\".",
+        "properties": {
+          "accounts": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "cash": {
+            "items": {
+              "$ref": "#/components/schemas/CashRow"
+            },
+            "title": "Cash",
+            "type": "array"
+          },
+          "deposits": {
+            "items": {
+              "$ref": "#/components/schemas/DepositRow"
+            },
+            "title": "Deposits",
+            "type": "array"
+          },
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/HoldingRow"
+            },
+            "title": "Holdings",
+            "type": "array"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstitutionInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "not_grouped": {
+            "title": "Not Grouped",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "institution",
+          "not_grouped",
+          "kind",
+          "accounts",
+          "cash",
+          "holdings",
+          "deposits"
+        ],
+        "title": "Section",
+        "type": "object"
+      },
       "SectionIndex": {
         "properties": {
           "entries": {
@@ -26387,7 +27226,7 @@
           "closing": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Balance"
+                "$ref": "#/components/schemas/app__importing__staging__Balance"
               },
               {
                 "type": "null"
@@ -26397,7 +27236,7 @@
           "opening": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Balance"
+                "$ref": "#/components/schemas/app__importing__staging__Balance"
               },
               {
                 "type": "null"
@@ -29444,6 +30283,42 @@
         "title": "Unlisted",
         "type": "object"
       },
+      "UnmarkedCash": {
+        "description": "An account holding money that no section counts, the currencies it is in, and the account's institution (null:\nnone written).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "commodities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commodities",
+            "type": "array"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution"
+          }
+        },
+        "required": [
+          "account",
+          "institution",
+          "commodities"
+        ],
+        "title": "UnmarkedCash",
+        "type": "object"
+      },
       "UnpromotedDetails": {
         "description": "The mutator that is not promoted yet (ADR-0014): its changes are saved only in a test copy.",
         "properties": {
@@ -29815,6 +30690,27 @@
         ],
         "title": "Vocabulary",
         "type": "object"
+      },
+      "Why": {
+        "enum": [
+          "folios_in_one_account",
+          "folio_on_several_accounts",
+          "account_per_folio",
+          "several_and_single",
+          "securities_beside_cash",
+          "several_securities",
+          "one_security_each",
+          "folio_on_some",
+          "exchanged",
+          "cash_elsewhere",
+          "cash_not_marked",
+          "not_enough",
+          "no_accounts",
+          "all_one_way",
+          "several_ways",
+          "all_unclear"
+        ],
+        "type": "string"
       },
       "WidgetUnknownError": {
         "properties": {
@@ -30975,6 +31871,85 @@
       },
       "app__accounts__operations__MetaItem": {
         "description": "A metadata key and its value as the ledger writes it (an amount `10.50 USD`, a boolean `TRUE`, a date or a\nnumber as its text; null: the key has no value).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "MetaItem",
+        "type": "object"
+      },
+      "app__importing__staging__Balance": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "A plain number with the plus or minus of the same convention as the rows.",
+            "maxLength": 128,
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "statement_says": {
+            "anyOf": [
+              {
+                "enum": [
+                  "you_owe",
+                  "you_have"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the statement itself calls this balance: money you owe (amount due, overdrawn) or money you have (in credit). An available balance or available credit is what you may still spend, and can count a borrowing limit: it is not the balance, so never send it. Read the word from the statement, never from the kind of account. Required unless the balance is zero.",
+            "title": "Statement Says"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "Balance",
+        "type": "object"
+      },
+      "app__investments__operations__Balance": {
+        "properties": {
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "units": {
+            "title": "Units",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "commodity",
+          "units"
+        ],
+        "title": "Balance",
+        "type": "object"
+      },
+      "app__investments__operations__MetaItem": {
         "properties": {
           "key": {
             "title": "Key",
@@ -33675,6 +34650,255 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/w/{ws}/ops/investments.get": {
+      "get": {
+        "operationId": "investments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The commodity's code, as the ledger writes it.",
+            "in": "query",
+            "name": "commodity",
+            "required": true,
+            "schema": {
+              "description": "The commodity's code, as the ledger writes it.",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Commodity",
+              "type": "string"
+            }
+          },
+          {
+            "description": "At the end of this day (YYYY-MM-DD).",
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "description": "At the end of this day (YYYY-MM-DD).",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "title": "As Of",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this Assets account (its exact name).",
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this Assets account (its exact name).",
+              "title": "Account"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HoldingDetails_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "One holding at the end of a day: its name, kind, price source and metadata, the units each account holds, its lots (units, cost per unit, date, label, total cost) and its newest price lines. No values or gains.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/investments.holdings": {
+      "get": {
+        "operationId": "investments_holdings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What you hold at the end of this day (YYYY-MM-DD).",
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "description": "What you hold at the end of this day (YYYY-MM-DD).",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "title": "As Of",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One section per institution (by its `institution` fact), or per kind.",
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "institution",
+              "description": "One section per institution (by its `institution` fact), or per kind.",
+              "enum": [
+                "institution",
+                "kind"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list holdings sold to zero, deposits paid out and closed accounts.",
+            "in": "query",
+            "name": "include_sold",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also list holdings sold to zero, deposits paid out and closed accounts.",
+              "title": "Include Sold",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Holdings_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "What you hold at the end of a day, by institution (each account's institution metadata, or the nearest account above it; those with none as not grouped) or by kind: each section's cash per currency or fund, holdings with exact units, and deposits. Money an account does not mark as investment cash (cash-position) is left out and named. No values, costs or gains.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/investments.layouts": {
+      "get": {
+        "operationId": "investments_layouts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One institution: its name as the ledger writes it.",
+            "in": "query",
+            "name": "institution",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One institution: its name as the ledger writes it.",
+              "title": "Institution"
+            }
+          },
+          {
+            "description": "Every institution of a kind instead: fund_house (its accounts carry a folio) or broker.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "broker",
+                    "fund_house"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Every institution of a kind instead: fund_house (its accounts carry a folio) or broker.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Layouts_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "How the ledger keeps an institution's investment accounts, or those of every broker or fund house: one account for everything (account), securities with cash apart (account_and_cash), one for all its folios (institution), one per holding (holding), in several ways (mixed), or not clearly shown by the ledger (unclear: ask the user); none: no such accounts. Lists the accounts it was read from, and the plugin lines that limit how accounts are kept.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/w/{ws}/ops/ledger.errors": {
       "get": {
         "operationId": "ledger_errors",
@@ -33764,7 +34988,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "The metadata keys an account may carry (spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default.",
+        "summary": "The metadata keys an account, a commodity or a transaction may carry (where each is written, spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

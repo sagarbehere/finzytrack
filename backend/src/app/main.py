@@ -120,6 +120,8 @@ from app.changes import operations as changes
 from app.commodities import operations as commodities
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
+from app.investments import layouts
+from app.investments import operations as investments
 from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
@@ -275,6 +277,8 @@ REGISTRY = Registry(
     + secrets_ops.OPERATIONS
     + ai_ops.OPERATIONS
     + metadata.OPERATIONS
+    + investments.OPERATIONS
+    + layouts.OPERATIONS
     + reconcile.OPERATIONS
     + checks.OPERATIONS
     + check_edits.OPERATIONS

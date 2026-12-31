@@ -149,7 +149,7 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 ### INV-23: Public-repo privacy
 - **Rule:** Nothing from the owner's real ledgers or exports, and no secret, account number, PAN, IBAN or personal amount, enters the repo.
 - **Why:** This repo is public, and `design/` grows forever (review:20 §8b).
-- **Enforced by:** `scripts/privacy_scan.py`, `scripts/check_staged.py`, `scripts/tests/test_privacy_scan.py`, `scripts/tests/test_check_staged.py`, `.githooks/pre-commit`. Owner-reviewed anonymization of real exports (listed in corpora/MANIFEST.tsv with hash and review date).
+- **Enforced by:** `scripts/privacy_scan.py`, `scripts/secrets-scan/proven_scan.py`, `scripts/check_staged.py`, `scripts/tests/test_privacy_scan.py`, `scripts/tests/test_privacy_batches.py`, `scripts/tests/test_check_staged.py`, `.githooks/pre-commit`. Owner-reviewed anonymization of real exports (listed in corpora/MANIFEST.tsv with hash and review date). *(Enforcement list amended with the owner's approval, 2026-12-30, S3005: "Add both", `proven_scan.py` and `test_privacy_batches.py`; the rule is unchanged.)*
 - **Status:** enforced
 
 ### INV-24: Agents and tests never touch real data

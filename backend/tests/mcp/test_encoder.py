@@ -110,6 +110,9 @@ LIVE_TXNS: dict[str, dict[str, Any]] = {
     "transactions_totals": {"workspace": K, "account": "Expenses:Food"},
     "metadata_vocabulary": {"workspace": K},
     "reconcile_status": {"workspace": K},
+    "investments_holdings": {"workspace": K, "as_of": "2026-12-31"},  # S3001
+    "investments_layouts": {"workspace": K, "kind": "broker"},  # S3003
+    "investments_get": {"workspace": K, "commodity": "VTI", "as_of": "2026-12-31"},  # S3001
     # S1013: the hostile transaction by its id and content hash (`tests.transactions.support.rows_of`' digest)
     "transactions_get": {
         "workspace": K,
@@ -147,7 +150,10 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         HOSTILE_TXNS,
         accounts=[("Expenses:Food", "Expenses", "2026-01-01", None)],
         extra={
-            "m_ledger_options": [{"key": "booking_method", "value_json": '"Booking.STRICT"'}],  # S0327
+            "m_ledger_options": [
+                {"key": "booking_method", "value_json": '"Booking.STRICT"'},  # S0327
+                {"key": "plugin", "value_json": "[]"},  # S3003
+            ],
             "m_balance_assertions": [  # S0328: a failing check, so reconcile_status answers a mark
                 {
                     "id": 1,
@@ -200,7 +206,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 45 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 48 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -944,8 +950,9 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S2500: dashboards_validate; S2502: dashboards_catalog; S2505: dashboards_list, dashboards_get;
     # S2513: dashboard_themes_list; S1500: import_parse_file, import_drafts_list; S1516: import_drafts_update;
     # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
-    # S1526: import_add_blank; S2520: dashboards_run
-    assert len(listed.tools) == 45
+    # S1526: import_add_blank; S2520: dashboards_run; S3001: investments_holdings, investments_get;
+    # S3003: investments_layouts
+    assert len(listed.tools) == 48
 
 
 def test_tool_results_are_mcp_models() -> None:

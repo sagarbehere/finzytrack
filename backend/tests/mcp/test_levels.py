@@ -49,6 +49,9 @@ QUERIES: frozenset[str] = frozenset(
         "import.drafts.totals",  # S1517
         "import.sessions.get",
         "import.sessions.list",
+        "investments.get",  # S3001
+        "investments.holdings",  # S3001
+        "investments.layouts",  # S3003
         "ledger.errors",
         "metadata.vocabulary",  # lane/accounts S0327
         "query.schema",

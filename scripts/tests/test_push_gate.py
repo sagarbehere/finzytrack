@@ -1173,10 +1173,11 @@ class WholeTreePass(ScannerKeyed):
             imported |= {f"scripts/{m}.py" for m in re.findall(r"^from (\w+) import", text, re.M)
                          if (SCRIPTS / f"{m}.py").exists()}
         expected = {"scripts/privacy_scan.py", "scripts/check_staged.py", *imported,
-                    "scripts/secrets-scan/pyproject.toml", "scripts/secrets-scan/uv.lock", "corpora/MANIFEST.tsv"}
+                    "scripts/secrets-scan/proven_scan.py", "scripts/secrets-scan/pyproject.toml",
+                    "scripts/secrets-scan/uv.lock", "corpora/MANIFEST.tsv"}
         self.assertEqual(set(self.cp.SCANNER_FILES), expected)
         self.assertEqual(sorted(p.name for p in (SCRIPTS / "secrets-scan").iterdir() if p.is_file()
-                                and not p.name.startswith(".")), ["pyproject.toml", "uv.lock"])
+                                and not p.name.startswith(".")), ["proven_scan.py", "pyproject.toml", "uv.lock"])
 
 
 class ScannedRecord(ScannerKeyed):

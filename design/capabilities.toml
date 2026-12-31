@@ -4308,7 +4308,7 @@ id = "CAP-INV-LOTS-WIDGET"
 area = "Holdings, metadata, gains"
 capability = "Purchase lots per holding (from the end-of-ledger `lots` table)"
 v04 = "change"
-v04_note = "from Beancount's booked inventory as of a date, label-aware (review:16 L7-07; review:19 §5.2; see Q4); the user-SQL `lots` name keeps working through 0.4.x (CAP-QUERY-SURFACE; DECIDED (owner, 2026-10-24), F §2 item 10)"
+v04_note = "from Beancount's booked inventory as of a date, label-aware (review:16 L7-07; review:19 §5.2; see Q4; the atom, the lots of any day, built by S3000 (I-investments D1); the read is D2's `investments.get`, the panel U2's); the user-SQL `lots` name keeps working through 0.4.x (CAP-QUERY-SURFACE; DECIDED (owner, 2026-10-24), F §2 item 10)"
 status = "planned"
 milestone = "L-Investments"
 release_blocking = "yes"
@@ -4318,8 +4318,8 @@ legacy_entry = "`investment-holdings.json` \"Purchase Lots\"; mirror `lots`; `GE
 demo = "yes: booking methods"
 backlog = ["L7-07"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/domain/investments/lots.py", "backend/src/app/mirror/listing.py", "backend/src/app/investments/operations.py"]
+tests = ["backend/tests/domain/test_lots.py", "backend/tests/mirror/test_lot_postings.py", "backend/tests/investments/test_lots_oracle.py", "backend/tests/investments/test_holdings.py"]
 
 [[capability]]
 id = "CAP-INV-HOLDINGS-VIEW"
@@ -4336,8 +4336,8 @@ legacy_entry = "—"
 demo = "yes: prices-staleness"
 backlog = []
 adrs = ["ADR-0072"]
-code = []
-tests = []
+code = ["backend/src/app/investments/operations.py", "backend/src/app/domain/investments/holdings.py"]
+tests = ["backend/tests/investments/test_holdings.py", "backend/tests/domain/test_investment_accounts.py", "backend/tests/investments/test_units_oracle.py"]
 
 [[capability]]
 id = "CAP-INV-COMPARE-BROKER"
@@ -4444,8 +4444,8 @@ legacy_entry = "—"
 demo = "no"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/domain/investments/layouts.py", "backend/src/app/investments/layouts.py"]
+tests = ["backend/tests/domain/test_layouts.py", "backend/tests/investments/test_layouts.py", "backend/tests/investments/test_layouts_real_engine.py"]
 
 [[capability]]
 id = "CAP-INV-INSTITUTION"
@@ -4462,8 +4462,8 @@ legacy_entry = "—"
 demo = "no"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/domain/institution.py", "backend/src/app/investments/operations.py"]
+tests = ["backend/tests/domain/test_institution.py", "backend/tests/investments/test_holdings.py"]
 
 [[capability]]
 id = "CAP-INV-RECONCILE"

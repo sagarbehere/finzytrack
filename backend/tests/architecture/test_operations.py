@@ -145,6 +145,9 @@ OPERATIONS = [
     "import.sessions.get",
     "import.sessions.list",
     "import.stage_rows",  # S1518
+    "investments.get",
+    "investments.holdings",
+    "investments.layouts",  # S3003
     "ledger.errors",
     "metadata.vocabulary",
     "query.schema",
@@ -229,6 +232,9 @@ def test_the_lists_are_the_registrys() -> None:
         "import.sessions.get",
         "import.sessions.list",
         "import.stage_rows",  # S1518
+        "investments.get",
+        "investments.holdings",
+        "investments.layouts",  # S3003
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",
@@ -319,6 +325,9 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "import.sessions.get",
         "import.sessions.list",
         "import.stage_rows",  # S1518
+        "investments.get",
+        "investments.holdings",
+        "investments.layouts",  # S3003
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",
