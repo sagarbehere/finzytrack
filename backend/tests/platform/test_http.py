@@ -113,6 +113,21 @@ def test_a_redirect_is_never_followed(status: int) -> None:
     assert asked == [ASK.url]
 
 
+def test_the_network_is_reached_with_the_certificate_check_on_and_no_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`verify` left at httpx's default (certifi's list), and no proxy or certificate file from the environment."""
+    made: list[dict[str, object]] = []
+
+    def transport(**options: object) -> httpx.AsyncBaseTransport:
+        made.append(options)
+        return httpx.MockTransport(lambda _: httpx.Response(200, stream=httpx.ByteStream(b"{}")))
+
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
+    assert HttpxHttp().get(ASK).body == b"{}"
+    assert made == [{"trust_env": False}]
+
+
 # -- the caps ----------------------------------------------------------------------------------------------------------
 
 
