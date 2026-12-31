@@ -169,7 +169,8 @@ def test_files(package: Path) -> list[str]:
 
 
 class BackendJobsTest(unittest.TestCase):
-    """The backend suite on Linux runs with xdist workers, as the pre-push hook runs it (S0172). On Windows (S0293) it
+    """The backend suite on Linux runs with xdist workers, as the pre-push hook runs it (S0172), in shards on separate
+    runners (S2529). On Windows (S0293) it
     runs in serial shards on separate runners: serial on one runner it took 31 to 60 minutes and one run was cut at
     the job's hang backstop (lane/import at 38942c8c); 4 workers on one runner took as long as serial. The backstop is
     not raised (owner rule, S0034). Each Windows shard keeps the trail that names a slow test in a cut job."""
@@ -178,9 +179,23 @@ class BackendJobsTest(unittest.TestCase):
         self.jobs = jobs((REPO / ".github/workflows/ci.yml").read_text())
         self.windows = self.jobs["backend-windows"]
 
-    def test_the_linux_backend_suite_runs_with_workers(self) -> None:
-        [command] = pytest_commands(self.jobs["backend"])
+    def test_the_linux_backend_suite_runs_with_workers_in_shards_on_separate_runners(self) -> None:
+        # S2529: as one step of `backend` it was cut at the 60-minute backstop.
+        self.assertEqual(pytest_commands(self.jobs["backend"]), [])
+        linux = self.jobs["backend-tests"]
+        [command] = pytest_commands(linux)
         self.assertTrue(runs_workers(command), command)
+        self.assertTrue(command.endswith(" ${{ matrix.paths }}"), command)
+        self.assertIn("    name: backend-tests (${{ matrix.shard }})\n", linux)
+        self.assertIn("      fail-fast: false\n", linux)
+        self.assertIn('          FT_REQUIRE_PROCESS_TESTS: "1"\n', linux)  # a refused process probe fails, never skips
+        self.assertIsNone(re.search(r"(?m)^        (if|continue-on-error):", linux))  # each shard runs all its steps
+        self.assertIn("Add a shard when a shard nears 25 minutes", " ".join(linux.replace("#", " ").split()))
+
+    def test_the_linux_shards_run_each_test_file_once(self) -> None:
+        shards = matrix_shards(self.jobs["backend-tests"])
+        self.assertGreaterEqual(len(shards), 2)
+        self.assertEqual(shard_problems(shards, test_files(REPO / "backend")), [])
 
     def test_the_windows_backend_suite_runs_serially_in_shards_on_separate_runners(self) -> None:
         [command] = pytest_commands(self.windows)
