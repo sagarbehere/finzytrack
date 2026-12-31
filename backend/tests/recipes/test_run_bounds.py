@@ -357,6 +357,45 @@ def test_no_cell_is_written_that_the_answer_has_no_room_for(path: Path, monkeypa
     assert max(held) <= sum(sent) + 1
 
 
+def test_cards_of_one_step_share_its_written_rows_and_fill_the_room_exactly(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S2520 R2-4. Must not pass: rows past the room by what the columns' names take; or a shared step written again
+    for each card."""
+    written: list[Any] = []
+    rooms: list[int] = []
+    real = run_module._written  # pyright: ignore[reportPrivateUsage]
+    real_card = run_module._Answer.card  # pyright: ignore[reportPrivateUsage]
+
+    def counted(cell: Any) -> Any:
+        written.append(cell)
+        return real(cell)
+
+    def carded(self: Any, *args: Any) -> Any:
+        rooms.append(self.room)
+        return real_card(self, *args)
+
+    monkeypatch.setattr(run_module, "_written", counted)
+    monkeypatch.setattr(run_module._Answer, "card", carded)  # pyright: ignore[reportPrivateUsage]
+    doc = board(*(card(f"c{i}", output="s") for i in range(5)), steps=[sql("s", rows(200))])
+    cards = ran(path, doc, RunLimits(answer_bytes=5000)).cards
+    head = len(json.dumps([{"name": "x", "type": "number", "currency_column": None}]))
+    room = rooms[0]
+    expected: list[int] = []
+    for _ in cards:
+        left = room - head
+        fits = 0
+        while fits < 200 and left >= (size := len(json.dumps([str(fits + 1)])) + 1):
+            left -= size
+            fits += 1
+        expected.append(fits)
+        room = left if fits else room
+    assert [len(one.rows) for one in cards] == expected
+    assert expected[:2] == [200, 200]
+    assert 0 < expected[2] < 200
+    assert len(written) == 200
+
+
 def test_a_cards_issues_are_listed_up_to_their_limit_and_all_counted(path: Path) -> None:
     columns = {f"c{i}": "number" for i in range(30)}
     text = "SELECT " + ", ".join(f"'x' AS c{i}" for i in range(30))

@@ -74,6 +74,15 @@
 | V3 | Low | a | Long issues could refuse a run. They have a part of their own, and a card may keep its count alone: `test_issues_are_counted_and_never_a_reason_to_refuse`. |
 | V4 | Low | d | The size refusal spoke of a mistake in the recipe. It is `ANSWER_TOO_LARGE` now and asks for fewer `widgets`: `test_what_cannot_be_cut_is_refused_when_it_leaves_no_room`. |
 
+- Round 2, fresh, head `ae04b165`: PASS WITH FINDINGS (0 High, 0 Medium, 4 Low); round 1's findings are closed. Attacks: 440 random documents (the window's answers equal to the base, the AI app's right). Mutants: 33, 26 killed. The workspaces and platform suites at that head: 5,022 passed, 13 skipped. Closed with tests and words; no product code changed after it.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | a | Waits for the owner. `STALE` can be left off an AI app's list, and is then only counted (`issues_total: 2`): it takes its turn after the first issue of every card, so `LEDGER_ERRORS` with it and about 167 cards whose first issue is about 1.5 KB fill the issues' part first. |
+| R2-2 | Low | c | No test held a cut card's other issues: `test_a_card_that_is_cut_keeps_its_other_issues`. |
+| R2-3 | Low | d | Fewer cards cannot help when the parameters' values alone fill half of the MiB. Stated as a limit in B.7; the message stays. |
+| R2-4 | Low | c | No test held the exact room of cards on one step, nor that its rows are written once: `test_cards_of_one_step_share_its_written_rows_and_fill_the_room_exactly`. |
+
 ## Security red team
 - Run 1, head 77366bd1: PASS WITH FINDINGS (0 High, 2 Medium, 2 Low). Attacks: 55 statements at the gate, 10,902 fuzzed documents, 25 rounds of leaving clients.
 

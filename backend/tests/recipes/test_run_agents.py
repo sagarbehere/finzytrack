@@ -161,6 +161,13 @@ def test_a_short_option_list_leaves_its_room_to_a_long_one(tmp_path: Path) -> No
     assert [one["cut"] for one in ran(rig, doc)["option_lists"]] == [False, False]
 
 
+def test_a_card_that_is_cut_keeps_its_other_issues(rig: Rig) -> None:
+    """R2-2. Must not pass: what the card says of itself lost to what is said of its rows."""
+    cards = (card(f"c{i}", sql("s", numbers(1500)), area="1 / 1 / 2 / 2") for i in range(2))
+    got = ran(rig, board(*cards))["widgets"][1]
+    assert (codes(got), got["issues_total"]) == (["ROWS_CAPPED", "AREA_OVERLAP"], 2)
+
+
 def test_a_card_the_window_cut_says_how_many_rows_the_ai_app_has(rig: Rig) -> None:
     """Must not pass: "the first 10000 rows" over 1,000 of them, or two sentences of one cut."""
     (got,) = ran(rig, board(card("a", sql("s", numbers(10_001)))))["widgets"]
