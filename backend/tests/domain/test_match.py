@@ -1460,6 +1460,12 @@ def test_two_halves_of_thirty_digits_are_told_apart_exactly() -> None:
     assert transfer_halves([line(f"-{whole}", 0, "A"), line(rounded, 0, "B")], accounts, cats) == [(), ()]
 
 
+def test_the_last_day_of_the_window_counts() -> None:
+    lines = [line("-500.00", 0, "A"), line("500.00", WINDOW_DAYS, "B")]
+    cats = [frozenset({"Liabilities:Card"}), frozenset[str]()]
+    assert transfer_halves(lines, ["Assets:Checking", "Liabilities:Card"], cats) == [(), (0,)]
+
+
 def test_a_search_for_other_halves_stops_when_asked() -> None:
     lines = [line("-1.00", 0, "A")] * 40  # 1,600 pairs, asked every STOP_EVERY
     asked: list[int] = []

@@ -46,8 +46,8 @@ Civil dates (INV-07)
 Stated limits (review covers them): an alias of a bound method (`f = d.today; f()`), `getattr` with a computed name,
 `datetime.now` reached through an alias of the class (`D = datetime; D.now(UTC)`: a clock read the port rule and
 review catch, never a UTC "today" by itself), `Decimal` passed as a function (`map(Decimal, xs)`), built-in `sum` of
-`Decimal`s with no start or an int one and unary minus on a `Decimal` by any other name than `.amount` (the rule cannot
-see a type: the import's tests run its sums and turns at 30 digits, S1503), a JSON
+`Decimal`s with no start or an int one and unary minus on a `Decimal` by any other name than `.amount`,
+`0 - x` and `abs(x)` (the rule cannot see a type: the import's tests run its sums and turns at 30 digits, S1503), a JSON
 `object_hook` or `object_pairs_hook` that makes floats itself, a slice of `str(instant)`, the fields taken one
 by one into separate calls, and what a caller passes `double_value` (float arithmetic before the call, which
 pyright does not see either; its one caller passes xlrd's value as given). A file that does not parse fails closed.

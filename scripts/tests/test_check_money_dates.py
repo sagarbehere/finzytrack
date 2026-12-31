@@ -177,7 +177,7 @@ class Money(unittest.TestCase):
         for rel in ("backend/src/app/domain/match.py", "backend/src/app/importing/core/x.py"):
             self.assertTrue(any("negated" in p for p in cmd.problems_in(source, rel)), rel)
         self.assertEqual(cmd.problems_in(source, "backend/src/app/recipes/x.py"), [])
-        self.assertEqual(cmd.problems_in("x = a.amount - b.amount\ny = -a.days\n", "backend/src/app/domain/x.py"), [])
+        self.assertEqual(cmd.problems_in("x = a.amount - b.amount\ny = -a.days\nz = not a.amount\n", "backend/src/app/domain/x.py"), [])
 
     def test_the_mark_needs_a_reason(self) -> None:
         # Must not pass: an empty mark says nothing.

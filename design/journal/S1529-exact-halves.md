@@ -17,3 +17,17 @@
 ## Hand-off (PROCESS.md §3.4; ADR-0057)
 - Must-not-pass tests: 30 digits of which the last differ taken for the other half (failed before); a search that never asks whether to stop → `test_a_search_for_other_halves_stops_when_asked`; `-line.amount` in either folder → `test_a_minus_sign_before_an_amount_is_refused_where_amounts_are_worked_with`.
 - Population: a minus sign before `.amount` in the two folders: one, this one (`check_money_dates.py` over both trees). New regexes: none.
+
+## Verifier
+- Round 1 (Light), head 4a71dd44: PASS WITH FINDINGS (0 High, 0 Medium, 3 Low). 4,624 pairs of amounts against exact fractions (0 wrong; 38 at the base), 1,500 random imports the same as before, stopping, the gate's shapes over both trees, 11 mutants (3 survived, one equivalent).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Low | d | INV-06's "Enforced by" did not name the new rule: it does. |
+| V-2 | Low | c | The rule's test did not hold it to a minus sign: `not a.amount` is a case now. |
+| V-3 | Low | c | No test of the window's last day (older): `test_the_last_day_of_the_window_counts`. |
+
+- Its question (`0 - x`, `abs(x)`) is a stated limit in the check's docstring.
+
+## Retro
+- Build 15 min, fix 5 min, 1 verifier round, findings 0H/0M/3L. Cheaper gate: the rule this slice adds to `check_money_dates.py`.
