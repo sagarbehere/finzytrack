@@ -22,7 +22,9 @@ numbers of lines and postings with amounts that match nothing, never to a fixed 
 - **time**: the parse's CPU time (user and system; since fix round 5, as S1043 made the backend's linear-time checks)
   at most 5 times the plain twin's, a hang detector: the matched shapes read, rank and list their candidates, and the
   edit log's shape folds its session (the fold rewrites the drafts files: 1.9 s of wall-clock writes on a busy disk,
-  6.1 times its twin in a loaded suite run, 3.5 times alone).
+  6.1 times its twin in a loaded suite run, 3.5 times alone). One pair over the bound is measured again, up to three
+  pairs in turn, and the least of each side is held to it (BL-3004: load between the two runs of one pair read 5.6
+  where 3.0 to 4.8 is usual); a cost that is really over it is over it every time.
 POSIX only (`resource`; `tests/windows_pending.py`).
 """
 
@@ -41,6 +43,8 @@ pytestmark = [pytest.mark.op("import.parse_file"), pytest.mark.cap("CAP-IMP-DEDU
 
 BACKEND = Path(__file__).resolve().parents[2]
 N = 3000
+TIMES = 5
+TRIES = 3
 
 CHILD = r"""
 import json, resource, sys, tempfile, time
@@ -157,4 +161,8 @@ def test_many_lines_of_one_amount_cost_about_what_lines_with_no_candidates_cost(
         assert bad["marked"] > 0  # the shape matched (the first page's lines)
     assert base["marked"] == 0
     assert bad["rss"] <= (2.5 if hostile.startswith("editlog") else 1.75) * base["rss"], (bad, base)
-    assert bad["spent"] <= 5 * base["spent"], (bad, base)
+    spent, plainly = [bad["spent"]], [base["spent"]]
+    while min(spent) > TIMES * min(plainly) and len(spent) < TRIES:  # over the bound: measured again, side by side
+        spent.append(_run(hostile)["spent"])
+        plainly.append(_run(plain)["spent"])
+    assert min(spent) <= TIMES * min(plainly), (spent, plainly)

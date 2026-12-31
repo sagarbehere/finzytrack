@@ -56,10 +56,27 @@ JOBS: Final = (
     ),
     GuideJob("accounts.detail", "see one account's settings, metadata, balance checks, notes and documents"),
     GuideJob(
-        "metadata.keys", "learn which metadata keys an account may carry, the values they take, and the booking methods"
+        "metadata.keys",
+        "learn which metadata keys an account, a commodity or a transaction may carry, the values they take, and the"
+        " booking methods",
+    ),
+    GuideJob(
+        "investments.holdings",
+        "see what you hold at the end of a day, grouped by where each account is held or by kind, with exact units",
+    ),
+    GuideJob(
+        "investments.holding",
+        "see one holding in detail: which accounts hold it, its purchase lots with their cost, and its latest prices",
+    ),
+    GuideJob(
+        "investments.layouts",
+        "find out how the ledger keeps a broker's or fund house's accounts: one for everything, cash apart, or one per"
+        " folio or holding",
     ),
     GuideJob("reconcile.status", "find out up to which day each account is reconciled, and which balance checks fail"),
     GuideJob("reconcile.check", "record a balance check: what a statement says an account held at the end of a day"),
+    GuideJob("reconcile.check_edit", "change a balance check's day, amount or pad"),
+    GuideJob("reconcile.check_delete", "delete a balance check, with or without its pad"),
     GuideJob(
         "txn.find", "find transactions by date, account, payee, text, tag, link or amount, with all their postings"
     ),
@@ -91,7 +108,11 @@ JOBS: Final = (
     ),
     GuideJob("import.rows", "bring in the lines you read yourself from a PDF, a screenshot or pasted text"),
     GuideJob("import.lines", "see the lines of an import in progress, a page at a time"),
-    GuideJob("import.edit", "give the lines of an import in progress their categories, payees, narrations and tags"),
+    GuideJob(
+        "import.edit",
+        "give an import's lines their categories, payees and tags, split one, complete or remove one added by hand",
+    ),
+    GuideJob("import.add_line", "add one line by hand to an import, such as a cash entry or a row that was not read"),
     GuideJob("import.decide", "keep or leave out one flagged line of an import"),
     GuideJob("import.totals", "see what each file of an import adds up to and how many lines are still to decide"),
     GuideJob("import.list", "see the imports in progress"),

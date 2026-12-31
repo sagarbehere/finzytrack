@@ -27,11 +27,13 @@ import json
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Final, LiteralString, TypeGuard
 
 from app.domain import booking
 from app.domain.balances import HeldAt, PostingAmount
+from app.domain.investments.lots import AtCost
 from app.domain.text import UntrustedText
 from app.mirror import listing, past
 from app.mirror.files import (
@@ -203,6 +205,21 @@ class Reader:
         this one file."""
         return self._read(lambda m: listing.commodities_page(m.con, after, limit))
 
+    def check_targets(
+        self, account: str, date: str, digest: str
+    ) -> tuple[listing.CheckTarget, ...] | MirrorUnavailable:
+        """The balance checks a reference names, each with the pads Beancount paired with it (`listing.check_targets`;
+        S2006)."""
+        return self._read(lambda m: listing.check_targets(m.con, account, date, digest))
+
+    def padding_of(self, account: str) -> frozenset[listing.PaddingEntry] | MirrorUnavailable:
+        """Every padding entry of a pad on `account` or an account above it (`listing.padding_of`; S2006)."""
+        return self._read(lambda m: listing.padding_of(m.con, account))
+
+    def pad_count(self, account: str, date: str, source: str) -> int | MirrorUnavailable:
+        """How many pads of `account` have this date and source (`listing.pad_count`; S2006 fix round 2)."""
+        return self._read(lambda m: listing.pad_count(m.con, account, date, source))
+
     def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
         """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
         return self._read(lambda m: listing.currency_marks(m.con, codes))
@@ -213,6 +230,12 @@ class Reader:
         """The transactions each `(id, content_hash)` reference names, with their metadata (`listing.referenced`;
         S1013)."""
         return self._read(lambda m: listing.referenced(m.con, refs))
+
+    def of_targets(
+        self, f: listing.TxnFilter, refs: Sequence[tuple[str, str]]
+    ) -> tuple[tuple[listing.TransactionRow, bool], ...] | MirrorUnavailable:
+        """Each transaction the references name, with whether `f` selects it (`listing.of_targets`; S1067)."""
+        return self._read(lambda m: listing.of_targets(m.con, f, refs))
 
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
@@ -226,6 +249,43 @@ class Reader:
         """Which of `names` are `account` or below it (`listing.in_subtree`, the transaction filter's subtree test;
         S0250)."""
         return self._read(lambda m: listing.in_subtree(m.con, account, names))
+
+    def lot_postings(
+        self, day: date, commodity: str | None = None, account: str | None = None
+    ) -> tuple[AtCost, ...] | MirrorUnavailable:
+        """The booked postings at cost on or before `day`, in the load's order (`listing.lot_postings`), which
+        `app.domain.investments.lots.lots_of` folds into that day's lots (S3000; I-investments D1, [T5])."""
+        return self._read(lambda m: listing.lot_postings(m.con, day, commodity, account))
+
+    def holdings(
+        self, day: date, choose: Callable[[listing.HoldingsFacts], Sequence[str]], commodity: str | None = None
+    ) -> tuple[listing.HoldingsFacts, tuple[AtCost, ...]] | MirrorUnavailable:
+        """S3001 (I-investments D2): the facts that decide which Assets accounts are investments
+        (`listing.holdings_facts`) and every posting on or before `day` of the accounts `choose` picks from them
+        (`listing.unit_postings`, `commodity` narrowing them), both read on one connection to one generation."""
+
+        def read(m: OpenMirror) -> tuple[listing.HoldingsFacts, tuple[AtCost, ...]]:
+            facts = listing.holdings_facts(m.con)
+            return facts, listing.unit_postings(m.con, day, choose(facts), commodity)
+
+        return self._read(read)
+
+    def layouts(
+        self, choose: Callable[[listing.HoldingsFacts], Sequence[tuple[str, str]]]
+    ) -> listing.LayoutRows | MirrorUnavailable:
+        """S3003 (I-investments D3): the facts of `holdings`, the exchanges among the (account, commodity)
+        pairs `choose` picks from them,
+        and the ledger's plugin lines, all read on one connection to one generation."""
+
+        def read(m: OpenMirror) -> listing.LayoutRows:
+            facts = listing.holdings_facts(m.con)
+            return listing.LayoutRows(facts, listing.exchanges(m.con, choose(facts)), listing.plugin_lines(m.con))
+
+        return self._read(read)
+
+    def last_prices(self, commodity: str, day: date, limit: int) -> tuple[listing.PriceRow, ...] | MirrorUnavailable:
+        """The newest `limit` price lines of `commodity` on or before `day` (`listing.last_prices`; S3001)."""
+        return self._read(lambda m: listing.last_prices(m.con, commodity, day, limit))
 
     def passed_assertions(self, candidates: Sequence[Assertion]) -> frozenset[Assertion] | MirrorUnavailable:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""

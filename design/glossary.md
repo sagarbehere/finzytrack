@@ -22,7 +22,7 @@ Terms are grouped by area and sorted inside each group. Where a term is decided 
 - **Metadata vocabulary.** The documented keys a user may add (for example `asset-class`, `exposure`, `account_number`, `income-type`). Recognised, never required (ADR-0026).
 - **Pending.** An imported entry with flag `!` whose anchor's `import-key` elements are all of kind `auth` (an authorization not yet settled). Derived, never stored (ADR-0026).
 - **Price sidecar.** The `<stem>.prices.beancount` file next to the ledger root where fetched prices are written; a write-contract member file (ADR-0030).
-- **PriceIndex.** The one price lookup with Beancount price-map semantics: as of a date, specific to the quote currency (ADR-0024).
+- **PriceIndex.** The one price lookup with Beancount price-map semantics, but for three declared differences in a pair written in both directions (the direct price on a day with both; the price as written, never inverted twice; a written 0 is used, the owner, 2026-12-31: "A", use the 0 as written): as of a date, specific to the quote currency (ADR-0024, ADR-0025).
 - **Tolerance.** Beancount's rule for how far a transaction may be from balancing, inferred from the written precision. Finzytrack uses Beancount's own computation (ADR-0024).
 - **TransactionId.** How Finzytrack addresses a transaction without stored ids: the legacy `id` if present, else derived from the first `import-key` element, else a content hash plus ordinal. Always paired with an `entry_hash` on writes (ADR-0026).
 - **Written scale.** The number of decimals a user or file wrote. It is preserved, because Beancount's tolerance depends on it (ADR-0023).

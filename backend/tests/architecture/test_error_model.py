@@ -158,6 +158,10 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         1,
         "feeds the supervision table `Interrupted`, then re-raises",
     ),
+    ("app.mirror.prices", "PriceAsof.__call__", "reraise"): (
+        1,
+        "SQLite says only that a function raised: what it was is kept for the runner, which raises it again (S2527)",
+    ),
     ("app.mirror.files", "open_mirror", "swallow"): (
         1,
         "closes the connection; only the named outcomes become values (`NotAMirrorError`, `MemoryError`, a SQLite "
@@ -218,7 +222,7 @@ TEXT_MATCH: dict[tuple[str, str], str] = {
         "SQLite's own message for a call with too many values (no code of its own): it only chooses the words; a "
         "mismatch leaves SQLite's, still an error (S2514)"
     ),
-    ("app.mirror.query", "Printf.why"): (
+    ("app.mirror.query", "_raised"): (
         "Python's one message for a function of ours that failed, whatever it raised: it only chooses the words; a "
         "mismatch leaves Python's, still an error (S2514)"
     ),

@@ -61,6 +61,11 @@ def setting(draft: str, **fields: Any) -> sessions.Step:
     return Step("edited", echo, edits=((draft_target(draft), set_fields(fields)),))
 
 
+def made(draft: str, **fields: Any) -> sessions.Step:
+    """An edit that makes a draft of its own, in no source (Import's lines by hand)."""
+    return Step("edited", echo, edits=((draft_target(draft), {"add": fields}),))
+
+
 def ok(out: Any) -> Answered:
     assert isinstance(out, Answered), out
     return out
@@ -111,16 +116,18 @@ def append_only(store: SessionStore) -> tuple[str, str]:
 def append_then_fold(store: SessionStore) -> tuple[str, str]:
     """The next line passes the drafts' size (a hand line among the edits), so the call folds after it is applied."""
     session_id, source_id = begun(store, rows(0, 3, pad=230))
-    ok(store.stage(WINDOW, session_id, uid(), setting("hand", payee="Cash")))
+    ok(store.stage(WINDOW, session_id, uid(), made("hand", payee="Cash")))
     ok(store.stage(WINDOW, session_id, uid(), setting("d1", payee="Edited")))
     assert seen(store, session_id).folded_through == 0
     return session_id, source_id
 
 
 def as_format(written: int, folder: Path) -> None:
-    """The session's files as S1515's build (3) or S1516's (4) wrote them: as this build's, under their number."""
+    """The session's files as S1515's build (3), S1516's (4) or S1517's (5) wrote them: as this build's, under their
+    number, without the log's size after a fold."""
     value = json.loads((folder / SESSION).read_bytes())
     value["format"] = written
+    del value["kept"]
     (folder / SESSION).write_bytes(json.dumps(value).encode())
 
 
@@ -134,6 +141,7 @@ def as_format_2(folder: Path, *, line_only: bool = False) -> None:
 
     path = folder / SESSION
     value = json.loads(path.read_bytes())
+    del value["kept"]
     value["format"], value["sources"] = 2, [old(s) for s in value["sources"]]
     lines = [json.loads(t) for t in (folder / EDITS).read_bytes().splitlines()]
     for line in lines:

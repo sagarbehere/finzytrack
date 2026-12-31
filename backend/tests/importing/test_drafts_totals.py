@@ -22,10 +22,11 @@ from typing import Any
 import pytest
 
 from app.platform.sessions import SessionStore, StoppedRead, Unreadable
-from tests.importing.drafts_support import Import, add, decide
+from tests.importing.drafts_support import UPDATE, Import, add, decide
 from tests.importing.ofx_files import card, trn, v1
 from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx, write
 from tests.importing.session_support import SessionRig, uid
+from tests.importing.stage_rows_support import Rows, row
 from tests.mcp.support import data_of, error_of
 from tests.transactions.support import K, refusal
 
@@ -63,6 +64,7 @@ def test_each_line_is_in_one_count_and_the_files_net_is_the_statements_sum(rig: 
         "opening": None,
         "opening_known": True,
         "closing": "1234.50",
+        "unread_rows": 0,
     }
     assert (second["all_lines"], second["to_save"]) == (amounts("0", "12.50", "-12.50"), amounts("0", "0", "0"))
     assert first["source_id"] != second["source_id"]
@@ -144,6 +146,7 @@ def test_the_opening_and_closing_are_in_the_ledgers_sign(
         (["04/03/2026,SHOES,42.50,142.50"], "-100.00", True),
         (["04/03/2026,SHOES,42.50,142.50", "05/03/2026,PAID,-142.50,0.00"], "-100.00", True),  # told by the lines
         (["04/03/2026,PAID,-100.00,0.00", "05/03/2026,SHOES,100.00,"], None, False),  # told by nothing
+        (["04/03/2026,SHOES,42.50,42.50", "05/03/2026,PAID,-42.50,0.00"], "0.00", True),  # zero has no sign (BL-1557)
         (["04/03/2026,SHOES,42.50,"], None, True),  # the statement has none
     ],
 )
@@ -158,6 +161,7 @@ def test_the_opening_of_a_file_read_by_an_earlier_build(
     value["format"] = 4
     del value["sources"][0]["meta"]["facts"]["statement"]["opening_ledger_sign"]
     path.write_bytes(json.dumps(value).encode())
+    rig.restart_app()  # this build
     (then,) = totals(rig, data["session_id"])["sources"]
     assert now["opening_known"] is True
     assert (then["opening"], then["opening_known"]) == (opening, known)
@@ -183,7 +187,27 @@ def test_two_files_and_two_currencies_are_never_added_up(rig: SessionRig, tmp_pa
         ("EUR", "2384.50"),
         ("USD", "-5.00"),
     ]
-    assert set(data) == {"session_revision", "counts", "kept", "sources"}  # no sum over them
+    told = {"session_revision", "counts", "needs", "kinds_unknown", "kept", "sources"}
+    assert set(data) == {*told, "by_hand", "by_hand_not_summed"}  # no sum over them
+    assert (data["by_hand"], data["by_hand_not_summed"]) == ([], 0)
+
+
+def test_rows_that_could_not_be_read_are_told_beside_counts_of_nothing_left_to_do(
+    rig: SessionRig, tmp_path: Path
+) -> None:
+    """S1521 RT-L2. Must not pass: every count 0 and nothing that says two rows still block the save."""
+    read = [row("2026-03-04", "5.00"), row("2026-13-04", "7.00"), row("2026-03-04", "1,0")]
+    sent = Rows(rig)
+    data = sent.ok(read)
+    line = data["drafts_page"]["items"][0]["draft_id"]
+    ask = {"session_id": data["session_id"], "expected_revision": data["session_revision"]}
+    edits = [{"draft_id": line, "set": {"account": "Expenses:Food"}}]
+    sent.at["expected_revision"] = rig.ok(UPDATE, {"request_id": uid(), **ask, "edits": edits})["session_revision"]
+    got = totals(rig, data["session_id"])
+    assert set(got["needs"].values()) == {0}
+    assert (got["counts"], got["sources"][0]["unread_rows"]) == ({"to_decide": 0, "left_out": 0, "to_save": 1}, 2)
+    sent.ok([row("2026-03-05", "x")])  # over every batch
+    assert totals(rig, data["session_id"])["sources"][0]["unread_rows"] == 3
 
 
 def test_a_zero_line_and_a_file_of_no_lines(rig: SessionRig, tmp_path: Path) -> None:

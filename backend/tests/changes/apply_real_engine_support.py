@@ -4,6 +4,7 @@ imports another (`scripts/tests/test_test_module_imports.py`)."""
 from __future__ import annotations
 
 import functools
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,10 @@ from tests.ops.operations_real_engine_support import call, started
 from tests.workspaces.writes_end_to_end_support import recorded_mark
 
 
-def marked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> main.UserContainer:
+def marked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, root_bytes: Callable[[bytes], bytes] | None = None
+) -> main.UserContainer:
+    """`started` on a demo copy (its root file's bytes changed by `root_bytes`) that carries the test-copy mark."""
     books = tmp_path / "Demo"
     marks: dict[str, Any] = {}
 
@@ -25,7 +29,7 @@ def marked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> main.UserContaine
         return marks["mark"]
 
     monkeypatch.setattr(main, "WorkspaceApplies", functools.partial(WorkspaceApplies, mark=mark))
-    return started(tmp_path)
+    return started(tmp_path, root_bytes)
 
 
 def dinner(user: main.UserContainer, key: str, **over: Any) -> dict[str, Any]:

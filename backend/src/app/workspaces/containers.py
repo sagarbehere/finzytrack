@@ -70,7 +70,7 @@ from app.platform.sessions import Family, SessionStore
 from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.answers import StageAnswers
-from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan, change_link
+from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, SaveGuard, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
 from app.workspaces.recipe_cache import RecipeCache
@@ -118,6 +118,8 @@ class Applies(Protocol):
     ) -> Applied | DomainError: ...
 
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError: ...
+
+    def save_guard(self, key: str) -> SaveGuard: ...
 
     def release_plan(self, key: str, plan_id: str) -> PlanHeld: ...
 
@@ -377,6 +379,13 @@ class WorkspaceContainer:
             raise NoOpenedLedger(self.key)
         return self.applies.apply(self.key, self.ledger, plan_id, preview_hash, acknowledged, applier)
 
+    def save_guard(self) -> SaveGuard:
+        """The promotion guard's facts for this workspace (S1073, `changes.save_guard`; `WorkspaceApplies.save_guard`).
+        A container built without its applies is a wiring bug (`NoOpenedLedger`)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.save_guard(self.key)
+
     def change_link(self, change_id: str) -> str | None:
         """The change's address in the window (`app.workspaces.applies.change_link`; S0253, D9), or None when the
         sidecar was told no UI origin."""
@@ -450,7 +459,8 @@ class WorkspaceContainer:
         number = generation_number(path)
         if number is not None:
             self.floors.seen(self.key, number)
-        return PinnedRead(name, info, reader, QueryRunner(path))
+        today = None if self.checks is None else self.civil_today()  # with no opened ledger there is no price_asof
+        return PinnedRead(name, info, reader, QueryRunner(path, today=today))
 
     def check_version(self, on_start: Callable[[], None] | None = None) -> CheckAnswer:
         """The focus check (the module's docstring). Blocking: it waits for the engine's job; run it on a worker thread

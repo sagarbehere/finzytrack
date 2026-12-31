@@ -20,6 +20,7 @@ import os
 import sys
 import threading
 from collections.abc import Callable, Iterator
+from datetime import date
 from decimal import Decimal
 from queue import SimpleQueue
 from typing import Any, Final
@@ -106,12 +107,13 @@ def _judged(prepared: Prepared) -> tuple[str, ...]:
 
 
 def run() -> None:
-    """`sys.argv[1]` is the mirror file; a request is `[place, sql, {name: value}, rows, bytes]`."""
+    """`sys.argv[1]` is the mirror file, `sys.argv[2]` the run's today (`price_asof`); a request is
+    `[place, sql, {name: value}, rows, bytes]`."""
     _serve(_run)
 
 
 def _run(requests: Requests) -> None:
-    runner = QueryRunner(sys.argv[1], never_silent=True)
+    runner = QueryRunner(sys.argv[1], never_silent=True, today=date.fromisoformat(sys.argv[2]))
     _send("ready")
     for at, sql, params, rows, room in requests:
         try:

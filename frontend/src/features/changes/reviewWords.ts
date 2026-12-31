@@ -71,10 +71,17 @@ function saveLabel(warnings: number, transactions: number | null): string {
 export const saveKey = (apple: boolean): string => keysText(KEYS.review.confirm, apple)
 
 /** The saved toast: "Saved 3 transactions." (the plan's entries), or "Saved." with the plan's summary when it lists
- * none. No Undo yet (U2-10). */
+ * none. No Undo yet (U2-10). Δ10 (S1067): the transactions the save deleted are said apart, "Saved 42 transactions.
+ * 2 deleted." for 44 entries of which 2 are removed, so the first number is the entries added or changed and none is
+ * counted twice (fix round 1, V1); a save that only deletes says "Saved. 2 transactions deleted.", never "Saved 0
+ * transactions.". Both counts from the same entries (B-J2), never the page's own. */
 export function savedToast(p: Pick<Proposal, 'entries' | 'summary'>): { title: string; body?: string } {
   if (p.entries === null) return { title: 'Saved.', body: p.summary }
-  return { title: `Saved ${plural(p.entries.length, 'transaction', 'transactions')}.` }
+  const deleted = p.entries.filter((e) => e.change === 'removed').length
+  const kept = p.entries.length - deleted
+  if (deleted === 0) return { title: `Saved ${plural(kept, 'transaction', 'transactions')}.` }
+  if (kept === 0) return { title: `Saved. ${plural(deleted, 'transaction', 'transactions')} deleted.` }
+  return { title: `Saved ${plural(kept, 'transaction', 'transactions')}. ${formatCount(deleted)} deleted.` }
 }
 
 const NOTHING_SAVED = 'Nothing was saved.'

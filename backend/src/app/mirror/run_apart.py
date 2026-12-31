@@ -9,7 +9,8 @@ statement the gate prepared whole and allowed (`prepare_apart`), never a text.
 
 **Its bounds are the process's.** A statement past its time, or the run's, is ended with its process, whatever SQLite
 is doing, and the next statement gets a new one; so is a run whose workspace closed or whose app quits. The app's own
-reads and `query.sql` keep their heap: a run has its own.
+reads and `query.sql` keep their heap: a run has its own. The prices its `price_asof` reads are held in Python beside
+it (`app.mirror.query.QueryRunner`), made once in a process, within the statement that first asks for one.
 
 **What an answer costs while it crosses.** The rows are counted as Python holds them, and a line of JSON can be much
 larger: six bytes for a control character, and four bytes a character of the whole line once one character of it is
@@ -36,6 +37,7 @@ import math
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from types import TracebackType
 from typing import Final, Literal, Self, cast, get_args
@@ -79,10 +81,12 @@ def longest_line() -> int:
 class RunSql:
     """The process of one run's statements (the module's docstring); a `with` block, which ends it."""
 
-    __slots__ = ("_asked", "_child", "_children", "_mirror", "_monotonic")
+    __slots__ = ("_asked", "_child", "_children", "_mirror", "_monotonic", "_today")
 
-    def __init__(self, mirror: str, children: SqlChildren, monotonic: Callable[[], float]) -> None:
+    def __init__(self, mirror: str, today: date, children: SqlChildren, monotonic: Callable[[], float]) -> None:
+        """`today`, the run's one civil day: its process is started with it and never asks for the day itself."""
         self._mirror = mirror
+        self._today = today
         self._children = children
         self._monotonic = monotonic
         self._child: Apart | None = None
@@ -132,7 +136,7 @@ class RunSql:
         return found
 
     def _start(self, until: float) -> NoAnswer | None:
-        child = Apart.start("run", self._mirror, self._children, self._monotonic)
+        child = Apart.start("run", [self._mirror, self._today.isoformat()], self._children, self._monotonic)
         if child is None:
             return NoAnswer("failed")
         self._child = child

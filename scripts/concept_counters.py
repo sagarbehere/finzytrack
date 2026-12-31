@@ -235,6 +235,15 @@ REVIEWED: dict[Site, str] = {
     ): "an `open` entry's own date and booking string, each spliced in place on the line Beancount read (S0326, "
     "lane/accounts; placed at its merge of `next`), not a transaction's first line",
     Site(
+        "app.accounts.check_edits",
+        "fill_advice",
+        "number-format",
+        "an amount written into text by hand (f-string)",
+    ): (
+        "names a changed pad fill in its advice with the engine's amount text as sent (`PreviewPad.amount`, the "
+        "mirror's plain notation), a sign added before a positive one, as `app.accounts.checks.pad_advice` (S2006)"
+    ),
+    Site(
         "app.content.demo.ledger_text",
         "transaction",
         "transaction-text",

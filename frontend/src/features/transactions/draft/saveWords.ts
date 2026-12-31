@@ -56,21 +56,30 @@ export interface BarWords {
   readonly saveLabel: string
 }
 
-/** "3 steps" · "42 transactions changed · nothing is saved yet" · "Save 42 transactions" (Δ1, R2-D37). */
-export function barWords(draft: Draft): BarWords {
+/** "3 steps" · "42 transactions changed · nothing is saved yet" · "Save 42 transactions" (Δ1, R2-D37); with `hidden`
+ * draft rows the filters do not select (R2-D8, S1067: the server's count), "42 transactions changed (5 not shown by
+ * these filters) · …". */
+export function barWords(draft: Draft, hidden = 0): BarWords {
   const n = draftCount(draft)
+  const notShown = hidden > 0 ? ` (${formatCount(hidden)} not shown by these filters)` : ''
   return {
     stepsLabel: plural(draft.steps.length, 'step', 'steps'),
-    summary: `${plural(n, 'transaction', 'transactions')} changed · nothing is saved yet`,
+    summary: `${plural(n, 'transaction', 'transactions')} changed${notShown} · nothing is saved yet`,
     saveLabel: `Save ${plural(n, 'transaction', 'transactions')}`,
   }
 }
 
-/** "Last save: 3 transactions at 14:32." (A-J28); the count from the applied plan's entries (B-J2); `time` the clock
- * when the window learned the outcome, in the workspace's zone (`domain/dates.localClock`). */
+/** "Last save: 3 transactions at 14:32." (A-J28); the counts from the applied plan's entries (B-J2), in the saved
+ * toast's shape (Δ10; S1067 verifier round 2, V2-1): "Last save: 42 transactions, 2 deleted, at 14:32.", and "Last
+ * save: 2 transactions deleted at 14:32." when the save only deleted; `time` the clock when the window learned the
+ * outcome, in the workspace's zone (`domain/dates.localClock`). */
 export function lastSaveLine(p: Pick<Proposal, 'entries'>, time: string): string {
   if (p.entries === null) return `Last save at ${time}.`
-  return `Last save: ${plural(p.entries.length, 'transaction', 'transactions')} at ${time}.`
+  const deleted = p.entries.filter((e) => e.change === 'removed').length
+  const kept = p.entries.length - deleted
+  if (deleted === 0) return `Last save: ${plural(kept, 'transaction', 'transactions')} at ${time}.`
+  if (kept === 0) return `Last save: ${plural(deleted, 'transaction', 'transactions')} deleted at ${time}.`
+  return `Last save: ${plural(kept, 'transaction', 'transactions')}, ${formatCount(deleted)} deleted, at ${time}.`
 }
 
 type Targets = { readonly targets?: readonly PlanTarget[] | null }
@@ -104,4 +113,21 @@ export function mustSettle(flow: {
   if (flow.held || flow.calling) return false
   if (flow.tag === 'notSaved') return flow.canRetry !== true
   return flow.tag === 'idle' || flow.tag === 'stale'
+}
+
+/** R2-D8 (S1067): how many of the draft's rows the filters do not select, from `transactions.of_targets`'s answer (the
+ * server's `selected`, never the pages loaded): a row (one reference; twins count once) is hidden when the answer
+ * holds it and selects none of its transactions; a row the answer does not hold (gone from the ledger) is not counted. */
+export function hiddenCount(
+  items: readonly {
+    readonly transaction: { readonly id: string; readonly content_hash: string }
+    readonly selected: boolean
+  }[],
+): number {
+  const shown = new Map<RowKey, boolean>()
+  for (const i of items) {
+    const k = rowKey(i.transaction)
+    shown.set(k, (shown.get(k) ?? false) || i.selected)
+  }
+  return [...shown.values()].filter((s) => !s).length
 }

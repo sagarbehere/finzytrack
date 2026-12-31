@@ -15,6 +15,13 @@ X1). Each `Fill` says the pad's date, account and source, the amount and commodi
 notation, `values.number`), the check's account and date, and which of the two the plan inserted. The sidecar decides
 what to refuse or advise from them (`app.accounts.checks`).
 
+**Watched accounts** (S2006, `balance.edit` and `balance.delete`): a check edited, moved or deleted, or a pad kept
+when its check goes, can make a pad the plan never touched fill another check (Beancount's pad is used up by the first
+check of each commodity after it, passing or not, so taking that check away hands the pad on to the next). The
+producer names the check's account and every account above it (the only pads whose walk the check is in), and every
+fill of a pad on one of them is reported; the sidecar compares them with the generation's own padding (Beancount's
+result before the change) to find what changed.
+
 A transaction the ledger itself writes with flag `P` is no padding (its place is no `pad`'s) and is not read. A padding
 transaction this rule cannot read (not two postings, a check's place that is no `balance` of the load) is a fault of
 ours (`ValueError`, INV-22: the preview refuses), never left out.
@@ -79,8 +86,11 @@ def _place(meta: object) -> Place | None:
     return None if at is None else (at.path, at.line)
 
 
-def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) -> tuple[Fill, ...]:
-    """The plan's fills (the module's docstring), in the load's order."""
+def plan_fills(
+    entries: Iterable[port.Directive], inserted: frozenset[Place], watch: frozenset[str] = frozenset()
+) -> tuple[Fill, ...]:
+    """The plan's fills (the module's docstring), in the load's order; with `watch`, also every fill of a pad on one of
+    those accounts, whatever the plan inserted (the module's last paragraph)."""
     loaded = list(entries)
     checks = {p: e for e in loaded if isinstance(e, port.Balance) and (p := _place(e.meta)) is not None}
     pad_places = {p for e in loaded if isinstance(e, port.Pad) and (p := _place(e.meta)) is not None}
@@ -101,7 +111,7 @@ def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) ->
             msg = "a pad's padding transaction whose check has no place in the load"
             raise ValueError(msg)
         new_pad, new_check = pad in inserted, at in inserted
-        if not (new_pad or new_check):
+        if not (new_pad or new_check or into.account in watch):
             continue
         units = into.units
         if units is None:

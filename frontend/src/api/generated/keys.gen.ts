@@ -101,6 +101,9 @@ export const operations = {
   '/api/w/{ws}/ops/changes.propose_undo': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/changes.save_guard': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
     post: { scope: 'ledger', writes: 'trail' },
   },
@@ -121,6 +124,9 @@ export const operations = {
   },
   '/api/w/{ws}/ops/dashboards.validate': {
     post: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.add_blank': {
+    post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/import.drafts.list': {
     get: { scope: 'ledger', writes: 'none' },
@@ -146,6 +152,15 @@ export const operations = {
   '/api/w/{ws}/ops/import.stage_rows': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/investments.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/investments.holdings': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/investments.layouts': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },
@@ -156,6 +171,12 @@ export const operations = {
     post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/reconcile.propose_check': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/reconcile.propose_check_delete': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/reconcile.propose_check_edit': {
     post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/reconcile.status': {
@@ -187,6 +208,9 @@ export const operations = {
   },
   '/api/w/{ws}/ops/transactions.list': {
     get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.of_targets': {
+    post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/transactions.propose_changes': {
     post: { scope: 'ledger', writes: 'none' },

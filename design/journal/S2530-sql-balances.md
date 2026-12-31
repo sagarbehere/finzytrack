@@ -63,3 +63,9 @@
 ## Decisions, fix round 1
 - F1 was wording, but it led to the outcome the owner's "A" is against, so it is fixed and not filed. (agent)
 - The recipe schema says `oneOf` where it said `anyOf`; it accepts and refuses the same, a text and a list being never both. (agent)
+
+## Verifier, round 2
+- Round 2 (fresh, the fix alone), head 00cc81c7: PASS, no finding. 2,500 random documents old against new (never another answer than accept or refuse; the false sentence gone, a true one for a list past its cap), places, caps, the schema on 4,000 values, odd inputs, 2 mutants.
+
+## Retro
+- Build 75 min, fix 15 min, 2 verifier rounds, findings 0H/0M/2L. Cheaper gate: read each new refusal as the author who gets it, one per wrong place in the form. The clock passed into 2027 during the build and broke a test of another page (S2531, BL-2541).

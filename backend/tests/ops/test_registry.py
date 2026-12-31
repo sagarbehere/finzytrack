@@ -210,6 +210,8 @@ def test_a_propose_is_served_since_s0236() -> None:
 PREVIEWING_PROPOSES: Final = (
     "changes.propose_undo",
     "reconcile.propose_check",
+    "reconcile.propose_check_delete",  # S2006
+    "reconcile.propose_check_edit",  # S2006
     "transactions.add",
     "transactions.propose_changes",
     "transactions.propose_delete",
@@ -378,6 +380,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "changes.list",
         "changes.mark_reviewed",
         "changes.propose_undo",
+        "changes.save_guard",  # S1073
         "changes.set_aside_damaged",
         "commodities.list",  # S1055
         "dashboard_themes.list",  # S2513
@@ -387,6 +390,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",  # S0333
+        "import.add_blank",  # S1526
         "import.drafts.list",  # S1500
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
@@ -395,11 +399,16 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "import.sessions.get",
         "import.sessions.list",
         "import.stage_rows",  # S1518
+        "investments.get",  # S3001
+        "investments.holdings",  # S3001
+        "investments.layouts",  # S3003
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",
         "query.sql",
         "reconcile.propose_check",
+        "reconcile.propose_check_delete",  # S2006
+        "reconcile.propose_check_edit",  # S2006
         "reconcile.status",
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
@@ -410,6 +419,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "transactions.drafts.stage",  # S1012
         "transactions.get",  # S1013
         "transactions.list",
+        "transactions.of_targets",  # S1067
         "transactions.propose_changes",  # S1013
         "transactions.propose_delete",
         "transactions.propose_edit",

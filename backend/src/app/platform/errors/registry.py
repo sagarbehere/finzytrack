@@ -63,6 +63,7 @@ class ErrorCode(StrEnum):
     EDIT_SENT_TO_ADD = "EDIT_SENT_TO_ADD"
     PAD_NOT_OFFERED = "PAD_NOT_OFFERED"
     EARLIER_PAD_FILLS_SECURITY = "EARLIER_PAD_FILLS_SECURITY"
+    PAD_AMBIGUOUS = "PAD_AMBIGUOUS"
     CHECK_DOES_NOT_AGREE = "CHECK_DOES_NOT_AGREE"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
@@ -145,6 +146,7 @@ class ErrorCode(StrEnum):
     SESSION_STALE = "SESSION_STALE"
     IMPORT_LINE_UNKNOWN = "IMPORT_LINE_UNKNOWN"
     SEVERAL_CATEGORIES = "SEVERAL_CATEGORIES"
+    DRAFT_FIELD_READ_ONLY = "DRAFT_FIELD_READ_ONLY"
     SIGN_CONTRADICTS_BALANCE = "SIGN_CONTRADICTS_BALANCE"
     SOURCE_COMPLETE = "SOURCE_COMPLETE"
     DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
@@ -385,6 +387,14 @@ class ImportLinesDetails:
 
     draft_ids: tuple[str, ...]
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftFieldReadOnlyDetails:
+    """A line read from a statement, and what the call asked of it that only a line added by hand takes (S1526)."""
+
+    draft_id: str
+    field: Literal["date", "anchor_account", "amount", "currency", "remove"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -650,11 +660,12 @@ class CurrencyNeededDetails:
 
 @dataclass(frozen=True, slots=True)
 class CurrencyUnknownDetails:
-    """A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
-    lists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
-    rule or the file). The code itself is not here: it may be any text."""
+    """A currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
+    lists (S1520; owner, 2026-12-30): the account (null when the code is of a line or posting without one, or of a
+    posting beside a line's own; S1526), and where the code was stated (the call, the parsing rule or the file). The
+    code itself is not here: it may be any text."""
 
-    account: str
+    account: str | None
     stated_in: Literal["request", "rule", "file"]
 
 
@@ -732,6 +743,17 @@ class EarlierPadFillsSecurityDetails:
     account: str
     source: str
     commodity: str
+
+
+@dataclass(frozen=True, slots=True)
+class PadAmbiguousDetails:
+    """The date, account and source two pads share (S2006 fix round 2, `reconcile.propose_check_edit` and `_delete`;
+    owner, 2026-12-30: "option 2"): Beancount's fills name a pad by these three only, so Finzytrack cannot tell which
+    of the two fills a check once the change touches one of them (red team RT2-1, RT2-2; verifier V2-1)."""
+
+    pad_date: str
+    account: str
+    source: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1177,6 +1199,24 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Change or remove that pad first (the details name its date and source), then record the check.",
             details=EarlierPadFillsSecurityDetails,
+            see=None,
+        ),
+        ErrorSpec(
+            ErrorCode.PAD_AMBIGUOUS,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the two pads are the same the next time
+            # S2006 fix round 2 (owner, 2026-12-30: "option 2"): the change touches a pad that another pad of the
+            # account matches by date and source, before or after it; Beancount's fills cannot say which pad is which
+            # verifier round 3, V3-4: true for both cases (a twin exists now; the change would make one)
+            message=(
+                "Two pads of this account have, or would have, the same date and source, so Finzytrack cannot tell"
+                " them apart. Nothing was changed."
+            ),
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step=(
+                "Choose another day or source, or change the other pad first (the details name the date and source)."
+            ),
+            details=PadAmbiguousDetails,
             see=None,
         ),
         ErrorSpec(
@@ -1864,9 +1904,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_WRONG_KIND,
             ErrorClass.INVALID,
             retryable=False,
-            message="A statement's account must be an Assets or Liabilities account.",
+            message="A statement or a line of an import is for an Assets or Liabilities account.",
             data_safe=True,  # nothing was read into an import
-            next_step="Choose the bank or card account this statement is for.",
+            next_step="Choose the bank, card or cash account it is for.",
             details=AnchorWrongKindDetails,
             see="accounts_list",
         ),
@@ -1875,7 +1915,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_NOT_OPEN,
             ErrorClass.INVALID,
             retryable=False,
-            message="This account is not open on every date of the statement's lines.",
+            message="This account is not open on every date it is used on here.",
             data_safe=True,  # nothing was read into an import
             next_step="Choose another account, or change this account's open or close date first.",
             details=AnchorNotOpenDetails,
@@ -1886,11 +1926,11 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ANCHOR_WRONG_CURRENCY,
             ErrorClass.INVALID,
             retryable=False,
-            message="This account does not take the statement's currency.",
+            message="This account does not take this currency.",
             data_safe=True,  # nothing was read into an import
             next_step=(
                 "Check the code where it is stated, the parsing rule's default_currency included: a space around it or "
-                "a small letter makes it another code. If it is right, choose the account this statement is for, or "
+                "a small letter makes it another code. If it is right, choose another account, or "
                 "add the currency to this account's open first."
             ),
             details=AnchorWrongCurrencyDetails,
@@ -1901,9 +1941,12 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.CURRENCY_NEEDED,
             ErrorClass.INVALID,
             retryable=False,
-            message="Finzytrack cannot tell the statement's currency.",
+            message="The currency is not stated, and Finzytrack does not guess it.",
             data_safe=True,  # nothing was read into an import
-            next_step="Name the statement's currency, or add default_currency to the parsing rule, and read it again.",
+            next_step=(
+                "Name the currency and send it again. For a CSV, XLS or XLSX file you can add default_currency to its "
+                "parsing rule instead."
+            ),
             details=CurrencyNeededDetails,
         ),
         # S1520 (BL-1564; owner, 2026-12-30): the account's `open` lists no currency, so the books or ISO 4217 decide
@@ -1912,8 +1955,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorClass.INVALID,
             retryable=False,
             message=(
-                "Your ledger does not have the statement's currency code, and it is not one of the ISO 4217 codes "
-                "Finzytrack knows."
+                "Your ledger does not have this currency code, and it is not one of the ISO 4217 codes Finzytrack "
+                "knows."
             ),
             data_safe=True,  # nothing was read into an import
             next_step=(
@@ -2016,8 +2059,21 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="Some of these lines are split over several categories, so nothing was changed.",
             data_safe=True,  # nothing was changed
-            next_step="Send the change again without these lines.",
+            next_step="Send the change again without these lines, or name the posting of each with postings.",
             details=ImportLinesDetails,
+        ),
+        # S1526 (S1515, item 1): what a statement says of a line is never edited; the way out is said
+        ErrorSpec(
+            ErrorCode.DRAFT_FIELD_READ_ONLY,
+            ErrorClass.INVALID,
+            retryable=False,
+            message=(
+                "This line was read from a statement, so its date, account, amount and currency stay as they were "
+                "read, and it cannot be removed. Nothing was changed."
+            ),
+            data_safe=True,  # nothing was changed
+            next_step="If the line is wrong, leave it out and add one by hand.",
+            details=DraftFieldReadOnlyDetails,
         ),
         # S1518 (T13, JA-9; owner, 2026-12-29: "Ask what the statement says (recommended)"): judged by what is stated,
         # never by the account's type. No save answers these two, so neither states an outcome (S1052)
@@ -2144,20 +2200,20 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.TARGET_CHANGED,
             ErrorClass.CONFLICT,
             retryable=False,  # the same change names the same old transaction again
-            message="A transaction this change names has changed or is gone since it was read, so Finzytrack did "
-            "not prepare the change.",
+            message="A transaction or balance check this change names has changed or is gone since it was read, so "
+            "Finzytrack did not prepare the change.",
             data_safe=True,  # refused before any plan was made: nothing was written
-            next_step="Read the transaction again and make the change on what it holds now.",
+            next_step="Read it again and make the change on what it holds now.",
             details=TargetsDetails,
             see="transactions_get",
         ),
-        # S1013 (BL-0059): two written transactions answer one reference
+        # S1013 (BL-0059): two written transactions answer one reference (S2006: or two balance checks)
         ErrorSpec(
             ErrorCode.TARGET_AMBIGUOUS,
             ErrorClass.CONFLICT,
             retryable=False,
-            message="A transaction this change names matches more than one transaction in your ledger, so Finzytrack "
-            "did not prepare the change.",
+            message="A transaction or balance check this change names matches more than one entry in your ledger, so "
+            "Finzytrack did not prepare the change.",
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Make this change in your ledger file with another program.",
             details=TargetsDetails,
@@ -2167,7 +2223,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.TARGET_NOT_EDITABLE,
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,
-            message="Finzytrack cannot make this change to a transaction this change names, so it did not prepare it.",
+            message="Finzytrack cannot make this change to a transaction or balance check this change names, so it did "
+            "not prepare it.",
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Make this change in your ledger file with another program.",
             details=TargetsDetails,

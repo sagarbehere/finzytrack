@@ -317,6 +317,7 @@ TRUSTED_DETAILS: Final = frozenset(
         # S1516: an import's line ids: the store's, or the caller's own words held to the id pattern
         ("IMPORT_LINE_UNKNOWN", "draft_ids"),
         ("SEVERAL_CATEGORIES", "draft_ids"),
+        ("DRAFT_FIELD_READ_ONLY", "draft_id"),  # S1526
     }
 )
 """The free-text details an agent gets as they are: values of ours, most of which it passes back."""

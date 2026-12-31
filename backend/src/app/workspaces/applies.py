@@ -198,6 +198,7 @@ from app.platform.trail import (
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.records import pending_record
 from app.workspaces.writes import (
+    PROMOTED,
     CopyMark,
     WriteServices,
     WriteTarget,
@@ -216,6 +217,7 @@ __all__ = [
     "FileChange",
     "Listed",
     "Phase",
+    "SaveGuard",
     "Status",
     "Summary",
     "UndoScan",
@@ -563,6 +565,17 @@ def may_apply(proposer: Caller, applier: Caller) -> bool:
     return applier.same(proposer) and (not is_ai_app(applier) or applier.key is not None)
 
 
+@dataclass(frozen=True, slots=True)
+class SaveGuard:
+    """The promotion guard's facts for a workspace (S1073, BL-1164; the owner's Q3 of 2026-12-30): whether it carries
+    the test-copy mark and which mutators are promoted for real ledgers, as `promotion_refusal` reads them at the
+    apply (ADR-0014). A test copy saves any mutator inside its folder; a workspace without the mark saves only the
+    promoted ones."""
+
+    test_copy: bool
+    promoted: frozenset[str]
+
+
 def no_mark(_key: str) -> CopyMark | None:
     """The product's test-copy marks: none (no workspace carries one before CAP-WS-TEST-COPY, M3, BL-0267)."""
     return None
@@ -604,6 +617,11 @@ class WorkspaceApplies:
     limit: ChangesPerHour = field(kw_only=True)
     """S1008 (K2): every AI app's changes per hour (`app.platform.change_limit`), one for the app (the module's
     docstring, step 2a)."""
+
+    def save_guard(self, key: str) -> SaveGuard:
+        """The facts the apply's promotion guard reads for `key` (S1073, `changes.save_guard`): its own `mark` and
+        `PROMOTED`, never a copy of them."""
+        return SaveGuard(test_copy=self.mark(key) is not None, promoted=PROMOTED)
 
     def apply(
         self,

@@ -16,16 +16,19 @@ import { createAccountsServer, type AccountsServer } from '../../../../src/app/g
 import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installFoundations } from '../../../../src/app/install'
 import { installPlatform } from '../../../../src/app/shell/platform'
+import { provideToday } from '../../../../src/components/app/filters/today'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
 import { LOADING_DELAY_MS } from '../../../../src/components/app/timing'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
+import { parseCivilDate, type CivilDate } from '../../../../src/domain/brands'
 import { readFilters } from '../../../../src/domain/filters'
 import { AccountsPage } from '../../../../src/features/accounts'
 import { activityFilters } from '../../../../src/features/activity/activityFilters'
 
 const WS = HARNESS_WORKSPACE
 const MINUS = '−'
+const FIXED_DAY = parseCivilDate('2027-02-03') as CivilDate
 /** The verb the marker's words use, kept out of `fails:` literals (the switched-off-test check reads those as a vitest option). */
 const FAILS = 'fails'
 
@@ -70,7 +73,8 @@ interface Mounted {
   client: () => QueryClient
 }
 
-async function page(server: AccountsServer, path = `/w/${WS}/accounts`): Promise<Mounted> {
+/** `today`: the page's day; the system's by default. */
+async function page(server: AccountsServer, path = `/w/${WS}/accounts`, today?: CivilDate): Promise<Mounted> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -99,6 +103,7 @@ async function page(server: AccountsServer, path = `/w/${WS}/accounts`): Promise
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
+            if (today !== undefined) provideToday(app, () => today)
             installPlatform(app, { apple: true })
           },
         },
@@ -135,10 +140,11 @@ const rowNamed = (w: VueWrapper, segment: string) =>
 
 describe('[CAP-ACCT-TREE] the page and its tree (board 1)', () => {
   it('draws the header line, the roots in the kinds’ order expanded one level, and each cell’s words', async () => {
-    const { w, server } = await page(createAccountsServer())
+    const { w, server } = await page(createAccountsServer(), undefined, FIXED_DAY)
     expect(text(w)).toContain('Your accounts and their balances.')
-    expect(server.lastBalances()).toMatchObject({ as_of: expect.stringMatching(/^\d{4}-12-\d{2}$/) as unknown })
-    expect(text(w)).toMatch(/Balances at the end of \d{4}-\d{2}-\d{2} · Income and expenses from \d{4}-01-01 to/)
+    // the balances of this year stand at today (a fixed day: the system's made the test fail outside December)
+    expect(server.lastBalances()).toMatchObject({ as_of: '2027-02-03' })
+    expect(text(w)).toContain('Balances at the end of 2027-02-03 · Income and expenses from 2027-01-01 to')
     const levels = w.findAll('tbody tr[aria-level]').map((r) => r.attributes('aria-level'))
     expect(new Set(levels)).toEqual(new Set(['1', '2']))
     const first = rowsOf(w)

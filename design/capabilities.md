@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 17, cut 32, deferred 26, partial 61, planned 236; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 17, cut 32, deferred 26, partial 65, planned 232; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -99,15 +99,15 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-TXN-QUERY | Filter panel: date range with presets (default last 90 days), amount > / < (absolute), search… | change | partial | L-A | yes | none |
 | CAP-TXN-DEEPLINK | URL parameters prefill the filters and run the query | change | partial | L-A | yes | none |
 | CAP-TXN-GRID | Ledger grid: one row per posting, transaction columns rowspanned, 19 columns with visibility and… | change | partial | L-A | yes | none |
-| CAP-TXN-INLINE-EDIT | Inline edit of date, flag, payee, memo, narration, tags/links (`#`, `^`, macOS `ˆ`), account… | change | planned | L-A | yes | ledger |
+| CAP-TXN-INLINE-EDIT | Inline edit of date, flag, payee, memo, narration, tags/links (`#`, `^`, macOS `ˆ`), account… | change | partial | L-A | yes | ledger |
 | CAP-TXN-SAVE | Save only the modified transactions ("Save Changes (N)"), Reset, unsaved guard on route leave and… | change | planned | L-A | yes | ledger |
-| CAP-TXN-MODIFIED | Modified marker per row and an in-table diff ("Show changes": old struck through over new) | keep | planned | L-A | yes | none |
+| CAP-TXN-MODIFIED | Modified marker per row and an in-table diff ("Show changes": old struck through over new) | keep | partial | L-A | yes | none |
 | CAP-TXN-QUICKFIND | Quick-find over the loaded rows (date, payee, narration, tags, links, account, currency, amount) | change | partial | L-A | yes | none |
 | CAP-TXN-SELECT | Select transactions: per row, select all visible, Shift-click ranges | keep | partial | L-A | yes | none |
 | CAP-TXN-BULK | Bulk edits on the selection: replace account, add/remove tag or link, set flag, set/append payee or… | change | planned | L-A | yes | ledger |
 | CAP-TXN-OPLOG | Staged operation list with per-operation Undo | change | planned | L-A | yes | ledger |
 | CAP-TXN-BULK-CATEGORIZE | Autocategorize the selected transactions that have one unknown-account leg, as one undoable… | change | planned | L-A | yes | ledger |
-| CAP-TXN-DELETE | Delete one row or the selection (v0.3: written immediately after a confirm; v0.4: waits in the… | change | planned | L-A | yes | ledger |
+| CAP-TXN-DELETE | Delete one row or the selection (v0.3: written immediately after a confirm; v0.4: waits in the… | change | partial | L-A | yes | ledger |
 | CAP-TXN-STATUS | Info cell: document count, unbalanced ⚠, duplicate, categorize confidence, modified, new | change | partial | L-A | yes | none |
 | CAP-TXN-SUMMARY | Summary: edited, unbalanced, per top-level account totals over the quick-find set | change | partial | L-A | yes | none |
 | CAP-TXN-KEYBOARD | Keyboard: ↑/↓ between cells and postings, Alt+←/→ across columns, F2 to the first editable cell… | change | partial | L-A | yes | none |
@@ -189,7 +189,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DASH-WIDGET-LIBRARY | Dashboards reference shipped widgets by id and override only what changes, so fixes flow through | cut | cut | L-B | n/a | none |
 | CAP-DASH-LEDGER-STEP | Semantic `ledger` step: measures (balance, flow, value, cost, unrealized and realized gain, income… | new | partial | L-B | yes | none |
 | CAP-DASH-SQL-OVER-STEPS | SQL over the outputs of earlier steps (an in-memory `steps` schema) | new | planned | L-B | yes | none |
-| CAP-DASH-SQL-HELPERS | SQL helpers for exact, composable user SQL: `dsum` (REAL from an exact sum), `price_asof` | new | planned | L-B | yes | none |
+| CAP-DASH-SQL-HELPERS | SQL helpers for exact, composable user SQL: `dsum` (REAL from an exact sum), `price_asof` | new | partial | L-B | yes | none |
 | CAP-DASH-PARTIAL-RUN | Run a single widget or a partial recipe and get column metadata, for live preview | new | partial | L-B | yes | none |
 
 ## Shipped (seed) dashboards
