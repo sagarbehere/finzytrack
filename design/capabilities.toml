@@ -2436,8 +2436,8 @@ id = "CAP-DASH-LEDGER-STEP"
 area = "Runtime, authoring and format"
 capability = "Semantic `ledger` step: measures (balance, flow, value, cost, unrealized and realized gain, income, budget, budget actual) by dimensions (account and level, kind, currency, period, payee, tag, metadata), with as-of, filters and conversion"
 v04 = "new"
-v04_note = "(review:14 §0a.1; review:16 §4)"
-status = "planned"
+v04_note = "(review:14 §0a.1; review:16 §4) Built (S2522): `balance` and `flow` by account and level, kind, currency and period, with dates, account filters, `future`, `sign` and `zeros`; by payee, tag and metadata BC12e (BL-2527), the other measures and conversion their own slices"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2446,8 +2446,8 @@ legacy_entry = "—"
 demo = "yes: seed dashboards"
 backlog = ["L5-01", "L5.M2", "L5.M1"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/recipes/catalog/ledger.py", "backend/src/app/recipes/usecases/figures.py", "backend/src/app/measures/ledger.py"]
+tests = ["backend/tests/recipes/test_ledger_step.py", "backend/tests/recipes/test_ledger_oracle.py", "backend/tests/measures/test_periods.py"]
 
 [[capability]]
 id = "CAP-DASH-SQL-OVER-STEPS"
@@ -2724,8 +2724,8 @@ id = "CAP-FN-LEDGER-MEASURES"
 area = "Catalog: compute functions"
 capability = "The financial primitives as parameterized server functions: as-of balances, valuation, flows, budget status, realized gains, reconciliation status"
 v04 = "new"
-v04_note = "(review:14 §0, §2, §0a.1) The investment measures' definitions are I-investments B.2a's (ADR-0077; I-investments [JR2-T1], [JR2-T2]); each atom has one builder (BL-0651-BL-0659) (the Investments design, `design/specs/verticals/I-investments.md`, 2026-12-15, S0339)"
-status = "planned"
+v04_note = "(review:14 §0, §2, §0a.1) The investment measures' definitions are I-investments B.2a's (ADR-0077; I-investments [JR2-T1], [JR2-T2]); each atom has one builder (BL-0651-BL-0659) (the Investments design, `design/specs/verticals/I-investments.md`, 2026-12-15, S0339) Built (S2522): as-of balances and flows; the rest with their own slices"
+status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
 writes = "none"
@@ -2734,8 +2734,8 @@ legacy_entry = "—"
 demo = "yes: seed dashboards"
 backlog = ["L5-01", "L5-04", "L5-11", "L5-22"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/measures/ledger.py", "backend/src/app/measures/periods.py", "backend/src/app/domain/balances.py"]
+tests = ["backend/tests/recipes/test_ledger_step.py", "backend/tests/recipes/test_ledger_oracle.py"]
 
 [[capability]]
 id = "CAP-TX-NONE"

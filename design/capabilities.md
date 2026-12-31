@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 32, deferred 26, partial 59, planned 242; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
+**Totals:** built 13, cut 32, deferred 26, partial 61, planned 240; 372 rows; release-blocking 308; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -187,7 +187,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DASH-OPTIONS-SAFE | ECharts `options` pass-through (silent allow-list: `calendar`, `visualMap`, `radar`, `graphic`… | change | partial | L-B | yes | none |
 | CAP-DASH-SEED-FIX | Updated shipped dashboards: pristine copies refreshed | change | partial | L-B | yes | config |
 | CAP-DASH-WIDGET-LIBRARY | Dashboards reference shipped widgets by id and override only what changes, so fixes flow through | cut | cut | L-B | n/a | none |
-| CAP-DASH-LEDGER-STEP | Semantic `ledger` step: measures (balance, flow, value, cost, unrealized and realized gain, income… | new | planned | L-B | yes | none |
+| CAP-DASH-LEDGER-STEP | Semantic `ledger` step: measures (balance, flow, value, cost, unrealized and realized gain, income… | new | partial | L-B | yes | none |
 | CAP-DASH-SQL-OVER-STEPS | SQL over the outputs of earlier steps (an in-memory `steps` schema) | new | planned | L-B | yes | none |
 | CAP-DASH-SQL-HELPERS | SQL helpers for exact, composable user SQL: `dsum` (REAL from an exact sum), `price_asof` | new | planned | L-B | yes | none |
 | CAP-DASH-PARTIAL-RUN | Run a single widget or a partial recipe and get column metadata, for live preview | new | partial | L-B | yes | none |
@@ -213,7 +213,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-FN-CASH-INSTRUMENTS | `cash_instruments`: cash and fixed-income accounts with interest earned (attributed), effective… | change | planned | L-Investments | yes | none |
 | CAP-FN-PORTFOLIO-RETURNS | `portfolio_returns`: XIRR (money-weighted, windowed, per asset class) and simple gain | cut | cut | M8 | n/a | none |
 | CAP-FN-PORTFOLIO-SERIES | `portfolio_series`: market value and cost of holdings at sampled dates | cut | cut | M8 | n/a | none |
-| CAP-FN-LEDGER-MEASURES | The financial primitives as parameterized server functions: as-of balances, valuation, flows… | new | planned | L-B | yes | none |
+| CAP-FN-LEDGER-MEASURES | The financial primitives as parameterized server functions: as-of balances, valuation, flows… | new | partial | L-B | yes | none |
 
 ## Catalog: transforms
 
