@@ -3,8 +3,8 @@
 It reads the parsed document as plain JSON values and skips whatever has the wrong shape (stage 2 reports that), so a
 shape error in one widget never hides a reference error in another ("each stage stops only what depends on it").
 
-- **Ids**: widget ids are unique in the dashboard; a step id is unique among the dashboard's shared steps and its
-  widget's own steps together, so a reference is just an id (B.1); parameter names are unique where they are declared.
+- **Ids**: widget ids are unique in the dashboard, step ids and parameter names where they are declared. A widget's own
+  step wins inside that widget over a shared step of its id (B.1; `OWN_STEP_WINS`, a warning on the shared step).
 - **References**: an `sql` or `fn` step's `inputs` name steps in its scope (a widget step: its widget's steps and the
   shared steps; a shared step: the shared steps); `output` names a step in scope, and a widget with no steps of its own
   must name a shared step; `minParam`, `maxParam`, `showWhen.param` and `period` name parameters in scope (a widget's
@@ -267,14 +267,14 @@ class _Checker:
 
     # -- steps ---------------------------------------------------------------------------------------------------------
 
-    def step_ids(self, steps: Json, at: Parts, taken: frozenset[str], widget: str | None) -> list[tuple[int, str]]:
+    def step_ids(self, steps: Json, at: Parts, widget: str | None) -> list[tuple[int, str]]:
         held = self.holders(steps, at, "id")
         ids: list[tuple[int, str]] = []
         for i, step in _dicts(steps):
             sid = _str(step.get("id"))
             if sid is None:
                 continue
-            if held.get(sid) != i or sid in taken:
+            if held.get(sid) != i:
                 self.add(issue(Code.DUPLICATE_ID, (*at, i, "id"), id=sid), widget=widget, step=sid)
             ids.append((i, sid))
         return ids
@@ -599,7 +599,7 @@ def references(
     check = _Checker(doc, add, theme_tokens, colour_places, each, broken)
     dash_params = check.param_names(doc.get("params"), ("params",), None)
     dash_period = check.check_period(doc.get("period"), ("period",), _Scope(frozenset(), dash_params, False), None)
-    shared = check.step_ids(doc.get("steps"), ("steps",), frozenset(), None)
+    shared = check.step_ids(doc.get("steps"), ("steps",), None)
     shared_ids = frozenset(sid for _, sid in shared)
     dash_scope = _Scope(shared_ids, dash_params, dash_period)
     check.check_params(doc.get("params"), ("params",), dash_scope, None, None)
@@ -608,8 +608,9 @@ def references(
     hint = _obj(doc.get("metadataHint"))
     if hint is not None:
         check.no_tokens(hint.get("text"), ("metadataHint", "text"), None)
-    # a card's own step may have the id of a broken shared one: the mistake is the broken one's
-    sound = frozenset(sid for i, sid in shared if ("steps", i) not in broken)
+    clashes = {
+        sid: i for sid, i in check.holders(doc.get("steps"), ("steps",), "id").items() if ("steps", i) not in broken
+    }
     widgets = doc.get("widgets")
     held = check.holders(widgets, ("widgets",), "id")
 
@@ -622,7 +623,10 @@ def references(
         own_params = check.param_names(widget.get("params"), (*at, "params"), title)
         params = _Scope(frozenset(), own_params, False, dash_params=dash_params)
         has_period = check.check_period(widget.get("period"), (*at, "period"), params, title) or dash_period
-        own = check.step_ids(widget.get("steps"), (*at, "steps"), sound, title)
+        own = check.step_ids(widget.get("steps"), (*at, "steps"), title)
+        for _, sid in own:
+            if (i_shared := clashes.pop(sid, None)) is not None:  # said once, of the shared step
+                check.add(issue(Code.OWN_STEP_WINS, ("steps", i_shared, "id"), id=sid), step=sid)
         scope = _Scope(frozenset(sid for _, sid in own), own_params, has_period, shared_ids, dash_params)
         check.check_params(widget.get("params"), (*at, "params"), scope, title, dash_params)
         check.check_steps(widget.get("steps"), (*at, "steps"), scope, title)

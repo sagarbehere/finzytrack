@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from jsonschema import Draft202012Validator
+from starlette.exceptions import HTTPException
 
 from app.api import errors as errors_module
 from app.api import export_openapi
@@ -307,6 +308,14 @@ def test_an_http_exception_that_is_not_a_routing_refusal_is_internal() -> None:
     r = client(app).get("/api/test/unauthorized")
     assert (r.status_code, body(r)["error"]["code"]) == (500, "INTERNAL")
     assert [event for event, _ in container.log.lines] == [API_INTERNAL_ERROR]
+
+
+def test_a_body_error_of_no_known_cause_is_still_ours() -> None:
+    """S2524, BL-2502: only what the reader itself says of a body is a refusal; any other 400 is logged as a fault."""
+    unread = errors_module._unread  # pyright: ignore[reportPrivateUsage]
+    ours, deep = HTTPException(400), HTTPException(400)
+    ours.__cause__, deep.__cause__ = OSError(), RecursionError()
+    assert (unread(ours), unread(deep), unread(HTTPException(401))) == (None, "it is nested too deeply", None)
 
 
 @dataclass

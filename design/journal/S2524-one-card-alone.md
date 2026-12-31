@@ -80,3 +80,28 @@
 - **A broken part never takes a right one's id** (the coordinator, from the owner's rule): cards, shared steps and parameters, `test_a_broken_part_never_takes_the_id_of_a_right_one`, `test_a_broken_shared_step_never_takes_the_id_of_a_cards_own`. Of two right shared steps or parameters none is taken: a figure of the first would be a guess (`test_a_reference_two_right_steps_answer_is_an_error_of_its_cards`).
 - The general tests now run over S2522's book with ten cards, two more `ledger` cards among them: a series by week over a year with every key but `self_only`, and one with that; days at the calendar's ends, periods and account names joined the values a place is broken with.
 - Mutants on the new lines: 4, all killed.
+
+## Verifier
+- Round 1, head 56b9f669: PASS WITH FINDINGS (0 High, 3 Medium, 2 Low). Attacks: 400 random boards, exceptions in every function reached, 150 clock jumps, 80 runs with random small limits, good boards against the old code, 17 mutants (1 survived).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | A period whose parameter lost its name refused the whole dashboard. It is an error of the cards that read the period: `test_v1_a_period_of_a_broken_parameter_stops_the_cards_that_read_it`. |
+| V2 | Medium | a | A value or a request for a card or parameter that is gone refused the run. It is told (`NOT_THERE`) and passed over: `test_v2_what_is_asked_of_a_part_that_is_not_there_is_told_and_passed_over`, `test_v2_a_card_that_lost_its_id_blanks_no_open_dashboard`. |
+| V3 | Medium | a | A shared step stopped each card with a step of its id. The card's own wins inside it, with one warning on the shared step: `test_v3_a_cards_own_step_wins_inside_it_and_the_clash_is_told_once`. |
+| V4 | Low | c | The general test broke cards alone. `test_a_shared_part_broken_anywhere_changes_only_the_cards_that_read_it` breaks each parameter and step; all send the page's choices, over a board with a period. |
+| V5 | Low | d | B.3 says what still stops an answer, by name. Mended: a body nobody can read is refused with its reason, `test_a_body_nobody_can_read_is_refused_with_a_true_reason`; the fallback theme, `test_a_shipped_theme_that_fails_hides_no_other_and_the_fallback_neither`. |
+
+## Decisions, fix round 1
+- **`PARAM_UNKNOWN` left the error registry** (agent): nothing gives it any more. `WIDGET_UNKNOWN` stays for a run of which no asked card is there.
+- **The clash's warning stands on the shared step, once** (agent), among the dashboard's issues, so no card's answer changes by it.
+- **Nothing is said of a value for a broken card's parameter** (agent): its parameters are not known, so whether it has that one is not either.
+- **A body nobody can read** (BL-2502, agent): the framework's 400 became our `INTERNAL`. The edge now says which of three reasons it was; any other cause is still a fault of ours.
+- **Found by looking again**: a dashboard parameter whose `minParam`, `maxParam` or `showWhen` named a broken one stopped the cards that read the first, though a bound changes no value; and one shared step could take all of the rows' memory. Both mended, each with its test. Two files with one id, where the broken one opens: the owner's own rule ([OWN-Q2]), so it is a question, BL-2532.
+- **Read by name**: a card that names a parameter in a link's `select`, in its own bound or by `inherits` reads it, and is an error when the name is gone. Stated here, not changed.
+
+## Hand-off, fix round 1
+- Tests first: 24 failed at 56b9f669, the three of the request's body for a missing import; the 500 itself was seen there by a script.
+- Must-not-pass tests: in the table above, and `test_a_parameters_bound_that_names_a_broken_one_stops_no_card`, `test_one_shared_step_never_takes_all_the_memory`.
+- Changed expectations: `test_run_operation.py` (an unknown period name and an unknown value refuse nothing), `test_references.py` (a card's step with a shared one's id), `test_run_bounds.py` (a shared step has half of the memory).
+

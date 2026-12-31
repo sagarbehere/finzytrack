@@ -67,6 +67,7 @@ from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.store import MAX_ID, NotShipped, NotShown, Store, TooManyFiles, Unknown, entry_failed, parsed
 from app.recipes.usecases.store import Entry as StoreEntry
 from app.recipes.usecases.themes import (
+    FALLBACK,
     MAX_THEME_BYTES,
     MAX_THEME_ISSUES,
     THEMES,
@@ -584,7 +585,8 @@ class ThemeItem(BaseModel, frozen=True):
 class ThemesOutput(BaseModel, frozen=True):
     themes: list[ThemeItem]
     fallback: ThemeItem
-    """The shipped Quiet Slate: what dashboards draw with when the theme in use is missing or has a mistake."""
+    """The shipped Quiet Slate: what dashboards draw with when the theme in use is missing or has a mistake. Without a
+    `document` when our own code failed on it: draw with the window's own colours."""
 
 
 def _theme(entry: ThemeEntry) -> ThemeItem:
@@ -623,7 +625,8 @@ def read_themes(ctx: OpContext, inp: ThemesInput) -> ThemesOutput:
         entries = list_themes(shipped, folder, contained)
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_THEMES) from None
-    return ThemesOutput(themes=[item(one) for one in entries], fallback=_theme(fallback(shipped)))
+    default = contained.run("file", (), lambda: _theme(fallback(shipped)), lambda: _theme(theme_failed(None, FALLBACK)))
+    return ThemesOutput(themes=[item(one) for one in entries], fallback=default)
 
 
 THEMES_LIST = Op(

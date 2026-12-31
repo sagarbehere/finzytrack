@@ -7446,7 +7446,9 @@
           "FUTURE_EXCLUDED",
           "CLOSED_LEFT_OUT",
           "RUN_DEADLINE",
-          "INTERNAL"
+          "INTERNAL",
+          "NOT_THERE",
+          "OWN_STEP_WINS"
         ],
         "title": "Code",
         "type": "string"
@@ -12200,7 +12202,6 @@
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PAD_NOT_OFFERED": "#/components/schemas/PadNotOfferedError",
-                "PARAM_UNKNOWN": "#/components/schemas/ParamUnknownError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_NOT_PROPOSED_BY_CALLER": "#/components/schemas/PlanNotProposedByCallerError",
@@ -12480,9 +12481,6 @@
               },
               {
                 "$ref": "#/components/schemas/WidgetUnknownError"
-              },
-              {
-                "$ref": "#/components/schemas/ParamUnknownError"
               },
               {
                 "$ref": "#/components/schemas/AnswerTooLargeError"
@@ -18454,81 +18452,6 @@
           "total"
         ],
         "title": "Page[TransactionBlock]",
-        "type": "object"
-      },
-      "ParamUnknownError": {
-        "properties": {
-          "class": {
-            "const": "not_found",
-            "title": "Class",
-            "type": "string"
-          },
-          "code": {
-            "const": "PARAM_UNKNOWN",
-            "title": "Code",
-            "type": "string"
-          },
-          "correlation_id": {
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "data_safe": {
-            "title": "Data Safe",
-            "type": "boolean"
-          },
-          "details": {
-            "title": "Details",
-            "type": "null"
-          },
-          "issues": {
-            "items": {
-              "$ref": "#/components/schemas/Issue"
-            },
-            "title": "Issues",
-            "type": "array"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "next_step": {
-            "title": "Next Step",
-            "type": "string"
-          },
-          "outcome": {
-            "title": "Outcome",
-            "type": "null"
-          },
-          "retry_after_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retry After Ms"
-          },
-          "retryable": {
-            "title": "Retryable",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "code",
-          "class",
-          "message",
-          "data_safe",
-          "next_step",
-          "issues",
-          "retryable",
-          "retry_after_ms",
-          "details",
-          "correlation_id",
-          "outcome"
-        ],
-        "title": "ParamUnknownError",
         "type": "object"
       },
       "ParseFile": {

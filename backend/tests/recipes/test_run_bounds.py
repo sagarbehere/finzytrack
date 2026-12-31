@@ -248,8 +248,10 @@ def test_each_query_is_given_the_memory_that_is_left(path: Path, monkeypatch: py
     monkeypatch.setattr(RunSql, "query", spy)
     shared = [sql(f"s{i}", rows(100)) for i in range(3)]
     ran(path, board(*(card(f"c{i}", output=f"s{i}") for i in range(3)), steps=shared))
-    assert given[0] == RunLimits().frames_bytes
-    assert given[0] > given[1] > given[2] > 0
+    assert given == [RunLimits().frames_bytes // 2] * 3  # S2524: one shared step takes at most half too
+    given.clear()
+    ran(path, board(card("c", fn("f", "firstRow", "s0")), steps=shared[:1]))
+    assert given == [RunLimits().frames_bytes]
     given.clear()  # S2524: a card's own steps have half of it while others run too, and all alone
     ran(path, board(*(card(f"c{i}", sql(f"s{i}", rows(100))) for i in range(2))))
     ran(path, board(card("c", sql("s", rows(100)))))

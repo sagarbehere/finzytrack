@@ -7343,7 +7343,9 @@
               "FUTURE_EXCLUDED",
               "CLOSED_LEFT_OUT",
               "RUN_DEADLINE",
-              "INTERNAL"
+              "INTERNAL",
+              "NOT_THERE",
+              "OWN_STEP_WINS"
             ],
             "title": "Code",
             "type": "string"
@@ -8116,7 +8118,9 @@
               "FUTURE_EXCLUDED",
               "CLOSED_LEFT_OUT",
               "RUN_DEADLINE",
-              "INTERNAL"
+              "INTERNAL",
+              "NOT_THERE",
+              "OWN_STEP_WINS"
             ],
             "title": "Code",
             "type": "string"
@@ -9190,7 +9194,9 @@
               "FUTURE_EXCLUDED",
               "CLOSED_LEFT_OUT",
               "RUN_DEADLINE",
-              "INTERNAL"
+              "INTERNAL",
+              "NOT_THERE",
+              "OWN_STEP_WINS"
             ],
             "title": "Code",
             "type": "string"
@@ -9678,7 +9684,6 @@
         "FORMAT_NEWER",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
-        "PARAM_UNKNOWN",
         "RECIPE_INVALID",
         "RECIPE_TOO_LARGE",
         "RUN_BUSY",
@@ -9793,7 +9798,9 @@
               "FUTURE_EXCLUDED",
               "CLOSED_LEFT_OUT",
               "RUN_DEADLINE",
-              "INTERNAL"
+              "INTERNAL",
+              "NOT_THERE",
+              "OWN_STEP_WINS"
             ],
             "title": "Code",
             "type": "string"

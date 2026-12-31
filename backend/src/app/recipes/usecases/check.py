@@ -43,6 +43,8 @@ down the rest"). A widget, a shared step and a dashboard parameter are parts; th
 - `Checked.document` holds the version 3 document whenever its frame has the right shape. A part in `broken` (set aside,
   or of the wrong shape) stands in it as its id or name alone, so nothing of a wrong shape is ever run or drawn; and
   without it when a part of the right shape has the same one: that one keeps it, wherever it stands.
+- The dashboard's period that names no parameter (its parameter lost its name, say) is a mistake of the cards that read
+  the period (`PERIOD`), not of the frame.
 - The first `PART_ISSUES` errors and warnings of each part are kept beside the list (`Checked.parts`), so a part with
   thousands leaves the others theirs.
 """
@@ -85,6 +87,7 @@ __all__ = [
     "MAX_ISSUE_BYTES",
     "MAX_RECIPE_BYTES",
     "PART_ISSUES",
+    "PERIOD",
     "Checked",
     "FormatNewer",
     "PartIssues",
@@ -164,6 +167,11 @@ class Checked:
     def frame_errors(self) -> int:
         """The errors that stand in no part: the dashboard cannot run."""
         return self.counts[0] - sum(one.errors for one in self.parts.values())
+
+    @property
+    def asked(self) -> dict[Parts, tuple[str, ...]]:
+        """The parameter names SQLite asks for in each `sql` step's passed statement, by the step's place."""
+        return {at: judged.params for at, judged in self.gate.items() if isinstance(judged, Passed)}
 
     @property
     def kept_bytes(self) -> int:
@@ -446,6 +454,18 @@ def _is_part(at: Parts) -> bool:
     return len(at) == 2 and at[0] in PART_LISTS and isinstance(at[1], int)
 
 
+PERIOD: Final = ("period", 0)
+"""Where the dashboard's period keeps its own mistake: a name no parameter has. Only the cards that read the period
+have it; a period of a wrong shape is the frame's."""
+
+
+def _part_of(one: Issue) -> Parts | None:
+    """The part `one` stands in, or None for the frame's own."""
+    if one.at[:1] == ("period",) and one.code is Code.UNKNOWN_REF:
+        return PERIOD
+    return one.at[:2] if _is_part(one.at[:2]) else None
+
+
 def _parts(value: object) -> Iterator[tuple[Parts, object]]:
     """Each part of a parsed dashboard with its place, in the document's order."""
     if isinstance(value, dict):
@@ -568,8 +588,9 @@ class _Listing:
         self.kept.append(entry)
         if len(self.kept) >= 2 * MAX_ISSUES:
             _trim(self.kept, MAX_ISSUES)
-        if one.severity != "note" and _is_part(one.at[:2]):
-            own, counts = self.parts.setdefault(one.at[:2], ([], [0, 0]))
+        part = _part_of(one)
+        if one.severity != "note" and part is not None:
+            own, counts = self.parts.setdefault(part, ([], [0, 0]))
             counts[SEVERITIES.index(one.severity)] += 1
             own.append(entry)
             if len(own) >= 2 * PART_ISSUES:

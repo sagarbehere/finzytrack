@@ -36,6 +36,7 @@ __all__ = [
     "order",
     "param_deps",
     "reads",
+    "reads_period",
     "shared_steps",
     "step_at",
 ]
@@ -216,6 +217,17 @@ def _with_period(names: frozenset[str], period: Json) -> frozenset[str]:
         return names
     named = [n for n in cast("Obj", period or {}).values() if isinstance(n, str)]
     return (names - {_PERIOD}).union(named)
+
+
+def reads_period(doc: Obj, shared: Mapping[str, Parts], widget: int, asked: Mapping[Parts, tuple[str, ...]]) -> bool:
+    """Whether the card reads the dashboard's period: in its own texts and steps when it states none, or through a
+    shared step; `asked`, the parameter names of each passed `sql` step's statement, by the step's place."""
+    card = _list(doc["widgets"])[widget]
+    own = not card.get("period")
+    if own and _PERIOD in _tokens({key: value for key, value in card.items() if key != "steps"}):
+        return True
+    places = (place for place in reads(doc, shared, widget) if own or len(place) == 2)
+    return any(_PERIOD in (_step_names(step_at(doc, place), asked.get(place)) or ()) for place in places)
 
 
 def param_deps(

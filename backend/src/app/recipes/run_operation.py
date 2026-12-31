@@ -199,8 +199,8 @@ class RunOutput(BaseModel, frozen=True):
     params: list[RunParam]
     widgets: list[CardOut]
     issues: list[RecipeIssue]
-    """The dashboard's own errors and warnings: a parameter's, a shared step's; for an AI app first the ledger's
-    (`LEDGER_ERRORS`, `STALE`)."""
+    """The dashboard's own errors and warnings: a parameter's, a shared step's, what was asked for and is not there; for
+    an AI app first the ledger's (`LEDGER_ERRORS`, `STALE`)."""
     issues_total: int
     """How many there are; an AI app's list may be shorter."""
 
@@ -237,7 +237,7 @@ def _run(ctx: OpContext, inp: RunInput, limits: RunLimits, deadline: float, chil
     )
     if checked.document is None:
         raise RecipeInvalid(checked.issues, checked.total)
-    _known(checked, checked.document, asked)
+    absent = _not_there(checked, checked.document, asked)
     read = ctx.read()
     ledger = read.reader.choices()
     if isinstance(ledger, MirrorUnavailable):
@@ -247,8 +247,8 @@ def _run(ctx: OpContext, inp: RunInput, limits: RunLimits, deadline: float, chil
     ran = run(checked, links, asked, ledger, read.runner.path, children, today, limits, deadline, clock, contained)
     kinds = [KindRoots(kind=kind, accounts=list(ledger.roots[kind])) for kind in KINDS]
     if not is_ai_caller(ctx.caller):
-        return _output(ran, today.isoformat(), kinds, (), checked.document, contained)
-    whole = _output(ran, today.isoformat(), kinds, _of_the_ledger(ctx, read), checked.document, contained)
+        return _output(ran, today.isoformat(), kinds, (), absent, checked.document, contained)
+    whole = _output(ran, today.isoformat(), kinds, _of_the_ledger(ctx, read), absent, checked.document, contained)
     return shortened(whole, checked.document, [card.place for card in ran.cards], AgentLimits(), contained)
 
 
@@ -298,23 +298,29 @@ def _names(holder: dict[str, Any]) -> set[str]:
     return {param["name"] for param in params if "name" in param}
 
 
-def _known(checked: Checked, doc: dict[str, Any], asked: Asked) -> None:
-    """Every card and parameter the caller names is the dashboard's (`WIDGET_UNKNOWN`, `PARAM_UNKNOWN`). A name that a
-    broken part may have had, a parameter of no name or a parameter of a broken card, is no reason to refuse (S2524)."""
+MAX_TOLD: Final = 20
+"""The most names of what is not there an answer lists; `issues_total` counts them all."""
+
+
+def _not_there(checked: Checked, doc: dict[str, Any], asked: Asked) -> list[Issue]:
+    """What the caller names and the dashboard does not have (S2524): the page keeps a card's choices in its address,
+    so an edit of one card must not refuse the others. It is told and passed over; only a run of which no asked card is
+    there is refused (`WIDGET_UNKNOWN`). A broken card's parameters are not known, so nothing is said of them."""
     own: dict[str, set[str] | None] = {}
     for i, card in enumerate(doc["widgets"]):
         if "id" in card:
             own.setdefault(card["id"], None if ("widgets", i) in checked.broken else _names(card))
-    if not (asked.widgets or frozenset()) | asked.widget_params.keys() <= own.keys():
+    cards = sorted(asked.widgets or ())
+    if cards and not own.keys() & set(cards):
         raise error(ErrorCode.WIDGET_UNKNOWN)
-    params: list[dict[str, Any]] = doc.get("params") or []
-    nameless = any("name" not in param for param in params)
-    if not nameless and not asked.params.keys() <= _names(doc):
-        raise error(ErrorCode.PARAM_UNKNOWN)
+    found = [(name, "card") for name in cards if name not in own]
+    found += [(name, "parameter") for name in asked.params if name not in _names(doc)]
     for card, given in asked.widget_params.items():
-        names = own[card]
-        if names is not None and not given.keys() <= names:
-            raise error(ErrorCode.PARAM_UNKNOWN)
+        if card not in own:
+            found.append((card, "card"))
+        elif (names := own[card]) is not None:
+            found += [(name, "parameter") for name in given if name not in names]
+    return [issue(Code.NOT_THERE, (), name=name, what=what) for name, what in dict.fromkeys(found)]
 
 
 # -- the answer --------------------------------------------------------------------------------------------------------
@@ -387,7 +393,13 @@ def _failed(card: CardRun, doc: dict[str, Any]) -> CardOut:
 
 
 def _output(
-    ran: Ran, today: str, kinds: list[KindRoots], ledger: Sequence[Issue], doc: dict[str, Any], contained: Contained
+    ran: Ran,
+    today: str,
+    kinds: list[KindRoots],
+    ledger: Sequence[Issue],
+    absent: Sequence[Issue],
+    doc: dict[str, Any],
+    contained: Contained,
 ) -> RunOutput:
     lists = _Lists()
     params = [_param(one, lists) for one in ran.params]
@@ -395,7 +407,7 @@ def _output(
         contained.run("answer", ("widgets", one.place), partial(_card, one, lists), partial(_failed, one, doc))
         for one in ran.cards
     ]
-    issues = [issue_out(one) for one in (*ledger, *ran.issues)]
+    issues = [issue_out(one) for one in (*ledger, *ran.issues, *absent[:MAX_TOLD])]
     return RunOutput(
         today=today,
         kinds=kinds,
@@ -403,7 +415,7 @@ def _output(
         params=params,
         widgets=cards,
         issues=issues,
-        issues_total=len(ledger) + ran.issues_total,
+        issues_total=len(ledger) + ran.issues_total + len(absent),
     )
 
 
@@ -441,7 +453,6 @@ RUN: Final = Op(
         ErrorCode.FORMAT_NEWER,
         ErrorCode.RECIPE_INVALID,
         ErrorCode.WIDGET_UNKNOWN,
-        ErrorCode.PARAM_UNKNOWN,
         ErrorCode.ANSWER_TOO_LARGE,
         ErrorCode.RUN_BUSY,
     ),

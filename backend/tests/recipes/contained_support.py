@@ -35,7 +35,7 @@ YEARS = {"name": "y", "type": "select", "options": {"$gen": "yearRange", "count"
 
 
 def good() -> dict[str, Any]:
-    """Ten cards of every kind a run has: SQL, a function, a `ledger` step, a shared step, parameters, a period, help
+    """Twelve cards of every kind a run has: SQL, a function, a `ledger` step, a shared step, parameters, a period, help
     that asks for lines, a menu, links and options. Any of them may be the one that breaks."""
     table = {
         "type": "table",
@@ -83,6 +83,8 @@ def good() -> dict[str, Any]:
         ),
         card("series", {"id": "s", "kind": "ledger", "ledger": SERIES}, area="3 / 1 / 4 / 3"),
         card("own", {"id": "s", "kind": "ledger", "ledger": OWN}, area="3 / 3 / 4 / 5", helpText="{{lines.negated}}"),
+        card("bounded", sql("s", "SELECT :top AS n"), area="3 / 5 / 4 / 7"),
+        card("dated", sql("s", "SELECT :period_from AS n"), area="3 / 7 / 4 / 9", helpText="{{period.to}}"),
         card("wrong", sql("s", "SELECT nope FROM r_postings"), area="2 / 5 / 3 / 7"),
         card("asks", sql("s", "SELECT :unset AS n"), area="2 / 7 / 3 / 9"),
     ]
@@ -91,9 +93,28 @@ def good() -> dict[str, Any]:
         params=[
             {"name": "year", "type": "number", "default": {"$gen": "currentYear"}},
             {"name": "unset", "label": "Unset", "type": "number"},
+            {
+                "name": "top",
+                "type": "number",
+                "default": 2,
+                "minParam": "year",
+                "showWhen": {"param": "year", "equals": 1},
+            },
         ],
+        period={"year": "year"},
         steps=[sql("all", SPENT, columns=typed)],
     )
+
+
+ASKED: dict[str, Any] = {"params": {"year": 2026}, "widget_params": {"rich": {"pick": "b"}, "menu": {"pick": "b"}}}
+"""What the page sends: the choices its address holds."""
+READERS = {
+    ("params", 0): {"rich", "both", "dated", "figures"},
+    ("params", 1): {"asks"},
+    ("params", 2): {"bounded"},
+    ("steps", 0): {"shared", "both"},
+}
+"""The cards that read each part they share, written from `good` by hand."""
 
 
 def without_places(found: dict[str, Any], lists: list[Any]) -> dict[str, Any]:

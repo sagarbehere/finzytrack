@@ -15,10 +15,10 @@ from app.mirror.apart import SqlChildren
 from app.mirror.run_apart import RunSql
 from app.recipes.usecases import stage6
 from app.recipes.usecases.run import RunLimits
-from tests.api.support import body
+from tests.api.support import body, client, create_app
 from tests.mirror.apart_support import ONE_STEP, SOON, in_thread, record_children, wait_until
 from tests.mirror.support import publish, unpublish
-from tests.recipes.run_support import GEN2, ROWS, V1, V2, Rig, board, card, codes, fn, make, sql
+from tests.recipes.run_support import GEN2, ROWS, V1, V2, K, Rig, board, card, codes, fn, make, sql
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.op("dashboards.run")]
 
@@ -40,7 +40,6 @@ def test_an_id_a_document_and_a_part_of_it_give_the_same_cards(rig: Rig) -> None
 
 @pytest.mark.error_code("DASHBOARD_UNKNOWN")
 @pytest.mark.error_code("WIDGET_UNKNOWN")
-@pytest.mark.error_code("PARAM_UNKNOWN")
 @pytest.mark.error_code("FORMAT_NEWER")
 @pytest.mark.error_code("RECIPE_TOO_LARGE")
 def test_what_is_not_there_is_refused(rig: Rig) -> None:
@@ -49,12 +48,28 @@ def test_what_is_not_there_is_refused(rig: Rig) -> None:
         return status, error["code"]
 
     assert refused("nope") == (404, "DASHBOARD_UNKNOWN")
-    assert refused(ONE, widgets=["a", "c"]) == (404, "WIDGET_UNKNOWN")
-    assert refused(ONE, widget_params={"c": {}}) == (404, "WIDGET_UNKNOWN")
-    assert refused(ONE, params={"p": 1}) == (404, "PARAM_UNKNOWN")
-    assert refused(ONE, widget_params={"a": {"p": 1}}) == (404, "PARAM_UNKNOWN")
+    assert refused(ONE, widgets=["c", "d"]) == (404, "WIDGET_UNKNOWN")
     assert refused({**ONE, "schemaVersion": 4}) == (422, "FORMAT_NEWER")
     assert refused({**ONE, "description": "x" * 600_000}) == (422, "RECIPE_TOO_LARGE")
+
+
+@pytest.mark.parametrize(
+    ("body_", "why"),
+    [
+        (b'{"document": ' + b"[" * 20_000 + b"]" * 20_000 + b"}", "it is nested too deeply"),
+        (b'{"document": "\xff"}', "it is not UTF-8 text"),
+        (b'{"document": {"n": ' + b"9" * 5000 + b"}}", "it holds a number too long to read"),
+    ],
+    ids=["deep", "not text", "digits"],
+)
+def test_a_body_nobody_can_read_is_refused_with_a_true_reason(rig: Rig, body_: bytes, why: str) -> None:
+    """V5, BL-2502: never a 500, and no fault of ours in the log."""
+    app = client(create_app(lambda: rig.container), raise_app_exceptions=False)
+    headers = {"content-type": "application/json"}
+    r = app.request("POST", f"/api/w/{K}/ops/dashboards.run", content=body_, headers=headers)
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "VALIDATION_FAILED")
+    assert r.json()["error"]["issues"] == [{"path": "/body", "message": f"The request's body cannot be read: {why}."}]
+    assert rig.container.log.lines == []
 
 
 @pytest.mark.error_code("RECIPE_INVALID")
@@ -65,8 +80,8 @@ def test_a_recipe_that_is_no_dashboard_is_refused_with_its_issues(rig: Rig) -> N
     assert (first["path"], {one["severity"] for one in notes}) == ("/layout/columns", {"note"})
     assert error["details"]["issues_total"] == 1 + len(notes)
     # right in shape, wrong at the top: no card can say it
-    status, error = rig.refused({**ONE, "period": {"year": "nope"}})
-    assert (status, error["details"]["issues"][0]["code"]) == (422, "UNKNOWN_REF")
+    status, error = rig.refused({**ONE, "title": "{{params.x}}"})
+    assert (status, error["details"]["issues"][0]["path"]) == (422, "/title")
 
 
 def test_cards_with_more_mistakes_than_are_listed_each_say_their_own(rig: Rig) -> None:

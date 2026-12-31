@@ -27,8 +27,9 @@ statements, the options of the parameters' lists, the bytes of the lists, values
 anything runs: past a limit the card that asks the most is set aside (`TOO_MANY`), the later of two alike, until the
 rest fit; what the dashboard's own parameters ask alone is never a card's, and past a limit refuses the run. *The rows*:
 those of a query; the memory of all the frames the run keeps, a function's rows too; and the bytes of the whole answer
-(`_Answer`), a frame counted for each card that draws it. Of the last two one card's own steps, or one card, take at
-most half while others run too. Past either the rows are cut, and with room for none the step or card is an error.
+(`_Answer`), a frame counted for each card that draws it. Of the last two one card's own steps, one shared step, or
+one card, take at most half while others run too. Past either the rows are cut, and with room for none the step or card
+is an error.
 
 `check_only` (F19) runs the same steps on the same rows and leaves the frames out, so it says of each card what the run
 says (V2-F3: one row of each query said wrong things of the others).
@@ -191,26 +192,38 @@ class _Errors:
     cards: Mapping[int, Sequence[Issue]]
     steps: Mapping[int, Sequence[Issue]]
     params: Mapping[str, Issue]
+    period: Issue | None
+    """Why the dashboard's period has no dates: it names no parameter."""
 
 
 def _errors(checked: Checked, doc: Obj, links: Iterable[Issue]) -> _Errors:
     cards: dict[int, list[Issue]] = {}
     steps: dict[int, list[Issue]] = {}
     params: dict[str, Issue] = {}
+    period: Issue | None = None
     for (key, i), part in cast("Mapping[tuple[str, int], PartIssues]", checked.parts).items():
-        if not part.errors:
+        found = [one for one in part.listed_errors if key != "params" or not _of_the_control(one)]
+        if not found:
             continue
         match key:
             case "widgets":
-                cards[i] = list(part.listed_errors)
+                cards[i] = found
             case "steps":
-                steps[i] = list(part.listed_errors)
+                steps[i] = found
+            case "period":
+                period = found[0]
             case _:
-                params.setdefault(doc["params"][i].get("name", ""), part.listed_errors[0])
+                params.setdefault(doc["params"][i].get("name", ""), found[0])
     for one in links:
         if one.severity == "error":
             cards.setdefault(cast("int", one.at[1]), []).append(one)
-    return _Errors(cards, steps, params)
+    return _Errors(cards, steps, params, period)
+
+
+def _of_the_control(one: Issue) -> bool:
+    """A bound or a condition of a dashboard parameter's control that names no parameter: it changes no value (B.1), so
+    the cards that read the parameter answer."""
+    return one.code is Code.UNKNOWN_REF and one.at[2:3] in (("minParam",), ("maxParam",), ("showWhen",))
 
 
 @dataclass(slots=True)
@@ -324,8 +337,8 @@ def _runs_sql(doc: Obj, reads: Sequence[Parts]) -> bool:
 
 
 def _elsewhere(checked: Checked) -> tuple[tuple[Issue, ...], int]:
-    """What the checker says of the dashboard's own parameters and shared steps, and of its frame: the first errors,
-    then the first warnings; and how many there are."""
+    """What the checker says of the dashboard's own parameters, period and shared steps, and of its frame: the first
+    errors, then the first warnings; and how many there are."""
     parts = [part for at, part in checked.parts.items() if at[0] != "widgets"]
     framed = [one for one in checked.issues if one.severity == "warning" and one.at[:2] not in checked.parts]
     found = [one for part in parts for one in part.issues] + framed
@@ -396,6 +409,9 @@ class _Cards:
             )  # fmt: skip
             asks = [steps.params[name] for name in (steps.checked.param_deps or {}).get(card["id"]) or ()]
             found += [one.problem for one in (*own.values(), *asks) if one.problem is not None]
+            asks_period = self.errors.period
+            if asks_period is not None and plan.reads_period(doc, steps.shared, i, steps.checked.asked):
+                found.append(asks_period)
             for place in reads:
                 found += _cannot_run(doc, steps.checked, self.errors, place)
             if not reads and not found:  # stage 3 has an error for it: never a card with nothing to say
@@ -508,7 +524,7 @@ class _Steps:
         self.accounts: MeasuredAccounts | None = None
         self.room = limits.frames_bytes
         self.share = limits.frames_bytes
-        """What one card's own steps may take of it: all for a card that runs alone, else half."""
+        """What one card's own steps, or one shared step, may take of it: all for a card that runs alone, else half."""
         self.card_room: dict[int, int] = {}
         """What is left of its share for each card whose own steps kept rows."""
 
@@ -528,7 +544,7 @@ class _Steps:
     def _left(self, place: Parts) -> int:
         """The memory the step at `place` may still take."""
         if place[0] == "steps":
-            return self.room
+            return min(self.room, self.share)
         return min(self.room, self.card_room.get(cast("int", place[1]), self.share))
 
     def _take(self, place: Parts, size: int) -> None:

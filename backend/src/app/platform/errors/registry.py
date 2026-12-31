@@ -189,7 +189,6 @@ class ErrorCode(StrEnum):
     TOO_MANY_THEMES = "TOO_MANY_THEMES"
     RECIPE_INVALID = "RECIPE_INVALID"
     WIDGET_UNKNOWN = "WIDGET_UNKNOWN"
-    PARAM_UNKNOWN = "PARAM_UNKNOWN"
     ANSWER_TOO_LARGE = "ANSWER_TOO_LARGE"
     RUN_BUSY = "RUN_BUSY"
     INTERNAL = "INTERNAL"
@@ -1762,15 +1761,6 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This dashboard has no card with that id.",
             data_safe=True,  # a read: nothing is written
             next_step="Read the dashboard to see its cards' ids.",
-            details=None,
-        ),
-        ErrorSpec(
-            ErrorCode.PARAM_UNKNOWN,
-            ErrorClass.NOT_FOUND,
-            retryable=False,
-            message="This dashboard, or the card named, has no parameter of that name.",
-            data_safe=True,  # a read: nothing is written
-            next_step="Read the dashboard to see its parameters.",
             details=None,
         ),
         ErrorSpec(  # S2520 V4: an AI app's `dashboards.run`; no mistake of the recipe's

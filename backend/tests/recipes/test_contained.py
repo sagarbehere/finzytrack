@@ -17,7 +17,7 @@ from typing import Any, cast
 import pytest
 
 from app.recipes.usecases.contained import Contained
-from tests.recipes.contained_support import but, cards_of, good, own_of, read, served
+from tests.recipes.contained_support import ASKED, READERS, but, cards_of, good, own_of, read, served
 from tests.recipes.ledger_support import rig as ledger_rig
 
 pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.op("dashboards.run")]
@@ -50,10 +50,13 @@ def places(value: Any, at: tuple[str | int, ...] = ()) -> Iterator[tuple[str | i
             yield from places(one, (*at, key))
 
 
-def broken(doc: dict[str, Any], i: int, rng: random.Random, at: tuple[str | int, ...]) -> dict[str, Any]:
-    """`doc` with its card `i` broken at `at`: another value there, the key gone, or a key more."""
+def broken(
+    doc: dict[str, Any], i: int, rng: random.Random, at: tuple[str | int, ...], key: str = "widgets"
+) -> dict[str, Any]:
+    """`doc` with its card `i` (or the entry `i` of its `key`) broken at `at`: another
+    value there, the key gone, or a key more."""
     doc = json.loads(json.dumps(doc))  # no object of it shared by two cards
-    holder: Any = doc["widgets"]
+    holder: Any = doc[key]
     path = (i, *at)
     for part in path[:-1]:
         holder = holder[part]
@@ -78,14 +81,14 @@ def test_a_card_broken_anywhere_in_its_text_changes_no_other(tmp_path: Path, sha
     rig = ledger_rig(tmp_path)
     doc = good()
     rig.write(doc)
-    whole, kept = rig.run("board"), served(rig)
+    whole, kept = rig.run("board", **ASKED), served(rig)
     for i, at, seed in cases()[shard::SHARDS]:
         bad = broken(doc, i, random.Random(seed), at)
         where = f"card {i} at {at}, seed {seed}"
         rig.write(bad)
-        got, now = rig.run("board"), served(rig)
+        got, now = rig.run("board", **ASKED), served(rig)
         assert but(cards_of(got), i) == but(cards_of(whole), i), where
-        assert own_of(got) == own_of(whole), where
+        assert own_of(without_told(got)) == own_of(whole), where
         assert len(got["widgets"]) == len(whole["widgets"]), where
         mine = got["widgets"][i]
         assert mine["status"] != "error" or mine["issues"], where
@@ -94,6 +97,53 @@ def test_a_card_broken_anywhere_in_its_text_changes_no_other(tmp_path: Path, sha
         others = [one for one in kept["param_deps"] if one["widget"] != own]
         ids = {one["widget"] for one in others}
         assert [one for one in now["param_deps"] if one["widget"] in ids] == others, where
+
+
+def without_told(got: dict[str, Any]) -> dict[str, Any]:
+    """The answer without what it says of a choice for a card that lost its id."""
+    left = [one for one in got["issues"] if one["code"] != "NOT_THERE"]
+    return {**got, "issues": left, "issues_total": got["issues_total"] - len(got["issues"]) + len(left)}
+
+
+def test_a_choice_for_a_card_that_is_broken_and_asking_for_all_by_name_changes_no_other(tmp_path: Path) -> None:
+    rig = ledger_rig(tmp_path)
+    doc = good()
+    asked = {**ASKED, "widgets": CARDS}
+    whole = {one["id"]: one for one in cards_of(rig.run(doc, **asked))}
+    for i in range(len(CARDS)):
+        for at in ((), ("id",), ("title",), ("steps",)):
+            for seed in range(2):
+                if at == ("steps",) and "steps" not in doc["widgets"][i]:
+                    continue
+                bad = broken(doc, i, random.Random(seed), at)
+                got = {one["id"]: one for one in cards_of(rig.run(bad, **asked))}
+                others = [card for n, card in enumerate(CARDS) if n != i]
+                assert [got[card] for card in others] == [whole[card] for card in others], (i, at, seed)
+
+
+def shared_places() -> list[tuple[str, int, tuple[str | int, ...]]]:
+    doc = good()
+    return [(key, i, at) for key in ("params", "steps") for i, one in enumerate(doc[key]) for at in places(one)]
+
+
+@pytest.mark.parametrize("shard", range(4))
+def test_a_shared_part_broken_anywhere_changes_only_the_cards_that_read_it(tmp_path: Path, shard: int) -> None:
+    rig = ledger_rig(tmp_path)
+    doc = good()
+    rig.write(doc)
+    whole, kept = cards_of(rig.run("board", **ASKED)), served(rig)
+    for key, i, at in shared_places()[shard::4]:
+        stays = [n for n, card in enumerate(CARDS) if card not in READERS[key, i]]
+        for seed in range(6):
+            rig.write(broken(doc, i, random.Random(seed), at, key))
+            where = f"{key} {i} at {at}, seed {seed}"
+            got, now = cards_of(rig.run("board", **ASKED)), served(rig)
+            assert [got[n] for n in stays] == [whole[n] for n in stays], where
+            assert now["document"]["widgets"] == kept["document"]["widgets"], where
+            deps = {one["widget"]: one["params"] for one in now["param_deps"]}
+            for one in kept["param_deps"]:
+                if one["widget"] not in READERS[key, i]:
+                    assert deps[one["widget"]] == one["params"], where
 
 
 def test_the_document_answered_holds_only_parts_of_the_right_shape(tmp_path: Path) -> None:

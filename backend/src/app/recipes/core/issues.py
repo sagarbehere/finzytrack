@@ -104,6 +104,8 @@ class Code(StrEnum):
     CLOSED_LEFT_OUT = "CLOSED_LEFT_OUT"
     RUN_DEADLINE = "RUN_DEADLINE"
     INTERNAL = "INTERNAL"
+    NOT_THERE = "NOT_THERE"
+    OWN_STEP_WINS = "OWN_STEP_WINS"
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,6 +320,22 @@ def spec_for(code: Code) -> CodeSpec:
                 "error",
                 "Something went wrong inside Finzytrack here.",
                 "Try again. If it happens again, report it.",
+            )
+        case Code.NOT_THERE:
+            # S2524 (B.7): a run was asked for a card, or given a value, that is not the dashboard's; `what` is ours
+            return CodeSpec(
+                code,
+                "warning",
+                '"{name}" is not a {what} of this dashboard now, so it was left out.',
+                "Read the dashboard again to see its cards and parameters.",
+            )
+        case Code.OWN_STEP_WINS:
+            # S2524 (B.1): on the shared step, once, however many cards have such a step
+            return CodeSpec(
+                code,
+                "warning",
+                'A card has a step "{id}" of its own too. Inside that card, "{id}" is the card\'s own step.',
+                "Give one of them another id.",
             )
         case Code.ROWS_CAPPED:
             # S2514 (Part A 1, [UX-D3])
