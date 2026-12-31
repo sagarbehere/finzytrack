@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from app.domain.account_keys import KEYS
+from app.domain.account_keys import KEYS, read_as
 from tests.recipes.ledger_support import Book, Txn, board, card, rig, step, table, txn
 from tests.recipes.run_support import GEN1, Rig, codes, fn
 
@@ -222,6 +222,15 @@ def test_every_key_asked_must_be_met(tmp_path: Path) -> None:
     assert flow(r, "flow", where={"meta": {"city": "Goa", "who": "me"}}, **SPENT) == [("1",)]
 
 
+def test_two_keys_and_a_filter_by_a_third_stay_apart(tmp_path: Path) -> None:
+    """In the order written, the filter's own key given nowhere."""
+    meta = {"zone": "Z", "city": "C", "area": "A"}
+    r = rig(tmp_path, Book(txns=(txn("2026-03-01", ("Expenses:A", "1", "USD"), (CARD, "-1", "USD"), meta=meta),)))
+    got = r.card(step(measure="flow", by=["meta.zone", "meta.city"], where={"meta": {"area": "A"}}, **SPENT))
+    assert [one["name"] for one in got["frame"]["columns"]] == ["meta.zone", "meta.city", "currency", "flow"]
+    assert got["frame"]["rows"] == [["Z", "C", "USD", "1"]]
+
+
 def test_a_value_is_of_the_kind_the_ledger_has(tmp_path: Path) -> None:
     """A yes is no text "TRUE"; a column of yes and no alone is `bool`, any other is text as the ledger writes it."""
     values: list[Any] = [True, "TRUE", False, ["10.50", "USD"], "5.00"]
@@ -295,6 +304,17 @@ def test_as_of_is_the_steps_own_day(tmp_path: Path) -> None:
     assert table(got, "balance") == [("400",)]
 
 
+def test_a_flow_by_its_transactions_days_uses_the_steps_own_as_of(tmp_path: Path) -> None:
+    """`as_of` is 2026-06-30, neither today nor the flow's last day."""
+    pays = [
+        txn(f"2026-0{n}-01", ("Expenses:A", str(n), "USD"), (CARD, f"-{n}", "USD"), meta={"starting-holdings": day})
+        for n, day in enumerate(("2026-06-29", "2026-06-30", "2026-07-01"), start=1)
+    ]
+    r = rig(tmp_path, Book(txns=pays, closed={}))
+    where = {"meta": {"starting-holdings": {"on_or_before": "as_of"}}}
+    assert flow(r, "flow", where=where, as_of="2026-06-30", end="2026-12-31", **SPENT) == [("3",)]
+
+
 def test_a_balance_goes_by_what_its_accounts_open_says(tmp_path: Path) -> None:
     r = rig(tmp_path, DEPOSITS)
     kinds = {"accounts": {"kind": ["Assets"]}}
@@ -312,6 +332,48 @@ def test_the_filters_of_accounts_hold_together(tmp_path: Path) -> None:
     accounts = {"under": ["Assets:CD:Two", "Assets:CD:None"], "meta": {"account-type": "cd"}}
     got = rig(tmp_path, DEPOSITS).card(step(measure="balance", by=["account"], accounts=accounts))
     assert table(got, "account", "balance") == [("Assets:CD:Two", "200")]
+
+
+def test_an_account_meets_every_key_asked(tmp_path: Path) -> None:
+    """Old matures after today too and is a cd, by its other spelling; One is no cd, and None has neither key."""
+    r = rig(tmp_path, DEPOSITS)
+    meta = {"account-type": "cd", "maturity-date": {"on_or_after": "2026-12-14", "before": "2028-01-01"}}
+    got = r.card(step(measure="balance", by=["account"], accounts={"kind": ["Assets"], "meta": meta}))
+    assert table(got, "account", "balance") == [("Assets:CD:Two", "200")]
+
+
+def test_zeros_kept_give_a_balance_a_row_for_each_value_ever_posted_under(tmp_path: Path) -> None:
+    empty = txn("2026-02-01", ("Assets:CD:Two", "-200", "USD"), ("Equity:Opening", "200", "USD"))
+    r = rig(tmp_path, Book(txns=(*DEPOSITS.txns, empty), closed={}, opens=DEPOSITS.opens))
+    accounts = {"under": ["Assets:CD:Two", "Assets:CD:One"]}
+    spec: dict[str, Any] = {"measure": "balance", "by": ["meta.account-type"], "accounts": accounts}
+    assert table(r.card(step(**spec)), "meta.account-type", "balance") == [(None, "100")]
+    assert table(r.card(step(**spec, zeros="keep")), "meta.account-type", "balance") == [("cd", "0"), (None, "100")]
+    alone = {**spec, "accounts": {"under": ["Assets:CD:Two"]}, "zeros": "keep"}
+    assert table(r.card(step(**alone)), "meta.account-type", "balance") == [("cd", "0")]  # and no row of nothing
+
+
+def test_a_key_that_names_an_account_is_of_accounts_unless_a_value_is_no_text(tmp_path: Path) -> None:
+    pays = [
+        txn(f"2026-03-0{n}", ("Expenses:A", "1", "USD"), (CARD, "-1", "USD"), meta={"deposit": one})
+        for n, one in enumerate(("Assets:CD:One", True), start=1)
+    ]
+    r = rig(tmp_path, Book(txns=pays, closed={}))
+
+    def kind(end: str) -> Any:
+        got = r.card(step(measure="flow", by=["meta.deposit"], end=end, **SPENT))
+        return got["frame"]["columns"][0]["type"], [row[0] for row in got["frame"]["rows"]]
+
+    assert kind("2026-03-01") == ("account", ["Assets:CD:One"])
+    assert kind("2026-03-02") == ("text", ["Assets:CD:One", "TRUE"])
+
+
+def test_a_key_only_a_commodity_has_is_a_key_like_any_other() -> None:
+    """`price` on a transaction is the user's own word, never a commodity's `fetch-symbol`."""
+    assert read_as("price") == (("price",), None)
+    assert read_as("issue_date") == (("issue_date",), None)
+    assert read_as("maturity_date") == (("maturity_date", "maturity-date"), "date")
+    assert read_as("dividend-of") == (("dividend-of", "dividend_of"), "commodity")
 
 
 def test_a_known_date_key_is_one_that_is_written_on_an_open_or_a_transaction() -> None:
@@ -371,7 +433,9 @@ def test_facts_the_build_never_writes_are_no_mirror(tmp_path: Path, column: str,
         ({"by": ["tag"], "where": {"tag": "trip"}}, ""),
         ({"by": ["meta.c"]}, "/by"),
         ({"by": ["meta.City"]}, "/by"),
-        ({"by": ['meta.a"b']}, "/by"),
+        ({"by": ['meta.city"b']}, "/by"),
+        ({"by": ["meta.city[0]"]}, "/by"),
+        ({"where": {"meta": {"city b": "a"}}}, "/where/meta/city b"),
         ({"by": ["meta.filename"]}, "/by"),
         ({"by": ["meta.__tolerances__"]}, "/by"),
         ({"by": [f"meta.key{n}" for n in range(21)]}, "/by"),
