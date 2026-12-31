@@ -152,3 +152,20 @@
 ## Hand-off, fix round 3
 - Tests first: `test_r3_1_…` failed at accc4042; `test_r3_2_…` and `test_r3_3_…` hold code that was right. Mutants: round 3's seven survivors and one on the new term, all 8 killed.
 - Run: `test_contained.py` (26 tests, 152 s with six workers), the named, plan, store and run operation tests, pyright on the slice. Not run: CI, Windows, macOS.
+
+## Verifier, round 4
+- Round 4 (fresh, short: round 3's fix alone), head 4da27fc8: PASS WITH FINDINGS (0 High, 1 Medium, 3 Low). 84 boards base against head, a fuzz with parameters without defaults, 3 mutants (1 survived).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R4-1 | Medium | a | A card with a value of its own was stopped by the dashboard's broken parameter it inherits from: older for a card that reads it, and round 3 made it so for one that does not. It needs none of the dashboard's then: `test_r4_1_a_card_with_its_own_value_needs_none_of_the_dashboards`. |
+| R4-2 | Low | d | A missing value is said at the card's parameter and at the dashboard's. Kept: the second is the cause, where it stands. |
+| R4-3 | Low | c | No test that an inherited name the dashboard lacks is not listed: in `test_r3_1_…`. |
+| R4-4 | Low | d | The contract's words said "reads" alone: "reads or inherits". |
+
+## Decisions, fix round 4
+- Under the owner's answer on round 2 ("Fix both (Recommended)"): R4-1 breaks his rule, so it is fixed and not filed. One condition in `run.py`; no mechanism added.
+- **What a card depends on and what it needs a value of are two questions** (agent): `param_deps` keeps the inherited name (the card runs again when it changes), and the run asks only for those the card has no value of. A shared step that reads the dashboard's parameter says so itself when it runs.
+
+## Hand-off, fix round 4
+- Tests first: `test_r4_1`'s six cases fail at 4da27fc8 and at accc4042 (there the three of a card that does not read the parameter for the cause alone, which it did not say). Mutants: 3, two killed; the survivor (the cause left out) got an assertion.
