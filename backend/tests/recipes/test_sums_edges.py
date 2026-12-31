@@ -121,6 +121,22 @@ def test_days_that_no_line_or_column_names_leave_no_total(moved: Rig) -> None:
         assert (kinds["row_totals"], kinds["column_totals"], kinds["totals"]) == (False, False, [])
 
 
+def test_two_currencies_each_of_one_day_leave_no_total_when_their_days_differ(tmp_path: Path) -> None:
+    """The balances are of two days, each currency's of one: totals would come and go with the data."""
+    book = Book(
+        txns=(
+            txn("2025-01-05", ("Assets:A", "1000", USD), ("Equity:O", "-1000", USD)),
+            txn("2025-02-01", ("Assets:A", "-1000", USD), ("Equity:O", "1000", USD)),
+            txn("2025-02-05", ("Assets:B", "90", "INR"), ("Equity:O", "-90", "INR")),
+        ),
+        closed={},
+    )
+    r = rig(tmp_path, book, datetime(2025, 3, 1, 12, tzinfo=UTC))
+    got = pivot(r, held(by=["account", "account_kind"]), "account", "account_kind", "balance")
+    assert [(one["key"], one["currency"]) for one in got["rows"]] == [("Assets:A", USD), ("Assets:B", "INR")]
+    assert (got["row_totals"], got["column_totals"], got["totals"]) == (False, False, [])
+
+
 def test_the_months_stay_months_through_a_function(moved: Rig) -> None:
     by = fn("g", "groupBy", "s", key=["account", "period"], sum=["balance"])
     made = fn("p", "pivot", "g", rowField="account", columnField="period", valueField="balance")
@@ -239,6 +255,9 @@ def test_a_real_typed_as_money_is_not_sent_to_number(plain: Rig) -> None:
     assert "decimal text" in words
     assert 'typed "number" it has no currency' in words
     assert "…" not in words
+    whole = plain.card(sql("q", "SELECT 'USD' AS currency, 5 AS amount", columns={"amount": "money:currency"}))
+    assert codes(whole) == ["SHAPE"]
+    assert "REAL" not in said(whole["issues"][0])  # SQLite's 5 is a whole number: the words are true of both
 
 
 def test_the_catalog_says_what_a_number_is() -> None:

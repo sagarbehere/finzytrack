@@ -242,7 +242,7 @@ def _cell(kind: ColumnType, row: int, cell: object) -> Cell:
             if isinstance(cell, str) and is_amount(cell):
                 return cell
             if isinstance(cell, int | float):
-                raise _Shape(row, 'is a REAL, not an amount\'s decimal text; typed "number" it has no currency')
+                raise _Shape(row, 'is a number, not an amount\'s decimal text; typed "number" it has no currency')
             raise _Shape(row, "is not an amount written as decimal text")
         case "number" | "percent":
             return _number(row, cell)

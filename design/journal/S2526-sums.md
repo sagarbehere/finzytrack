@@ -103,5 +103,16 @@
 - A flake, first sighting: `test_run_bounds.py::test_many_fast_steps_stop_at_the_deadline` failed once in the suites at ddecbdc3 (load 9 to 19) and 3 times in 62 runs alone. It is older than this slice (2 of 59 runs at 2b015d6e): its clock moved to 60 before the 60th query ran, so the thread that ends a slow query could end that one. The clock moves after the query now; the test still wants the same 60 answers.
 - Not run: CI, any test on Windows or macOS (pyright covers their types), the backend suites outside those named in the report.
 
+## Verifier, round 2
+- Round 2 (fresh, after fix round 1), head 4a97512f: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low). 1,562 random chains and 514 pivots recomputed in fractions (0 mismatches), 890 boards on both trees (the listed fixes alone differ), rooms of 4,000 bytes to 10 MB with cards that fail late, names and types that must be refused with a place, 15 mutants (2 survived, one only frees memory).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V5 | Low | d | A whole number typed as money was called a REAL. "a number" now, true of both: `test_a_real_typed_as_money_is_not_sent_to_number`. |
+| V6 | Low | c | No test of totals over two currencies whose days differ: `test_two_currencies_each_of_one_day_leave_no_total_when_their_days_differ`; its mutant is killed. |
+
+- Its question: rows of which `where` left no total are still refused by `pivot` after `appendTotal`, with words untrue there. Kept: the pivot is written before `appendTotal` (Decisions).
+- The owner on balances an SQL step reads (the red team's Q1), 2026-12-31: "A", the author can mark an amount as a balance and name its day's column: BL-2537, a slice of its own.
+
 ## Retro
-- Build about 65 min, no verifier round yet. Cheaper gate: running `check_money_dates.py` and `test_codes.py` before the first commit would have found what the suites did. Process checks: check_staged 0 catch / 1 false positive and privacy_scan 0 catch / 2 false positives (Decisions), check_generated 1 catch / 0 false positive (`decode.gen.ts`), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`)
+- Build 65 min, fix 65 min, 2 verifier rounds, 1 red team, findings 0H/4M/7L. Cheaper gate: one test per function with money that moved between accounts, and one with a period's name over two years, would have found F2 and F3; also, running `check_money_dates.py` and `test_codes.py` before the first commit would have found what the suites did. Process checks: check_staged 0 catch / 1 false positive and privacy_scan 0 catch / 2 false positives (Decisions), check_generated 1 catch / 0 false positive (`decode.gen.ts`), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`)
