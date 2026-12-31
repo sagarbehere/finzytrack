@@ -119,7 +119,7 @@
 - Contracts: the error `ANSWER_TOO_LARGE`; words of `CardOut`. New regexes, population: none.
 - Rows filed: none.
 
-## The owner's choice before fix round 2
+## The owner's choice on R2-1
 - Options note: the owner was asked, with a simplify option (2026-12-31). Asked: "BC6c: an AI app might not be told that the ledger changed while its dashboard was running. The first fixes introduced this. It takes a ledger with errors, a change at that very moment, and about 167 or more cards with deliberately awkward text. The answer still says that a second notice was left out, but not which one. A. Always list the notices about the ledger first (recommended): a small change with a test and a short review. B. Leave it: land now, with this recorded as a known limit. It's very unlikely in real use. C. Simplify: give the dashboard's own notices a fixed share of the answer again, as before the fixes. This also closes the gap, but undoes part of the fairer sharing." Answer: "A,A,A" (three questions were asked together; the second A is this one's).
 
 ## Decisions, fix round 2
