@@ -33,3 +33,13 @@ None.
 - Must-not-pass, for the price rule's exception: `test_the_list_of_price_lines_is_for_showing_alone` (a figure from the list in another module, another statement beside it).
 - New regexes: none. Population: the uses of `last_prices` in `app/`: the listing's function, the reader's method, `investments.get`.
 - **A test that failed from 2027-01-01 on every branch** (beside the merge, a commit of its own): `accountsPage.test.ts` expected the balances' day to be in December (S0329). The page takes today, rightly; the test gives it a fixed day by the app's port (`provideToday`), as other tests do. The whole frontend suite has no other (4,292 passed).
+
+## Verifier
+- Round 1 (Light), head 43a40e2a: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). The merge done again (the same eleven conflicts, no other difference), each conflicted file's lines counted, 357 backend test files each in one Linux and one Windows shard, 48 operations, 152 error codes, the price rule's exception attacked.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | c | A renamed import, the statement's constant and `getattr` came round the exception for `last_prices`: each is refused, with its case in `test_the_list_of_price_lines_is_for_showing_alone`; what stays possible in the two modules that may list is a stated limit. |
+
+## Retro
+- Build 60 min, fix 10 min, 1 verifier round, findings 0H/0M/1L. Cheaper gate: none for the merge; the test bound to December would have been found by one run of the suites with the clock a month ahead (BL-2541).

@@ -16,12 +16,13 @@ the rule is held where they enter the app, by structure:
 - **no text of the app calls `price_asof`**, in quotes or not, nor is its name alone: a REAL is for a user's statement
   (ADR-0016);
 - **a list of price lines is no lookup** (`LISTED`, S2531): `investments.get` shows a holding's last price lines as
-  written (S3001). Its one statement is held here word for word, and who may call it: no figure is worked out from it;
+  written (S3001). Its one statement is held here word for word, and who may call or import it or its statement;
 - no function elsewhere is named as a price lookup: a hint for the writer, no proof.
 
 Docstrings and comments may say any of it. **Stated limits**, held by the reviews (EP-32): a chooser under another name
 over rows it was given (`def newest(rows): return max(rows)`), also one handed a `PriceIndex` or its private parts; a
-table's name put together from parts; an import made by a name put together from parts."""
+table's name put together from parts; a figure worked out in `LISTING` or in a module of `LISTED_BY` from the lines
+they list; an import made by a name put together from parts."""
 
 from __future__ import annotations
 
@@ -85,6 +86,19 @@ def _texts(tree: ast.Module) -> list[tuple[ast.AST, str]]:
             parts = [str(v.value) if isinstance(v, ast.Constant) else " " for v in node.values]
             out.append((node, "".join(parts)))
     return out
+
+
+def _says(node: ast.AST) -> set[str]:
+    """The names `node` says: its own, an import's (whatever it calls them after), or a text that is one name."""
+    match node:
+        case ast.Attribute(attr=name) | ast.Name(id=name):
+            return {name}
+        case ast.ImportFrom(names=names):
+            return {a.name for a in names}
+        case ast.Constant(value=str() as text):
+            return {text}
+        case _:
+            return set()
 
 
 def _source(node: ast.ImportFrom, module: str) -> str:
@@ -169,8 +183,7 @@ def problems(source: str, module: str) -> list[str]:
             name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
             if name in makers:
                 found.append((node, f"makes a {name}"))
-        said = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
-        if said == LISTED and module not in LISTED_BY:
+        if module not in LISTED_BY and _says(node) & {LISTED, "_LAST_PRICES"} and module != LISTING:
             found.append((node, f"reads {LISTED}, a list to show, for something else"))
     if module == READER:
         found += _of_the_reader(tree)
@@ -273,7 +286,14 @@ def test_the_list_of_price_lines_is_for_showing_alone() -> None:
     assert problems(use, "app.investments.operations") == []
     for module in ("app.measures.values", "app.domain.investments.values", "app.recipes.usecases.figures"):
         assert problems(use, module) != []
-    assert problems("from app.mirror.listing import last_prices\n\nx = last_prices\n", "app.measures.values") != []
+    for source in (
+        "from app.mirror.listing import last_prices\n\nx = last_prices\n",
+        "from app.mirror.listing import last_prices as lines\n\ndef v(*a):\n    return lines(*a)[0].number\n",
+        "from app.mirror.listing import _LAST_PRICES\n\ndef v(con, *a):\n    return con.execute(_LAST_PRICES, a)\n",
+        "def v(reader, c, d):\n    return getattr(reader, 'last_prices')(c, d, 1)[0]\n",
+    ):
+        for module in ("app.measures.values", "app.domain.investments.values"):
+            assert problems(source, module) != [], source
     other = LISTED_STATEMENT.replace("LIMIT ?", "LIMIT 1")
     assert problems(f"SQL = {other!r}\n", LISTING) != []
 
