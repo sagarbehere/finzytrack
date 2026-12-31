@@ -137,6 +137,7 @@ OPERATIONS = [
     "dashboards.run",  # S2514
     "dashboards.validate",  # S2500
     "guide.get",
+    "import.add_blank",  # S1526
     "import.drafts.list",  # S1500
     "import.drafts.totals",  # S1517
     "import.drafts.update",  # S1516
@@ -145,6 +146,9 @@ OPERATIONS = [
     "import.sessions.get",
     "import.sessions.list",
     "import.stage_rows",  # S1518
+    "investments.get",
+    "investments.holdings",
+    "investments.layouts",  # S3003
     "ledger.errors",
     "metadata.vocabulary",
     "query.schema",
@@ -221,6 +225,7 @@ def test_the_lists_are_the_registrys() -> None:
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
+        "import.add_blank",  # S1526
         "import.drafts.list",  # S1500
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
@@ -229,6 +234,9 @@ def test_the_lists_are_the_registrys() -> None:
         "import.sessions.get",
         "import.sessions.list",
         "import.stage_rows",  # S1518
+        "investments.get",
+        "investments.holdings",
+        "investments.layouts",  # S3003
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",
@@ -311,6 +319,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
+        "import.add_blank",  # S1526
         "import.drafts.list",  # S1500
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
@@ -319,6 +328,9 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "import.sessions.get",
         "import.sessions.list",
         "import.stage_rows",  # S1518
+        "investments.get",
+        "investments.holdings",
+        "investments.layouts",  # S3003
         "ledger.errors",
         "metadata.vocabulary",
         "query.schema",

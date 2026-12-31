@@ -4,8 +4,8 @@
   a card payment of 100.00 EUR split Groceries +70.00 and Household +30.00 gives Expenses +100.00 EUR and Liabilities
   -100.00 EUR. The roots add up to zero per commodity only when no posting carries a cost or a price: Beancount
   balances a transaction by weight, so buying `10 VTI {100 USD}` with cash gives Assets +10 VTI and Assets -1000 USD.
-- `per_commodity`: the postings of one account (or subtree), summed per commodity: the drill-down headline (70.00 in
-  the example, filtered on Groceries).
+
+The same postings summed per commodity alone are `app.domain.balances.per_commodity` (S2521).
 
 Each sum is exact (`app.domain.money.exact_sum`). The kind is the mirror's canonical one (ADR-0024; under custom root
 names `Vermoegen` is `Assets`); a posting whose root the mirror could not map keeps its root as written. Order:
@@ -19,10 +19,10 @@ from decimal import Decimal
 from typing import Final
 
 from app.domain.accounts import KINDS
+from app.domain.balances import PostingAmount
 from app.domain.money import exact_sum
-from app.mirror.listing import PostingAmount
 
-__all__ = ["KIND_ORDER", "by_root", "per_commodity"]
+__all__ = ["KIND_ORDER", "by_root"]
 
 KIND_ORDER: Final = KINDS
 """The order the totals list the mirror's canonical kinds in (a display order; the kind itself is the mirror's; one
@@ -40,11 +40,3 @@ def by_root(amounts: Iterable[PostingAmount]) -> list[tuple[str, str, Decimal]]:
         groups.setdefault((a.root, a.commodity), []).append(a.amount)
     keys = sorted(groups, key=lambda k: (_rank(k[0]), k[1]))
     return [(root, commodity, exact_sum(groups[(root, commodity)])) for root, commodity in keys]
-
-
-def per_commodity(amounts: Iterable[PostingAmount]) -> list[tuple[str, Decimal]]:
-    """(commodity, total) for every commodity the postings hold, by code."""
-    groups: dict[str, list[str]] = {}
-    for a in amounts:
-        groups.setdefault(a.commodity, []).append(a.amount)
-    return [(commodity, exact_sum(groups[commodity])) for commodity in sorted(groups)]

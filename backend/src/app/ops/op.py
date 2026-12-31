@@ -9,12 +9,13 @@ composition root lists them in one explicit tuple (`app.main.REGISTRY`, checked 
 
 The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `version`, `kind` (closed: `query`, `propose`,
 `stage`, `apply`), `scope` (`ledger`, `config`, `app`, `trail`: the change log's reads, S1057), `input`, `output`,
-`errors`, `agents`, `run`; `idempotent` follows from the kind. Eight fields this file adds, each a policy the registry
+`errors`, `agents`, `run`; `idempotent` follows from the kind. Nine fields this file adds, each a policy the registry
 checks (the third, `queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`; the fourth,
 `own_answers`, S0307 fix round 1: a stage whose state keeps the answers its repeats get, else the kernel's answer book
 does, `app.workspaces.answers`; the fifth, `agents_at_once`, S0311: how many agent calls of it may run at once; the
 sixth, `declared_writes`, S1038 below; the seventh, `answer_book`, S1506: false for a window-only stage whose repeat
-keeps nothing of the call; the eighth, `stops_when_left`, S2517: a long read that ends once its client has gone):
+keeps nothing of the call; the eighth, `stops_when_left`, S2517: a long read that ends once its client has gone; and
+`agent_heap_group`, S2520: the operations that share the slots of `agents_at_once`):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
@@ -132,6 +133,9 @@ class Op[I: BaseModel, O: BaseModel]:
     """S0311 (BL-0395): at most this many agent calls of it run at once, inside the MCP server's bound of all agent
     calls (`app.mcp.server`); another is `BUSY` (retryable), nothing started. None: only the server's bound. The
     window's calls are never counted."""
+    agent_heap_group: str | None = None
+    """S2520 (BL-0631; B-core B.7): the operations of one name share the `agents_at_once` slots each of them states:
+    an agent call of one is `BUSY` while the slots are taken by another. None: the operation counts alone."""
     use_for: tuple[str, ...] = ()
     """S0333 (BL-0625; shared-layer §4.6 item 1): the jobs it does, keys of `app.mcp.jobs.JOBS`; each job has one
     owning tool. The MCP tool's description is rendered from them (`app.mcp.jobs.describe`)."""
@@ -173,6 +177,12 @@ class Op[I: BaseModel, O: BaseModel]:
         """The MCP tool's name: the op's name with `.` as `_` (§2.3)."""
         return self.name.replace(".", "_")
 
+    @property
+    def agent_slots(self) -> str:
+        """What its agent calls are counted by: its group, else its own name (a group's name has no dot, so never
+        another operation's)."""
+        return self.agent_heap_group or self.name
+
     def all_errors(self) -> frozenset[str]:
         """Every code this operation may answer: its own and its scope's implied ones."""
         return implied_errors(self.scope) | frozenset(self.errors)
@@ -196,6 +206,7 @@ def query[I: BaseModel, O: BaseModel](
     not_for: tuple[str, ...] = (),
     wrong_tool: tuple[WrongTool, ...] = (),
     stops_when_left: bool = False,
+    agent_heap_group: str | None = None,
 ) -> Op[I, O]:
     """A `query` operation: reads the mirror or config, no effect (§2.1)."""
     return Op(
@@ -216,6 +227,7 @@ def query[I: BaseModel, O: BaseModel](
         not_for=not_for,
         wrong_tool=wrong_tool,
         stops_when_left=stops_when_left,
+        agent_heap_group=agent_heap_group,
     )
 
 

@@ -83,6 +83,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_balances_vectors.py", "--stdout"],
         ["scripts/oracle/gen_balances_vectors.py", "corpora/vectors/balances/", "engine/uv.lock"],
     ),
+    # The lots oracle (S3000; I-investments D1, [T5]; INV-02): Beancount's own inventory per account at the end of
+    # each day, which the lots folded from the mirror must equal (backend/tests/investments/test_lots_oracle.py).
+    "corpora/vectors/lots/lots.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_lots_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_lots_vectors.py", "corpora/vectors/lots/", "engine/uv.lock"],
+    ),
     # The per-unit oracle (S1058; A-transactions R2-T12, S1010 RF-4; INV-02): Beancount's own per-unit price under
     # `@@` and cost under a cost total, which the window's display must equal
     # (frontend/tests/unit/domain/perUnit.oracle.test.ts).

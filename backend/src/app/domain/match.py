@@ -72,8 +72,16 @@ read; S1510 fix round 7), then the ledger's before the import's, then the date, 
 `total` counts every candidate (those
 by amount by bisection, so a crowd is counted, never read); a line with a candidate is never answered None. The ids
 are read nearest dates first, at most `ID_SCAN` per id and list: past that (one id on hundreds of postings in two
-months) `total` is a lower bound and `total_exact` False. `mark` tells the counted set apart from another of the same
-number: the sum of its candidates' own marks, by prefix sums, so a crowd is not read for it either (S1517).
+months) `total` is a lower bound and `total_exact` False. `mark` tells the counted set, with what is said of each of
+its candidates, apart from another of the same number: the sum of the candidates' own marks and of the evidence each is
+found by (`_told`), taken from the matcher's own answer (S1521 fix round 1): a transfer's other half by prefix sums, so
+a crowd is not read for it either (S1517); a candidate sharing an id by its `_evidence`, since those are read. The
+rest (`same_details` or `nearby`) follows from the candidate's own date and payee, which its own mark is to stand for:
+the caller's to see to, and Import's has a stated limit there (`app.importing.matching`, `_mark`; BL-1569).
+`kinds` are the kinds (`kind_of`) of all of them, those not listed too (S1523): the identical ones share an id and are
+read; the transfers' other halves are counted by bisection; the others are what is left of `total`. Stated limit: past
+`ID_SCAN` (`total_exact` False) not every candidate sharing an id is read, so with some 260 files of one import that
+share one id, day and amount, the identical ones past those read are told as a possible duplicate too.
 
 **Reconcile: pairs** (`pair`; ADR-0028: "one-to-one assignment"; "First-match pairing" rejected; A-accounts B.3
 "Matching" 1; conventions: "probably the same line" is about pairing): a statement line against the ledger only,
@@ -121,6 +129,7 @@ __all__ = [
     "BANK_KINDS",
     "EVIDENCE",
     "ID_SCAN",
+    "KINDS",
     "LIKENESS_CHARS",
     "MAX_LISTED",
     "MAX_PAIRS",
@@ -138,6 +147,7 @@ __all__ = [
     "Item",
     "Kind",
     "Listing",
+    "MatchKind",
     "Seen",
     "Stopped",
     "Thresholds",
@@ -148,6 +158,7 @@ __all__ = [
     "elements",
     "find",
     "h_element",
+    "kind_of",
     "legacy_elements",
     "likeness",
     "line_keys",
@@ -185,6 +196,9 @@ _LEGACY_KINDS: Final = frozenset({"ofx", "upi", "imps", "neft", "rrn"})
 type Evidence = Literal["identical", "transfer", "same_details", "same_id", "nearby"]
 EVIDENCE: Final[tuple[Evidence, ...]] = ("identical", "transfer", "same_details", "same_id", "nearby")
 """The evidence a candidate is found by, strongest first (`find`)."""
+type MatchKind = Literal["same_bank_id", "transfer_half", "possible_duplicate"]
+"""A kind of match a line has (S1523): an identical candidate, a transfer's other half, or any other candidate."""
+KINDS: Final[tuple[MatchKind, ...]] = ("same_bank_id", "transfer_half", "possible_duplicate")
 type IdBasis = Literal["key", "legacy", "reference"]
 """What a shared id is: an import key element (`ofx`, `email`, `h`), a legacy key, or a bank reference alone."""
 type IdSource = Literal["bank", "content", "other"]
@@ -350,8 +364,9 @@ class Item:
 class Candidate:
     """A ledger posting on the line's account: `elements` its own (its `import-key`, and the transaction's legacy keys
     when they are this account's), `legacy` those of them that came from legacy keys, `other_leg_keyed` when another
-    leg of its transaction carries another account's key (the transfer rule). `mark`: a number that stands for it, given
-    by the caller, so a line's `Listing.mark` tells one set of candidates from another."""
+    leg of its transaction carries another account's key (the transfer rule). `mark`: a number that is to stand for it
+    with its date, amount and payee, given by the caller, so a line's `Listing.mark` tells one set of candidates from
+    another; what a line shares with it is told beside it (`_told`)."""
 
     day: date
     amount: Decimal
@@ -361,6 +376,11 @@ class Candidate:
     legacy: frozenset[str] = frozenset()
     other_leg_keyed: bool = False
     mark: int = 0
+
+    @property
+    def other_half(self) -> bool:
+        """The transfer rule: no element of its own, and another account's key on another leg."""
+        return not self.elements and self.other_leg_keyed
 
 
 @dataclass(frozen=True, slots=True)
@@ -384,13 +404,15 @@ class Seen:
 @dataclass(frozen=True, slots=True)
 class Listing:
     """A line's candidates (`find`): at most `MAX_LISTED`, the strongest evidence first; `total` counts them all, a
-    lower bound when `total_exact` is False (the module's docstring); `mark` is the sum of the marks of those counted,
-    the ones not listed too (S1517)."""
+    lower bound when `total_exact` is False (the module's docstring); `mark` is the sum over those counted, the ones
+    not listed too, of their marks and of what each is found by (S1517; the module's docstring); `kinds` the kinds of
+    match among those counted, in `KINDS`' order (S1523)."""
 
     candidates: tuple[Seen, ...]
     total: int
     total_exact: bool
     mark: int
+    kinds: tuple[MatchKind, ...]
 
     @property
     def strongest(self) -> Evidence:
@@ -437,7 +459,7 @@ def _gap(a: int, b: int) -> int:
 
 class _List:
     """Candidates of one list in date order (the import's lines: then file order): `codes[k]` is `day * width +
-    file`; `marks[k]` is the sum of the marks of the first k."""
+    file`; `marks[k]` is the sum over the first k of their marks, a transfer's other half told apart (`_told`)."""
 
     __slots__ = ("codes", "idx", "marks")
 
@@ -473,9 +495,25 @@ class _Pool:
                 _put(self.ids.setdefault((c.currency, e), _List()), code, j)
             amounts = self.amounts.setdefault((c.currency, c.amount, self.windows[j]), _List())
             _put(amounts, code, j)
-            amounts.marks.append(amounts.marks[-1] + c.mark)
-            if not c.elements and c.other_leg_keyed:
+            amounts.marks.append(amounts.marks[-1] + c.mark + (_told(c, "transfer") if c.other_half else 0))
+            if c.other_half:
                 _put(self.transfers.setdefault((c.currency, c.amount), _List()), code, j)
+
+
+def kind_of(evidence: Evidence) -> MatchKind:
+    """The kind of match each evidence is of (A-import, "Finance meaning": "Otherwise a possible duplicate")."""
+    match evidence:
+        case "identical":
+            return "same_bank_id"
+        case "transfer":
+            return "transfer_half"
+        case "same_details" | "same_id" | "nearby":
+            return "possible_duplicate"
+
+
+def _told(c: Candidate, *said: object) -> int:
+    """What a `Listing.mark` holds of `c` beside its own mark: a digest of it and of what it is found by."""
+    return int.from_bytes(hashlib.sha256(repr((c.mark, said)).encode()).digest())
 
 
 def _put(lst: _List, code: int, j: int) -> None:
@@ -555,6 +593,7 @@ def _listing(
     exact = True
     by_amount = mark = 0
     gathered: list[tuple[tuple[int, int, int, int, int, int], Seen]] = []
+    halves = 0  # the transfers' other halves, all of them among `by_amount`
     extra = 0  # candidates by id alone: another amount, or past the narrow window
     for k, (pool, side) in enumerate(pools):
         own = None if side == "ledger" or files is None else files[i]
@@ -563,6 +602,7 @@ def _listing(
             if (ids := pool.ids.get((x.currency, e))) is not None:
                 exact &= not _nearest(ids, at, WIDE_WINDOW_DAYS, pool.width, own, got, ID_SCAN, steps)
         if (legs := pool.transfers.get((x.currency, x.amount))) is not None:
+            halves += _within(legs, at, window, pool.width)
             _nearest(legs, at, window, pool.width, own, got, MAX_LISTED, steps)
         for theirs in pool.spans:  # the pair's window: the wider of the line's and the candidate's (the ledger's: 0)
             if (amounts := pool.amounts.get((x.currency, x.amount, theirs))) is not None:
@@ -576,6 +616,8 @@ def _listing(
             evidence, basis, source, rep = _evidence(x, plains, c, pool.plains[j], repeated, ledger=side == "ledger")
             if not (c.amount == x.amount and days <= max(window, pool.windows[j])):
                 extra, mark = extra + 1, mark + c.mark
+            if basis is not None:
+                mark += _told(c, evidence, basis, source, rep)
             key = (_order(evidence), days, basis is None, k, pool.codes[j], j)
             gathered.append((key, Seen(side, j, evidence, basis, source, rep, c.amount == x.amount, days, -1)))
     if not gathered:
@@ -588,7 +630,14 @@ def _listing(
         for _key, s in gathered[:MAX_LISTED]
         for alike in (likeness(x.payee, pools[0 if s.against == "ledger" else 1][0].cands[s.target].payee),)
     )
-    return Listing(listed, by_amount + extra, exact, mark)
+    total = by_amount + extra
+    same = sum(s.evidence == "identical" for _key, s in gathered)
+    of: dict[MatchKind, int] = {
+        "same_bank_id": same,
+        "transfer_half": halves,
+        "possible_duplicate": total - same - halves,
+    }
+    return Listing(listed, total, exact, mark, tuple(k for k in KINDS if of[k]))
 
 
 def _order(evidence: Evidence) -> int:
@@ -606,7 +655,7 @@ def _evidence(
     details = same_day and x.payee != "" and x.payee == c.payee
     shared = plains & theirs
     if not shared:
-        if ledger and not c.elements and c.other_leg_keyed:
+        if ledger and c.other_half:
             return "transfer", None, None, False
         return ("same_details" if details else "nearby"), None, None, False
     kinds = {element_kind(e) for e in shared}
@@ -653,6 +702,12 @@ def _nearest(
                     out[j] = apart
                     took += 1
     return False
+
+
+def _within(lst: _List, at: int, days: int, width: int) -> int:
+    """How many entries of `lst` are within `days` of day `at` (by bisection)."""
+    lo = bisect_left(lst.codes, (at - days) * width)
+    return bisect_left(lst.codes, (at + days + 1) * width, lo) - lo
 
 
 def _count(lst: _List, at: int, days: int, width: int, own: int | None) -> tuple[int, int]:
@@ -819,7 +874,7 @@ def _edge(
             return _Edge(i, j, _POSSIBLE, "pair_to_check", basis, days)
     elif not same:  # read within the narrow window (the amount lists)
         return None
-    if not c.elements and c.other_leg_keyed:
+    if c.other_half:
         return _Edge(i, j, _TRANSFER, "matched", "transfer", days)
     alike = likeness(x.payee, c.payee)
     if alike >= t.payee_alike:

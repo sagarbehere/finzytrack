@@ -22,7 +22,6 @@ from typing import Any
 
 import pytest
 
-from app.importing.core.session import set_fields
 from app.platform import sessions
 from app.platform.adapters import session_files
 from app.platform.sessions import (
@@ -49,6 +48,7 @@ from tests.platform.session_segments_support import (
     counted,
     files_of,
     held_bytes,
+    made,
     never,
     ok,
     open_store,
@@ -482,7 +482,7 @@ def test_a_log_that_lost_lines_is_damage_to_every_read_and_call(
     owner = AGENT if lost == "a middle line" else WINDOW
     session_id, source_id = begun(store, rows(0, 20, pad=300), owner)
     folder = root(tmp_path) / session_id
-    ok(store.stage(owner, session_id, uid(), setting("hand", payee="Cash")))
+    ok(store.stage(owner, session_id, uid(), made("hand", payee="Cash")))
     if fold == "folded before":
         store._fold(folder, seen(store, session_id), never, None)  # pyright: ignore[reportPrivateUsage]
         assert seen(store, session_id).folded_through == 2
@@ -525,7 +525,7 @@ def test_a_lost_line_of_the_size_of_a_kept_one_is_damage(
     """The lines since the fold then seem to start at a whole line: the one the fold kept."""
     session_id, _ = begun(store, rows(0, 20, pad=300))
     folder = root(tmp_path) / session_id
-    ok(store.stage(WINDOW, session_id, uid(), setting("hand", payee="x" * 900)))
+    ok(store.stage(WINDOW, session_id, uid(), made("hand", payee="x" * 900)))
     store._fold(folder, seen(store, session_id), never, None)  # pyright: ignore[reportPrivateUsage]
     kept = (folder / EDITS).stat().st_size
     monkeypatch.setattr(SessionStore, "_maybe_fold", _nothing)
@@ -562,7 +562,7 @@ def test_a_session_with_no_sources_refuses_a_shortened_log_and_its_reads_find_a_
     store: SessionStore, tmp_path: Path, lost: str
 ) -> None:
     session_id = uid()
-    ok(store.create(WINDOW, session_id, uid(), setting("h0", payee="A")))
+    ok(store.create(WINDOW, session_id, uid(), made("h0", payee="A")))
     for k in range(1, 5):
         ok(store.stage(WINDOW, session_id, uid(), setting(f"h{k}", payee="A")))
     path = root(tmp_path) / session_id / EDITS
@@ -570,12 +570,12 @@ def test_a_session_with_no_sources_refuses_a_shortened_log_and_its_reads_find_a_
     with pytest.raises(Unreadable):
         store.hand_lines(WINDOW, session_id, lambda d: d, never)
     if lost == "a middle line":
-        ok(store.stage(WINDOW, session_id, uid(), setting("h9", payee="A")))  # stated: the next read refuses
+        ok(store.stage(WINDOW, session_id, uid(), made("h9", payee="A")))  # stated: the next read refuses
         with pytest.raises(Unreadable):
             store.hand_lines(WINDOW, session_id, lambda d: d, never)
     else:
         with pytest.raises(Unreadable):
-            store.stage(WINDOW, session_id, uid(), setting("h9", payee="A"))
+            store.stage(WINDOW, session_id, uid(), made("h9", payee="A"))
 
 
 def test_an_emptied_log_right_after_a_fold_is_the_folds_own(store: SessionStore, tmp_path: Path) -> None:
@@ -685,7 +685,7 @@ def test_a_call_refused_again_at_the_bound_does_not_fold_again(
 ) -> None:
     """RT-5: with hand lines the log is never empty; a fold that has nothing to free is not run at every refusal."""
     session_id, _ = begun(store, rows(0, 20, pad=300))
-    ok(store.stage(WINDOW, session_id, uid(), setting("hand", memo="h" * 500)))
+    ok(store.stage(WINDOW, session_id, uid(), made("hand", memo="h" * 500)))
     bound = held_bytes(tmp_path, session_id, store) + 10
     bounded(monkeypatch, bound)
     assert store.stage(WINDOW, session_id, uid(), setting("d1", payee="z" * 9000)) == TooLarge(bound)
@@ -707,7 +707,7 @@ def test_a_fold_over_hand_lines_holds_the_log_once_as_bytes(
     session_id, _ = begun(store, rows(0, 60, pad=80_000))
     match = {"candidates": [{"date": "2026-01-01", "amount": "1.00", "n": k} for k in range(20)]}
     for i in range(60):  # a line of about 40 KB each
-        ok(store.stage(WINDOW, session_id, uid(), setting(f"h{i}", **{f"m{k}": match for k in range(40)})))
+        ok(store.stage(WINDOW, session_id, uid(), made(f"h{i}", **{f"m{k}": match for k in range(40)})))
     v = seen(store, session_id)
     assert v.folded_through == 0
     folder = store._root / session_id  # pyright: ignore[reportPrivateUsage]
@@ -729,7 +729,7 @@ def test_batches_with_no_draft_are_joined_too(
     """V-3: an empty batch costs a line and two files, so a source of nothing else is folded as any other."""
     counted(monkeypatch)
     session_id, source_id = begun(store, [])
-    ok(store.stage(WINDOW, session_id, uid(), setting("hand", payee="Cash")))
+    ok(store.stage(WINDOW, session_id, uid(), made("hand", payee="Cash")))
     for i in range(100):
         ok(store.stage(WINDOW, session_id, uid(), batch(source_id, [], batches=i)))
         assert len(seen(store, session_id).sources[0].segments) <= 2
@@ -742,7 +742,7 @@ def test_batches_with_no_draft_are_joined_too(
 
 def test_an_edit_target_no_source_holds_survives_a_fold_of_an_empty_source(store: SessionStore) -> None:
     session_id, _ = begun(store, [])
-    step = Step("edited", echo, edits=((draft_target("h1"), set_fields({"payee": "A"})), ("l:x@y", {"k": 1})))
+    step = Step("edited", echo, edits=((draft_target("h1"), {"add": {"payee": "A"}}), ("l:x@y", {"k": 1})))
     ok(store.stage(WINDOW, session_id, uid(), step))
     assert seen(store, session_id).folded_through == 2
     ok(store.stage(WINDOW, session_id, uid(), setting("h1", memo="B")))

@@ -43,6 +43,7 @@ __all__ = [
     "SourceKind",
     "SourceRows",
     "draft_of",
+    "hand_draft",
     "source_facts",
     "source_rows",
     "statement_json",
@@ -289,4 +290,26 @@ def draft_of(
         "flag": FLAG,
         "keys": list(keys),
         "status": status,
+    }
+
+
+def hand_draft(*, account: str | None, currency: str | None, day: str | None, read_by: Any) -> dict[str, Any]:
+    """An empty line by hand, but its id (S1526): what is stated of it, everything else empty. `read_by`: the AI caller
+    that adds it, or None."""
+    return {
+        "source_id": None,
+        "row": None,
+        "read_by": read_by,
+        "date": day,
+        "payee": "",
+        "narration": "",
+        "memo": None,
+        "reference": None,
+        "anchor": {"account": account, "amount": None, "currency": currency},
+        "other": [{"account": None, "amount": None, "currency": None}],
+        "tags": [],
+        "links": [],
+        "flag": FLAG,
+        "keys": [],
+        "status": {"needs": ["category"], "match": None},
     }

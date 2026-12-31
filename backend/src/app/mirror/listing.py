@@ -54,6 +54,8 @@ significant digits a bound may compare inexactly); a total is summed by the call
 from __future__ import annotations
 
 import bisect
+import datetime as dt
+import itertools
 import json
 import re
 import sqlite3
@@ -63,6 +65,8 @@ from decimal import Decimal
 from typing import Final, Literal, cast
 
 from app.domain.accounts import KINDS
+from app.domain.balances import HeldAt, PostingAmount, Sums
+from app.domain.investments.lots import AtCost
 from app.domain.money import PLAIN_NOTATION, exact_context
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
@@ -76,16 +80,18 @@ __all__ = [
     "AccountDetail",
     "AccountRow",
     "Assertion",
+    "AssetsAccount",
     "BalancePage",
     "CheckRow",
     "Choices",
     "CloseFacts",
+    "CommodityFacts",
     "Counts",
     "DirectiveList",
     "Docs",
     "DocumentRow",
-    "HeldAt",
     "Holding",
+    "HoldingsFacts",
     "Listed",
     "Listing",
     "MarkPage",
@@ -95,13 +101,12 @@ __all__ = [
     "Off",
     "OpenFacts",
     "Padding",
-    "PostingAmount",
     "PostingRow",
+    "PriceRow",
     "Since",
     "Sort",
     "Step",
     "Subtree",
-    "Sums",
     "Through",
     "TransactionRow",
     "TxnFilter",
@@ -115,8 +120,11 @@ __all__ = [
     "balances_after",
     "choices",
     "commodities_page",
+    "holdings_facts",
     "in_subtree",
+    "last_prices",
     "listed",
+    "lot_postings",
     "mark_page",
     "match_candidates",
     "passed_assertions",
@@ -126,6 +134,7 @@ __all__ = [
     "transaction_count",
     "transactions_page",
     "unbalanced_count",
+    "unit_postings",
 ]
 
 PAYEE_KEY_CHARS: Final = 200
@@ -283,16 +292,6 @@ class TxnPage:
     rows: tuple[TransactionRow, ...]
     has_before: bool
     has_after: bool
-
-
-@dataclass(frozen=True, slots=True)
-class PostingAmount:
-    """One posting a total sums: its canonical kind (`account_kind`; the root as written when the mirror has no
-    kind), its commodity and its amount as the ledger's decimal text."""
-
-    root: str
-    commodity: str
-    amount: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -951,27 +950,6 @@ def passed_assertions(con: sqlite3.Connection, candidates: Sequence[Assertion]) 
 
 
 # -- the tree's balances (accounts.balances, S0324) --------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class Sums:
-    """An account's running sums (with all its sub-accounts) in one commodity after one posting (README "Running
-    balances"): `units` counts every transaction, `cleared` leaves out the pending (`!`) ones; both the mirror's plain
-    decimal text, checked."""
-
-    posting_id: int
-    units: str
-    cleared: str
-
-
-@dataclass(frozen=True, slots=True)
-class HeldAt:
-    """One commodity an account (with its sub-accounts) has a posting in up to the end cut: its sums at the end cut
-    and at the start cut (None: no posting in the commodity up to that cut, or no start cut was asked)."""
-
-    commodity: str
-    end: Sums
-    start: Sums | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2131,6 +2109,51 @@ def _since(con: sqlite3.Connection, wanted: dict[tuple[str, str], list[int]]) ->
     return out
 
 
+# -- the lots of a day (I-investments D1, S3000) -----------------------------------------------------------------------
+
+_LOT_POSTINGS: Final = (
+    "SELECT account, currency, amount, cost_amount, cost_currency, cost_date, cost_label FROM m_postings"
+    " WHERE cost_currency IS NOT NULL AND transaction_date <= ?"
+    " AND (? IS NULL OR currency = ?) AND (? IS NULL OR account = ?) ORDER BY posting_id"
+)
+_ISO_DAY: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def lot_postings(
+    con: sqlite3.Connection, day: dt.date, commodity: str | None, account: str | None
+) -> tuple[AtCost, ...]:
+    """S3000 (I-investments D1, B.3, [T5]): the booked postings held at cost (a cost after booking: the engine writes
+    the cost's currency exactly then, `rows.posting_rows`) whose transaction is dated on or before `day`, in the load's
+    order (`posting_id`), which `app.domain.investments.lots.lots_of` folds into the lots of that day. `commodity` and
+    `account` narrow them, each compared exactly (an account is never a subtree here). Each number is the mirror's
+    plain notation and each date an ISO day, or the file is `NotAMirrorError`."""
+    c, a = commodity, account
+    out: list[AtCost] = []
+    for acct, code, units, cost, currency, acquired, label in _run(con, _LOT_POSTINGS, (day.isoformat(), c, c, a, a)):
+        out.append(
+            AtCost(
+                _text(acct),
+                _text(code),
+                _amount(units),
+                None if cost is None else _amount(cost),
+                _text(currency),
+                None if acquired is None else _day(acquired),
+                _opt_text(label),
+            )
+        )
+    return tuple(out)
+
+
+def _day(value: object) -> dt.date:
+    text = _text(value)
+    if _ISO_DAY.fullmatch(text) is None:
+        raise _bad(text)
+    try:
+        return dt.date.fromisoformat(text)
+    except ValueError as e:
+        raise _bad(text) from e
+
+
 # -- the kinds of a row's values ---------------------------------------------------------------------------------------
 
 
@@ -2606,3 +2629,232 @@ def pad_count(con: sqlite3.Connection, account: str, date: str, source: str) -> 
         (account, date, source),
     )
     return _int(count)
+
+
+# -- Investments' holdings (S3001; I-investments D2, B.2's `investments.holdings` and `investments.get`, B.3) ----------
+
+
+@dataclass(frozen=True, slots=True)
+class AssetsAccount:
+    """One declared Assets account as `investments.holdings` reads it: its kept `open` (date, currencies, None: any;
+    booking, None: the ledger's default; metadata as written), its `close` date (None: open), and every commodity it
+    has a posting in itself, on any date (`held`, sorted)."""
+
+    name: str
+    open_date: dt.date
+    close_date: dt.date | None
+    currencies: tuple[str, ...] | None
+    booking: str | None
+    meta: tuple[MetaEntry, ...]
+    held: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CommodityFacts:
+    """One `m_commodities` row: the mirror's `is_currency` mark and the commodity's metadata as written (its `name`
+    among them)."""
+
+    code: str
+    is_currency: bool
+    meta: tuple[MetaEntry, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class HoldingsFacts:
+    """What decides which accounts are investments and how they group (one generation): every declared Assets
+    account by name, every commodity row by code, the ledger's operating currencies, and each Assets name (every
+    declared account and every parent `m_account_parents` holds) mapped to its direct parent (`_parents`; None: a
+    root), so a name's place in the tree is the build's, never taken apart here (EP-23)."""
+
+    accounts: tuple[AssetsAccount, ...]
+    commodities: dict[str, CommodityFacts]
+    operating: tuple[str, ...]
+    parent: dict[str, str | None]
+
+
+_ASSETS_OPENS: Final = (
+    "SELECT name, open_date, close_date, currencies_json, booking, metadata_json FROM m_accounts"
+    " WHERE account_kind = 'Assets' ORDER BY name"
+)
+_ASSETS_HELD: Final = (
+    "SELECT DISTINCT account, currency FROM m_postings WHERE account_kind = 'Assets' ORDER BY account, currency"
+)
+_COMMODITY_FACTS: Final = "SELECT code, is_currency, metadata_json FROM m_commodities ORDER BY code"
+_ASSETS_PARENTS: Final = "SELECT name FROM m_account_parents WHERE account_kind = 'Assets' ORDER BY name"
+
+
+def holdings_facts(con: sqlite3.Connection) -> HoldingsFacts:
+    """S3001: `HoldingsFacts`, in four scans (the Assets `open`s, the distinct account and commodity of their
+    postings, the commodity rows, the Assets parents), the operating-currency option and `_parents`. A row not of
+    its column's kind is `NotAMirrorError`."""
+    for table in ("m_accounts", "m_postings", "m_commodities", "m_ledger_options", "m_account_parents"):
+        require_table(con, table)
+    held: dict[str, list[str]] = {}
+    for account, code in _run(con, _ASSETS_HELD, ()):
+        held.setdefault(_text(account), []).append(_text(code))
+    accounts = tuple(
+        AssetsAccount(
+            name=_text(name),
+            open_date=_day(opened),
+            close_date=None if closed is None else _day(closed),
+            currencies=_currencies(currencies),
+            booking=_opt_text(booking),
+            meta=_meta_entries(con, meta),
+            held=tuple(held.get(_text(name), ())),
+        )
+        for name, opened, closed, currencies, booking, meta in _run(con, _ASSETS_OPENS, ())
+    )
+    commodities: dict[str, CommodityFacts] = {}
+    for code, mark, meta in _run(con, _COMMODITY_FACTS, ()):
+        if _int(mark) not in (0, 1):
+            raise _bad(mark)
+        commodities[_text(code)] = CommodityFacts(_text(code), mark == 1, _meta_entries(con, meta))
+    names = sorted({*(a.name for a in accounts), *(_text(n) for (n,) in _run(con, _ASSETS_PARENTS, ()))})
+    return HoldingsFacts(accounts, commodities, _operating_currencies(con), _parents(con, names))
+
+
+_UNIT_POSTINGS: Final = (
+    "SELECT account, currency, amount, cost_amount, cost_currency, cost_date, cost_label FROM m_postings"
+    " WHERE transaction_date <= ? AND account IN (SELECT value FROM json_each(?))"
+    " AND (? IS NULL OR currency = ?) ORDER BY posting_id"
+)
+
+
+def unit_postings(
+    con: sqlite3.Connection, day: dt.date, accounts: Sequence[str], commodity: str | None = None
+) -> tuple[AtCost, ...]:
+    """S3001 (I-investments D2; BL-3001): **every** posting of `accounts` (each compared exactly, never a subtree)
+    whose transaction is dated on or before `day`, held at cost or not, in the load's order (`posting_id`), as
+    `AtCost` rows: a posting with no cost has neither cost nor cost currency, so
+    `app.domain.investments.lots.lots_of` keeps it as Beancount's position with no cost (a pad, a sale written without
+    cost, a cash amount). `commodity` narrows them. Numbers in the mirror's plain notation and dates ISO days, or the
+    file is `NotAMirrorError`."""
+    require_table(con, "m_postings")
+    names = json.dumps(list(dict.fromkeys(accounts)), ensure_ascii=False)
+    c = commodity
+    out: list[AtCost] = []
+    for acct, code, units, cost, currency, acquired, label in _run(con, _UNIT_POSTINGS, (day.isoformat(), names, c, c)):
+        out.append(
+            AtCost(
+                _text(acct),
+                _text(code),
+                _amount(units),
+                None if cost is None else _amount(cost),
+                _opt_text(currency),
+                None if acquired is None else _day(acquired),
+                _opt_text(label),
+            )
+        )
+    return tuple(out)
+
+
+@dataclass(frozen=True, slots=True)
+class PriceRow:
+    """One `price` line: its date, the commodity priced, the number and its currency."""
+
+    date: dt.date
+    commodity: str
+    number: str
+    currency: str
+
+
+_LAST_PRICES: Final = (
+    "SELECT date, base_currency, quote_number, quote_currency FROM m_prices"
+    " WHERE base_currency = ? AND date <= ? ORDER BY date DESC, id DESC LIMIT ?"
+)
+
+
+def last_prices(con: sqlite3.Connection, commodity: str, day: dt.date, limit: int) -> tuple[PriceRow, ...]:
+    """S3001 (`investments.get`'s "last prices", E4): the newest `limit` price lines of `commodity` dated on or
+    before `day`, newest first (a later line of one day first), as written; no lookup, no inverse (the price lookup is
+    B.2a's atom, BC11)."""
+    require_table(con, "m_prices")
+    return tuple(
+        PriceRow(_day(d), _text(code), _amount(number), _text(currency))
+        for d, code, number, currency in _run(con, _LAST_PRICES, (commodity, day.isoformat(), limit))
+    )
+
+
+# -- How accounts are kept (S3003; I-investments D3, B.2's `investments.layouts`, B.3's "The loaded plugins") ----------
+
+
+@dataclass(frozen=True, slots=True)
+class PluginLine:
+    """One of the ledger's `plugin` lines: the module it names and its configuration (None: none written)."""
+
+    name: str
+    config: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class LayoutRows:
+    """What `investments.layouts` reads, of one generation: the facts of `holdings_facts`, the exchanges among
+    the accounts' commodities asked (`exchanges`), and the ledger's plugin lines (`plugin_lines`)."""
+
+    facts: HoldingsFacts
+    exchanges: tuple[tuple[str, str, str], ...]
+    plugins: tuple[PluginLine, ...]
+
+
+_EXCHANGES: Final = (
+    "SELECT transaction_ordinal, account, currency, substr(amount, 1, 1) = '-' FROM m_postings"
+    " WHERE currency IS NOT NULL AND account IN (SELECT value FROM json_each(?)) ORDER BY transaction_ordinal"
+)
+
+
+def exchanges(con: sqlite3.Connection, asked: Sequence[tuple[str, str]]) -> tuple[tuple[str, str, str], ...]:
+    """S3003: each (account, commodity out, commodity in) that one transaction, on any date, took out of an account and
+    put into it, among the (account, commodity) pairs `asked`, where that posting is the first the account ever has of
+    the commodity put in, in the load's order (one it had before says nothing new). Only the shape: whether it was a
+    merger, a switch or a trade the ledger does not say. A transaction of n commodities out and m in gives the n + m - 1
+    pairs that join them all, not each of the n times m."""
+    require_table(con, "m_postings")
+    pairs = set(asked)
+    rows = _run(con, _EXCHANGES, (json.dumps(sorted({account for account, _ in pairs}), ensure_ascii=False),))
+    held: set[tuple[str, str]] = set()
+    found: set[tuple[str, str, str]] = set()
+    for _, postings in itertools.groupby(rows, key=lambda row: row[0]):
+        taken: dict[str, set[str]] = {}
+        put: dict[str, set[str]] = {}
+        for _, account, code, negative in postings:
+            pair = (_text(account), _text(code))
+            if pair in pairs:
+                (taken if negative == 1 else put).setdefault(pair[0], set()).add(pair[1])
+        for account, into in put.items():
+            new = {code for code in into if (account, code) not in held}
+            if new and (out := taken.get(account)):
+                first_out, first_in = min(out), min(new)
+                found |= {(account, code, first_in) for code in out if code != first_in}
+                found |= {(account, first_out, code) for code in new if code != first_out}
+        held |= {(account, code) for side in (taken, put) for account, codes in side.items() for code in codes}
+    return tuple(sorted(found))
+
+
+_PLUGINS: Final = "SELECT value_json FROM m_ledger_options WHERE key = 'plugin'"
+
+
+def plugin_lines(con: sqlite3.Connection) -> tuple[PluginLine, ...]:
+    """S3003: the ledger's `plugin` lines in their order, as Beancount keeps them in its option `plugin` (the build
+    writes `[["beancount.plugins.nounused", null]]`). They are the root file's, the only ones Beancount runs; one that
+    could not be imported is here too, its failure a load error. Beancount always has the option, so no row, or a value
+    of another form, is no mirror of the build's, never "no plugin"."""
+    require_table(con, "m_ledger_options")
+    rows = _run(con, _PLUGINS, ())
+    try:
+        ((text,),) = rows
+        value: object = json.loads(_text(text), parse_float=Decimal)
+    except ValueError:  # not one row, or not JSON (TODO(BL-0590): JSON nested too deeply raises RecursionError)
+        value = None
+    lines = [_plugin_line(line) for line in cast("list[object]", value)] if isinstance(value, list) else [None]
+    if None in lines:
+        msg = f"ledger_options' plugin is not a list of names and configurations ({len(rows)} rows)"
+        raise NotAMirrorError(msg)
+    return tuple(line for line in lines if line is not None)
+
+
+def _plugin_line(value: object) -> PluginLine | None:
+    match value:
+        case [str(name), str() | None as config]:
+            return PluginLine(name, config)
+        case _:
+            return None

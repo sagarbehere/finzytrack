@@ -36,6 +36,8 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   S1057, BL-1043) on any kind but a stage, or on an app-scope stage (the change log is a workspace's);
 - `stops_when_left` (S2517) on any kind but a query, or on a joined operation (its run is every caller's): a write that
   started runs to its end whether or not its client left;
+- an `agent_heap_group` (S2520) that is no lower-case word, on an operation that states no `agents_at_once`, or whose
+  operations state different ones (the group has one count, so one bound);
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -57,6 +59,7 @@ from app.platform.errors import ErrorCode, error, spec_for
 __all__ = ["NAME", "Registry", "RegistryError", "registry_problems"]
 
 NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
+GROUP: Final = re.compile(r"[a-z][a-z0-9_]*")
 MAX_NAME: Final = 64
 SERVED_KINDS: Final = frozenset({"query", "propose", "stage", "apply"})
 APPLY_NAME: Final = "changes.apply"
@@ -97,6 +100,11 @@ def registry_problems(ops: tuple[Op[Any, Any], ...]) -> list[str]:
             out.append(f"{op.name!r}: {what} ({op.mcp_name})")
         else:
             seen[op.mcp_name] = op.name
+    bounds: dict[str, set[int | None]] = {}
+    for op in ops:
+        if op.agent_heap_group is not None:
+            bounds.setdefault(op.agent_heap_group, set()).add(op.agents_at_once)
+    out.extend(f"the group {name!r}: its operations state different bounds" for name, n in bounds.items() if len(n) > 1)
     joined = [op.name for op in ops if op.joined]
     if len(joined) > 1:
         out.append(f"{', '.join(map(repr, joined))}: only one operation may be joined (one join per open)")
@@ -151,6 +159,11 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
             yield f"agents_at_once is 1 or more (or None), not {op.agents_at_once}"
         if not op.agents:
             yield "agents_at_once bounds agent calls: only an operation offered to agents declares it"
+    if op.agent_heap_group is not None:
+        if not GROUP.fullmatch(op.agent_heap_group):
+            yield "a group's name is one lower-case word of letters, digits and _ (never an operation's name)"
+        if op.agents_at_once is None:
+            yield "an operation of a group states agents_at_once, the slots the group shares (S2520)"
     if op.stops_when_left and op.kind != "query":
         yield "only a query stops when its client leaves (a write that started runs to its end; S2517)"
     if op.stops_when_left and op.joined:

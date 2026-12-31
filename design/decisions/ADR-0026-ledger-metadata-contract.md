@@ -93,3 +93,15 @@ each line) and the import's lines; revalidation checks it again against the whol
 so a number changes which element a kept line is written with, never which line is left out. Since S1510 fix round 5
 ("Show, don't pair (Rec.)") an element with `~dup<n>` is never a shared id at all, and a plain id the call sees with a
 `~dup<n>` is one the bank repeats, so it is never `identical` evidence.
+
+## Amendment (2026-12-30): `cash-position` marks investment cash (S3003, BL-3003)
+The owner, asked whether a money account under an institution that also holds a brokerage is investment cash, answered option A: "Only if you mark it as cash for investments (recommended): everyday money never shows up among your holdings by mistake, but you'd have to mark real brokerage cash accounts once". No new key: `cash-position` (amendment of 2026-12-15, item 3) already names "a commodity the broker's statement lists as cash", and a currency is such a commodity. So:
+1. An account holding only money is investment cash exactly when its own `open` carries `cash-position`; for plain brokerage cash its value is the currency (`cash-position: USD`), for a sweep fund the fund, as before.
+2. A cash account Finzytrack opens at a broker carries it.
+
+## Amendment (2026-12-30, the second): `cash-position` is a list, and the only mark (S3003 fix round 2, BL-3003)
+The owner's answers, each option A. On money in an account that also holds securities: "No, only with the mark (recommended): one simple rule. You'd mark each brokerage account once, and unmarked money is listed." On an account whose dollars and money market fund are both cash: "Allow a list, such as `cash-position: "USD SPAXX"` (recommended): you can remove one without losing the other." This replaces item 1 of the amendment above:
+1. `cash-position` holds one commodity code or several separated by single spaces, as `folio` and `ofx-bank-id`: a bare code (`cash-position: USD`) or a text (`"USD SPAXX"`).
+2. Exactly the commodities it names are the account's investment cash, whatever else the account holds. Money it does not name is not investment cash; Investments names it to the user at every institution it lists, except in accounts whose `account-type` is checking or savings (owner, 2026-12-30: "All unmarked money at any institution shown there, except accounts you've marked as checking or savings (recommended)").
+3. A value that is not a list of commodity codes (`FALSE`, `"no"`, an amount) marks nothing. `TRUE`, `FALSE` and `NULL` are never codes (Beancount reads them as values).
+4. A writer adds a code to the list or removes one, and leaves the others.

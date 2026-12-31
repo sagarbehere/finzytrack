@@ -585,6 +585,25 @@ def test_s0311_the_operations_slot_is_freed_when_its_run_ends_however_it_ends(fa
     asyncio.run(go())
 
 
+def test_s2520_the_end_of_one_of_several_runs_frees_one_slot() -> None:
+    """Must not pass: every slot of a bound above one freed with the first run that ends."""
+    ops = Blocking()
+    server = McpServer(ops.registry(), strict=True, fresh=False)
+
+    async def go() -> None:
+        held = [handled(ops, server, "test_wait", i) for i in range(AGENT_CALLS)]
+        assert await to_thread.run_sync(ops.all_started.wait, 30)
+        ended: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
+        ended.set_result(b"")
+        server._release("test.wait", ended)  # pyright: ignore[reportPrivateUsage]
+        assert (server.in_flight, server.running) == (AGENT_CALLS - 1, {"test.wait": AGENT_CALLS - 1})
+        server.in_flight, server.running["test.wait"] = AGENT_CALLS, AGENT_CALLS  # as it was
+        ops.release.set()
+        await asyncio.gather(*held)
+
+    asyncio.run(go())
+
+
 def test_s0311_query_sql_runs_one_agent_call_at_a_time() -> None:
     """BL-0395: one 54k self-join needs 64 to 128 MiB of SQLite's one 256 MiB heap (`QueryLimits`), so one agent
     query at a time leaves the window's reads at least half of it. Must not pass: `query.sql` unbounded or above one;
@@ -593,6 +612,6 @@ def test_s0311_query_sql_runs_one_agent_call_at_a_time() -> None:
     from app.query.operations import AGENT_QUERIES
 
     bounded = {op.name: op.agents_at_once for op in REGISTRY.ops if op.agents_at_once is not None}
-    assert bounded == {"query.sql": AGENT_QUERIES}
+    assert bounded == {"query.sql": AGENT_QUERIES, "dashboards.run": AGENT_QUERIES}  # S2520: one slot for both
     assert AGENT_QUERIES == 1
     assert McpServer(REGISTRY).limit == AGENT_CALLS

@@ -44,6 +44,7 @@ from hypothesis import strategies as st
 from app.domain.match import (
     BANK_KINDS,
     ID_SCAN,
+    KINDS,
     LIKENESS_CHARS,
     MAX_LISTED,
     MAX_PAIRS,
@@ -720,6 +721,11 @@ _posts = st.lists(
 )
 
 
+_KINDS = {"identical": "same_bank_id", "transfer": "transfer_half"}  # "Otherwise a possible duplicate"
+_MARKS: dict[frozenset[tuple[object, ...]], int] = {}
+_SAID: dict[int, frozenset[tuple[object, ...]]] = {}
+
+
 @settings(max_examples=500, deadline=None)
 @given(_lines, _posts, st.sampled_from([0, 1, 3]), st.sampled_from(["none", "files", "windows"]))
 def test_every_line_lists_its_candidates_by_the_spec(
@@ -742,8 +748,19 @@ def test_every_line_lists_its_candidates_by_the_spec(
     assert [_seen(g) for g in got] == _spec(lines, files, posts, t, windows)
     every = _spec(lines, files, posts, t, windows, listed=100)  # S1517: `mark` covers those not listed too
     marks = {("ledger", j): c.mark for j, c in enumerate(posts)} | {("session", j): x.mark for j, x in enumerate(lines)}
-    marked = [None if e is None else sum(marks[str(s[0]), int(str(s[1]))] for s in e[0]) for e in every]
-    assert [None if g is None else g.mark for g in got] == marked
+    for g, e in zip(got, every, strict=True):
+        if g is None or e is None:
+            assert g is e is None
+            continue
+        # S1521: the mark is one number for one set of candidates with what is said of each, across all examples; a
+        # candidate by its amount alone is told by its own mark (`same_details` and `nearby` follow from its facts)
+        said = frozenset(
+            (marks[str(s[0]), int(str(s[1]))], *((s[0], *s[2:6]) if s[2] == "transfer" or s[3] is not None else ()))
+            for s in e[0]
+        )
+        assert g.kinds == tuple(k for k in KINDS if any(_KINDS.get(str(s[2]), "possible_duplicate") == k for s in e[0]))
+        assert _MARKS.setdefault(said, g.mark) == g.mark
+        assert _SAID.setdefault(g.mark, said) == said
     for i, g in enumerate(got):
         for s in g.candidates if g else ():
             other = posts[s.target].payee if s.against == "ledger" else lines[s.target].payee
@@ -1431,3 +1448,37 @@ def test_every_other_half_is_listed_the_nearest_first() -> None:
         frozenset({"Liabilities:Card"}),
     ]
     assert transfer_halves(lines, accounts, cats) == [(), (3, 0), (3, 0), ()]
+
+
+def test_a_lines_mark_tells_which_candidate_is_the_transfers_other_half() -> None:
+    """S1521 fix round 1. Must not pass: one entry that becomes the other half while another stops being it, under the
+    mark the two had before."""
+
+    def mark(*halves: bool) -> int:
+        posts = [replace(post("-1.00", 0, "P", other_leg_keyed=h), mark=1 << j) for j, h in enumerate(halves)]
+        (listing,) = find([line("-1.00", 0, "P")], posts)
+        assert listing is not None
+        return listing.mark
+
+    cases = [(False, False), (True, False), (False, True), (True, True)]
+    assert len({mark(*c) for c in cases}) == len(cases)
+
+
+@pytest.mark.parametrize("others", [0, 1])
+@pytest.mark.parametrize("halves", [0, 1, 5, 6, 400])
+@pytest.mark.parametrize("same", [0, 1, 6, 9])
+def test_the_kinds_are_those_of_every_candidate(others: int, halves: int, same: int) -> None:
+    """S1523. A crowd of transfers' other halves is counted, not read, and hides no other kind; nor is one made up.
+    The identical ones are lines of other files (two ledger postings with one id would be a repeated id): more of them
+    than are listed are still no possible duplicate (the review's V3)."""
+    posts = [
+        *(post("-1.00", 0, "P", other_leg_keyed=True) for _ in range(halves)),
+        *(post("-1.00", 3, "Q") for _ in range(others)),
+        post("-1.00", 4, "P"),  # past the window
+        post("-1.00", -4, "P", other_leg_keyed=True),
+    ]
+    copies = [line("-1.00", 0, "P", "v1:ofx:A")] * (1 + same)
+    listing = find(copies, posts, files=range(len(copies)))[0]
+    want = [k for k, n in (("same_bank_id", same), ("transfer_half", halves), ("possible_duplicate", others)) if n]
+    assert (listing is None) == (not want)
+    assert listing is None or (list(listing.kinds), listing.total) == (want, same + halves + others)
