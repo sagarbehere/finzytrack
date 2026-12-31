@@ -25,6 +25,7 @@ __all__ = [
     "NotAdditive",
     "Row",
     "amounts",
+    "beside",
     "comparable",
     "field_of",
     "group_field",
@@ -56,8 +57,9 @@ class NotAdditive(_Refused):
     """What the argument at `key` asks to add does not add up."""
 
 
-def short(name: str) -> str:
-    return cut(name, 40)
+def short(name: str, limit: int = 40) -> str:
+    """`name` for our sentence, which an issue cuts at 120 characters."""
+    return cut(name, limit)
 
 
 def field_of(frame: Frame, name: object, key: Parts) -> int:
@@ -153,20 +155,36 @@ def amounts(frame: Frame, name: object, key: Parts) -> Amounts:
     at = field_of(frame, name, key)
     column = frame.columns[at]
     said = short(column.name)
-    if column.type is None or (column.type in NUMERIC and column.adds == "unstated"):
-        raise BadArg(key, f'the step it reads does not say what "{said}" holds; add it to "columns"')
+    if column.type is None or column.adds == "unstated":  # never "type it number": 47 USD and 500 INR would be 547
+        how = 'in "columns": "money:<currency column>"; a "number" has no currency: all rows are added'
+        raise BadArg(key, f'type "{short(column.name, 24)}" {how}')
     if column.type not in NUMERIC:
         raise BadArg(key, f'"{said}" holds {column.type} values, not amounts')
+    currency, day = beside(frame, column, key)
+    if column.adds == "totalled":
+        raise NotAdditive(key, f'some rows of "{said}" are totals of others already')
     if column.type == "percent":
         raise NotAdditive(key, f'"{said}" holds percentages')
     if column.adds == "never":
         raise NotAdditive(key, f'"{said}" holds numbers whose sum means nothing')
-    if column.adds == "totalled":
-        raise NotAdditive(key, f'some rows of "{said}" are totals of others already')
-    return Amounts(at, column, key, *_beside(frame, column))
+    return Amounts(at, column, key, currency, day)
 
 
-def _beside(frame: Frame, column: Column) -> tuple[int | None, int | None]:
+def beside(frame: Frame, column: Column, key: Parts) -> tuple[int | None, int | None]:
+    """The places of the columns with the currency and the day of the amounts of `column`. One that an earlier step
+    dropped, and a currency that is an amount itself, are `BadArg`: without it, two currencies would be one sum."""
     places = {one.name: at for at, one in enumerate(frame.columns)}
-    currency, day = (None if name is None else places[name] for name in (column.currency_column, column.day_column))
-    return currency, day
+    said = short(column.name, 24)
+
+    def place(name: str | None) -> int | None:
+        if name is not None and name not in places:
+            rule = f'the step it reads gives no column "{short(name, 24)}", which names what "{said}" is of'
+            raise BadArg(key, rule)
+        return None if name is None else places[name]
+
+    currency = place(column.currency_column)
+    if currency is not None and frame.columns[currency].type in NUMERIC:
+        raise BadArg(
+            key, f'"{said}" has its currency in "{short(frame.columns[currency].name, 24)}", which holds numbers'
+        )
+    return currency, place(column.day_column)

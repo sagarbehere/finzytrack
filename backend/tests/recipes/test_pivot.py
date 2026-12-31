@@ -82,6 +82,25 @@ def test_the_same_as_plain_rows() -> None:
     )
 
 
+def test_the_plain_rows_of_a_balance_name_no_column_they_do_not_have() -> None:
+    got = made("pivot", DAYS, **HELD)
+    assert names(got) == ["account", "period", "currency", "balance", "totalOf"]
+    assert (got.columns[3].currency_column, got.columns[3].day_column) == ("currency", None)
+
+
+def test_a_running_total_keeps_its_currency_in_a_pivot() -> None:
+    """It does not add up, and 400 USD and 5 EUR are still two lines. Must not pass: one, or two rows for one cell."""
+    running = made("runningSum", TWO, fields=["amount"])
+    first = made("limit", running, count=3)
+    found = table(first, valueField="cumulativeAmount")
+    assert lines(found) == [
+        ("Food", "USD", {"2026-02": "10.10"}, None),
+        ("Rent", "USD", {"2026-01": "410.10"}, None),
+        ("Food", "EUR", {"2026-01": "5"}, None),
+    ]
+    assert names(made("pivot", first, **BY, valueField="cumulativeAmount"))[2] == "currency"
+
+
 def test_a_field_that_is_the_currency_says_it_in_the_totals_too() -> None:
     columns = made("pivot", TWO, rowField="account", columnField="currency")
     assert names(columns) == ["account", "currency", "amount", "totalOf"]
@@ -299,7 +318,7 @@ def test_a_columns_days_are_its_steps_never_read_off_its_name() -> None:
         flows, columns=(*flows.columns, Column("year", "text")), rows=tuple((*r, "2026") for r in flows.rows)
     )
     (whole,) = table(year, columnField="year", valueField="flow").columns
-    assert (whole.first_day, whole.last_day) == ("2026-01-01", "2026-03-31")
+    assert (whole.first_day, whole.last_day) == (None, None)  # of three periods: a link has no one of them to open
     texts = replace(
         DAYS, columns=tuple(replace(c, type="text") if c.name == "period_from" else c for c in DAYS.columns)
     )

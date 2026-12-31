@@ -748,6 +748,8 @@ class _Answer:
     check_only: bool
     operating: Sequence[str] = ()
     wires: dict[Parts, _Wire] = field(default_factory=dict[Parts, _Wire])
+    too_large: set[Parts] = field(default_factory=set[Parts])
+    """The frames a card found no room for: the room only shrinks, so no later card writes them again."""
 
     def card(
         self,
@@ -823,7 +825,9 @@ class _Answer:
     def _rows(self, place: Parts, frame: Frame) -> Sequence[Sequence[WireCell]] | None:
         """The frame's rows that fit, counted for this card; None when it has rows and room for none, and for a pivot
         without room for all of it."""
-        wire = self.wires.get(place) or _new_wire(frame)
+        if place in self.too_large:
+            return None
+        wire = self.wires.get(place) or _Wire([], [], _bytes([column_out(one) for one in frame.columns]))
         room = min(self.room, self.most) - wire.head
         end = wire.ends[-1] if wire.ends else 0
         # S2520 RT-2: written only until the room is used, since a number of a few bytes may be 300 as text. The room
@@ -834,8 +838,15 @@ class _Answer:
             wire.rows.append([_written(cell) for cell in row])
             end += len(json.dumps(wire.rows[-1], ensure_ascii=False).encode()) + 1
             wire.ends.append(end)
+        if frame.pivot is not None and wire.pivot is None and end <= room:  # its table only once its rows fit
+            wire.pivot = _pivot(frame.pivot)
+            size = _bytes(wire.pivot)
+            wire.head += size
+            room -= size
         fits = bisect_right(wire.ends, room)
         if room < 0 or (frame.rows and fits == 0) or (frame.pivot is not None and fits < len(frame.rows)):
+            self.too_large.add(place)
+            self.wires.pop(place, None)
             return None
         self.wires[place] = wire
         self.room -= wire.head + (wire.ends[fits - 1] if fits else 0)
@@ -845,14 +856,6 @@ class _Answer:
 def _bytes(value: object) -> int:
     """The bytes of `value`'s JSON, at least as many as the answer writes."""
     return len(json.dumps(value, ensure_ascii=False, default=str).encode())
-
-
-def _new_wire(frame: Frame) -> _Wire:
-    head = _bytes([column_out(one) for one in frame.columns])
-    if frame.pivot is None:
-        return _Wire([], [], head)
-    table = _pivot(frame.pivot)
-    return _Wire([], [], head + _bytes(table), table)
 
 
 def column_out(one: Column) -> dict[str, Any]:
@@ -894,7 +897,7 @@ def _pivot(found: Pivot) -> Obj:
 
 def _measured(one: MeasuredColumn) -> Column:
     adds = "yes" if one.additive else "never"
-    return Column(one.name, one.type, one.currency_column, one.day_column, adds)
+    return Column(one.name, one.type, one.currency_column, one.day_column, adds, period=one.period)
 
 
 def _param_size(one: Resolved) -> int:

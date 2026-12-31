@@ -68,5 +68,39 @@
 - **Stated limits**: money typed by a query adds up on its author's word, also when it is a balance; a series whose every account has one month only keeps its totals; each function of a chain counts its own unknown amounts; "1" is said as any count.
 - Not run: CI, any test on Windows or macOS (pyright alone covers their types), an acceptance flow (no screen).
 
+## Verifier
+- Round 1, head 678eadf8: the verifier and the finance red team, each PASS WITH FINDINGS, 0 High, 9 findings (4 Medium, 5 Low).
+- Attacks, the verifier (V): 22 names and arguments made to clash; marks through chains of functions, with a healthy card beside each; 200 cards over one large pivot, and running totals of 632 digits; 18 mutants of its own.
+- Attacks, the red team (F): random ledgers and chains, every figure worked out again in fractions; 15 cases by hand (money that moved, two years of months, unknown amounts, REALs); balances read by SQL.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | b | An amount typed `number` adds up over two currencies, and our own words sent authors there. The refusals of an untyped column and of a REAL typed as money, the catalog and B-core now say `money:<currency column>` and what a `number` is; the limit is stated: `test_an_untyped_amount_is_sent_to_money_not_to_number`, `test_a_real_typed_as_money_is_not_sent_to_number`, `test_the_catalog_says_what_a_number_is`. |
+| F2 | Medium | b | A pivot of balances kept row totals when each line had one month. No total stands across the periods now, whatever a line holds: `test_money_that_moved_is_not_shown_twice`, `test_with_months_as_lines_each_months_total_stands`. |
+| F3 | Medium | a | A column's days could span money it does not hold. They are given only when its rows are of one period: `test_a_column_of_two_periods_has_no_days`. |
+| F4 | Low | b | `pluck` and `firstValue` dropped `isTotal`. It stays beside the amount: `test_a_total_stays_marked_when_its_amount_is_taken_out`; `pivot` refuses such rows (Decisions). |
+| F5 | Low | b | `{{lines.negated}}` listed the totals as lines. They are left out: `test_a_cards_own_lines_are_not_its_totals`. |
+| V1 | Medium | e | A pivot with no room was made again for each card. What did not fit is remembered, any frame's, and a table is made only once its rows fit: `test_what_does_not_fit_is_not_made_again_for_each_card`, `test_a_first_row_that_does_not_fit_is_written_once`. |
+| V2 | Low | b | Two columns of one name when an amount was another's currency. Refused at the argument: `test_an_amount_is_never_the_currency_of_another`, `test_a_number_is_no_currency_either`. |
+| V3 | Low | e | An amount whose currency column was dropped was `INTERNAL`. A located `BAD_ARG`: `test_an_amount_that_lost_its_currency_is_a_located_mistake`. |
+| V4 | Low | c | Three mutants lived: `test_a_running_total_keeps_its_currency_in_a_pivot`, V3's test, `test_the_plain_rows_of_a_balance_name_no_column_they_do_not_have`. |
+
+## Decisions, fix round 1
+- **Which axis is time, the step says** (agent; F2): from the rows alone, "A in January, B in February" by accounts and by months are the same table turned, so nothing in the data says which totals go across days. The `ledger` step marks its period columns (`Column.period`), as it marks a balance's day, and functions carry the mark. With more than one day, totals stand only for a period's own line or column. When neither axis is a period, or both are, none stands. This replaces the limit stated at the hand-off (a series whose every account has one month only).
+- **`pluck` of a balance did shift a chart's columns** (the question asked): it gave [balance, period_to, currency], in the frame's order, where S2513 gave [balance, currency], so a chart whose `encode` names a column by its place read a day as the currency. What is kept beside an amount now comes in one order: the currency, the day, `isTotal`: `test_what_is_kept_beside_an_amount_comes_after_what_was_there`.
+- **`pivot` refuses the rows `appendTotal` made** (agent; F4 says "any function that takes an amount out of its row"): it gave a line "Total" in a column with no name. The pivot has its own totals, so the step is written before `appendTotal`.
+- **The totals are the lines when they are all a card draws** (agent; F5): `where isTotal` before a KPI is how a card shows a total alone, and an empty sentence would say nothing of it.
+- **The refusal of an untyped column has its name cut at 24 characters** (agent; F1), so that no word of ours is cut: an issue's value holds 120.
+- **Left as they are, by the instruction**: balances read by an SQL step (the owner is asked), and a zero balance left out, which reads as a blank cell (stated in B.4).
+
+## Hand-off, fix round 1
+- Tests first, at 678eadf8: 30 of the first 31 cases of `test_sums_edges.py` failed; the one that passed holds what was right (one day and flows keep every total). Written later: the mutants' tests, `test_a_first_row_that_does_not_fit_is_written_once`, and V4's two in `test_pivot.py`, which hold what was right against the mutants.
+- One old expectation changed: `test_a_columns_days_are_its_steps_never_read_off_its_name` said a year's column over three months has the first and the last month's days; by F3 it has none.
+- Self-mutation (`scripts/mutants.py`, 45 loosening mutants on the changed lines): 33 killed at first. Of the 12 survivors 11 got a test (both axes a period, a line or column of several days, counts by period, each period column by name, each card's share of the room) and were then killed. One is equivalent: `places.get(name)` for `places[name]` after the check that the name is there; the same without that check is killed.
+- The red team's `hand.py` after the fixes: cases 1 to 5 as asked. Its `fuzz.py`, seeds 101 and 202, a minute each: 0 failures, 727 and 726 chains. Its own reading of `row_totals`, `column_totals` and the grand total was the rule F2 replaced, so a copy with the new rule was run (six lines); the unchanged script also gave no failure in 40 s of seed 101.
+- The verifier's `bigdeadline.py`: 60 cards 1.0 s with the table made once; 200 cards 1.2 s (27.9 s before). 200 cards over one frame of 10,000 rows that asks for its negated lines: 2.2 to 3.4 s. The answer writes each frame once; what a card repeats is counted in the answer's room.
+- Contracts: the catalog's words. New regexes, dependencies, rows filed: none.
+- Not run: CI, any test on Windows or macOS (pyright covers their types), the backend suites outside those named in the report.
+
 ## Retro
 - Build about 65 min, no verifier round yet. Cheaper gate: running `check_money_dates.py` and `test_codes.py` before the first commit would have found what the suites did. Process checks: check_staged 0 catch / 1 false positive and privacy_scan 0 catch / 2 false positives (Decisions), check_generated 1 catch / 0 false positive (`decode.gen.ts`), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`)

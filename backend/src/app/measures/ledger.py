@@ -96,6 +96,8 @@ class MeasuredColumn:
     """For a balance in a series, the column with the day it is held on: balances of two days are never added."""
     additive: bool = True
     """False for a number whose sum means nothing: a year, a month, a count of accounts."""
+    period: bool = False
+    """Whether its cells say which period a row is of."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,15 +426,15 @@ def _columns(ask: Ask) -> tuple[MeasuredColumn, ...]:
     out: list[MeasuredColumn] = []
     if ask.every is not None:
         out += [
-            MeasuredColumn("period", "text"),
-            MeasuredColumn("period_from", "date"),
-            MeasuredColumn("period_to", "date"),
-            MeasuredColumn("period_year", "number", additive=False),
+            MeasuredColumn("period", "text", period=True),
+            MeasuredColumn("period_from", "date", period=True),
+            MeasuredColumn("period_to", "date", period=True),
+            MeasuredColumn("period_year", "number", additive=False, period=True),
         ]
         if ask.every in ("month", "quarter"):
-            out.append(MeasuredColumn("period_month", "number", additive=False))
+            out.append(MeasuredColumn("period_month", "number", additive=False, period=True))
         if ask.every == "month":
-            out.append(MeasuredColumn("period_month_name", "text"))
+            out.append(MeasuredColumn("period_month_name", "text", period=True))
     out += [MeasuredColumn("account", "account")] if "account" in ask.by else []
     out += [MeasuredColumn("account_kind", "text")] if "account_kind" in ask.by else []
     out.append(MeasuredColumn("currency", "text"))

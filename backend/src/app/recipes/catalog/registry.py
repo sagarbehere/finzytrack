@@ -399,7 +399,8 @@ def _step_kinds() -> tuple[Entry, ...]:
             "One SQL query over the ledger's views.",
             'One SELECT or WITH; parameters as ":name". `columns` may type its columns: "money:<currency column>" and'
             ' "units:<commodity column>" (decimal text, never a REAL), number, percent, text, date, bool (1 or 0),'
-            " account.",
+            ' account. An amount of a currency is always "money:<currency column>": a "number" has no currency, so a'
+            " function that sums it gives one sum, added over all rows, whatever currencies they are in.",
         ),
         Entry("bql", "One BQL query.", 'SELECT, BALANCES, JOURNAL or PRINT; parameters as ":name".'),
         Entry(

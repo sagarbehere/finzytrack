@@ -2,17 +2,19 @@
 
 A **line** for each `rowField` and currency, a column for each `columnField`; rows of one cell are added (v0.3 kept the
 last one, L5-13). The totals of the lines, of the columns and of everything are here, for each currency its own, so the
-renderer adds nothing (EP-32). What does not add up has no totals: a percentage, and balances along the axis whose
-cells are of different days (a month-end balance has each month's total across the accounts, and none across the
-months); all the totals of an axis are given or none, so a blank never stands beside a figure for that reason. Two rows
-for one cell of what does not add up are an error, never the last one.
+renderer adds nothing (EP-32). What does not add up has no totals: a percentage, and balances of different days. With
+more than one day in the table, only a period's own line or column has totals (each month's across the accounts), and
+nothing across the periods, also when each line holds one month: 1,000 that moved from A to B would read as 2,000. The
+period is what the step says it is (`Column.period`). All the totals of an axis are given or none. Two rows for one
+cell of what does not add up are an error, never the last one; so are the rows `appendTotal` made.
 
 **Order.** Columns by their key, as its type compares. `total_desc` (the default) and `total_asc` put the lines of one
 currency together, the currencies in the order they first come, since totals of two are never compared; a line with no
 total comes last, and without totals the input's order stays. `label_asc` and `label_desc` go by the line's key.
 
 `label` is the key, or with `formatColumn: "monthYear"` "January 2026" for a text `2026-01`, any other text as it is.
-A column's first and last day are those of its rows' `period_from` and `period_to`, when the frame has both as dates.
+A column's first and last day are its rows' `period_from` and `period_to`, when the frame has both as dates and all its
+rows are of one period: January of two years has none, for its link would open the months between too.
 
 **As plain rows** (an AI app's form, and what the run counts): a row for each cell and each total, with the line's key,
 the column's, the currency, the amount and `totalOf`: `row`, `column` or `all` for a total, nothing for a cell. Pure.
@@ -35,6 +37,7 @@ from app.recipes.core.fields import (
     NotAdditive,
     Row,
     amounts,
+    beside,
     field_of,
     group_field,
     ident,
@@ -82,9 +85,12 @@ def pivot(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
     most = max((len(rows) for line in lines.values() for rows in line.cells.values()), default=0)
     if most > 1 and not adds:
         raise NotAdditive(value.key, f'"{short(value.column.name)}" does not add up, and one cell has {most} rows')
-    row_totals = adds and all(_one_day(value, line.rows) for line in lines.values())
-    column_totals = adds and all(_one_day(value, rows) for one in by_currency.values() for rows in one.cells.values())
-    grand = adds and all(_one_day(value, one.rows) for one in by_currency.values())
+    grand = adds and _one_day(value, frame.rows)
+    timed, across = frame.columns[of_line].period, frame.columns[of_column].period
+    each_line = all(_one_day(value, line.rows) for line in lines.values())
+    each_column = all(_one_day(value, rows) for one in by_currency.values() for rows in one.cells.values())
+    row_totals = grand or (adds and timed and not across and each_line)
+    column_totals = grand or (adds and across and not timed and each_column)
 
     order = sorted(columns, key=lambda at: key_of(frame.columns[of_column], columns[at][0][of_column]))
     places = {at: n for n, at in enumerate(order)}
@@ -123,8 +129,9 @@ def _value(frame: Frame, name: object) -> tuple[Amounts, bool]:
     except NotAdditive:
         at = field_of(frame, name, key)
         column = frame.columns[at]
-        currency = None if column.currency_column is None else field_of(frame, column.currency_column, key)
-        return Amounts(at, column, key, currency, None), False
+        if column.total_column is not None:  # a total would be a line, or a cell of a column with no name
+            raise
+        return Amounts(at, column, key, beside(frame, column, key)[0], None), False
 
 
 def _one_day(value: Amounts, rows: Iterable[Row]) -> bool:
@@ -165,8 +172,9 @@ def _days(frame: Frame) -> tuple[int, int] | None:
 def _span(rows: Sequence[Row], days: tuple[int, int] | None) -> tuple[str | None, str | None]:
     if days is None:
         return None, None
-    first, last = ([str(row[at]) for row in rows if row[at] is not None] for at in days)
-    return min(first, default=None), max(last, default=None)
+    periods = {(row[days[0]], row[days[1]]) for row in rows}
+    first, last = periods.pop() if len(periods) == 1 else (None, None)
+    return (str(first), str(last)) if first is not None and last is not None else (None, None)
 
 
 def _plain(

@@ -9,7 +9,8 @@ is the window's to read by the columns' types.
 `lines` gives the money a card draws, for its help (B-boards B.8 item 14; S2522): of a `kpi`, the column it names or
 the one money column, in the first row or, with `multiCurrency`, in every row; of a table, the one money column among
 those it shows; of any other card, the frame's one money column. Of two, nothing says which a sentence means: none.
-A pivot has none: its rows hold totals of others.
+The totals `appendTotal` added are not lines beside the rows they are of, unless they are all the card draws. A pivot
+has none: its rows hold totals of others.
 
 Not judged: the columns a chart's `options` name (`encode`), which ECharts reads by name or by place. Pure.
 """
@@ -74,6 +75,10 @@ def lines(viz: Mapping[str, object], frame: Frame, rows: Sequence[Sequence[Cell]
         return None
     if viz.get("type") == "kpi" and not viz.get("multiCurrency"):
         rows = rows[:1]
+    total = frame.columns[money[0]].total_column
+    if total in names:
+        own = [row for row in rows if row[names.index(total)] is not True]
+        rows = own or rows
     cells = [(row[money[0]], row[names.index(currency)]) for row in rows]
     return [(amount, code) for amount, code in cells if isinstance(amount, str) and isinstance(code, str)]
 

@@ -7,7 +7,8 @@ type nobody stated has the type None.
 
 **What may be added up** the step that made a column says (S2526; the owner, 2026-12-31: balances of different days,
 "Never add them"): `adds` is `yes` or why not, and an amount that is what is held on one day names the column with that
-day, `day_column`, as it names its currency's. A function that takes an amount out of its row keeps both beside it.
+day, `day_column`, as it names its currency's; after `appendTotal`, `total_column` names the one that says which rows
+are totals. A function that takes an amount out of its row keeps these beside it.
 
 A `pivot` frame (`app.recipes.core.pivots`) has its rows by columns in `pivot`, and the same as plain rows in `rows`.
 
@@ -78,6 +79,10 @@ class Column:
     day_column: str | None = None
     """For an amount held on one day (a balance), the column with that day: rows of two days are never added."""
     adds: Adds = "yes"
+    total_column: str | None = None
+    """The column that says which rows are totals of others."""
+    period: bool = False
+    """Whether its cells say which period a row is of, as the step that made it states."""
 
     @property
     def additive(self) -> bool:
@@ -236,6 +241,8 @@ def _cell(kind: ColumnType, row: int, cell: object) -> Cell:
         case "money" | "units":
             if isinstance(cell, str) and is_amount(cell):
                 return cell
+            if isinstance(cell, int | float):
+                raise _Shape(row, 'is a REAL, not an amount\'s decimal text; typed "number" it has no currency')
             raise _Shape(row, "is not an amount written as decimal text")
         case "number" | "percent":
             return _number(row, cell)

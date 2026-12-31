@@ -46,7 +46,14 @@ def frames(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Frame]:
         wire = got["frame"]
         assert ([c["name"] for c in wire["columns"]], wire["rows"]) == (one["columns"], one["rows"]), name
         columns = tuple(
-            Column(c["name"], c["type"], c["currency_column"], c["day_column"], "yes" if c["additive"] else "never")
+            Column(
+                c["name"],
+                c["type"],
+                c["currency_column"],
+                c["day_column"],
+                "yes" if c["additive"] else "never",
+                period=c["name"].startswith("period"),
+            )
             for c in wire["columns"]
         )
         out[name] = Frame("rows", columns, tuple(map(tuple, wire["rows"])))

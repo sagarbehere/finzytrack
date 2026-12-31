@@ -91,7 +91,10 @@ def append_total(frame: Frame, args: Mapping[str, object]) -> tuple[Frame, int]:
     count = args.get("count")
     shown = frame.rows[:count] if isinstance(count, int) else frame.rows
     # a total row has nothing in the other columns, so no column of the answer adds up to what it says
-    columns = (*(replace(column, adds="totalled") for column in frame.columns), Column(IS_TOTAL, "bool"))
+    columns = (
+        *(replace(column, adds="totalled", total_column=IS_TOTAL) for column in frame.columns),
+        Column(IS_TOTAL, "bool"),
+    )
     return Frame("rows", columns, (*((*row, False) for row in shown), *totals)), one.unknown(frame.rows)
 
 

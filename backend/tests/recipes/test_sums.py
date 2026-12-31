@@ -214,7 +214,7 @@ def test_a_column_adds_up_by_its_type_alone(fn: str, column: Column, code: str) 
     frame = money(("A", "2026-01", "USD", "10"), columns=(*MONEY[:3], column))
     assert refused(fn, frame, **SUMMING[fn]) == (code, AT[fn])
     if column.type is None:  # it says what to do, not that it "holds None values"
-        assert 'add it to "columns"' in tried(fn, frame, **SUMMING[fn])[1][0][2]["rule"]
+        assert 'type "amount" in "columns"' in tried(fn, frame, **SUMMING[fn])[1][0][2]["rule"]
     assert refused(fn, replace(frame, rows=()), **SUMMING[fn]) == (code, AT[fn])  # with no row it says the same
 
 
@@ -229,7 +229,7 @@ def test_a_querys_numbers_are_added_only_when_its_step_types_them(fn: str) -> No
     assert stated is not None
     got, said = tried(fn, guess, **SUMMING[fn])
     assert got is None
-    rule = 'the step it reads does not say what "amount" holds; add it to "columns"'
+    rule = 'type "amount" in "columns": "money:<currency column>"; a "number" has no currency: all rows are added'
     assert said == [("BAD_ARG", f"/args{AT[fn]}", {"rule": rule})]
     args: dict[str, Any] = SUMMING[fn] | ({"key": []} if fn == "groupBy" else {})
     assert made(fn, stated, **args).rows[-1][-1 - (fn == "appendTotal")] == Decimal("3.5")

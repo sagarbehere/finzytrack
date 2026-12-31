@@ -543,6 +543,20 @@ def test_what_is_sent_of_a_pivot_is_counted(path: Path) -> None:
     assert one(path, doc, RunLimits(answer_bytes=room * 4)).status == "ok"
 
 
+def test_each_card_that_draws_a_pivot_is_counted_whole(path: Path) -> None:
+    query, made = many_cells(300)
+    cards = (card(f"c{i}", output="f", visualization={"type": "pivot"}) for i in range(20))
+    got = ran(path, board(*cards, steps=[query, made]), RunLimits(answer_bytes=300_000), time.monotonic).cards
+    drawn = [one for one in got if one.status == "ok"]
+    sent = sum(
+        len(json.dumps(part, ensure_ascii=False, separators=(",", ":")).encode())
+        for one in drawn
+        for part in (one.pivot, one.rows)
+    )
+    assert 1 < len(drawn) < 20
+    assert sent <= 300_000 * 7 // 8
+
+
 def test_ten_thousand_cells_that_share_no_row_or_column_stay_small(path: Path) -> None:
     """As a grid they would be 100 million cells."""
     start = time.monotonic()

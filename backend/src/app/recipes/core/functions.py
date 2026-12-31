@@ -11,7 +11,8 @@ substitution (`app.recipes.usecases.arguments`); what those cannot know, the fra
 - an empty cell sorts first (last with `desc`), as in SQLite; equal rows keep their order;
 - `where` keeps the rows that meet every condition given (v0.3 used one: `in`, else `notEquals`, else `equals`);
   `notEquals` keeps an empty cell, as v0.3 did;
-- an amount taken out of its row (`firstValue`, `pluck`) keeps its currency column and its day column beside it.
+- an amount taken out of its row (`firstValue`, `pluck`) keeps beside it its currency's column, its day's and, after
+  `appendTotal`, `isTotal`, in this order: a chart that reads columns by place finds the first two where v0.3 had them.
 
 Pure.
 """
@@ -130,11 +131,12 @@ def _finite(value: object) -> bool:
 
 
 def _only(frame: Frame, at: int) -> Frame:
-    """The column `at` alone, with its currency column and its day column when it has one."""
+    """The column `at`, then those that say what its cells are of: a currency, a day, whether a row is a total."""
     if not frame.columns:
         return frame
-    beside = (frame.columns[at].currency_column, frame.columns[at].day_column)
-    keep = [at, *(i for i, c in enumerate(frame.columns) if c.name in beside and i != at)]
+    column = frame.columns[at]
+    beside = (column.currency_column, column.day_column, column.total_column)
+    keep = [at, *(i for name in beside for i, c in enumerate(frame.columns) if c.name == name and i != at)]
     return Frame(
         frame.shape, tuple(frame.columns[i] for i in keep), tuple(tuple(r[i] for i in keep) for r in frame.rows)
     )

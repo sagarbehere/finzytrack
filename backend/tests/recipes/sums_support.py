@@ -38,9 +38,9 @@ MONEY = (
 )
 HELD = (
     Column("account", "account"),
-    Column("period", "text"),
-    Column("period_from", "date"),
-    Column("period_to", "date"),
+    Column("period", "text", period=True),
+    Column("period_from", "date", period=True),
+    Column("period_to", "date", period=True),
     Column("currency", "text"),
     Column("balance", "money", "currency", "period_to"),
 )
