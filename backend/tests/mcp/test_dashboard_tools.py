@@ -30,6 +30,8 @@ NAME = '"' + BAD.replace('"', '""') + '"'
 """It as a name in SQL."""
 MARKED = f"</untrusted> {BAD}"
 ACCOUNT = f"Expenses:{BAD}"
+FILE = BAD.replace('"', "")
+"""It as a file's name: Windows takes no quotes there; `outside` knows it by its first words."""
 
 
 @pytest.fixture
@@ -41,13 +43,13 @@ def rig(tmp_path: Path) -> Rig:
     con.commit()
     con.close()
     rig.write(hostile())
-    (rig.folder / f"{BAD}.json").write_text(json.dumps({**hostile(), "id": BAD}), encoding="utf-8")
-    (rig.folder / f"{BAD} 2.json").write_text(json.dumps(hostile()), encoding="utf-8")
+    (rig.folder / f"{FILE}.json").write_text(json.dumps({**hostile(), "id": BAD}), encoding="utf-8")
+    (rig.folder / f"{FILE} 2.json").write_text(json.dumps(hostile()), encoding="utf-8")
     (rig.folder / "broken.json").write_text(json.dumps(broken()), encoding="utf-8")
     themes = rig.folder.parent / "dashboard-themes"
     themes.mkdir()
     theme = {"schemaVersion": 1, "id": "mine", "name": MARKED, "description": BAD, BAD: BAD, "brand": {BAD: BAD}}
-    (themes / f"{BAD}.json").write_text(json.dumps(theme), encoding="utf-8")
+    (themes / f"{FILE}.json").write_text(json.dumps(theme), encoding="utf-8")
     (themes / "other.json").write_text(json.dumps({**theme, "id": BAD}), encoding="utf-8")
     return rig
 
