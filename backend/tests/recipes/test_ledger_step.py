@@ -77,6 +77,32 @@ def test_a_closed_accounts_row_is_left_out_only_when_asked_and_said(r: Rig) -> N
     assert (table(rolled, "account", "balance"), codes(rolled)) == ([("Assets:Bank", "1250.00")], [])
 
 
+def test_a_closed_account_that_holds_nothing_is_not_counted(tmp_path: Path) -> None:
+    emptied = txn("2026-01-31", ("Assets:Bank:Old", "-50.00", "USD"), ("Assets:Bank:Checking", "50.00", "USD"))
+    r = rig(tmp_path, Book(txns=(*BOOK, emptied)))
+    spec = {"measure": "balance", "as_of": "2026-03-31"}
+    got = r.card(step(**spec, accounts=BANK))
+    assert table(got, "balance", "closed_included", "closed_accounts") == [("1250.00", "0", "0")]
+    hidden = r.card(step(**spec, by=["account"], accounts={**BANK, "include_closed": False}))
+    assert (table(hidden, "account"), codes(hidden)) == ([("Assets:Bank:Checking",)], [])
+
+
+def test_a_closed_parent_keeps_its_row_while_an_open_account_counts_in_it(tmp_path: Path) -> None:
+    r = rig(tmp_path, Book(opened=["Assets:Bank"], closed={"Assets:Bank": "2026-02-01"}))
+    spec = {"measure": "balance", "as_of": "2026-03-31", "by": ["account"], "account_level": 1}
+    got = r.card(step(**spec, accounts={**BANK, "include_closed": False}))
+    assert (table(got, "account", "balance"), codes(got)) == ([("Assets:Bank", "1250.00")], [])
+
+
+def test_a_closed_accounts_flow_is_left_out_only_when_asked_and_said(tmp_path: Path) -> None:
+    r = rig(tmp_path, Book(closed={"Expenses:Food": "2026-04-30", "Expenses:Food:Dining": "2026-04-30"}))
+    spec = {"by": ["account"], **MARCH}
+    assert len(flow(r, "account", accounts={"kind": ["Expenses"]}, **spec)) == 3
+    got = r.card(step(measure="flow", accounts={"kind": ["Expenses"], "include_closed": False}, **spec))
+    assert table(got, "account", "flow") == [("Expenses:Groceries", "420.00")]
+    assert [(i["code"], i["args"]) for i in got["issues"]] == [("CLOSED_LEFT_OUT", {"count": 2})]
+
+
 def test_a_pending_transaction_counts(r: Rig) -> None:
     """The `!` gym payment of 45.00 (T10): 1,250.00 - 45.00, and it is November's spending."""
     got = r.card(step(measure="balance", accounts=BANK, as_of="2026-11-30"))
@@ -178,6 +204,12 @@ def test_the_first_and_the_last_day_count(r: Rig) -> None:
     assert table(r.card(step(**on, as_of="2026-03-04")), "balance") == [("1620.00",)]
 
 
+def test_an_account_first_posted_on_the_day_counts_that_day(r: Rig) -> None:
+    cash = {"measure": "balance", "accounts": {"under": ["Assets:Cash"]}}
+    assert table(r.card(step(**cash, as_of="2026-03-25")), "balance") == [("5000.00",)]
+    assert r.card(step(**cash, as_of="2026-03-24"))["status"] == "empty"
+
+
 def test_the_sums_are_exact(tmp_path: Path) -> None:
     big = "12345678901234567890123456789.01"
     legs = [("Expenses:Food", n, "USD") for n in ("0.10", "0.20", big)]
@@ -228,6 +260,11 @@ def test_a_flow_counts_its_whole_period_and_notes_nothing(r: Rig) -> None:
     so_far = r.card(step(**december, future="exclude"))
     assert (so_far["status"], so_far["frame"]["rows"], codes(so_far)) == ("empty", [], ["FUTURE_EXCLUDED"])
     assert so_far["issues"][0]["args"] == {"count": 2}
+
+
+def test_a_flow_that_ends_at_a_later_as_of_notes_nothing(r: Rig) -> None:
+    got = r.card(step(measure="flow", accounts={"kind": ["Expenses"]}, start="2026-12-01", as_of="2026-12-31"))
+    assert (table(got, "flow"), codes(got)) == ([("910.00",)], [])
 
 
 def test_exclude_counts_only_what_the_range_and_the_accounts_would_have_counted(r: Rig) -> None:
@@ -326,6 +363,12 @@ def test_a_balance_series_ends_at_its_day(r: Rig) -> None:
     ]
     whole = table(r.card(step(**spec)), "period", "balance")
     assert (whole[0], whole[-1], len(whole)) == (("2026-01", "1670.00"), ("2026-12", "1205.00"), 12)
+
+
+def test_a_balance_series_with_zeros_kept_starts_before_the_first_posting(r: Rig) -> None:
+    spec = {"measure": "balance", "accounts": {"under": ["Assets:Cash"]}, "every": "month", "zeros": "keep"}
+    got = r.card(step(**spec, start="2026-02-01", as_of="2026-03-31"))
+    assert table(got, "period", "balance") == [("2026-02", "0"), ("2026-03", "5000.00")]
 
 
 def test_a_series_of_both_measures_agrees_with_itself(r: Rig) -> None:
@@ -490,6 +533,12 @@ def test_a_cards_help_has_its_own_lines_negated(r: Rig) -> None:
     assert got["help"]["template"] == HELP  # the slot is the window's to fill
     first = kpi(r, step(**spec), multiCurrency=False)  # it draws one line
     assert lines(first) == [("1395.00", "USD")]
+
+
+def test_the_negated_lines_come_in_the_order_of_currencies(r: Rig) -> None:
+    query = "SELECT 'INR' AS c, '3.00' AS n UNION ALL SELECT 'EUR', '2.00' UNION ALL SELECT 'USD', '-1.00'"
+    got = kpi(r, sql("q", query, columns={"n": "money:c"}))
+    assert lines(got) == [("1.00", "USD"), ("-2.00", "EUR"), ("-3.00", "INR")]
 
 
 def test_only_help_that_asks_gets_the_lines_and_only_of_money(r: Rig) -> None:
