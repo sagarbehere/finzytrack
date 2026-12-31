@@ -95,13 +95,16 @@ def test_the_vectors_hold_every_row_shape_and_both_undos(cases: list[dict[str, A
     assert earlier >= 10
     assert any(len(a["step"]["scope"]["targets"]) == 2 for c in cases for a in c["acts"] if "step" in a)
     # a line's removal then the move of its account's lines: the removed line must not move (fold: `t.removed`)
-    moved_after_removal = 0
+    moved_after_removal = kept_after_delete = 0
     for c in cases:
         steps = [a["step"] for a in c["acts"] if "step" in a]
         for before, after in itertools.pairwise(steps):
             if before["action"]["kind"] == "posting_remove" and after["action"]["kind"] == "replace_account":
                 moved_after_removal += 1
+            if before["action"]["kind"] == "delete" and after["action"]["kind"] == "keep":
+                kept_after_delete += 1  # Keep after Delete: the row is back (a deleted row sends only its delete)
     assert moved_after_removal >= 10
+    assert kept_after_delete >= 10
 
 
 def test_a_refused_cases_step_is_the_first_the_fold_refuses(cases: list[dict[str, Any]]) -> None:

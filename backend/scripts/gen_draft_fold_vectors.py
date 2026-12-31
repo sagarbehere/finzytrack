@@ -344,9 +344,12 @@ def _acts(rng: random.Random, rows: list[TransactionRow]) -> list[dict[str, Any]
 
 
 def _then(rng: random.Random, rows: list[TransactionRow], raw: dict[str, Any]) -> list[dict[str, Any]]:
-    """The step, and now and then a step that meets what it did: after a line's removal, the move of every line on
-    that line's account (a removed line is never moved: random acts alone rarely meet it)."""
+    """The step, and now and then a step that meets what it did, which random acts alone rarely give: Keep after a
+    Delete (the row is back), and after a line's removal the move of every line on that line's account (a removed line
+    is never moved)."""
     action = raw["action"]
+    if action["kind"] == "delete" and rng.random() < 0.4:  # Keep right after a Delete (R2-D15): the row is back
+        return [raw, raw | {"action": {"kind": "keep"}}]
     if action["kind"] != "posting_remove" or rng.random() >= 0.4:
         return [raw]
     named = {(t["id"], t["content_hash"]) for t in raw["scope"]["targets"]}
