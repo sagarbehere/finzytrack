@@ -7128,7 +7128,7 @@
         "description": "The promotion guard's facts for this workspace (S1073; `WorkspaceApplies.save_guard`).",
         "properties": {
           "test_copy": {
-            "description": "Whether the workspace carries the test-copy mark (then any writer saves).",
+            "description": "Whether the workspace carries the test-copy mark: then a writer not promoted saves too, but only inside the copy's folder.",
             "title": "Test Copy",
             "type": "boolean"
           },

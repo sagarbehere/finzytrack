@@ -1074,7 +1074,12 @@ MARK_REVIEWED: Final[Op[Any, Any]] = Op(
 class SaveGuardAnswer(BaseModel, frozen=True, extra="forbid"):
     """The promotion guard's facts for this workspace (S1073; `WorkspaceApplies.save_guard`)."""
 
-    test_copy: bool = Field(description="Whether the workspace carries the test-copy mark (then any writer saves).")
+    test_copy: bool = Field(
+        description=(
+            "Whether the workspace carries the test-copy mark: then a writer not promoted saves too, but only inside "
+            "the copy's folder."
+        )
+    )
     promoted: list[str] = Field(description="The writers promoted for real ledgers (mutator ids), sorted.")
 
 

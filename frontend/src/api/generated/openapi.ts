@@ -10039,7 +10039,7 @@ export interface components {
             promoted: string[];
             /**
              * Test Copy
-             * @description Whether the workspace carries the test-copy mark (then any writer saves).
+             * @description Whether the workspace carries the test-copy mark: then a writer not promoted saves too, but only inside the copy's folder.
              */
             test_copy: boolean;
         };

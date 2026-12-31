@@ -8,7 +8,9 @@
 // the edit goes on (focus back in the box); Enter then keeps it. Keys and presses inside the calendar are the
 // calendar's: the exit keys are read from the box itself (DateField's `boxKey`, never a listener on an ancestor,
 // which the calendar's keys drawn in place would also reach), and the calendar's popup (DateField's `<id>-popup`, drawn in
-// the landmark's popup layer or in place) counts as inside the editor. "Today" is the app's (`useToday`, INV-07).
+// the landmark's popup layer or in place) counts as inside the editor, its padding included. At the column's default
+// width the box is as wide as the whole date and its icon need, drawn over the next cell while it is open (board 3:
+// the whole date with the icon beside it; round 1, V1). "Today" is the app's (`useToday`, INV-07).
 import { onBeforeUnmount, onMounted, useId, useTemplateRef } from 'vue'
 
 import DateField from '../DateField.vue'
@@ -39,7 +41,10 @@ function end(how: EditorExit | 'blur'): void {
 /** Inside the editor: the box, its calendar button, or the calendar's popup wherever it is drawn. */
 function inside(el: EventTarget | null): boolean {
   if (!(el instanceof Node)) return false
-  return wrap.value?.contains(el) === true || document.getElementById(`${boxId}-popup`)?.contains(el) === true
+  // the calendar's whole popover (its padding too, round 1 V3), found from DateField's `<id>-popup` inside it
+  const popup = document.getElementById(`${boxId}-popup`)
+  const pane = popup?.closest('[role="dialog"]') ?? popup
+  return wrap.value?.contains(el) === true || pane?.contains(el) === true
 }
 /** A key pressed in the box (DateField's `boxKey`): an exit ends the edit with the text the box holds. */
 function onKeydown(e: KeyboardEvent): void {
@@ -77,7 +82,7 @@ onBeforeUnmount(() => {
       :inline-label="false"
       :today="today()"
       :aria-label="props.label"
-      class="border-primary ring-primary/20 -mx-2 -my-1 h-7 w-[calc(100%+1rem)] ring-3 shadow-none"
+      class="border-primary ring-primary/20 relative z-10 -mx-2 -my-1 h-7 w-max min-w-[calc(100%+1rem)] ring-3 shadow-none"
       @box-key="onKeydown"
       @edit="(t: string) => (current = t)"
       @commit="(d) => (current = d ?? '')"

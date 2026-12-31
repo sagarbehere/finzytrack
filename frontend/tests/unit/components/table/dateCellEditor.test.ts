@@ -194,6 +194,18 @@ describe('[CAP-TXN-INLINE-EDIT] the Date cell’s editor', () => {
     expect(box().value).toBe('2026-03-20')
   })
 
+  it('a press on the calendar’s padding (its popover, outside the inner box) keeps the edit going (V3)', async () => {
+    const { ended } = editor('2026-03-14', true, true)
+    await settle()
+    key(box(), 'ArrowDown', { altKey: true })
+    await settle()
+    const pane = document.querySelector<HTMLElement>('[data-slot="ft-popups"] [role="dialog"]')
+    expect(pane).not.toBeNull()
+    pane?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await settle()
+    expect(ended).toEqual([])
+  })
+
   it('a press on something that takes no focus keeps the text too', async () => {
     const { ended } = editor('2026-01-05', true)
     await settle()

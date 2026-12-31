@@ -197,9 +197,13 @@ watch(open, (now) => {
   fromBox = fromKey
   fromKey = false
 })
+/** A pick or Today closed the calendar: focus goes back to the box, however the calendar was opened (S1073 round 1,
+ * V2: by the mouse, the popover's own close would put it on the calendar button). */
+let picked = false
 function onCloseFocus(e: Event): void {
-  if (!fromBox) return
+  if (!fromBox && !picked) return
   fromBox = false
+  picked = false
   e.preventDefault()
   // only when focus went nowhere (Esc, a pick): a press elsewhere keeps the focus it gave
   requestAnimationFrame(() => {
@@ -214,6 +218,7 @@ const calendarValue = computed((): DateValue | null => {
 })
 const placeholder = computed((): DateValue => calendarValue.value ?? parseDate(props.today))
 function pick(date: CivilDate): void {
+  picked = true
   open.value = false
   show(date)
   emit('commit', date)

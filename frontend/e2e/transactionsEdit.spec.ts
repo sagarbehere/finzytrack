@@ -220,3 +220,65 @@ test('[INV-33] [CAP-TXN-INLINE-EDIT] [CAP-TXN-SAVE] the Date cell typed and pick
   await page.keyboard.press('Enter')
   await expect(bar).toHaveCount(0)
 })
+
+// S1073 fix round 1 (verifier V1, V2): at the Date column's default width the editor shows the whole date with the
+// calendar icon beside it (board 3), never over its last digits; and by the mouse, a pick in the calendar puts focus
+// back in the box (DateField's contract), so Enter then keeps the date.
+test('[CAP-TXN-INLINE-EDIT] the Date editor shows the whole date beside its icon; a pick by the mouse returns focus to the box', async ({
+  page,
+  problems,
+}) => {
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  await grid.locator('[tabindex="0"]').first().focus()
+  await toColumn(page, grid, 'Date')
+  await page.keyboard.press('Enter')
+  const box = grid.getByRole('textbox', { name: 'Date' })
+  const icon = grid.getByRole('button', { name: 'Choose a date for Date' })
+  await expect(box).toBeFocused()
+  // the whole date is drawn: the box's text fits it, and the icon starts after the box ends
+  const fits = await box.evaluate((el) => {
+    const input = el as HTMLInputElement
+    return input.scrollWidth <= input.clientWidth
+  })
+  expect(fits).toBe(true)
+  const [b, i] = [await box.boundingBox(), await icon.boundingBox()]
+  expect(b !== null && i !== null && b.x + b.width <= i.x + 0.5).toBe(true)
+
+  // a keyboard pick first (Alt+↓, →, Enter), kept with Enter; then the same cell again, by the mouse
+  await page.keyboard.press('Alt+ArrowDown')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('1 step')
+  // the next row's Date cell (Enter moved down)
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+
+  // the mouse: the icon opens the calendar, a day is picked, focus is back in the box (and stays), Enter keeps it
+  const before = await box.inputValue()
+  await icon.click()
+  const calendar = page.getByRole('dialog').filter({ has: page.locator('[data-reka-calendar-cell-trigger]') })
+  await expect(calendar).toBeVisible()
+  const days = calendar.locator('[data-reka-calendar-cell-trigger]:not([data-outside-view])')
+  const day = days.filter({ hasText: before.slice(8) === '10' ? /^11$/ : /^10$/ }).first()
+  await day.click()
+  await expect(calendar).toHaveCount(0)
+  await expect(box).toBeFocused()
+  // focus stays there once the popover has finished closing (never moved on to the calendar button)
+  await page.waitForTimeout(400)
+  await expect(box).toBeFocused()
+  expect(await box.inputValue()).not.toBe(before)
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('2 steps')
+  expect(problems).toEqual([])
+
+  // leave the demo's draft as it was: Discard…, Tab, Enter
+  await bar.getByRole('button', { name: /^Discard/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(bar).toHaveCount(0)
+})

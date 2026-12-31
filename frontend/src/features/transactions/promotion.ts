@@ -4,7 +4,9 @@
 // promoted writers); the edit that needs `txn.batch` is a step that is not a new transaction (a step on a ledger row:
 // every action but `add`). Whether a new transaction fits `txn.add` is the server's to say at Save (Δ6), so a draft of
 // adds alone shows no line. Facts not read yet show no line (never a guess). Save stays enabled: the server's refusal
-// says why at ⌘S (OQ-1 "C": refusals live on the server).
+// says why at ⌘S (OQ-1 "C": refusals live on the server). Stated limit (S1073 round 1, V4): a draft of adds only
+// that the server will plan with `txn.batch` (two adds; an add with metadata, a cost or a price) shows no line; the
+// window holds no add before TS19c, which takes the planned writer from the server (BL-1191).
 
 export const PROMOTION_NOTICE =
   'Edits to existing transactions cannot be saved to this ledger yet. Adding one new transaction works.'
