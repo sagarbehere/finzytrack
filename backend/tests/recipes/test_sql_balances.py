@@ -321,6 +321,7 @@ def test_a_mark_of_a_wrong_shape_is_a_bad_value_too(rig: Rig, wrong: Any) -> Non
         ("a", "b:c"),
         ("a,b", 'c"d'),
         ("::", ":"),
+        ("as\nof", "a\nb"),
         ("day:", "money:"),
         ('["x"]', "]"),
         (" ", "\n"),

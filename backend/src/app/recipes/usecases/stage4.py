@@ -33,7 +33,7 @@ from app.recipes.catalog.args import page_query
 from app.recipes.catalog.ledger import LedgerSpec
 from app.recipes.catalog.registry import Catalog
 from app.recipes.core.frames import TYPE_WORDS, Stated, column_type
-from app.recipes.core.issues import Code, Each, Issue, Parts, issue, plainly
+from app.recipes.core.issues import Code, Each, Issue, Parts, Words, issue, plainly
 from app.recipes.core.links import links
 from app.recipes.core.nearmiss import near_miss
 from app.recipes.core.plan import dimension, ledger_names
@@ -87,7 +87,7 @@ class _Stage4:
         if step.get("kind") in ("sql", "bql") and isinstance(columns, dict):
             for key, said in cast("dict[str, object]", columns).items():
                 if _texts(said) and column_type(cast("Stated", said)) is None:
-                    self.add(issue(Code.BAD_VALUE, (*at, "columns", key), rule=TYPE_WORDS))
+                    self.add(issue(Code.BAD_VALUE, (*at, "columns", key), rule=Words(TYPE_WORDS)))
 
     def function(self, name: str, step: dict[str, object], at: Parts) -> None:
         entry = self.cat.entry("functions", name)

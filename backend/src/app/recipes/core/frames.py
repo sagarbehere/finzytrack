@@ -38,7 +38,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
-from app.recipes.core.issues import Code, Issue, Parts, Words, cut, issue
+from app.recipes.core.issues import Code, Issue, Parts, cut, issue
 from app.recipes.core.params import is_date
 
 __all__ = [
@@ -70,10 +70,11 @@ _AMOUNT_OF: Final = re.compile(r"(money|units):(.+)", re.DOTALL)
 MAX_AMOUNT: Final = 128
 """The characters of an amount: twice the 64 digits an amount a user writes may have, for a sum of them."""
 PLAIN: Final = ("number", "percent", "text", "date", "bool", "account")
-_DAY: Final = "day:"
+_DAY_OF: Final = re.compile(r"day:(.+)", re.DOTALL)
+"""The column with the day of a balance."""
 type Stated = str | Sequence[str]
 """What a step's `columns` says of a column: its type, or an amount's type and the column with its day."""
-TYPE_WORDS: Final = Words(
+TYPE_WORDS: Final = (
     'a column type is "money:<currency column>", "units:<commodity column>", number, percent, text, date, bool or'
     " account; an amount is added over all rows, so write a balance with the column of its day,"
     ' ["money:<currency column>", "day:<day column>"], and balances of different days are never added'
@@ -142,12 +143,13 @@ class Frame:
 def column_type(stated: Stated) -> tuple[ColumnType, str | None, str | None] | None:
     """What a step's `columns` says of one column: its type and, for an amount, the column that names its currency and,
     for a balance, the one with its day; None for what is no type."""
-    text, day = stated, None
-    if not isinstance(stated, str):
-        if len(stated) != 2 or not stated[1].startswith(_DAY) or stated[1] == _DAY:
+    if isinstance(stated, str):
+        text, day = stated, None
+    else:
+        found = _DAY_OF.fullmatch(stated[1]) if len(stated) == 2 else None
+        if found is None:
             return None
-        text, day = stated[0], stated[1].removeprefix(_DAY)
-    text = cast("str", text)
+        text, day = stated[0], found.group(1)
     if (amount := _AMOUNT_OF.fullmatch(text)) is not None:
         return cast("ColumnType", amount.group(1)), amount.group(2), day
     return (cast("ColumnType", text), None, None) if text in PLAIN and day is None else None
