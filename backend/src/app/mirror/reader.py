@@ -31,6 +31,7 @@ from decimal import Decimal
 from typing import Final, LiteralString, TypeGuard
 
 from app.domain import booking
+from app.domain.balances import PostingAmount
 from app.domain.text import UntrustedText
 from app.mirror import listing, past
 from app.mirror.files import (
@@ -51,7 +52,6 @@ from app.mirror.listing import (
     DirectiveList,
     Holding,
     Listed,
-    PostingAmount,
     Sort,
     Step,
     TxnFilter,

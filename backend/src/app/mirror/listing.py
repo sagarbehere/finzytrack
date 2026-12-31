@@ -63,6 +63,7 @@ from decimal import Decimal
 from typing import Final, Literal, cast
 
 from app.domain.accounts import KINDS
+from app.domain.balances import HeldAt, PostingAmount, Sums
 from app.domain.money import PLAIN_NOTATION, exact_context
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
@@ -84,7 +85,6 @@ __all__ = [
     "DirectiveList",
     "Docs",
     "DocumentRow",
-    "HeldAt",
     "Holding",
     "Listed",
     "Listing",
@@ -95,13 +95,11 @@ __all__ = [
     "Off",
     "OpenFacts",
     "Padding",
-    "PostingAmount",
     "PostingRow",
     "Since",
     "Sort",
     "Step",
     "Subtree",
-    "Sums",
     "Through",
     "TransactionRow",
     "TxnFilter",
@@ -283,16 +281,6 @@ class TxnPage:
     rows: tuple[TransactionRow, ...]
     has_before: bool
     has_after: bool
-
-
-@dataclass(frozen=True, slots=True)
-class PostingAmount:
-    """One posting a total sums: its canonical kind (`account_kind`; the root as written when the mirror has no
-    kind), its commodity and its amount as the ledger's decimal text."""
-
-    root: str
-    commodity: str
-    amount: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -917,27 +905,6 @@ def passed_assertions(con: sqlite3.Connection, candidates: Sequence[Assertion]) 
 
 
 # -- the tree's balances (accounts.balances, S0324) --------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class Sums:
-    """An account's running sums (with all its sub-accounts) in one commodity after one posting (README "Running
-    balances"): `units` counts every transaction, `cleared` leaves out the pending (`!`) ones; both the mirror's plain
-    decimal text, checked."""
-
-    posting_id: int
-    units: str
-    cleared: str
-
-
-@dataclass(frozen=True, slots=True)
-class HeldAt:
-    """One commodity an account (with its sub-accounts) has a posting in up to the end cut: its sums at the end cut
-    and at the start cut (None: no posting in the commodity up to that cut, or no start cut was asked)."""
-
-    commodity: str
-    end: Sums
-    start: Sums | None
 
 
 @dataclass(frozen=True, slots=True)

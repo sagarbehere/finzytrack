@@ -700,7 +700,7 @@ legacy_entry = "`views/AccountsView.vue`, `components/accounts/AccountsTable.vue
 demo = "yes: household"
 backlog = ["L8-27", "L2-03"]
 adrs = []
-code = ["frontend/src/components/app/table/tree.ts", "frontend/src/components/app/table/useTreeRows.ts", "frontend/src/features/accounts/AccountsPage.vue", "frontend/src/features/accounts/tree.ts", "frontend/src/features/accounts/columns.ts", "frontend/src/features/accounts/BalanceCell.vue", "frontend/src/features/accounts/reads.ts", "frontend/src/features/accounts/accountsFilters.ts", "frontend/src/features/accounts/words.ts", "backend/src/app/accounts/operations.py", "backend/src/app/accounts/balances.py", "backend/src/app/mirror/listing.py"]
+code = ["frontend/src/components/app/table/tree.ts", "frontend/src/components/app/table/useTreeRows.ts", "frontend/src/features/accounts/AccountsPage.vue", "frontend/src/features/accounts/tree.ts", "frontend/src/features/accounts/columns.ts", "frontend/src/features/accounts/BalanceCell.vue", "frontend/src/features/accounts/reads.ts", "frontend/src/features/accounts/accountsFilters.ts", "frontend/src/features/accounts/words.ts", "backend/src/app/accounts/operations.py", "backend/src/app/domain/balances.py", "backend/src/app/mirror/listing.py"]
 tests = ["frontend/tests/unit/components/table/tree.test.ts", "frontend/tests/unit/components/table/treeRows.test.ts", "frontend/e2e/gallery/tree.spec.ts", "frontend/tests/unit/features/accounts/tree.test.ts", "frontend/tests/unit/features/accounts/accountsPage.test.ts", "frontend/e2e/gallery/accountsPage.spec.ts", "frontend/e2e/accounts.spec.ts", "backend/tests/accounts/test_accounts_list.py", "backend/tests/accounts/test_account_balances.py", "backend/tests/accounts/test_balances_oracle.py"]
 
 [[capability]]
