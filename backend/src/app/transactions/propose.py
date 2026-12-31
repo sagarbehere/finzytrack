@@ -40,6 +40,16 @@ from the same declaration, an MCP tool).
 - **`transactions.propose_edit`** (propose; J-D9, for agents): one transaction's changes, the actions a step takes
   but a delete, a keep or an add, applied in order: a one-step `propose_changes`.
 - **`transactions.propose_delete`** (propose; J-D9): the targets deleted: a one-step `propose_changes`.
+- **`transactions.check_steps`** (query, POST, the window's only; S1074, BL-1178, the owner's OQ-1 "C"): the steps
+  sent inline (the posting editor's: the hand steps on its row the window draws, then the new one) through steps 2 to
+  5, **keeping no plan** (`WorkspaceContainer.check_plan`: the window's plan store holds at most four, and a kept check
+  would push out the plan the user reviews). The answer is `{refused}`: the server's refusal of the steps' content
+  (`CHECK_REFUSALS`: the fold's and the engine's `VALIDATION_FAILED`, with the issue's words; `IDENTITY_KEY`,
+  `ACCOUNT_UNKNOWN`, `WRITE_REFUSED_UNINTENDED_CHANGE`, with the registry's), or null when the engine plans them (a
+  fold that changes nothing too). Beancount's errors in the plan are not refusals (ADR-0067: the save's review lists
+  them). Anything else (the row changed or gone, the engine busy or stopped, the workspace not ready) is answered as
+  the error itself: the steps were not checked, and the window keeps the edit for the save to check. Its cost is a
+  preview's (a stated limit: on a large ledger the editor says "Checking…" that long).
 - **`transactions.get`** (query): one transaction as `transactions.list` answers a block (its postings with their
   as-written parts, R2-T2), with its own metadata and its `document*` keys, each as the mirror holds it (text; a
   number, a date or an amount as its text: the mirror keeps no type, ADR-0026's typed values and a document's present
@@ -74,7 +84,7 @@ from app.ops.op import Op
 from app.ops.proposal import DropsImportKey, Proposal, ReviewReason, proposal_from
 from app.platform.callers import Caller, is_ai_caller
 from app.platform.engine import PreviewEntry
-from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, TargetRef, TargetsDetails, error
+from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, TargetRef, TargetsDetails, error, spec_for
 from app.platform.plans import Binding
 from app.platform.sessions import Answered, SessionStore, Stale, Unknown, Unreadable, View
 from app.platform.sessions import Step as Call
@@ -106,6 +116,7 @@ CHANGES: Final = "transactions.propose_changes"
 EDIT: Final = "transactions.propose_edit"
 DELETE: Final = "transactions.propose_delete"
 GET: Final = "transactions.get"
+CHECK: Final = "transactions.check_steps"
 LOCATION: Final = frozenset({"filename", "lineno"})
 """Beancount's location keys, never the transaction's metadata to a reader (with every `__`-key Beancount adds)."""
 
@@ -159,6 +170,21 @@ class BatchProposal(Proposal, frozen=True, extra="forbid"):
     plan does not tell it exactly: `app.transactions.moves`)."""
 
     targets: list[TargetMove] | None
+
+
+class CheckSteps(BaseModel, frozen=True, extra="forbid"):
+    """The steps to check, in order (the posting editor's: its row's hand steps, then the new one)."""
+
+    steps: list[StepInput] = Field(min_length=1)
+
+
+class StepsRefusal(BaseModel, frozen=True):
+    code: str = Field(description="The refusal's code (`VALIDATION_FAILED`, `IDENTITY_KEY`, ...).")
+    message: str = Field(description="Finzytrack's words for it: the issue's, or the registry's.")
+
+
+class StepsChecked(BaseModel, frozen=True):
+    refused: StepsRefusal | None = Field(description="The server's refusal of the steps; null when it would plan them.")
 
 
 class GetTransaction(BaseModel, frozen=True, extra="forbid"):
@@ -288,8 +314,10 @@ def describe(folded: Folded, entries: Sequence[PreviewEntry] | None) -> str:
     return text
 
 
-def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reason: str | None) -> BatchProposal:
-    """Steps 2 to 5 and 7 of the module's docstring."""
+def _folded(
+    ctx: OpContext, steps: Sequence[tuple[str, StepInput]]
+) -> tuple[Any, int, dict[TargetKey, TransactionRow], Folded]:
+    """Steps 2 to 4 of the module's docstring: the pinned generation, its number, the targets' rows and the fold."""
     pinned = ctx.read()
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
@@ -297,6 +325,12 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
     rows = _found(ctx, _named(steps))
     folded = fold(steps, rows)
     require_declared(pinned.reader, folded.accounts)
+    return pinned, generation, rows, folded
+
+
+def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reason: str | None) -> BatchProposal:
+    """Steps 2 to 5 and 7 of the module's docstring."""
+    pinned, generation, rows, folded = _folded(ctx, steps)
     reasons: list[ReviewReason] = []
     if folded.import_keys_deleted:
         reasons.append(DropsImportKey(kind="drops_import_key", count=folded.import_keys_deleted))
@@ -405,6 +439,40 @@ def _propose_delete(ctx: OpContext, inp: ProposeDelete) -> BatchProposal:
     scope = {"kind": "targets", "targets": [t.model_dump() for t in inp.targets]}
     step = StepInput.model_validate({"scope": scope, "action": {"kind": "delete"}})
     return _plan(ctx, DELETE, [("", step)], inp.reason)
+
+
+CHECK_REFUSALS: Final = frozenset(
+    {
+        ErrorCode.VALIDATION_FAILED,
+        ErrorCode.IDENTITY_KEY,
+        ErrorCode.ACCOUNT_UNKNOWN,
+        ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE,
+    }
+)
+"""The codes that refuse the steps' content (the module's docstring, `transactions.check_steps`)."""
+
+
+def _words(e: DomainError) -> str:
+    if e.code == ErrorCode.VALIDATION_FAILED and e.issues:
+        text = e.issues[0].message
+    else:
+        spec = spec_for(e.code)
+        text = spec.message if spec is not None else e.code
+    return text[:1].upper() + text[1:]
+
+
+def _check(ctx: OpContext, inp: CheckSteps) -> StepsChecked:
+    steps = [(f"/steps/{i}", s) for i, s in enumerate(inp.steps)]
+    try:
+        _pinned, generation, _rows, folded = _folded(ctx, steps)
+        refused = ctx.ws.check_plan(generation, MUTATOR, folded.request)
+    except DomainError as e:
+        refused = e
+    if refused is None or refused.code == ErrorCode.NOTHING_TO_CHANGE:
+        return StepsChecked(refused=None)
+    if refused.code in CHECK_REFUSALS:
+        return StepsChecked(refused=StepsRefusal(code=refused.code, message=_words(refused)))
+    raise refused
 
 
 def _text(value: object) -> str:
@@ -559,5 +627,38 @@ GET_ONE: Final[Op[Any, Any]] = Op(
     use_for=("txn.read",),
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (GET_ONE, PROPOSE_CHANGES, PROPOSE_EDIT, PROPOSE_DELETE)
-"""The Transactions proposes and the one-transaction read (S1013)."""
+CHECK_STEPS: Final[Op[Any, Any]] = Op(
+    name=CHECK,
+    version=1,
+    kind="query",
+    scope="ledger",
+    summary=(
+        "Check steps as a propose would plan them, keeping no plan: the server's refusal of their content, or none "
+        "(the window's posting editor, on Enter)."
+    ),
+    input=CheckSteps,
+    output=StepsChecked,
+    errors=(
+        ErrorCode.TARGET_CHANGED,
+        ErrorCode.TARGET_AMBIGUOUS,
+        ErrorCode.TARGET_NOT_EDITABLE,
+        ErrorCode.WORKSPACE_NOT_READY,
+        ErrorCode.WRITES_PAUSED,
+        ErrorCode.LEDGER_CHANGING,
+        ErrorCode.WRITE_REFUSED_CHECK_FAILED,
+        ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
+        ErrorCode.LEDGER_FILE_TOO_LARGE,
+        ErrorCode.CHANGE_TOO_LARGE,
+        ErrorCode.ENGINE_QUEUE_FULL,
+        ErrorCode.ENGINE_STOPPED,
+        ErrorCode.ENGINE_UNAVAILABLE,
+        ErrorCode.JOB_CANCELLED,
+        ErrorCode.BUSY,
+    ),
+    run=_check,
+    agents=False,  # the window's posting editor only; an AI app proposes and reads the proposal
+    transport="post",
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (GET_ONE, PROPOSE_CHANGES, PROPOSE_EDIT, PROPOSE_DELETE, CHECK_STEPS)
+"""The Transactions proposes, the one-transaction read (S1013) and the window's step check (S1074)."""

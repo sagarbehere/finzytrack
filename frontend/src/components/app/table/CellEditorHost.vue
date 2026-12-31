@@ -29,6 +29,13 @@ const props = defineProps<{
 }>()
 
 const original = props.editor.value(props.block, props.line)
+/** The posting editor's server check, bound to this cell (S1074); none when the column gives none. */
+const check = (() => {
+  const editor = props.editor
+  if (editor.kind !== 'posting' || editor.check === undefined) return undefined
+  const ask = editor.check
+  return (change: PostingChange) => ask(props.block, props.lines, props.lineIndex, change)
+})()
 </script>
 
 <template>
@@ -76,6 +83,7 @@ const original = props.editor.value(props.block, props.line)
     :label="props.label"
     :original="original"
     :done="props.done"
+    :check="check"
   />
   <CellEditor v-else :start="props.start" :select-all="props.selectAll" :label="props.label" :done="props.done" />
 </template>

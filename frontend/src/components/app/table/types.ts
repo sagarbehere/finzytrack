@@ -114,6 +114,8 @@ export type CellEditor<B, L> =
       /** What the block's booked rows (`lines`) state about the written posting of row `line` (`postingForm.readPosting`).
        * `value` is the posting's amount part as it reads, so a refetch that changed it ends the edit. */
       posting(block: B, lines: readonly L[], line: number): PostingRead
+      /** S1074 (BL-1178): the server's check of a kept change: its refusal, or null to keep. None: kept at once. */
+      readonly check?: (block: B, lines: readonly L[], line: number, change: PostingChange) => Promise<string | null>
     })
 
 interface EditorOf<K extends string, B, L> {

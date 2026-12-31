@@ -17,7 +17,8 @@
 //   edit; with a refused field it keeps nothing.
 // - **Ends** through the table's `done`: an unchanged posting gives no change; a change gives the step's shape
 //   (`changeOf`); a refused part (a price without an amount or currency, units without a commodity, a label over the
-//   cap) stays open with one line saying why. A line booked as several lots, or not in the ledger text, opens to one
+//   cap) stays open with one line saying why. With a `check` (S1074) the server is asked first ("Checking…"), and its
+//   refusal stays open the same way (`usePostingEditor`). A line booked as several lots, or not in the ledger text, opens to one
 //   line saying so, with Close.
 // - **A dialog:** the shell's shortcuts are silent inside it, as inside every dialog (⌘R excepted).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, useTemplateRef } from 'vue'
@@ -36,7 +37,7 @@ import { useTablePort } from '../table/tablePort'
 import type { EditorExit } from '../table/gridKeys'
 import PickerField from './PickerField.vue'
 import type { PostingChange, PostingRead } from './postingForm'
-import { COSTS, PRICES, usePostingEditor } from './usePostingEditor'
+import { CHECKING, COSTS, PRICES, usePostingEditor } from './usePostingEditor'
 
 const props = defineProps<{
   ws: string
@@ -48,6 +49,8 @@ const props = defineProps<{
   /** The cell's value when the edit began (the posting as it reads). */
   original: string
   done: (how: EditorExit | 'blur', value: string, posting?: PostingChange) => void
+  /** The server's check of a kept change (S1074): its refusal, or null to keep; none: kept at once. */
+  check?: ((change: PostingChange) => Promise<string | null>) | undefined
 }>()
 
 const today = useToday()
@@ -55,12 +58,17 @@ const exitOf = useEditorExit()
 const { apple } = useTablePort()
 const uid = useId()
 const id = (name: string) => `${uid}-${name}`
-const ed = usePostingEditor(props)
+const ed = usePostingEditor(props, {
+  refocus: () => {
+    if (panel.value?.contains(document.activeElement) !== true) focusRefused()
+  },
+})
 const { units, costAmount, costTotal, priceAmount } = ed
 const {
   form,
   invalid,
   refusal,
+  checking,
   revision,
   title,
   priceEach,
@@ -135,7 +143,7 @@ function onPointerdown(e: PointerEvent): void {
   if (!(target instanceof Node)) return
   if (panel.value?.contains(target) === true || anchor.value?.contains(target) === true) return
   // a box or part that refused keeps the editor open: focus comes back to it after the press (fix round 1, V1)
-  if (!keep('blur')) setTimeout(focusRefused, 0)
+  if (keep('blur') === 'refused') setTimeout(focusRefused, 0)
 }
 
 // The panel's place: under the cell, its right edge at the cell's, or above it when the window has no room below.
@@ -388,7 +396,8 @@ onBeforeUnmount(() => {
           <p class="text-muted-foreground">
             Reads as: <span class="text-foreground tabular-nums">{{ reads === '' ? '(amount left out)' : reads }}</span>
           </p>
-          <p v-if="refusal !== null" role="alert" class="text-destructive">{{ refusal }}</p>
+          <p v-if="checking" role="status" class="text-muted-foreground">{{ CHECKING }}</p>
+          <p v-else-if="refusal !== null" role="alert" class="text-destructive">{{ refusal }}</p>
           <div class="flex justify-end gap-2">
             <Button type="button" variant="outline" size="sm" @click="end('cancel', props.original)"
               >Cancel <Kbd aria-hidden="true">{{ keysText(KEYS.editor.cancel, apple) }}</Kbd></Button

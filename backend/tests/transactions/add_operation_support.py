@@ -116,6 +116,16 @@ class FakePreviews:
     kinds: list[Kinds | None] = field(default_factory=lambda: [])
     advises: list[Advise | None] = field(default_factory=lambda: [])
     use_guard: bool = True
+    checked: DomainError | None = None
+    """What `check_plan` answers (S1074): None, the engine plans it, or its refusal."""
+    checks: list[tuple[str, OpenedLedger, int, str, dict[str, Any]]] = field(default_factory=lambda: [])
+
+    def check_plan(
+        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+    ) -> DomainError | None:
+        """As `WorkspacePreviews.check_plan`: records the order, answers `checked`, keeps nothing."""
+        self.checks.append((key, ledger, generation, mutator, dict(request)))
+        return self.checked
 
     def preview(
         self,

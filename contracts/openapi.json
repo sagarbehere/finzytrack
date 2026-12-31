@@ -7178,6 +7178,25 @@
         "title": "CheckDoesNotAgreeError",
         "type": "object"
       },
+      "CheckSteps": {
+        "additionalProperties": false,
+        "description": "The steps to check, in order (the posting editor's: its row's hand steps, then the new one).",
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepInput"
+            },
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "CheckSteps",
+        "type": "object"
+      },
       "CheckTargetInput": {
         "additionalProperties": false,
         "description": "A balance check, as `accounts_get` gives it in a check's `target`.",
@@ -11933,6 +11952,22 @@
           "meta"
         ],
         "title": "Envelope[Staged]",
+        "type": "object"
+      },
+      "Envelope_StepsChecked_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StepsChecked"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[StepsChecked]",
         "type": "object"
       },
       "Envelope_SwitchData_": {
@@ -26094,6 +26129,46 @@
         "title": "StepInput",
         "type": "object"
       },
+      "StepsChecked": {
+        "properties": {
+          "refused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepsRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server's refusal of the steps; null when it would plan them."
+          }
+        },
+        "required": [
+          "refused"
+        ],
+        "title": "StepsChecked",
+        "type": "object"
+      },
+      "StepsRefusal": {
+        "properties": {
+          "code": {
+            "description": "The refusal's code (`VALIDATION_FAILED`, `IDENTITY_KEY`, ...).",
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "description": "Finzytrack's words for it: the issue's, or the registry's.",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "StepsRefusal",
+        "type": "object"
+      },
       "StopCause": {
         "enum": [
           "crashed",
@@ -33324,6 +33399,57 @@
           }
         },
         "summary": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/transactions.check_steps": {
+      "post": {
+        "operationId": "transactions_check_steps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckSteps"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_StepsChecked_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Check steps as a propose would plan them, keeping no plan: the server's refusal of their content, or none (the window's posting editor, on Enter).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

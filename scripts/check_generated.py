@@ -203,6 +203,11 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "limits"],
         ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
     ),
+    # The draft step's shapes, which the window reads a kept draft back with (S1074, BL-1178; BR-56).
+    "frontend/src/api/generated/steps.gen.ts": (
+        ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "steps"],
+        ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
+    ),
 }
 MARK = "GENERATED"
 

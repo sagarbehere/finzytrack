@@ -15,6 +15,7 @@ import { useApi } from '../../api/client'
 import type { TransactionFilters, TransactionItem } from '../../api/schemas'
 import { KEYS } from '../../components/app/keyActions'
 import { chordOf, pageKey } from '../../components/app/keyGroups'
+import type { PostingChange } from '../../components/app/editors/postingForm'
 import type { CellEdit, PageKey, RowMenuItem } from '../../components/app/table/types'
 import { showToast } from '../../components/app/useToasts'
 import { transactionColumns, type TxnLine, type TxnRow } from './columns'
@@ -30,12 +31,14 @@ import {
   removeLine,
   type Acts,
 } from './draft/edits'
+import { checkInputs } from './draft/encode'
 import { hiddenCount } from './draft/saveWords'
 import { useDraftSave } from './draft/useDraftSave'
 import { closedMark, draftTargets, lockedRows, rowMaker } from './rows'
 import { blockId } from './view'
 
 const OF_TARGETS = '/api/w/{ws}/ops/transactions.of_targets' as const
+const CHECK = '/api/w/{ws}/ops/transactions.check_steps' as const
 
 /** What the page's table offers the draft's menu items. */
 interface TableFocus {
@@ -138,7 +141,32 @@ export function usePageDraft(
       make(row, keepAct(row))
     },
     closed: (name) => closedMark(closedBy.value.get(name)),
+    checkPosting,
   })
+
+  /** The posting editor's kept change, asked of the server (S1074, BL-1178; the owner's OQ-1 "C"): its refusal's words,
+   * or null to keep. The window's own refusals of the act (a row being saved, a plugin's line) are said when the edit
+   * is kept, so they are not asked; an answer that is not a refusal (the row changed elsewhere, the engine busy, no
+   * answer) keeps the edit, and the save checks it again. */
+  async function checkPosting(row: TxnRow, line: number, change: PostingChange): Promise<string | null> {
+    const entry = entryOf(row)
+    if (entry === undefined) return null
+    const acts = actsOfEdit(row, entry.lines, {
+      blockId: entry.id,
+      line,
+      columnId: 'amount',
+      value: '',
+      posting: change,
+    })
+    if (!acts.ok) return null
+    const steps = checkInputs(draft.value, row.item, row.view.steps, acts.acts)
+    if (steps === null) return null
+    try {
+      return (await api.post(CHECK, { path: { ws } }, { steps })).data.refused?.message ?? null
+    } catch {
+      return null // not checked: the save checks it
+    }
+  }
 
   /** The acts' steps made in the kept draft, in order; a refusal is said and stops the rest. */
   function make(row: TxnRow, acts: Acts): boolean {

@@ -475,6 +475,31 @@ class WorkspacePreviews:
         finally:
             self.ai_slot.release()
 
+    def check_plan(
+        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+    ) -> DomainError | None:
+        """Queue the preview on `generation`, wait for it and **keep no plan** (S1074; `transactions.check_steps`):
+        None when the engine plans the request, else the refusal (`NotPrepared`'s, the queue's, or `INTERNAL` for an
+        answer that is neither). The plan store is never touched, so a check never pushes out a plan the user
+        reviews. The window's own job: it never takes the AI slot."""
+        if ledger.lineage is None:
+            return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
+        where = PreviewTarget(key, ledger.root, ledger.lineage, self.app_local_data)
+        ticket = submit_preview_job(
+            self.services.jobs, where, PreviewOrder(generation, mutator, request), clock=self.services.clock
+        )
+        if isinstance(ticket, Failed):
+            return ticket.error
+        match ticket.wait():
+            case Failed(error=refused):
+                return refused
+            case Done(value=NotPrepared(error=refused)):
+                return refused
+            case Done(value=Prepared()):
+                return None
+            case _:  # no outcome, or a value of another kind: a bug of ours (INV-22)
+                return error(ErrorCode.INTERNAL)
+
     def _preview(
         self,
         key: str,

@@ -166,3 +166,50 @@ test('[INV-33] [CAP-TXN-INLINE-EDIT] a payee edited by keyboard, Show changes, D
   await expect(bar).toHaveCount(0)
   await checkA11y(page)
 })
+
+test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: the posting editor asks the server at Done and Enter, which alone refuses (BL-1178)', async ({
+  page,
+}) => {
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  await grid.locator('[tabindex="0"]').first().focus()
+  await toColumn(page, grid, 'Amount')
+  const editor = page.getByRole('dialog', { name: /^Posting: / })
+  // the first line whose amount is written once opens the editor (a line booked as lots says so instead)
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press('Enter')
+    if ((await editor.count()) > 0 && (await editor.getByRole('radio', { name: 'Per unit @' }).count()) > 0) break
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ArrowDown')
+  }
+  await expect(editor).toBeVisible()
+  // a negative price: Beancount would not read it as asked, which the server (the engine's read-back) says
+  await editor.getByRole('radio', { name: 'Per unit @' }).focus()
+  await page.keyboard.press('Space')
+  await expect(editor.getByRole('radio', { name: 'Per unit @' })).toBeChecked()
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('-2')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('USD')
+  await page.keyboard.press('Enter')
+  await expect(editor.getByRole('button', { name: 'Price currency: USD' })).toBeFocused()
+  await editor.getByRole('button', { name: /^Done/ }).click()
+  await expect(editor.getByRole('alert')).toHaveText(/^Beancount would not read this as the change asked for/)
+  await expect(editor).toBeVisible()
+  await expect(bar).toHaveCount(0) // nothing kept
+  // the same price made positive: the server plans it, and the edit is one step
+  const price = editor.getByRole('textbox', { name: 'Price Per unit' })
+  await price.focus()
+  await price.fill('2')
+  await page.keyboard.press('Enter')
+  await expect(editor).toHaveCount(0)
+  await expect(bar).toContainText('1 step')
+
+  // leave the demo's draft as it was: Discard…, Tab, Enter
+  await bar.getByRole('button', { name: /^Discard/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(bar).toHaveCount(0)
+})

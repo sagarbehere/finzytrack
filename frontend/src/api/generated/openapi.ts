@@ -987,6 +987,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/transactions.check_steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check steps as a propose would plan them, keeping no plan: the server's refusal of their content, or none (the window's posting editor, on Enter). */
+        post: operations["transactions_check_steps"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/transactions.drafts.discard": {
         parameters: {
             query?: never;
@@ -4121,6 +4138,14 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * CheckSteps
+         * @description The steps to check, in order (the posting editor's: its row's hand steps, then the new one).
+         */
+        CheckSteps: {
+            /** Steps */
+            steps: components["schemas"]["StepInput"][];
+        };
+        /**
          * CheckTargetInput
          * @description A balance check, as `accounts_get` gives it in a check's `target`.
          */
@@ -5972,6 +5997,11 @@ export interface components {
         /** Envelope[Staged] */
         Envelope_Staged_: {
             data: components["schemas"]["Staged"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[StepsChecked] */
+        Envelope_StepsChecked_: {
+            data: components["schemas"]["StepsChecked"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[SwitchData] */
@@ -11011,6 +11041,24 @@ export interface components {
             /** Scope */
             scope?: (components["schemas"]["TargetsScope"] | components["schemas"]["AllScope"]) | null;
         };
+        /** StepsChecked */
+        StepsChecked: {
+            /** @description The server's refusal of the steps; null when it would plan them. */
+            refused: components["schemas"]["StepsRefusal"] | null;
+        };
+        /** StepsRefusal */
+        StepsRefusal: {
+            /**
+             * Code
+             * @description The refusal's code (`VALIDATION_FAILED`, `IDENTITY_KEY`, ...).
+             */
+            code: string;
+            /**
+             * Message
+             * @description Finzytrack's words for it: the issue's, or the registry's.
+             */
+            message: string;
+        };
         /** @enum {string} */
         StopCause: "crashed" | "killed_by_system" | "protocol_violation" | "start_failed";
         /** @enum {string} */
@@ -14481,6 +14529,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Proposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_check_steps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckSteps"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_StepsChecked_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */
