@@ -136,6 +136,7 @@ OPERATIONS = [
     "dashboards.run",  # S2514
     "dashboards.validate",  # S2500
     "guide.get",
+    "import.add_blank",  # S1526
     "import.drafts.list",  # S1500
     "import.drafts.totals",  # S1517
     "import.drafts.update",  # S1516
@@ -219,6 +220,7 @@ def test_the_lists_are_the_registrys() -> None:
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
+        "import.add_blank",  # S1526
         "import.drafts.list",  # S1500
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
@@ -308,6 +310,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
+        "import.add_blank",  # S1526
         "import.drafts.list",  # S1500
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516

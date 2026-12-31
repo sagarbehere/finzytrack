@@ -42,6 +42,7 @@ from app.importing.operations import (
     Discarded,
     DraftsPage,
     DraftsTotals,
+    LineAdded,
     Parsed,
     RowsStaged,
     SessionInfo,
@@ -178,6 +179,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "reconcile_propose_check_delete",
         "import_parse_file",  # S1500
         "import_stage_rows",  # S1518
+        "import_add_blank",  # S1526
         "import_drafts_list",
         "import_drafts_update",  # S1516
         "import_drafts_totals",  # S1517
@@ -188,7 +190,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 43 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 44 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -374,6 +376,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "draft_id": "d1",
         "source_id": "s1",
         "row": 1,
+        "read_by": None,
         "date": "2026-03-04",
         "payee": hostile,
         "narration": "",
@@ -392,6 +395,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                 "strongest": "nearby",
                 "total": 1,
                 "total_exact": True,
+                "kinds": None,  # S1523: a line an earlier build read
                 "candidates": [
                     {
                         "against": "ledger",
@@ -495,12 +499,23 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         {
             "session_revision": 1,
             "counts": {"to_decide": 1, "left_out": 0, "to_save": 0},
+            "needs": {  # S1521, S1523
+                "review": 1,
+                "category": 1,
+                "details": 0,  # S1526
+                "same_bank_id": 0,
+                "transfer_half": 0,
+                "possible_duplicate": 1,
+                "left_out": 0,
+            },
+            "kinds_unknown": 0,
             "kept": 0,
             "sources": [
                 {
                     "source_id": "s1",
                     "account": hostile,
                     "currency": "EUR",
+                    "unread_rows": 0,
                     "all_lines": money,
                     "to_save": money,
                     "opening": None,
@@ -508,11 +523,22 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                     "closing": "1.00",
                 }
             ],
+            "by_hand": [{"account": hostile, "currency": hostile, "all_lines": money, "to_save": money}],  # S1526
+            "by_hand_not_summed": 1,
         }
     )
     wrapped_totals = Wrapping.of(DraftsTotals).wrap(plain(totals))
     jsonschema.validate(wrapped_totals, listed["import_drafts_totals"]["outputSchema"])
     assert wrapped_totals["sources"][0]["account"] == {"untrusted": hostile}
+    assert wrapped_totals["by_hand"][0]["currency"] == {"untrusted": hostile}
+    # S1526: a line by hand, most of it empty, the app's own name wrapped
+    empty = {"account": None, "amount": None, "currency": None}
+    typed = {**draft, "source_id": None, "row": None, "date": None, "anchor": empty, "other": [empty]}
+    typed["read_by"] = {"kind": "ai_app", "name": hostile}
+    added = LineAdded.model_validate({"session_id": "x", "session_revision": 1, "draft": typed})
+    wrapped_line = Wrapping.of(LineAdded).wrap(plain(added))
+    jsonschema.validate(wrapped_line, listed["import_add_blank"]["outputSchema"])
+    assert wrapped_line["draft"]["read_by"]["name"] == {"untrusted": hostile}
     # S1012: a draft's answers (a step's text is the caller's own, given back as sent)
     staged = Staged(draft_id="d", revision=1, added=["r.0"])
     jsonschema.validate(Wrapping.of(Staged).wrap(plain(staged)), listed["transactions_drafts_stage"]["outputSchema"])
@@ -829,9 +855,10 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # COLUMNS_NOT_CONFIRMED's rule and titles (rule names and file text, wrapped); S2000: EARLIER_PAD_FILLS_SECURITY's
     # pad date, account, source and commodity, all wrapped; S1516: the line ids of IMPORT_LINE_UNKNOWN and
     # SEVERAL_CATEGORIES (ours); S1520: CURRENCY_UNKNOWN's account, wrapped; S2514: RECIPE_INVALID's issues, wrapped;
-    # S2006 fix round 2: PAD_AMBIGUOUS's pad date, account and source, all wrapped
-    assert seen == 75  # S1069: 68 at the base (S1513: lane/import's 64 and next's 44 over a base of 40), lane/import's
-    # three (S1516, S1520) and lane/dashboards' one (S2514); S2006: three
+    # S2006 fix round 2: PAD_AMBIGUOUS's pad date, account and source, all wrapped; S1526: DRAFT_FIELD_READ_ONLY's
+    # line id (ours)
+    assert seen == 76  # S1069: 68 at the base (S1513: lane/import's 64 and next's 44 over a base of 40), lane/import's
+    # three (S1516, S1520) and lane/dashboards' one (S2514); S2006: three; S1526: one (S1072: 72 + 3 + 1)
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:
@@ -902,8 +929,9 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S0307: import_sessions_list, _get, _discard; S1013: four transactions tools; S1055: commodities_list;
     # S2500: dashboards_validate; S2502: dashboards_catalog; S2505: dashboards_list, dashboards_get;
     # S2513: dashboard_themes_list; S1500: import_parse_file, import_drafts_list; S1516: import_drafts_update;
-    # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete
-    assert len(listed.tools) == 43
+    # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
+    # S1526: import_add_blank
+    assert len(listed.tools) == 44
 
 
 def test_tool_results_are_mcp_models() -> None:
@@ -957,6 +985,7 @@ def test_the_trusted_details_are_exactly_ids_and_digests_of_ours() -> None:
                 ("DRAFT_PROPOSED", "draft_id"),
                 ("IMPORT_LINE_UNKNOWN", "draft_ids"),  # S1516: line ids, of the same form
                 ("SEVERAL_CATEGORIES", "draft_ids"),
+                ("DRAFT_FIELD_READ_ONLY", "draft_id"),  # S1526
             }
         )
         == TRUSTED_DETAILS

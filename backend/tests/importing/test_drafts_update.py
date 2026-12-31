@@ -24,7 +24,7 @@ import pytest
 from app.importing.core.session import fold_draft
 from app.platform import sessions, staged
 from app.platform.sessions import Answered, SessionStore, Unknown, View
-from tests.api.support import body, client, create_app
+from tests.api.support import body
 from tests.importing.drafts_support import FOOD, UPDATE, Import
 from tests.importing.ofx_files import card, trn, v1
 from tests.importing.parse_file_support import ACCOUNTS, LEDGER, LINES, META, ofx, write
@@ -215,8 +215,6 @@ SHAPES: list[Any] = [
     {"edits": [{"draft_id": "D0", "set": {}}]},
     {"edits": [{"draft_id": "D0", "set": {"account": None}}]},
     {"edits": [{"draft_id": "D0", "set": ONE}, {"draft_id": "D0", "set": {"payee": "x"}}]},  # U4
-    {"edits": [{"draft_id": "D0", "set": {"date": "2026-03-05"}}]},
-    {"edits": [{"draft_id": "D0", "set": {"amount": "1.00"}}]},
     {"edits": [{"draft_id": "D0", "set": {"anchor": {"account": FOOD}}}]},
     {"edits": [{"draft_id": "D0", "set": {"decision": "keep"}}]},
     {"edits": [{"draft_id": "D0", "set": {"status": {"needs": []}}}]},
@@ -252,10 +250,7 @@ def test_a_text_no_answer_could_be_written_with_is_refused(imp: Import, change: 
         f'{{"request_id":"{uid()}","session_id":"{imp.id}","expected_revision":1,'
         f'"edits":[{{"draft_id":"{imp.ids[0]}",{change.replace("X", chr(92) + "ud800")}}}]}}'
     )
-    app = create_app(lambda: imp.rig.container)
-    r = client(app, raise_app_exceptions=False).request(
-        "POST", f"/api/w/{K}/ops/{UPDATE}", content=text, headers={"content-type": "application/json"}
-    )
+    r = imp.rig.post_text(UPDATE, text)
     assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED")
 
 

@@ -389,6 +389,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",  # S0333
+        "import.add_blank",  # S1526
         "import.drafts.list",  # S1500
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516

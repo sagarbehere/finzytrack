@@ -108,6 +108,12 @@ def _update(tmp: Path) -> Case:
     return Case(_post(rig.container, "import.drafts.update"), payload, lambda: None, rig.files)
 
 
+def _add_blank(tmp: Path) -> Case:
+    rig = SessionRig(tmp)
+    # a fresh call answers IMPORT_SESSIONS_FULL (the window holds one import); the repeat answers the first line
+    return Case(_post(rig.container, "import.add_blank"), {"date": "2026-03-04"}, lambda: None, rig.files)
+
+
 def _stage_rows(tmp: Path) -> Case:
     from tests.importing.parse_file_support import ACCOUNTS, LEDGER, META
     from tests.importing.stage_rows_support import Rows, row
@@ -154,6 +160,7 @@ def _draft_settle(tmp: Path) -> Case:
 
 
 CASES: dict[str, Callable[[Path], Case]] = {
+    "import.add_blank": _add_blank,  # S1526
     "import.drafts.update": _update,  # S1516
     "import.parse_file": _parse_file,  # S1500
     "import.sessions.discard": _discard,
@@ -184,6 +191,7 @@ OUTSIDE_THE_BOOK = [
 LISTED = [
     "changes.mark_reviewed",
     "changes.set_aside_damaged",
+    "import.add_blank",
     "import.drafts.update",
     "import.parse_file",
     "import.sessions.discard",

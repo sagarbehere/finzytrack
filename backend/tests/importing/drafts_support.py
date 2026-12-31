@@ -13,6 +13,9 @@ from tests.importing.session_support import WINDOW, SessionRig, echo, uid
 from tests.platform.steps import Step
 
 UPDATE = "import.drafts.update"
+BLANK = "import.add_blank"
+TOTALS = "import.drafts.totals"
+CHECKING = "Assets:Bank:Checking"
 FOOD = "Expenses:Food"
 
 
@@ -56,6 +59,62 @@ class Import:
         )
         assert isinstance(out, Answered)
         self.revision += 1
+
+
+class ByHand(Import):
+    """An import followed from its first line by hand on (`file`: from a file's lines on)."""
+
+    def __init__(self, rig: SessionRig, tmp: Path, file: Import | None = None) -> None:
+        self.rig, self.tmp = rig, tmp
+        self.id = "" if file is None else file.id
+        self.revision = 0 if file is None else file.revision
+        self.ids = [] if file is None else file.ids
+
+    def ask(self, **facts: Any) -> Any:
+        at = {"session_id": self.id, "expected_revision": self.revision} if self.id else {}
+        return self.rig.post(BLANK, {"request_id": uid(), **at, **facts})
+
+    def blank(self, **facts: Any) -> dict[str, Any]:
+        """A line by hand, as the answer gives it."""
+        r = self.ask(**facts)
+        assert r.status_code == 200, r.text
+        data = body(r)["data"]
+        assert data["session_revision"] == self.revision + 1
+        self.id, self.revision = data["session_id"], data["session_revision"]
+        self.ids = [*self.ids, data["draft"]["draft_id"]]
+        return data["draft"]
+
+    def cash(self, day: str, amount: str, payee: str = "", account: str = CHECKING, **more: Any) -> str:
+        """A whole line by hand but its category: its id."""
+        line = self.blank(anchor_account=account, currency="EUR", date=day)["draft_id"]
+        other = {"index": 1, "set": {"amount": turned(amount), "currency": "EUR"}}
+        self.ok(edits=[{"draft_id": line, "set": {"amount": amount, "payee": payee}, "postings": [other], **more}])
+        return line
+
+    def edit(self, line: str, **change: Any) -> Any:
+        return self.ok(edits=[{"draft_id": line, **change}])
+
+    def line(self, draft_id: str) -> dict[str, Any]:
+        return next(x for x in self.lines() if x["draft_id"] == draft_id)
+
+    def totals(self) -> Any:
+        return self.rig.get(TOTALS, session_id=self.id)["data"]
+
+
+def bare(account: str | None, status: Any) -> dict[str, Any]:
+    """A statement's line as the store holds it, of what its status is read from: its postings and its date."""
+    return {
+        "draft_id": "d",
+        "source_id": "s",
+        "date": "2026-03-04",
+        "anchor": {"account": CHECKING, "amount": "-1.00", "currency": "EUR"},
+        "other": [{"account": account, "amount": "1.00", "currency": "EUR"}],
+        "status": status,
+    }
+
+
+def turned(amount: str) -> str:
+    return amount.removeprefix("-") if amount.startswith("-") else f"-{amount}"
 
 
 def add(imp: Import, name: str, data: bytes) -> None:

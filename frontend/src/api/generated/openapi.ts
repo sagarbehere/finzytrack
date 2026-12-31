@@ -681,6 +681,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/import.add_blank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add one line by hand to an import of your own in Finzytrack: a cash entry, or a row that could not be read. It starts empty but for the account, date and currency you state; give the rest with import_drafts_update, both sides' amounts included. Nothing is filled in for you. For a statement's lines use import_stage_rows. Your ledger is not changed. */
+        post: operations["import_add_blank"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/import.drafts.list": {
         parameters: {
             query?: never;
@@ -688,7 +705,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. */
+        /** List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give. Give needs for only those to review, without a category, with one kind of match (same bank ID, a transfer's other half, possible duplicate) or left out. Rows that could not be read are no lines and are not listed: import_drafts_totals counts them. */
         get: operations["import_drafts_list"];
         put?: never;
         post?: never;
@@ -705,7 +722,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save. */
+        /** Read what each file of one of your open imports adds up to (money in, money out, net, and its statement's balances) and how many lines are still to decide, left out and to save, and under each filter of import_drafts_list. Rows that could not be read are no lines: unread_rows counts them for each file, and they must be settled before the import can be saved. */
         get: operations["import_drafts_totals"];
         put?: never;
         post?: never;
@@ -724,7 +741,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change the lines of your open import in Finzytrack: categories, texts, flags, tags and links (edits or scope), or keep or leave out one line (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A line's date, amount and statement account stay as read. Your ledger is not changed. */
+        /** Change your open import's lines: categories, texts, flags, tags, links (edits or scope), postings (edits), or keep or leave out one (decide). Ask the user about each flagged line before you decide it, one line per call. All or nothing. A statement line's date and amount stay as read. Your ledger is not changed. */
         post: operations["import_drafts_update"];
         delete?: never;
         options?: never;
@@ -1634,6 +1651,39 @@ export interface components {
              */
             kind: "add";
             transaction: components["schemas"]["NewTransactionAnswer"];
+        };
+        /** AddBlank */
+        AddBlank: {
+            /**
+             * Anchor Account
+             * @description The line's own Assets or Liabilities account, not its category.
+             */
+            anchor_account?: string | null;
+            /**
+             * Currency
+             * @description Such as EUR. Needed with an account whose open does not list exactly one currency.
+             */
+            currency?: string | null;
+            /**
+             * Date
+             * @description YYYY-MM-DD. Left out, the line has none yet.
+             */
+            date?: string | null;
+            /**
+             * Expected Revision
+             * @description With session_id: the import's session_revision as you last read it. Another one adds nothing.
+             */
+            expected_revision?: number | null;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+            /**
+             * Session Id
+             * @description Your open import to add the line to; leave it out to start a new import.
+             */
+            session_id?: string | null;
         };
         /**
          * AddTransaction
@@ -2675,20 +2725,23 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
-        /** AnchorPosting */
+        /**
+         * AnchorPosting
+         * @description The line's own posting. A part is null only on a line added by hand, while nobody has stated it.
+         */
         AnchorPosting: {
             /** Account */
-            account: string & {
+            account: (string & {
                 readonly __ftBrand: 'UntrustedText';
-            };
+            }) | null;
             /** Amount */
-            amount: string & {
+            amount: (string & {
                 readonly __ftBrand: 'Money';
-            };
+            }) | null;
             /** Currency */
-            currency: string & {
+            currency: (string & {
                 readonly __ftBrand: 'UntrustedText';
-            };
+            }) | null;
         };
         /**
          * AnchorWrongCurrencyDetails
@@ -4076,7 +4129,7 @@ export interface components {
             /** Draft Id */
             draft_id: string;
             /** Needs */
-            needs: ("category" | "review")[];
+            needs: components["schemas"]["Need"][];
         };
         /**
          * CheckAmount
@@ -4531,13 +4584,14 @@ export interface components {
         };
         /**
          * CurrencyUnknownDetails
-         * @description A statement's currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
-         *     lists (S1520; owner, 2026-12-30): the account, and where the code was stated (the call, the parsing
-         *     rule or the file). The code itself is not here: it may be any text.
+         * @description A currency on an account whose `open` lists none is a code neither the ledger states nor ISO 4217
+         *     lists (S1520; owner, 2026-12-30): the account (null when the code is of a line or posting without one, or of a
+         *     posting beside a line's own; S1526), and where the code was stated (the call, the parsing rule or the file). The
+         *     code itself is not here: it may be any text.
          */
         CurrencyUnknownDetails: {
             /** Account */
-            account: string;
+            account: string | null;
             /**
              * Stated In
              * @enum {string}
@@ -4774,9 +4828,9 @@ export interface components {
         Draft: {
             anchor: components["schemas"]["AnchorPosting"];
             /** Date */
-            date: string & {
+            date: (string & {
                 readonly __ftBrand: 'CivilDate';
-            };
+            }) | null;
             /** Draft Id */
             draft_id: string;
             /** Flag */
@@ -4806,14 +4860,19 @@ export interface components {
             payee: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            /** @description The AI that added the line by hand; null for the user's own and for a file's line, whose source says it. */
+            read_by: components["schemas"]["ReadBy"] | null;
             /** Reference */
             reference: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
             /** Row */
-            row: number;
-            /** Source Id */
-            source_id: string;
+            row: number | null;
+            /**
+             * Source Id
+             * @description Null for a line added by hand, which is in no file.
+             */
+            source_id: string | null;
             status: components["schemas"]["DraftStatus"];
             /** Tags */
             tags: (string & {
@@ -4854,14 +4913,67 @@ export interface components {
          */
         DraftEdit: {
             /** Clear */
-            clear?: "account"[] | null;
+            clear?: ("account" | "date" | "amount" | "anchor_account" | "currency")[] | null;
             /** Draft Id */
             draft_id: string;
             /** @description Links to add and to remove, the others kept. */
             links?: components["schemas"]["NameEdit"] | null;
-            set?: components["schemas"]["DraftSet"] | null;
+            /**
+             * Postings
+             * @description Split the line over several postings, or put it together again. No amount is worked out for you: state each one. Not with a category in set or clear.
+             */
+            postings?: components["schemas"]["LinePostingEdit"][] | null;
+            /**
+             * Remove
+             * @description Remove a line added by hand, for good. A statement's line is left out instead (decide).
+             */
+            remove?: true | null;
+            set?: components["schemas"]["LineSet"] | null;
             /** @description Tags to add and to remove, the others kept. */
             tags?: components["schemas"]["NameEdit"] | null;
+        };
+        /**
+         * DraftFieldReadOnlyDetails
+         * @description A line read from a statement, and what the call asked of it that only a line added by hand takes (S1526).
+         */
+        DraftFieldReadOnlyDetails: {
+            /** Draft Id */
+            draft_id: string;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "date" | "anchor_account" | "amount" | "currency" | "remove";
+        };
+        /** DraftFieldReadOnlyError */
+        DraftFieldReadOnlyError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_FIELD_READ_ONLY";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftFieldReadOnlyDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Outcome */
+            outcome: null;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /** DraftHeldError */
         DraftHeldError: {
@@ -4902,6 +5014,11 @@ export interface components {
         DraftMatch: {
             /** Candidates */
             candidates: components["schemas"]["MatchEntry"][];
+            /**
+             * Kinds
+             * @description The kinds of match among all the candidates, those not listed too: `same_bank_id` (evidence `identical`), `transfer_half` (`transfer`), `possible_duplicate` (any other). Null when they are not known, for a line read by an earlier version of Finzytrack: then it can have a kind that no listed candidate shows.
+             */
+            kinds: components["schemas"]["MatchKind"][] | null;
             /**
              * Strongest
              * @enum {string}
@@ -5120,9 +5237,9 @@ export interface components {
             match: components["schemas"]["DraftMatch"] | null;
             /**
              * Needs
-             * @description What is still open; nothing for a line left out.
+             * @description What is still open: `details` (a date, account, amount or currency of one of its postings is not stated), `category`, `review`. Nothing for a line left out.
              */
-            needs: ("category" | "review")[];
+            needs: components["schemas"]["Need"][];
             /**
              * Reopened
              * @description What was decided before a candidate came, went or changed, listed or not. The line needs a decision again, even if the same candidates come back. Null otherwise.
@@ -5323,12 +5440,28 @@ export interface components {
         };
         /** DraftsTotals */
         DraftsTotals: {
+            /**
+             * By Hand
+             * @description The lines added by hand, by account and currency.
+             */
+            by_hand: components["schemas"]["HandTotals"][];
+            /**
+             * By Hand Not Summed
+             * @description How many lines added by hand are in no sum, as their account, amount or currency is not stated.
+             */
+            by_hand_not_summed: number;
             counts: components["schemas"]["LineCounts"];
             /**
              * Kept
              * @description How many of the lines to save were kept by a decision.
              */
             kept: number;
+            /**
+             * Kinds Unknown
+             * @description How many lines have a match whose kinds were not kept (read by an earlier version of Finzytrack). Each is counted under the kinds of the candidates it lists only, so the counts by kind can be too low by them.
+             */
+            kinds_unknown: number;
+            needs: components["schemas"]["FilterCounts"];
             /** Session Revision */
             session_revision: number;
             /**
@@ -5346,7 +5479,7 @@ export interface components {
             changed: number;
             /**
              * Lines
-             * @description What each line still needs after `edits` or `decide`, in the import's order; null for a `scope`.
+             * @description What each line still needs after `edits` or `decide`, in the import's order, but those it removed; null for a `scope`.
              */
             lines: components["schemas"]["ChangedLine"][] | null;
             /** Session Revision */
@@ -5869,6 +6002,11 @@ export interface components {
             data: components["schemas"]["LedgerErrorsData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[LineAdded] */
+        Envelope_LineAdded_: {
+            data: components["schemas"]["LineAdded"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[ListOutput] */
         Envelope_ListOutput_: {
             data: components["schemas"]["ListOutput"];
@@ -6027,7 +6165,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["PadAmbiguousError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["RecipeInvalidError"] | components["schemas"]["WidgetUnknownError"] | components["schemas"]["ParamUnknownError"] | components["schemas"]["RunDeadlineError"] | components["schemas"]["RunBusyError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["CurrencyUnknownError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["SessionStaleError"] | components["schemas"]["ImportLineUnknownError"] | components["schemas"]["SeveralCategoriesError"] | components["schemas"]["SignContradictsBalanceError"] | components["schemas"]["SourceCompleteError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["PadAmbiguousError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["ChangeTooLargeError"] | components["schemas"]["UndoTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["RecipeTooLargeError"] | components["schemas"]["FormatNewerError"] | components["schemas"]["CatalogSectionUnknownError"] | components["schemas"]["CatalogEntryUnknownError"] | components["schemas"]["DashboardUnknownError"] | components["schemas"]["NotShippedError"] | components["schemas"]["TooManyDashboardsError"] | components["schemas"]["TooManyThemesError"] | components["schemas"]["RecipeInvalidError"] | components["schemas"]["WidgetUnknownError"] | components["schemas"]["ParamUnknownError"] | components["schemas"]["RunDeadlineError"] | components["schemas"]["RunBusyError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["ImportTooLargeError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["CurrencyUnknownError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["SessionStaleError"] | components["schemas"]["ImportLineUnknownError"] | components["schemas"]["SeveralCategoriesError"] | components["schemas"]["DraftFieldReadOnlyError"] | components["schemas"]["SignContradictsBalanceError"] | components["schemas"]["SourceCompleteError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -6164,6 +6302,29 @@ export interface components {
         };
         /** @enum {string} */
         FileUnreadableWhy: "not_local" | "not_absolute" | "missing" | "not_a_file" | "link_out" | "extension" | "unreadable" | "changed";
+        /**
+         * FilterCounts
+         * @description How many lines `import.drafts.list` lists for each value of `needs`. A line can be under several, so
+         *     they can add up to more than the lines there are: one in several kinds of match is still one line to decide, counted
+         *     once in `review`. Lines only: a row that could not be read is no line and is in none of these counts
+         *     (`unread_rows` of its file).
+         */
+        FilterCounts: {
+            /** Category */
+            category: number;
+            /** Details */
+            details: number;
+            /** Left Out */
+            left_out: number;
+            /** Possible Duplicate */
+            possible_duplicate: number;
+            /** Review */
+            review: number;
+            /** Same Bank Id */
+            same_bank_id: number;
+            /** Transfer Half */
+            transfer_half: number;
+        };
         /**
          * FiltersAnswer
          * @description The list's filters as a scope step answers them (`TransactionFilters`): every field written.
@@ -6335,6 +6496,24 @@ export interface components {
             does: string;
             /** Tool */
             tool: string;
+        };
+        /**
+         * HandTotals
+         * @description The lines added by hand on one account in one currency: they are in no file's figures.
+         */
+        HandTotals: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** @description Every one of them, those left out included. */
+            all_lines: components["schemas"]["SourceAmounts"];
+            /** Currency */
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** @description Those counted in `to_save` only. */
+            to_save: components["schemas"]["SourceAmounts"];
         };
         /** HeaderNameInvalidError */
         HeaderNameInvalidError: {
@@ -6964,9 +7143,18 @@ export interface components {
         };
         /** @enum {string} */
         LedgerUnavailableReason: "folder_missing" | "not_a_folder" | "not_a_workspace" | "ledger_missing" | "ledger_not_a_file" | "ledger_elsewhere" | "unreadable";
+        /** LineAdded */
+        LineAdded: {
+            draft: components["schemas"]["Draft"];
+            /** Session Id */
+            session_id: string;
+            /** Session Revision */
+            session_revision: number;
+        };
         /**
          * LineCounts
-         * @description Every line of the import, each in one count.
+         * @description Every line of the import, each in one count. Lines only: a row that could not be read is no line and is in none
+         *     of these counts (`unread_rows` of its file).
          */
         LineCounts: {
             /** Left Out */
@@ -6976,8 +7164,87 @@ export interface components {
              * @description Flagged and not decided, or flagged again since.
              */
             to_decide: number;
-            /** To Save */
+            /**
+             * To Save
+             * @description Every other line. One counted under `details` or `category` of `needs` still lacks something.
+             */
             to_save: number;
+        };
+        /**
+         * LinePostingEdit
+         * @description One posting changed (`index`, with `set` or `clear`), removed (`remove`) or added (`add`).
+         */
+        LinePostingEdit: {
+            /** @description A posting to add. */
+            add?: components["schemas"]["PostingFields"] | null;
+            /**
+             * At
+             * @description With add: before the posting at this place, as `index`. Else it goes last.
+             */
+            at?: number | null;
+            /**
+             * Clear
+             * @description Parts to take away.
+             */
+            clear?: ("account" | "amount" | "currency")[] | null;
+            /**
+             * Index
+             * @description The posting to change: its place in `other` as you last read it, from 1. The line's own posting is not in `other` and cannot be named.
+             */
+            index?: number | null;
+            /**
+             * Remove
+             * @description The posting to remove, by its place as `index`.
+             */
+            remove?: number | null;
+            set?: components["schemas"]["PostingFields"] | null;
+        };
+        /**
+         * LineSet
+         * @description As `DraftSet`, and a line by hand's own date, account, amount and currency.
+         */
+        LineSet: {
+            /**
+             * Account
+             * @description The category: an account your ledger has.
+             */
+            account?: string | null;
+            /**
+             * Amount
+             * @description Of a line added by hand only: a plain number, such as -12.50. A minus is money out of its account. No other posting follows it: give theirs in postings.
+             */
+            amount?: string | null;
+            /**
+             * Anchor Account
+             * @description Of a line added by hand only: its own Assets or Liabilities account, not its category.
+             */
+            anchor_account?: string | null;
+            /**
+             * Currency
+             * @description Of a line added by hand only, such as EUR.
+             */
+            currency?: string | null;
+            /**
+             * Date
+             * @description Of a line added by hand only: YYYY-MM-DD.
+             */
+            date?: string | null;
+            /** Flag */
+            flag?: ("*" | "!") | null;
+            /**
+             * Links
+             * @description The line's whole set of links.
+             */
+            links?: string[] | null;
+            /** Narration */
+            narration?: string | null;
+            /** Payee */
+            payee?: string | null;
+            /**
+             * Tags
+             * @description The line's whole set of tags.
+             */
+            tags?: string[] | null;
         };
         /** LinksEdit */
         LinksEdit: {
@@ -7254,6 +7521,8 @@ export interface components {
             shared_id: ("key" | "legacy" | "reference") | null;
             target: components["schemas"]["MatchTarget"] | null;
         };
+        /** @enum {string} */
+        MatchKind: "same_bank_id" | "transfer_half" | "possible_duplicate";
         /**
          * MatchTarget
          * @description A ledger transaction as a draft names it (B-J25): its id and content hash.
@@ -7476,6 +7745,8 @@ export interface components {
             /** Remove */
             remove?: string[];
         };
+        /** @enum {string} */
+        Need: "details" | "category" | "review";
         /**
          * NetEffect
          * @description How much one account's balance in one commodity changes if the plan is applied (computed in the engine with
@@ -7950,20 +8221,23 @@ export interface components {
             /** Version */
             version: number;
         };
-        /** OtherPosting */
+        /**
+         * OtherPosting
+         * @description A posting beside the line's own; an amount or currency nobody stated is null, and never worked out.
+         */
         OtherPosting: {
             /** Account */
             account: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
             /** Amount */
-            amount: string & {
+            amount: (string & {
                 readonly __ftBrand: 'Money';
-            };
+            }) | null;
             /** Currency */
-            currency: string & {
+            currency: (string & {
                 readonly __ftBrand: 'UntrustedText';
-            };
+            }) | null;
         };
         /**
          * OutsideChange
@@ -8491,6 +8765,27 @@ export interface components {
             set: components["schemas"]["PostingSetAnswer"];
             /** Source Index */
             source_index: number;
+        };
+        /**
+         * PostingFields
+         * @description A posting beside the line's own; a part left out or null is not stated.
+         */
+        PostingFields: {
+            /**
+             * Account
+             * @description An account your ledger has.
+             */
+            account?: string | null;
+            /**
+             * Amount
+             * @description A plain number, such as 12.50 or -12.50. It is never worked out from the others.
+             */
+            amount?: string | null;
+            /**
+             * Currency
+             * @description Such as EUR. It is never taken from the line.
+             */
+            currency?: string | null;
         };
         /**
          * PostingInput
@@ -10107,7 +10402,10 @@ export interface components {
             created: string;
             /** Damaged */
             damaged: boolean;
-            /** Drafts */
+            /**
+             * Drafts
+             * @description Its lines, those added by hand included.
+             */
             drafts: number;
             /** Files */
             files: (string & {
@@ -10717,6 +11015,11 @@ export interface components {
             source_id: string;
             /** @description The lines counted in `to_save` only. */
             to_save: components["schemas"]["SourceAmounts"];
+            /**
+             * Unread Rows
+             * @description How many rows of the statement could not be read. They are no lines, so no count and no sum here holds them, and they must be settled before the import can be saved: 0 to review and 0 without a category do not mean that it is ready. `source.buckets.rejected` of `import.parse_file` and `import.stage_rows` lists them.
+             */
+            unread_rows: number;
         };
         /** SourceUnknownError */
         SourceUnknownError: {
@@ -13871,6 +14174,41 @@ export interface operations {
             };
         };
     };
+    import_add_blank: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddBlank"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LineAdded_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     import_drafts_list: {
         parameters: {
             query: {
@@ -13879,6 +14217,8 @@ export interface operations {
                 session_id: string;
                 /** @description One source's drafts; leave it out for every source. */
                 source_id?: string | null;
+                /** @description Only the lines under one filter: `review` (flagged and not decided), `category` (no category yet), `details` (a date, account, amount or currency not stated yet), `same_bank_id`, `transfer_half` or `possible_duplicate` (the kinds of match in `status.match.kinds`, no verdict that it is the same line; a line is under each kind it has and stays there when it is decided; one whose kinds are not known is under those its listed candidates show, and `kinds_unknown` of `import.drafts.totals` counts such lines) or `left_out`. A line left out is under none of `review`, `category` and `details`. `total` counts them. A row that could not be read is no line and is under no filter: `unread_rows` of `import.drafts.totals` counts them. */
+                needs?: ("review" | "category" | "details" | "same_bank_id" | "transfer_half" | "possible_duplicate" | "left_out") | null;
             };
             header?: never;
             path: {
