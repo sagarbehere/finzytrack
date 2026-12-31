@@ -50,7 +50,7 @@ Kept: Yahoo for any symbol but `amfi:<code>`; the four minor units; INR for NAVs
 Asked: "The "Needs you" list on the holdings screen. Your design lists everything about your investments that needs attention. Part of it needs price and income calculations that aren't built yet. A. Start with a shorter list (recommended). B. Wait for the full list. The screen would be complete from the start, but the pricing and income work comes first. C. Build the screen without the list for now." Answer: **"B"**. So U1 comes after D2b, which waits for M1 and M2 (BL-3000, BL-3002, B.10's U1 row).
 
 ## Decisions
-- `app.prices` is a layer of its own below the slices' line, as `app.categorizer` is: a slice joins the line with its first operation (`.importlinter`), and P6 brings it. (agent)
+- `app.prices` is a layer of its own below the slices and the kernel's `ops`, `boot` and `workspaces`, beside `app.categorizer`: a slice joins the line with its first operation (`.importlinter`), and P6 brings it. (agent)
 - `httpx`, not `httpx2`: the design and ARCHITECTURE.md name it, and the `llm-in-one-adapter` contract keeps `httpx2` to the `Llm` adapter; an exception there would loosen a gate. (agent)
 - The adapter uses `httpx`'s transport without its client: the client is what adds a `User-Agent`, cookies, redirects, `.netrc`, proxies from the environment and a log line with the address. (agent)
 - History is asked for from a first day through today, never to an earlier end: Yahoo restates closes for every later split but lists only the splits inside the range, so a range that stops early would hide that its closes are restated. It also tells Yahoo less (not when a holding was sold). (agent)
@@ -72,3 +72,35 @@ Nothing here was checked against the live services. Once, by a person, before P6
 3. With `period1`, `period2`, `interval=1d` and `events=split` on a share that has split: `timestamp`, `indicators.quote[0].close`, `events.splits` (`date`, `numerator`, `denominator`); closes before the split are restated and `close` is not adjusted for dividends.
 4. A symbol that does not exist answers with `chart.error.code` "Not Found".
 5. mfapi.in, with the same three headers: `/mf/search?q=…` answers a list of `schemeCode` and `schemeName`; `/mf/<code>` and `/mf/<code>/latest` answer `meta.scheme_code`, `meta.scheme_name` and `data` rows of `date` (DD-MM-YYYY) and `nav` as text; an unknown code answers 200 with an empty `meta` and `data`; no answer is compressed or a redirect.
+
+## Hand-off
+**Checks that refuse or cap, each with its must-not-pass test** (`backend/tests/prices/` but the last group):
+
+| Check | Must not pass |
+|---|---|
+| A symbol's form; a typed text's | `test_text_that_is_no_symbol_is_refused_unsent`, `test_a_text_that_is_no_fund_name_is_refused_unsent`, `test_T1_a_symbol_yahoo_refuses_fails_alone` (the text is never sent) |
+| The currency | `test_a_currency_not_stated_or_not_known_is_refused`, `test_a_price_in_the_main_unit_is_not_divided` |
+| The day | `test_a_past_day_uses_the_offset_of_that_day_not_todays`, `test_a_zone_not_stated_or_not_known_is_refused`, `test_an_instant_not_stated_or_out_of_range_is_refused`, `test_the_nav_of_a_day_is_that_very_days` |
+| The number ([T10]) | `test_T10_a_price_keeps_the_digits_of_the_answer`, `test_T10_an_nav_keeps_its_text`, `test_a_figure_that_cannot_be_a_price_is_refused`, `test_a_long_figure_in_pence_loses_no_digit` |
+| Whose answer it is | `test_an_answer_about_another_symbol_is_refused`, `test_an_answer_about_another_scheme_is_refused` |
+| The answer's status and shape | `test_a_status_is_read_before_the_body`, `test_an_answer_of_another_shape_is_refused`, `test_lists_that_do_not_match_are_refused`, `test_an_answer_that_is_not_utf8_is_refused_whole` |
+| Closes before a split | `test_closes_before_a_split_are_never_the_prices_of_their_days` |
+| Rows; schemes looked up; a service that is down | `test_the_row_cap` (both sources), `test_at_most_twenty_schemes_are_looked_up_and_the_count_says_how_many_matched`, `test_a_service_that_fails_is_not_asked_for_every_scheme` |
+| Offered to nobody; no `beanprice` or `beancount` ([T1]) | `test_no_operation_reaches_a_price_source_before_the_consent`, `test_T1_the_price_clients_import_neither_beanprice_nor_beancount` |
+| What is sent (`backend/tests/platform/test_http.py`) | `test_exactly_this_is_sent` (the request's bytes as a socket on this computer read them), `test_a_redirect_is_never_followed`, `test_the_network_is_reached_with_the_certificate_check_on_and_no_environment`; `test_the_nav_on_the_last_price_date_and_the_date_never_sent` |
+| Bytes, time, compression | `test_an_answer_at_the_byte_cap_is_read_and_one_past_it_is_refused`, `test_reading_stops_at_the_byte_cap`, `test_the_wait_is_one_deadline_not_one_per_byte`, `test_a_compressed_answer_is_refused` |
+
+**Self-mutation:** 102 loosening mutants (figures, days, currency, caps, what is sent), the unmutated copy passing first: 95 killed, 7 survived. Three got tests (bad bytes in a name, a 206 with a good body, more closes than instants), killed in a second run (7 of 7, four nearby ones among them). Three guarded nothing: the zone name's pattern and length (`ZoneInfo` refuses such names itself) and the cap on the count of splits (the byte cap holds it); that code is removed. One is equivalent here: without `OSError`, a name that is a folder of zones is still refused on Linux with this Python; kept for other systems.
+
+**Population:** none claimed. **New regexes:** a symbol, a scheme code (two) and a date, each matched whole; on a text of 2,000,000 characters each takes at most twice its time on a plain one (ratios 0.9 to 2.0). `PLAIN_NOTATION` is existing and runs on at most 25 characters.
+
+**Stated limits.** The answers' shapes are not confirmed against the live services (above). A hanging name look-up ends with the system's resolver, not at 15 s. A network that needs a proxy or its own certificate cannot be used. During trading hours the latest price is the price so far. A Yahoo price can be dated a day after the user's own today (Tokyo, seen from California): the exchange's day is kept, and P6 decides what to do with it.
+
+**Deviations.** From the dispatch: the `Http` port had to be built. From the design: none in what is built; `prices.suggest_symbols` waits for P6's consent, as the design says.
+
+**The whole backend suite** ran once, at `71762db4`: 18,851 passed, 27 skipped, 11 expected failures, and 3 failed, all in `tests/architecture/test_contracts.py` and all one cause: `app.prices` stood on the line just above `app.ops`, which is the slices' line. It now stands above `app.categorizer`; only `.importlinter` changed after that run.
+
+## Verifier
+
+## Retro
+- Fix 0 min, 0 verifier rounds so far. Cheaper gate: run `tests/architecture` before the whole suite when a package is added. Process checks: privacy scan 0 catch / 1 false positive (an invented scheme code of 11 digits); concept counters 1 catch / 1 false positive (the scale built by hand now uses the kernel's exact context; a comparison rewritten); node id guard 1 catch / 0 false positive; layer contracts 1 catch / 0 false positive.

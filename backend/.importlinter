@@ -23,10 +23,10 @@ layers =
     app.api
     app.mcp
     app.status | app.query | app.accounts | app.commodities | app.transactions | app.changes | app.importing | app.secrets | app.ai | app.metadata | app.agents | app.recipes | app.investments
-    app.prices
     app.ops
     app.boot
     app.workspaces
+    app.prices
     app.categorizer
     app.mirror
     app.platform
