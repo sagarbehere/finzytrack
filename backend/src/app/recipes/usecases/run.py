@@ -282,7 +282,7 @@ def _cannot_run(doc: Obj, checked: Checked, errors: _Errors, place: Parts) -> li
     """Why the step at `place` cannot run, known before anything runs; none when it can."""
     found = list(errors.steps.get(cast("int", place[1]), ())) if place[0] == "steps" else []
     step = plan.step_at(doc, place)
-    if (later := plan.not_built(step)) is not None:
+    if not found and (later := plan.not_built(step)) is not None:  # a step with an error may be of any shape
         found.append(issue(Code.NOT_BUILT_YET, (*place, *later[0]), name=later[1]))
     if not found and step["kind"] == "sql" and not isinstance(judged := checked.gate.get(place), Passed):
         found.append(gate_issue(judged, place))

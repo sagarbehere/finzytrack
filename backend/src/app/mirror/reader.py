@@ -286,9 +286,11 @@ class Reader:
         """How many postings `dated_amounts` gives, and of how many transactions (`listing.dated_counts`; S2522)."""
         return self._read(lambda m: listing.dated_counts(m.con, accounts, start, end))
 
-    def held_at(self, accounts: Sequence[str], cut: int) -> dict[str, tuple[HeldAt, ...]] | MirrorUnavailable:
-        """The running sums of `accounts` after the posting `cut` (`listing.held_at`; S2522)."""
-        return self._read(lambda m: listing.held_at(m.con, accounts, cut))
+    def held_over(
+        self, accounts: Sequence[str], days: Sequence[str]
+    ) -> list[dict[tuple[str, str], HeldAt]] | MirrorUnavailable:
+        """What the running sums of `accounts` changed to up to each of `days` (`listing.held_over`; S2522)."""
+        return self._read(lambda m: listing.held_over(m.con, accounts, days))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)

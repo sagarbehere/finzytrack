@@ -22,8 +22,9 @@ from app.recipes.core.tokens import TOKEN
 
 __all__ = ["LATER", "Accounts", "LedgerSpec"]
 
-LATER: Final = "built by a later slice"
-Later = Annotated[JsonValue, LATER]
+LATER: Final = "Does not work yet in this version: a run refuses it (`NOT_BUILT_YET`), whatever its value."
+"""What the catalog says of such a key (`contracts/dashboard-catalog.json`), and how it is told from the others."""
+Later = Annotated[JsonValue, Field(description=LATER)]
 
 
 class Accounts(BaseModel, extra="forbid", strict=True, frozen=True):

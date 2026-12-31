@@ -117,7 +117,7 @@ __all__ = [
     "commodities_page",
     "dated_amounts",
     "dated_counts",
-    "held_at",
+    "held_over",
     "in_subtree",
     "listed",
     "mark_page",
@@ -2459,19 +2459,14 @@ class MeasuredAccounts:
     - `parent`: each name (declared, a parent no `open` names, or only posted to) with its parent, None for a root;
     - `kinds`: each one's canonical kind; a name the mirror gives none is absent;
     - `closed`: the accounts with a `close`, at any date (as `accounts.balances`' "closed now");
-    - `first`: the date of each account's own first posting in each commodity;
-    - `days`, `lasts`: each posting date in order, with the last `posting_id` dated on it."""
+    - `first`: the date of each account's own first posting in each commodity.
+
+    A mirror whose postings are out of date order has none (`_day_cuts`): no day of it could be cut."""
 
     parent: Mapping[str, str | None]
     kinds: Mapping[str, str]
     closed: frozenset[str]
     first: Mapping[tuple[str, str], str]
-    days: list[str]
-    lasts: list[int]
-
-    def cut(self, day: str) -> int:
-        """The last `posting_id` dated on or before `day`; 0 when none is."""
-        return _last_by(self.days, self.lasts, day, inclusive=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2492,6 +2487,13 @@ _DATED: Final = (
     " FROM m_postings WHERE amount IS NOT NULL AND transaction_date >= ? AND transaction_date <= ?"
     " AND account IN (SELECT value FROM json_each(?))"
 )
+_HELD_OVER: Final = (
+    "SELECT account, commodity, MAX(date, ?) AS day, MAX(posting_id), units, cleared_units FROM m_running_balances"
+    " WHERE date <= ? AND account IN (SELECT value FROM json_each(?)) GROUP BY account, commodity, day"
+    " ORDER BY account, commodity, day"
+)
+"""The sums after the last posting of each account and commodity on each date, every date up to the first day asked for
+as one: SQLite takes the bare columns from the row of the one aggregate `MAX` (the other, of two values, is none)."""
 
 
 def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
@@ -2506,14 +2508,12 @@ def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
         first[_text(account), _text(commodity)] = _text(date)
     kinds |= {_text(n): _opt_text(k) for n, k in _run(con, f"SELECT name, account_kind FROM {_NAMES}", ())}  # noqa: S608 (fixed fragments)
     names = sorted(kinds.keys() | _holding_accounts(con))
-    days, lasts = _day_cuts(con)
+    _day_cuts(con)
     return MeasuredAccounts(
         parent=_parents(con, names),
         kinds={name: kind for name, kind in kinds.items() if kind is not None},
         closed=frozenset(_text(n) for n, _ in _run(con, _CLOSED, ())),
         first=first,
-        days=days,
-        lasts=lasts,
     )
 
 
@@ -2537,9 +2537,23 @@ def dated_counts(con: sqlite3.Connection, accounts: Sequence[str], start: str, e
     return _int(postings), _int(transactions)
 
 
-def held_at(con: sqlite3.Connection, accounts: Sequence[str], cut: int) -> dict[str, tuple[HeldAt, ...]]:
-    """The running sums of each of `accounts` after the posting `cut` (`MeasuredAccounts.cut`), as `balance_page` reads
-    them; an account with none is left out."""
+def held_over(
+    con: sqlite3.Connection, accounts: Sequence[str], days: Sequence[str]
+) -> list[dict[tuple[str, str], HeldAt]]:
+    """The running sums of `accounts` at the end of each of `days` (in order, none twice), as what changed: for each
+    day, by account and commodity, the sums after the last posting since the day before it (for the first day, of any
+    earlier one). One read, whatever the number of days."""
     require_table(con, "m_running_balances")
-    held = {name: _held(con, name, cut, None) for name in accounts}
-    return {name: sums for name, sums in held.items() if sums}
+    if len(days) == 1:  # by the index: a few steps an account, where the one pass reads its whole history
+        cut = _last_by(*_day_cuts(con), days[0], inclusive=True)
+        return [{(name, one.commodity): one for name in accounts for one in _held(con, name, cut, None)}]
+    out: list[dict[tuple[str, str], HeldAt]] = [{} for _ in days]
+    names = json.dumps(list(accounts), ensure_ascii=False)
+    for account, commodity, date, posting_id, units, cleared in _run(con, _HELD_OVER, (days[0], days[-1], names)):
+        for text in (units, cleared):  # as `_sums_at`
+            if _AMOUNT.fullmatch(_text(text)) is None:
+                raise _bad(text)
+        sums = Sums(_int(posting_id), _text(units), _text(cleared))
+        at = bisect.bisect_left(days, _text(date))
+        out[at][_text(account), _text(commodity)] = HeldAt(_text(commodity), sums, None)  # the last date wins
+    return out

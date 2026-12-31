@@ -6,8 +6,9 @@ column, else its one number column (B.1). Two of them are the author's to choose
 no type is never the one, and unlocks no choice (S2514 F2). A setting that names nothing is the window's to read by the
 columns' types.
 
-`lines` gives the money a card draws, for its help (B-boards B.8 item 14; S2522): of a `kpi`, the column it names or the
-one money column, in the first row or, with `multiCurrency`, in every row; of any other card, the one money column.
+`lines` gives the money a card draws, for its help (B-boards B.8 item 14; S2522): of a `kpi`, the column it names or
+the one money column, in the first row or, with `multiCurrency`, in every row; of a table, the one money column among
+those it shows; of any other card, the frame's one money column. Of two, nothing says which a sentence means: none.
 
 Not judged: the columns a chart's `options` name (`encode`), which ECharts reads by name or by place. Pure.
 """
@@ -55,6 +56,9 @@ def lines(viz: Mapping[str, object], frame: Frame, rows: Sequence[Sequence[Cell]
     named = (viz.get("valueField") or viz.get("amountField")) if viz.get("type") == "kpi" else None
     if named is not None:
         money = [i for i in money if frame.columns[i].name == named]
+    elif viz.get("type") in ("table", "tree-table"):
+        shown = {column.get("key") for column in cast("list[Mapping[str, object]]", viz.get("columns") or [])}
+        money = [i for i in money if frame.columns[i].name in shown]
     if len(money) != 1:
         return None
     names = [column.name for column in frame.columns]

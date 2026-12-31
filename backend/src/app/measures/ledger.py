@@ -15,9 +15,11 @@ read from a kind: `negate` turns every amount of the step, because its author wr
   something. With `include_closed` off a closed account has no row, unless an open one counts in it, and
   `closed_left_out` is how many of those left out hold money; in any other row its money counts.
 - **Days.** Every entry up to the step's end counts, or up to today with `exclude`. `scheduled` is the number of
-  postings after today a balance counts; `excluded` the number of transactions after today left out.
+  postings after today a balance counts; `excluded` the number of transactions after today left out of the days asked
+  for; both of the accounts that have a row. A series that leaves them out ends today.
 - **Series.** `every` gives each period of the range (`app.measures.periods`): a flow over its days, a balance at the
-  end of its last day. With no first day the range starts at the first posting of the accounts counted.
+  end of its last day, the running sums read once for all of them. With no first day the range starts at the first
+  posting of the accounts counted.
 - **Rows** come by period, account, kind and currency (the ledger's operating currencies first, in their order, then by
   code), at most `limit` of them (`cut`). A row whose amounts are all zero is left out, unless `keep_zeros`: then each
   group with a posting of its own in the range has one, in every period.
@@ -34,7 +36,7 @@ from itertools import islice
 from typing import Final, Literal
 
 from app.domain.accounts import KINDS
-from app.domain.balances import PostingAmount, own_figures, per_commodity
+from app.domain.balances import HeldAt, PostingAmount, own_figures, per_commodity
 from app.domain.dates import MONTHS
 from app.domain.money import exact_sum, negated, plain
 from app.measures.periods import Every, Period, split
@@ -143,11 +145,9 @@ def measured(
     chosen = _chosen(ask, accounts)
     rows = _Rows(ask, accounts, chosen, reader, operating, today, tick)
     periods = rows.periods()
-    found = list(islice(rows.rows(periods), limit + 1))
+    found, cut = rows.rows(periods, limit)
     scheduled, excluded = rows.after_today(periods)
-    return MeasuredRows(
-        _columns(ask), tuple(found[:limit]), len(found) > limit, scheduled, excluded, len(rows.closed_left_out)
-    )
+    return MeasuredRows(_columns(ask), tuple(found), cut, scheduled, excluded, len(rows.closed_left_out))
 
 
 def _last(ask: Ask) -> date:
@@ -235,23 +235,33 @@ class _Rows:
             if first is None:
                 return []
             start = date.fromisoformat(first)
-        found = list(islice(split(start, _last(self.ask), self.ask.every), MAX_PERIODS + 1))
+        last = min(_last(self.ask), self.today) if self.ask.exclude else _last(self.ask)
+        found = list(islice(split(start, last, self.ask.every), MAX_PERIODS + 1))
         if len(found) > MAX_PERIODS:
             why = f'its dates hold more than {MAX_PERIODS} periods; ask for fewer days or a longer "every"'
             raise BadAsk("every", why=why)
         return list(found)
 
-    def rows(self, periods: Sequence[Period | None]) -> Iterator[tuple[str | int | None, ...]]:
+    def rows(self, periods: Sequence[Period | None], limit: int) -> tuple[list[tuple[str | int | None, ...]], bool]:
+        """At most `limit` rows, and whether there are more; past them the balances are still looked through for what
+        closed accounts hold that no row shows."""
         flows = self._flows(periods)
         kept: set[Group] = {group for cells in flows for group in cells} if self.ask.keep_zeros else set()
         if self.ask.keep_zeros and "balance" in self.ask.measures and periods:
             kept |= self._posted_by(self._balance_day(periods[-1]))
-        for period, flow in zip(periods, flows, strict=True):
-            balances = self._balances(period) if "balance" in self.ask.measures else {}
+        out: list[tuple[str | int | None, ...]] = []
+        for period, flow, balances in zip(periods, flows, self._balances(periods), strict=True):
+            if len(out) > limit:
+                if not self.hidden:
+                    break
+                continue
             for group in sorted({*flow, *balances, *kept}, key=self._place):
                 cells = self._cells(flow.get(group), balances.get(group))
                 if self.ask.keep_zeros or any(isinstance(cell, Decimal) and cell != 0 for cell in cells):
-                    yield (*self._labels(period, group), *(self._written(cell) for cell in cells))
+                    out.append((*self._labels(period, group), *(self._written(cell) for cell in cells)))
+                    if len(out) > limit:
+                        break
+        return out[:limit], len(out) > limit
 
     def _place(self, group: Group) -> tuple[str, int, int, str]:
         account, kind, code = group
@@ -271,16 +281,16 @@ class _Rows:
             raise NoReading(found)
         starts = [p.first.isoformat() for p in periods if p is not None]
         postings: list[dict[tuple[str | None, str | None], list[PostingAmount]]] = [{} for _ in periods]
-        own: dict[str, list[PostingAmount]] = {}
+        unshown: dict[tuple[str, int], list[PostingAmount]] = {}
         for one in found:
             amount = PostingAmount(one.account, one.commodity, one.amount)
             row = self.shown[one.account]
-            if row[0] in self.hidden:
-                own.setdefault(one.account, []).append(amount)
-                continue
             at = bisect_right(starts, one.date) - 1 if starts else 0
-            postings[at].setdefault(row, []).append(amount)
-        for name, amounts in own.items():
+            if row[0] in self.hidden:
+                unshown.setdefault((one.account, at), []).append(amount)
+            else:
+                postings[at].setdefault(row, []).append(amount)
+        for (name, _), amounts in unshown.items():
             if any(total != 0 for _, total in per_commodity(amounts)):
                 self.closed_left_out.add(name)
         return [
@@ -289,17 +299,29 @@ class _Rows:
         ]
 
     def _balance_day(self, period: Period | None) -> date:
-        day = self.ask.as_of if period is None else period.last
-        return min(day, self.today) if self.ask.exclude else day
+        if period is not None:
+            return period.last
+        return min(self.ask.as_of, self.today) if self.ask.exclude else self.ask.as_of
 
-    def _balances(self, period: Period | None) -> dict[Group, tuple[Decimal, Decimal, int]]:
-        """What each group holds at the end of the period's day, what closed accounts hold of it, and how many of
-        them hold something."""
-        self.tick()
-        day = self._balance_day(period).isoformat()
-        held = self.reader.held_at(self.needed, self.accounts.cut(day))
-        if isinstance(held, MirrorUnavailable):
-            raise NoReading(held)
+    def _balances(self, periods: Sequence[Period | None]) -> Iterator[dict[Group, tuple[Decimal, Decimal, int]]]:
+        """For each period, what each group holds at the end of its day, what closed accounts hold of it, and how many
+        of them hold something; nothing for a step without a balance. The running sums are read once: what changed up
+        to each day."""
+        if "balance" not in self.ask.measures or not periods:
+            yield from ({} for _ in periods)
+            return
+        days = [self._balance_day(period).isoformat() for period in periods]
+        changes = self.reader.held_over(self.needed, days)
+        if isinstance(changes, MirrorUnavailable):
+            raise NoReading(changes)
+        held: dict[str, dict[str, HeldAt]] = {}
+        for day, changed in zip(days, changes, strict=True):
+            self.tick()
+            for (name, code), one in changed.items():
+                held.setdefault(name, {})[code] = one
+            yield self._held_by({name: tuple(sums.values()) for name, sums in held.items()}, day)
+
+    def _held_by(self, held: Mapping[str, Sequence[HeldAt]], day: str) -> dict[Group, tuple[Decimal, Decimal, int]]:
         terms: dict[Group, list[Decimal]] = {}
         closed: dict[Group, list[Decimal]] = {}
         for name, figures in own_figures(self.chosen, "balance", held, self.accounts.parent).items():
@@ -329,13 +351,15 @@ class _Rows:
         }
 
     def after_today(self, periods: Sequence[Period | None]) -> tuple[int, int]:
-        """The postings after today a balance counts, and the transactions after today the step leaves out."""
+        """The postings after today a balance counts, and the transactions after today the step leaves out: those of a
+        flow's days and those up to a balance's, each once."""
         later = self.today + timedelta(days=1)
         if self.ask.exclude:
-            ends = [self.ask.end] if "flow" in self.ask.measures else []
-            ends += [self.ask.as_of] if "balance" in self.ask.measures else []
-            first = later if "balance" in self.ask.measures else max(later, self.ask.start or later)
-            return 0, self._counts(first, max(ends))[1]
+            up_to = max(self.today, self.ask.as_of) if "balance" in self.ask.measures else self.today
+            left_out = self._counts(later, up_to)[1]
+            if "flow" in self.ask.measures:
+                left_out += self._counts(max(up_to + timedelta(days=1), self.ask.start or later), self.ask.end)[1]
+            return 0, left_out
         if "balance" not in self.ask.measures or not periods:
             return 0, 0
         return self._counts(later, self.ask.as_of)[0], 0
@@ -343,7 +367,8 @@ class _Rows:
     def _counts(self, start: date, end: date) -> tuple[int, int]:
         if start > end:
             return 0, 0
-        found = self.reader.dated_counts(self.chosen, start.isoformat(), end.isoformat())
+        shown = [name for name in self.chosen if self.shown[name][0] not in self.hidden]
+        found = self.reader.dated_counts(shown, start.isoformat(), end.isoformat())
         if isinstance(found, MirrorUnavailable):
             raise NoReading(found)
         return found

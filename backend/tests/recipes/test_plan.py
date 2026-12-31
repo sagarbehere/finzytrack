@@ -167,7 +167,7 @@ def test_not_built_is_the_catalog_minus_what_runs() -> None:
         if entry.status != "dropped"
     }
     for section, model in (("ledger_keys", LedgerSpec), ("account_keys", Accounts)):  # a key marked `LATER`
-        names |= {(section, one.alias or key) for key, one in model.model_fields.items() if LATER in one.metadata}
+        names |= {(section, one.alias or key) for key, one in model.model_fields.items() if one.description == LATER}
     runs = {("step_kinds", name) for name in ("sql", "ledger", "fn")}
     runs |= {("measures", name) for name in MEASURES}
     runs |= {("dimensions", name) for name in ("account", "account_kind", "currency", "period")}

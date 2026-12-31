@@ -40,7 +40,7 @@
 - Expected doc impact: B-core B.1 (count limits), B.3 (codes), B.4, B.7, B.15; B-boards B.8 item 8; ARCHITECTURE §2.2 and §2.4; capability rows; backlog BL-0630, BL-2527; roadmap; generated contracts. User docs: none (BC22).
 - Neighbours: (1) ways in: `dashboards.run` over HTTP and MCP, whole, partial and `check_only`; `dashboards.validate`, `get` and `list` (stage 4 on the spec). (2) shared: the run's room, clock, stop and two places; `accounts.balances`' home and its private helpers in `mirror/listing.py`; the notes reach every card that reads the step, also through a function. (3) silent: a flow's own future entries; a balance at today; a step that leaves nothing out.
 - Not here: labels (BC12c), `balance_check` (BC12d), prices and `convert` (BC11, BC12b), value and cost (BC13), summing functions (BC8), `tree` (BB0), the seeds.
-- Open questions: none for this part. For BL-2527: a posting with two tags under `by: ["tag"]`.
+- Open questions: none for this part. BL-2527's (a posting with two tags) was answered on 2026-12-31 and stands in its row.
 
 ## Decisions
 - **`flow` is the exact sum of the period's postings (`per_commodity`), `balance` is read off the engine's running sums** (agent; deviates from B.4's note, which had both come off the running sums). Both are functions of the one home, `app.domain.balances`. A flow by account needs each account's own postings; the running sums hold subtrees, so they cannot say whether a parent has a posting of its own that nets to zero, a series would read them at every cut for every account, and the next slice's filters need the postings anyway. The two ways check each other: the agreement test holds `flow` equal to `accounts.balances`, which reads the running sums.
