@@ -147,7 +147,7 @@ Built: `import.add_blank`; in `import.drafts.update`'s `edits`, a line by hand's
 - **Contracts:** the words of four codes and of the tool; no shape.
 - **New regexes:** none. **Population:** none claimed.
 
-## Options note before fix round 2 (2026-12-31)
+## The owner's options note (2026-12-31)
 Options note: the owner was asked: "I6 P6: an AI app can delete a hand-added import line by a small slip. A hand-added line is removed by sending `remove: true`, but the check also accepts `remove: 1`. An app that means "remove posting 1" but puts it in the wrong place would delete the whole line, for good. A. Accept only `true` (recommended): a tiny change with a test and a short review. B. Leave it: land now, with the slip recorded as a known limit. C. Take out permanent removal: a hand-added line could only be left out, like a statement line. That's simpler and can be undone, but unwanted lines stay in the import, and undoing an added line would need a new design." Answer: "A,A,A", the first for this question.
 - The third "A" answers BL-1570: an import's line may not leave one amount empty for Beancount to work out; it stays reported as missing ("Keep flagging it as missing (recommended): nothing is saved that nobody saw as a number").
 
