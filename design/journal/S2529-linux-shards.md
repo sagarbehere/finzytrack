@@ -17,3 +17,16 @@
 - Checks, each with its must-not-pass test: the four Linux shards run each test file once → `test_the_linux_shards_run_each_test_file_once` (on `shard_problems`, whose own cases are S1053's); workers, the process probe and no step switched off or passed over → `test_the_linux_backend_suite_runs_with_workers_in_shards_on_separate_runners`.
 - Population: pytest collects 19,016 tests from `tests` and the same 19,016, each once, from the four shards (importing 6,672, recipes 2,399, transactions 3,301, rest 6,644). New regexes: none.
 - Not run: CI (its first run is the proof of the times).
+
+## Verifier
+- Round 1 (Light), head b510d56a: FAIL, on F1 alone (0 High, 1 Medium, 3 Low). The old step's surroundings against a shard's, the same 19,016 tests collected once each, tests that lean on another folder's (none), consumers of the old job, 14 plants in the workflow (7 passed), the comments' figures against GitHub's.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | `test_engine_gates.py` still looked for the engine environment and the tests in `backend`, so the push would have been refused. It reads `backend-tests`; the whole of the meta-tests ran after it. |
+| F2 | Low | c | The new check let seven plants pass (a step or the job switched off, `-k`, `true \|\|`, an excluded shard, no engine environment, no history). `linux_shard_problems` refuses each, with the plant in the test. |
+| F3 | Low | e | Windows' `importing` (50 minutes at 89a0e729) stays whole here: `next` has it in three (18 minutes), and the lane's next merge of `next` brings that. |
+| F4 | Low | d | "43 to 58 minutes": 43 to 56, by the runs named now. |
+
+## Retro
+- Build 20 min, fix 15 min, 1 verifier round, findings 0H/1M/3L. Cheaper gate: `run_meta_tests.py` whole before the hand-off of any change to a workflow; the hand-off ran one file of it. Process checks: privacy_scan 0 catch / 1 false positive (CI run numbers in a comment, written as `gh run view <id>` now).

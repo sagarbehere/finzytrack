@@ -182,20 +182,28 @@ class BackendJobsTest(unittest.TestCase):
     def test_the_linux_backend_suite_runs_with_workers_in_shards_on_separate_runners(self) -> None:
         # S2529: as one step of `backend` it was cut at the 60-minute backstop.
         self.assertEqual(pytest_commands(self.jobs["backend"]), [])
-        linux = self.jobs["backend-tests"]
-        [command] = pytest_commands(linux)
-        self.assertTrue(runs_workers(command), command)
-        self.assertTrue(command.endswith(" ${{ matrix.paths }}"), command)
-        self.assertIn("    name: backend-tests (${{ matrix.shard }})\n", linux)
-        self.assertIn("      fail-fast: false\n", linux)
-        self.assertIn('          FT_REQUIRE_PROCESS_TESTS: "1"\n', linux)  # a refused process probe fails, never skips
-        self.assertIsNone(re.search(r"(?m)^        (if|continue-on-error):", linux))  # each shard runs all its steps
+        linux, files = self.jobs["backend-tests"], test_files(REPO / "backend")
+        self.assertEqual(linux_shard_problems(linux, files), [])
         self.assertIn("Add a shard when a shard nears 25 minutes", " ".join(linux.replace("#", " ").split()))
-
-    def test_the_linux_shards_run_each_test_file_once(self) -> None:
-        shards = matrix_shards(self.jobs["backend-tests"])
-        self.assertGreaterEqual(len(shards), 2)
-        self.assertEqual(shard_problems(shards, test_files(REPO / "backend")), [])
+        tests = "        run: .venv/bin/pytest -q "
+        cases = {
+            "a shard dropped": ("          - shard: recipes\n            paths: tests/recipes tests/mcp\n", ""),
+            "a folder run twice": ("            paths: tests/recipes tests/mcp\n", "            paths: tests/recipes tests/mcp tests/ops\n"),
+            "workers off": (" -n auto ", " -n 0 "),
+            "some tests only": (tests, tests + "-k foo "),
+            "never run": (tests, "        run: true || .venv/bin/pytest -q "),
+            "a step switched off": ("      - name: tests\n", "      - if: false\n        name: tests\n"),
+            "the job switched off": ("    timeout-minutes: 60\n", "    timeout-minutes: 60\n    if: false\n"),
+            "an error passed over": ("    timeout-minutes: 60\n", "    timeout-minutes: 60\n    continue-on-error: true\n"),
+            "a shard excluded": ("        include:\n", "        exclude:\n          - shard: rest\n        include:\n"),
+            "no engine environment": ("        run: uv sync --locked --directory ../engine\n", "        run: true\n"),
+            "no history": ("          fetch-depth: 0\n", ""),
+            "a refused process probe skips": ('          FT_REQUIRE_PROCESS_TESTS: "1"\n', '          FT_REQUIRE_PROCESS_TESTS: "0"\n'),
+        }
+        for label, (old, new) in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(linux.count(old), 1, f"the plant does not apply: {old!r}")
+                self.assertNotEqual(linux_shard_problems(linux.replace(old, new), files), [])
 
     def test_the_windows_backend_suite_runs_serially_in_shards_on_separate_runners(self) -> None:
         [command] = pytest_commands(self.windows)
@@ -333,6 +341,30 @@ class BackendJobsTest(unittest.TestCase):
 def job_steps(block: str) -> list[str]:
     """A job block's steps, each the text from its `      - ` line to the next."""
     return [s for s in re.split(r"(?m)^(?=      - )", block) if s.startswith("      - ")]
+
+
+LINUX_STEPS = (
+    "          fetch-depth: 0\n",  # the demo pins are checked against their git history
+    "        run: uv sync --locked\n",
+    "        run: uv sync --locked --directory ../engine\n",  # the engine client tests spawn the real engine
+    '          FT_REQUIRE_PROCESS_TESTS: "1"\n        run: .venv/bin/pytest -q --durations=25 -n auto --dist loadgroup'
+    " ${{ matrix.paths }}\n",
+)
+
+
+def linux_shard_problems(block: str, files: Collection[str]) -> list[str]:
+    """Why the `backend-tests` shards (S2529) would not run the suite as the one step did: each test file once, on
+    runners of their own, each step in every shard and none passed over, with the history, both environments and the
+    process probe that fails instead of skipping, by exactly this command."""
+    problems = list(shard_problems(matrix_shards(block), files))
+    for line in ("    name: backend-tests (${{ matrix.shard }})\n", "      fail-fast: false\n"):
+        if line not in block:
+            problems.append(f"missing: {line.strip()}")
+    problems += [f"not allowed here: {k}" for k in re.findall(r"(?m)^\s*(?:- )?(if|continue-on-error|exclude):", block)]
+    at = [block.find(line) for line in LINUX_STEPS]
+    if -1 in at or at != sorted(at):
+        problems.append(f"the steps are not these, in this order: {[s for s, i in zip(LINUX_STEPS, at) if i < 0]}")
+    return problems
 
 
 def step_condition(step: str) -> str | None:

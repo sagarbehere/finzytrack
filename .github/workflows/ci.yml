@@ -108,8 +108,8 @@ jobs:
         run: .venv/bin/deptry src
   backend-tests:
     # The main sidecar's tests on Linux (incl. the architecture tests: no Beancount in this environment), in shards on
-    # separate runners (S2529). As one step of `backend` they took 43 to 58 minutes of the job's 60 (18,800 tests then;
-    # `gh run view 52982584800`, `gh run view 52994793568`), and one run was cut at the backstop at 92% (lane/import at a97c0fd6). The
+    # separate runners (S2529). As one step of `backend` they took 43 to 56 minutes of the job's 60 (18,800 tests then;
+    # `gh run view 52982584800`, `gh run view 52937649352`), and one run was cut at the backstop at 92% (lane/import at a97c0fd6). The
     # split is by the Windows shards' serial minutes at 89a0e729, about 66, 64, 90 and 57 of 277; each shard also has
     # xdist's workers. `rest` runs every folder the others do not name (`scripts/tests/test_ci_workflows.py` holds the
     # split: each test file runs once). Add a shard when a shard nears 25 minutes; the 60-minute backstop stays.

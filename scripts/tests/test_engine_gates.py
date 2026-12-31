@@ -150,9 +150,9 @@ class EngineChecksAreWired(unittest.TestCase):
                         repo_checks.index("run: python3 scripts/check_generated.py --all"))
         self.assertLess(repo_checks.index("run: uv sync --locked --directory engine\n"),
                         repo_checks.index("run: python3 scripts/check_licences.py"))
-        backend = jobs["backend"]
+        backend = jobs["backend-tests"]  # S2529: in shards; the rest of the job is `linux_shard_problems`'
         self.assertLess(backend.index("run: uv sync --locked --directory ../engine\n"),
-                        backend.index("run: .venv/bin/pytest -q -n auto --dist loadgroup\n"))  # S0172: in parallel
+                        backend.index("run: .venv/bin/pytest -q --durations=25 -n auto --dist loadgroup "))  # S0172
         engine = jobs["engine"]
         self.assertIn("working-directory: engine\n", engine)
         self.assertIn("timeout-minutes:", engine)
