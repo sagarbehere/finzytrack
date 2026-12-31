@@ -10,11 +10,12 @@ same workspace (its `mark`, `PROMOTED`), never a constant.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import pytest
 
-from app.workspaces.applies import SaveGuard
+from app.workspaces.applies import SaveGuard, no_mark
 from app.workspaces.writes import PROMOTED
 from tests.api.support import create_app
 from tests.changes.apply_operation_support import ChangesRig
@@ -31,8 +32,8 @@ def test_the_guard_reads_the_applys_own_mark_and_promoted_set(tmp_path: Path) ->
     try:
         assert rig.marked is not None  # the rig's workspace is a test copy
         assert rig.applies.save_guard(W1) == SaveGuard(test_copy=True, promoted=PROMOTED)
-        rig.marked = None  # a real ledger: no mark (every workspace before M3)
-        assert rig.applies.save_guard(W1) == SaveGuard(test_copy=False, promoted=PROMOTED)
+        real = dataclasses.replace(rig.applies, mark=no_mark)  # a real ledger: no mark (every workspace before M3)
+        assert real.save_guard(W1) == SaveGuard(test_copy=False, promoted=PROMOTED)
     finally:
         rig.jobs.close()
 

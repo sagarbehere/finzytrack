@@ -33,6 +33,7 @@ TXN_KEYS: Final = frozenset({"date", "flag", "payee", "narration", "tags", "link
 """The keys of a new transaction `txn.add` can write (`REQUIRED` always: the fold's add holds them)."""
 REQUIRED: Final = frozenset({"date", "flag", "narration", "postings"})
 POSTING_KEYS: Final = frozenset({"account", "units", "commodity"})
+ONLY_ADDS: Final = frozenset({"adds"})
 
 
 def _leg(value: object) -> dict[str, Any] | None:
@@ -47,7 +48,7 @@ def _leg(value: object) -> dict[str, Any] | None:
 def as_add(request: Mapping[str, Any]) -> dict[str, Any] | None:
     """`txn.add`'s request for a `txn.batch` request that is exactly one new transaction `txn.add` takes, else None
     (the module's docstring)."""
-    if frozenset(request) != {"adds"}:
+    if frozenset(request) != ONLY_ADDS:
         return None
     adds = request["adds"]
     if not isinstance(adds, list) or len(cast("list[object]", adds)) != 1:
