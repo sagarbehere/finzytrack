@@ -69,3 +69,5 @@
 - New regexes: none.
 - Contracts: `WidgetId` of an answer may be null; the issue codes `RUN_DEADLINE` and `INTERNAL`; `unreadable: failed`; the error code `RUN_DEADLINE` is gone.
 - Windows: `test_contained.py` and `test_contained_named.py` have a shard of their own, `recipes-contained`.
+- Not run here: Windows and macOS (pyright alone covers their types), CI, an acceptance flow (no screen changed).
+- Mended from the gates' own finds: `contract.test.ts` listed the removed error code (vue-tsc); a `float` without its "not money" reason (the money check).

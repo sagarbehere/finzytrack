@@ -233,7 +233,8 @@ def _parse(text: str, *, parts: bool = False) -> object:
         return Checked((_placed(found, line=e.lineno, column=e.colno),), None, 1, (1, 0, 0))
     except NotFinite:
         if parts:
-            value = json.loads(text, parse_constant=_no_constant, parse_float=float, parse_int=_whole_or_infinity)
+            read = float  # not money: a recipe's settings (S2500's journal)
+            value = json.loads(text, parse_constant=_no_constant, parse_float=read, parse_int=_whole_or_infinity)
             if _not_finite_at(_frame(value)) is None:
                 return value
         line, column = _line_column(text, _too_large_at(text))
