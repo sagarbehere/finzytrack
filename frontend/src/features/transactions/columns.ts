@@ -29,7 +29,7 @@
 import { h, type FunctionalComponent, type VNodeChild } from 'vue'
 
 import type { TransactionItem } from '../../api/schemas'
-import type { BookedPosting, PostingChange } from '../../components/app/editors/postingForm'
+import type { BookedPosting } from '../../components/app/editors/postingForm'
 import { readPosting } from '../../components/app/editors/postingForm'
 import PostingAmount from '../../components/app/PostingAmount.vue'
 import ChangedCell from '../../components/app/table/ChangedCell.vue'
@@ -55,8 +55,6 @@ export interface ColumnActions {
   keep(row: TxnRow): void
   /** "closed 2026-11-30" for an account the ledger closed, else null (BL-1157). */
   closed(account: string): string | null
-  /** The posting editor's kept change asked of the server (S1074): its refusal's words, or null to keep. */
-  checkPosting?(row: TxnRow, line: number, change: PostingChange): Promise<string | null>
 }
 
 type Cell = FunctionalComponent<CellProps<TxnRow, TxnLine>>
@@ -316,12 +314,6 @@ export function transactionColumns(actions: ColumnActions): readonly TableColumn
         ws: actions.ws,
         value: (_b, l) => postingValue(l),
         posting: (_b, lines, line) => readPosting(lines.map(bookedOf), line),
-        ...(actions.checkPosting === undefined
-          ? {}
-          : {
-              check: (b: TxnRow, _lines: readonly TxnLine[], line: number, change: PostingChange) =>
-                (actions.checkPosting as NonNullable<ColumnActions['checkPosting']>)(b, line, change),
-            }),
       },
       cell: amountCell(),
       copyText: (_b, l) => l?.amount ?? '',

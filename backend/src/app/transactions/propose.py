@@ -27,6 +27,14 @@ from the same declaration, an MCP tool).
   5. **The plan**: the engine's `txn.batch` preview of the request on that generation (an AI caller's takes the AI
      preview slot first, else `BUSY`; a publish in between is `WORKSPACE_NOT_READY`), with the reconciled-balance
      guard (S0239) and the summary and review reasons bound into its hash.
+     **A step the engine refuses is named** (S1074 fix round 2; the owner's "2", 2026-12-31: the refusals live on
+     the server and the save names the posting): the engine tells its refusal of a request's text (`VALIDATION_FAILED`
+     with no place) for the whole request, so the propose finds the first step it refuses alone (`_refused_step`):
+     the first of the request's targets whose steps, alone, the engine refuses (a binary search over the targets in
+     the order first named), then the first step on that target whose steps up to it are refused, each asked with
+     `WorkspaceContainer.check_plan` (a preview that keeps no plan); the refusal's issue then has that step's path
+     (`/draft/<step id>` or `/steps/<i>`). Cost: at most about log2(targets) + steps on that target previews, only
+     on a refused propose. A refusal no single target reproduces keeps no place.
   6. **The draft after the plan**: the window's draft is `proposed` with the plan's id (B.2.3 "The lifetime rule"; the
      record names the revision read, so a stage between makes it `DRAFT_STALE` and the plan is never told: it
      expires unused); an AI app's draft is dropped (B.2.2 "Release": "an agent's draft is dropped at its propose's
@@ -40,16 +48,6 @@ from the same declaration, an MCP tool).
 - **`transactions.propose_edit`** (propose; J-D9, for agents): one transaction's changes, the actions a step takes
   but a delete, a keep or an add, applied in order: a one-step `propose_changes`.
 - **`transactions.propose_delete`** (propose; J-D9): the targets deleted: a one-step `propose_changes`.
-- **`transactions.check_steps`** (query, POST, the window's only; S1074, BL-1178, the owner's OQ-1 "C"): the steps
-  sent inline (the posting editor's: the hand steps on its row the window draws, then the new one) through steps 2 to
-  5, **keeping no plan** (`WorkspaceContainer.check_plan`: the window's plan store holds at most four, and a kept check
-  would push out the plan the user reviews). The answer is `{refused}`: the server's refusal of the steps' content
-  (`CHECK_REFUSALS`: the fold's and the engine's `VALIDATION_FAILED`, with the issue's words; `IDENTITY_KEY`,
-  `ACCOUNT_UNKNOWN`, `WRITE_REFUSED_UNINTENDED_CHANGE`, with the registry's), or null when the engine plans them (a
-  fold that changes nothing too). Beancount's errors in the plan are not refusals (ADR-0067: the save's review lists
-  them). Anything else (the row changed or gone, the engine busy or stopped, the workspace not ready) is answered as
-  the error itself: the steps were not checked, and the window keeps the edit for the save to check. Its cost is a
-  preview's (a stated limit: on a large ledger the editor says "Checking…" that long).
 - **`transactions.get`** (query): one transaction as `transactions.list` answers a block (its postings with their
   as-written parts, R2-T2), with its own metadata and its `document*` keys, each as the mirror holds it (text; a
   number, a date or an amount as its text: the mirror keeps no type, ADR-0026's typed values and a document's present
@@ -73,7 +71,7 @@ from typing import Annotated, Any, Final, Self, cast
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.domain.errors import DomainError
+from app.domain.errors import DomainError, Issue
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import TransactionRow
 from app.ops.context import OpContext, unavailable
@@ -84,7 +82,7 @@ from app.ops.op import Op
 from app.ops.proposal import DropsImportKey, Proposal, ReviewReason, proposal_from
 from app.platform.callers import Caller, is_ai_caller
 from app.platform.engine import PreviewEntry
-from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, TargetRef, TargetsDetails, error, spec_for
+from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, TargetRef, TargetsDetails, error
 from app.platform.plans import Binding
 from app.platform.sessions import Answered, SessionStore, Stale, Unknown, Unreadable, View
 from app.platform.sessions import Step as Call
@@ -106,6 +104,7 @@ from app.transactions.steps import (
     SetField,
     StepInput,
     TagsEdit,
+    TargetsScope,
 )
 from app.workspaces.queues import session_key
 
@@ -116,7 +115,6 @@ CHANGES: Final = "transactions.propose_changes"
 EDIT: Final = "transactions.propose_edit"
 DELETE: Final = "transactions.propose_delete"
 GET: Final = "transactions.get"
-CHECK: Final = "transactions.check_steps"
 LOCATION: Final = frozenset({"filename", "lineno"})
 """Beancount's location keys, never the transaction's metadata to a reader (with every `__`-key Beancount adds)."""
 
@@ -170,21 +168,6 @@ class BatchProposal(Proposal, frozen=True, extra="forbid"):
     plan does not tell it exactly: `app.transactions.moves`)."""
 
     targets: list[TargetMove] | None
-
-
-class CheckSteps(BaseModel, frozen=True, extra="forbid"):
-    """The steps to check, in order (the posting editor's: its row's hand steps, then the new one)."""
-
-    steps: list[StepInput] = Field(min_length=1)
-
-
-class StepsRefusal(BaseModel, frozen=True):
-    code: str = Field(description="The refusal's code (`VALIDATION_FAILED`, `IDENTITY_KEY`, ...).")
-    message: str = Field(description="Finzytrack's words for it: the issue's, or the registry's.")
-
-
-class StepsChecked(BaseModel, frozen=True):
-    refused: StepsRefusal | None = Field(description="The server's refusal of the steps; null when it would plan them.")
 
 
 class GetTransaction(BaseModel, frozen=True, extra="forbid"):
@@ -328,6 +311,76 @@ def _folded(
     return pinned, generation, rows, folded
 
 
+def _refused_alone(
+    ctx: OpContext, generation: int, steps: Sequence[tuple[str, StepInput]], rows: dict[TargetKey, TransactionRow]
+) -> bool:
+    """Whether the engine refuses these steps' text alone (`VALIDATION_FAILED`); a fold that refuses or changes
+    nothing is not the refusal sought."""
+    try:
+        request = fold(steps, rows).request
+    except DomainError:
+        return False
+    refused = ctx.ws.check_plan(generation, MUTATOR, request)
+    return refused is not None and refused.code == ErrorCode.VALIDATION_FAILED
+
+
+def _keys_of(step: StepInput) -> list[TargetKey]:
+    scope = step.scope
+    if scope is None or scope.kind != "targets":
+        return []
+    return [(t.id, t.content_hash) for t in scope.targets]
+
+
+def _on(steps: Sequence[tuple[str, StepInput]], keys: set[TargetKey]) -> list[tuple[str, StepInput]]:
+    """The steps on `keys`, each narrowed to them (a step on two rows, one of them not asked, is asked on the other)."""
+    out: list[tuple[str, StepInput]] = []
+    for at, step in steps:
+        scope = step.scope
+        if scope is None or scope.kind != "targets":
+            continue
+        named = [t for t in scope.targets if (t.id, t.content_hash) in keys]
+        if named:
+            out.append((at, step.model_copy(update={"scope": TargetsScope(kind="targets", targets=named)})))
+    return out
+
+
+def _refused_step(
+    ctx: OpContext, generation: int, steps: Sequence[tuple[str, StepInput]], rows: dict[TargetKey, TransactionRow]
+) -> str | None:
+    """The path of the first step the engine refuses alone (the module's docstring, step 5), or None."""
+    order = list(dict.fromkeys(k for _at, step in steps for k in _keys_of(step)))
+    if not order or not _refused_alone(ctx, generation, _on(steps, set(order)), rows):
+        return None
+    low, high = 1, len(order)  # the shortest prefix of the targets the engine refuses
+    while low < high:
+        mid = (low + high) // 2
+        if _refused_alone(ctx, generation, _on(steps, set(order[:mid])), rows):
+            high = mid
+        else:
+            low = mid + 1
+    mine = _on(steps, {order[low - 1]})  # a refusal that needs two targets together finds no step here: no place
+    for n in range(1, len(mine) + 1):
+        if _refused_alone(ctx, generation, mine[:n], rows):
+            return mine[n - 1][0]
+    return None
+
+
+def _placed(
+    ctx: OpContext,
+    generation: int,
+    steps: Sequence[tuple[str, StepInput]],
+    rows: dict[TargetKey, TransactionRow],
+    refused: DomainError,
+) -> DomainError:
+    """The plan's refusal, with the refused step's path when the engine refused the text with no place."""
+    if refused.code != ErrorCode.VALIDATION_FAILED or any(i.path for i in refused.issues):
+        return refused
+    at = _refused_step(ctx, generation, steps, rows)
+    if at is None:
+        return refused
+    return error(ErrorCode.VALIDATION_FAILED, issues=tuple(Issue(path=at, message=i.message) for i in refused.issues))
+
+
 def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reason: str | None) -> BatchProposal:
     """Steps 2 to 5 and 7 of the module's docstring."""
     pinned, generation, rows, folded = _folded(ctx, steps)
@@ -352,7 +405,7 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
         summary=lambda entries: describe(folded, entries),  # from the kept plan's entries (round 1, V1)
     )
     if isinstance(kept, DomainError):
-        raise kept
+        raise _placed(ctx, generation, steps, rows, kept)
     answer = proposal_from(kept, describe(folded, kept.entries), reasons)
     return BatchProposal(**dict(answer), targets=moves(folded, rows, kept.entries))
 
@@ -439,40 +492,6 @@ def _propose_delete(ctx: OpContext, inp: ProposeDelete) -> BatchProposal:
     scope = {"kind": "targets", "targets": [t.model_dump() for t in inp.targets]}
     step = StepInput.model_validate({"scope": scope, "action": {"kind": "delete"}})
     return _plan(ctx, DELETE, [("", step)], inp.reason)
-
-
-CHECK_REFUSALS: Final = frozenset(
-    {
-        ErrorCode.VALIDATION_FAILED,
-        ErrorCode.IDENTITY_KEY,
-        ErrorCode.ACCOUNT_UNKNOWN,
-        ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE,
-    }
-)
-"""The codes that refuse the steps' content (the module's docstring, `transactions.check_steps`)."""
-
-
-def _words(e: DomainError) -> str:
-    if e.code == ErrorCode.VALIDATION_FAILED and e.issues:
-        text = e.issues[0].message
-    else:
-        spec = spec_for(e.code)
-        text = spec.message if spec is not None else e.code
-    return text[:1].upper() + text[1:]
-
-
-def _check(ctx: OpContext, inp: CheckSteps) -> StepsChecked:
-    steps = [(f"/steps/{i}", s) for i, s in enumerate(inp.steps)]
-    try:
-        _pinned, generation, _rows, folded = _folded(ctx, steps)
-        refused = ctx.ws.check_plan(generation, MUTATOR, folded.request)
-    except DomainError as e:
-        refused = e
-    if refused is None or refused.code == ErrorCode.NOTHING_TO_CHANGE:
-        return StepsChecked(refused=None)
-    if refused.code in CHECK_REFUSALS:
-        return StepsChecked(refused=StepsRefusal(code=refused.code, message=_words(refused)))
-    raise refused
 
 
 def _text(value: object) -> str:
@@ -627,38 +646,5 @@ GET_ONE: Final[Op[Any, Any]] = Op(
     use_for=("txn.read",),
 )
 
-CHECK_STEPS: Final[Op[Any, Any]] = Op(
-    name=CHECK,
-    version=1,
-    kind="query",
-    scope="ledger",
-    summary=(
-        "Check steps as a propose would plan them, keeping no plan: the server's refusal of their content, or none "
-        "(the window's posting editor, on Enter)."
-    ),
-    input=CheckSteps,
-    output=StepsChecked,
-    errors=(
-        ErrorCode.TARGET_CHANGED,
-        ErrorCode.TARGET_AMBIGUOUS,
-        ErrorCode.TARGET_NOT_EDITABLE,
-        ErrorCode.WORKSPACE_NOT_READY,
-        ErrorCode.WRITES_PAUSED,
-        ErrorCode.LEDGER_CHANGING,
-        ErrorCode.WRITE_REFUSED_CHECK_FAILED,
-        ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
-        ErrorCode.LEDGER_FILE_TOO_LARGE,
-        ErrorCode.CHANGE_TOO_LARGE,
-        ErrorCode.ENGINE_QUEUE_FULL,
-        ErrorCode.ENGINE_STOPPED,
-        ErrorCode.ENGINE_UNAVAILABLE,
-        ErrorCode.JOB_CANCELLED,
-        ErrorCode.BUSY,
-    ),
-    run=_check,
-    agents=False,  # the window's posting editor only; an AI app proposes and reads the proposal
-    transport="post",
-)
-
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (GET_ONE, PROPOSE_CHANGES, PROPOSE_EDIT, PROPOSE_DELETE, CHECK_STEPS)
-"""The Transactions proposes, the one-transaction read (S1013) and the window's step check (S1074)."""
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (GET_ONE, PROPOSE_CHANGES, PROPOSE_EDIT, PROPOSE_DELETE)
+"""The Transactions proposes and the one-transaction read (S1013)."""

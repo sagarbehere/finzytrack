@@ -44,7 +44,17 @@ import { showToast, TOAST_DURATION_MS } from '../../../components/app/useToasts'
 import { useProposal, type ProposalFlow } from '../../changes'
 import { createKeptDraft, LOCKED, SaveRefused, SETTLED_ELSEWHERE, type KeptDraft, type KeptState } from './keptStore'
 import { formatCount } from '../../../domain/format'
-import { barWords, draftCount, heldKeys, lastSaveLine, mustSettle, remapKey, type BarWords } from './saveWords'
+import type { Draft } from './draft'
+import {
+  barWords,
+  draftCount,
+  heldKeys,
+  lastSaveLine,
+  mustSettle,
+  refusedSaveWords,
+  remapKey,
+  type BarWords,
+} from './saveWords'
 
 const GET = '/api/w/{ws}/ops/transactions.drafts.get' as const
 const STAGE = '/api/w/{ws}/ops/transactions.drafts.stage' as const
@@ -147,9 +157,6 @@ export function useDraftSave(
     readonly draftOnly?: Readonly<Ref<boolean>>
     /** S1067: ⌘Z with no cell open (J-D4), bound with ⌘S on the page's root. */
     readonly undoLast?: () => void
-    /** S1074 fix round 1 (RT1-1; R2-T8): the open cell's edit settled before a save or a review: true when the save
-     * may go on (the edit kept as a step, or none open), false when the editor stays open (the server refused it). */
-    readonly settleEdit?: () => Promise<boolean>
   },
 ): DraftSave {
   const api = useApi()
@@ -166,6 +173,8 @@ export function useDraftSave(
   /** The plan just proposed: its `targets` pair each held row with the entry the save makes of it (the server's pairs
    * only), so a changed row's new key digest counts as on screen. */
   let lastPlan: Parameters<typeof heldKeys>[1] = null
+  /** The last save the server refused at a step (S1074 fix round 2): its words, shown while the draft is unchanged. */
+  const refusedSave = shallowRef<{ text: string; draft: Draft } | null>(null)
   const flow = useProposal(ws, {
     propose: async () => {
       let at: Awaited<ReturnType<KeptDraft['beginSave']>>
@@ -191,7 +200,13 @@ export function useDraftSave(
         ).data)
       } catch (e) {
         void kept.settle() // a refused propose left the draft as it was; a lost one may have proposed it: ask
-        throw e
+        // S1074 fix round 2: a refusal the server names a step for says the transaction and the posting, in the bar
+        // until the draft changes (no message over the bar: it would cover Save); the draft stays as it was
+        const issue = e instanceof AppError && e.code === 'VALIDATION_FAILED' ? e.issues[0] : undefined
+        const said = issue === undefined ? null : refusedSaveWords(kept.state.value.draft, issue.path, issue.message)
+        if (said === null) throw e
+        refusedSave.value = { text: said, draft: kept.state.value.draft }
+        throw clientError('CLIENT_ABORTED')
       }
     },
     screen: () => ({
@@ -248,6 +263,9 @@ export function useDraftSave(
   const words = computed(() => barWords(kept.state.value.draft, page.hidden?.value ?? 0))
   const status = computed((): { text: string; tone: 'muted' | 'warning' } | null => {
     const s = kept.state.value
+    const refused = refusedSave.value
+    if (refused !== null && refused.draft === s.draft && !flow.calling.value)
+      return { text: refused.text, tone: 'warning' }
     const tag = flow.state.value.tag
     if (s.phase === 'unsettled') return { text: s.problem ?? UNSETTLED_DRAFT, tone: 'warning' }
     if (tag === 'checking' || s.phase === 'checking') return { text: CHECKING, tone: 'muted' }
@@ -358,19 +376,7 @@ export function useDraftSave(
     }
   })
 
-  /** Runs `then` once the open cell's edit is settled (R2-T8: kept first, never saved without; S1074 fix round 1). */
-  function afterEdit(then: () => void): void {
-    const settle = page.settleEdit
-    if (settle === undefined) then()
-    else
-      void settle().then((go) => {
-        if (go) then()
-      })
-  }
   function save(): void {
-    afterEdit(saveNow)
-  }
-  function saveNow(): void {
     const why = saveDisabled.value
     const st = kept.state.value
     if (why !== null) showToast({ tone: 'info', title: why })
@@ -404,9 +410,7 @@ export function useDraftSave(
     save,
     remap: (oldId) => remapKey(lastPlan ?? {}, oldId),
     review: () => {
-      afterEdit(() => {
-        if (reviewDisabled.value === null) flow.review()
-      })
+      if (reviewDisabled.value === null) flow.review()
     },
     discard,
     undoStep: (id) => {

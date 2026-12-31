@@ -188,9 +188,6 @@ export const operations = {
   '/api/w/{ws}/ops/transactions.add': {
     post: { scope: 'ledger', writes: 'none' },
   },
-  '/api/w/{ws}/ops/transactions.check_steps': {
-    post: { scope: 'ledger', writes: 'none' },
-  },
   '/api/w/{ws}/ops/transactions.drafts.discard': {
     post: { scope: 'ledger', writes: 'none' },
   },

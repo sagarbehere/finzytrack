@@ -373,8 +373,8 @@ class WorkspaceContainer:
 
     def check_plan(self, generation: int, mutator: str, request: Mapping[str, object]) -> DomainError | None:
         """Plan `mutator`'s `request` on generation `generation` as `preview` does and **keep nothing** (S1074,
-        `transactions.check_steps`): None when the engine plans it, else its refusal. Blocking, as `preview`; a window
-        job (never the AI slot)."""
+        `app.transactions.propose`'s search for the step an engine refusal names): None when the engine plans it,
+        else its refusal. Blocking, as `preview`; a window job (never the AI slot)."""
         if self.ledger is None or self.previews is None:
             raise NoOpenedLedger(self.key)
         return self.previews.check_plan(self.key, self.ledger, generation, mutator, request)

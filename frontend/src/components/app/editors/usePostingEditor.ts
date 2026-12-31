@@ -12,13 +12,9 @@
 // - **The end:** Enter, Done and a press outside keep (`changeOf`): an unchanged posting ends with no change; a refused
 //   box or part stays open with its line (a press outside then gives focus back to the editor). Esc, Cancel and Close
 //   end with nothing.
-// - **The server's say** (S1074, BL-1178; the owner's OQ-1 "C", 2026-12-31): with a `check` (the Transactions page's,
-//   `transactions.check_steps`), a change is kept only once the server answers: "Checking…" meanwhile, one check at a
-//   time (another Enter, Done or press waits for it); its refusal keeps the editor open with the server's words (focus
-//   back in the editor if it had left); no refusal ends the edit with the change, unless the boxes changed while it
-//   checked (then the user keeps again, and the new change is checked). An answer after Esc, Cancel or the editor's
-//   end changes nothing. Without a `check` (the gallery's table) a change is kept at once.
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+// - **What Beancount or the engine would refuse is the server's to say, at the save** (S1074, BL-1178; the owner's
+//   OQ-1 "C" and fix round 2's "2", 2026-12-31): a change that reads is kept at once; the save names a refused posting.
+import { computed, reactive, ref } from 'vue'
 
 import type { CivilDate } from '../../../domain/brands'
 import { formatAmount, groupingFor } from '../../../domain/format'
@@ -55,10 +51,6 @@ export const PRICES: readonly { value: PriceForm['form']; label: string }[] = [
   { value: '@@', label: 'Total @@' },
 ]
 const FIX_FIRST = 'Correct the marked field first.'
-export const CHECKING = 'Checking…'
-
-/** How a kept edit ended its try: kept, refused here (the editor open with the reason), or asked of the server. */
-export type KeepTry = 'kept' | 'refused' | 'checking'
 
 /** The one line a line that cannot be opened shows. */
 function blockedText(read: PostingRead): string | null {
@@ -78,20 +70,12 @@ const EMPTY: PostingForm = {
   price: { form: 'none', amount: null, currency: null },
 }
 
-export function usePostingEditor(
-  props: {
-    readonly read: PostingRead
-    readonly label: string
-    readonly original: string
-    readonly done: (how: EditorExit | 'blur', value: string, posting?: PostingChange) => void
-    /** The server's refusal of the change, or null to keep it (S1074); none: kept at once. */
-    readonly check?: ((change: PostingChange) => Promise<string | null>) | undefined
-  },
-  hooks: {
-    /** Called when the server refused: brings focus back into the editor if it left (a press outside). */
-    readonly refocus?: () => void
-  } = {},
-) {
+export function usePostingEditor(props: {
+  readonly read: PostingRead
+  readonly label: string
+  readonly original: string
+  readonly done: (how: EditorExit | 'blur', value: string, posting?: PostingChange) => void
+}) {
   const facts = props.read.kind === 'ok' ? props.read.facts : null
   const form = reactive<Mutable<PostingForm>>({ ...(facts === null ? EMPTY : formOf(facts)) })
   /** The text each box holds that it has not read yet (its `edit`s since its last `commit`). */
@@ -121,72 +105,31 @@ export function usePostingEditor(
   }
 
   let ended = false
-  /** The server is checking a change: no other keep starts meanwhile. */
-  const checking = ref(false)
-  onBeforeUnmount(() => {
-    ended = true // an answer that comes after the editor went changes nothing
-  })
   function end(how: EditorExit | 'blur', value: string, posting?: PostingChange): void {
     if (ended) return
     ended = true
     props.done(how, value, posting)
   }
-  /** The change the boxes hold now, or why not (`refused`), or that nothing changed. */
-  function outcomeNow():
-    { kind: 'refused' } | { kind: 'unchanged' } | { kind: 'change'; form: PostingForm; change: PostingChange } {
-    if (facts === null) return { kind: 'unchanged' }
+  /** Keeps the edit; false when a box or a part refused it (the editor stays open with the reason). */
+  function keep(how: EditorExit | 'blur'): boolean {
+    if (facts === null) {
+      end('cancel', props.original)
+      return true
+    }
     const read = readBoxes(form, texts)
     if (read.kind === 'refused') {
       for (const name of read.boxes) invalid.add(name)
       refusal.value = FIX_FIRST
-      return { kind: 'refused' }
+      return false
     }
     const outcome = changeOf(facts, read.form)
     if (outcome.kind === 'refused') {
       refusal.value = outcome.message
-      return { kind: 'refused' }
+      return false
     }
-    if (outcome.kind === 'unchanged') return { kind: 'unchanged' }
-    return { kind: 'change', form: read.form, change: outcome.change }
-  }
-  /** Keeps the edit (the module's comment): kept, refused here, or asked of the server. */
-  function keep(how: EditorExit | 'blur'): KeepTry {
-    if (checking.value) return 'checking'
-    if (facts === null) {
-      end('cancel', props.original)
-      return 'kept'
-    }
-    const now = outcomeNow()
-    if (now.kind === 'refused') return 'refused'
-    if (now.kind === 'unchanged') {
-      end(how, props.original)
-      return 'kept'
-    }
-    const check = props.check
-    if (check === undefined) {
-      end(how, readsAs(now.form), now.change)
-      return 'kept'
-    }
-    checking.value = true
-    refusal.value = null
-    const asked = JSON.stringify(now.change)
-    const answered = (refused: string | null): void => {
-      checking.value = false
-      if (ended) return
-      if (refused !== null) {
-        refusal.value = refused
-        hooks.refocus?.()
-        return
-      }
-      const again = outcomeNow()
-      // the boxes changed while the server checked: the user keeps again, and the new change is checked
-      if (again.kind !== 'change' || JSON.stringify(again.change) !== asked) return
-      end(how, readsAs(again.form), again.change)
-    }
-    check(now.change).then(answered, () => {
-      answered(null)
-    })
-    return 'checking'
+    if (outcome.kind === 'unchanged') end(how, props.original)
+    else end(how, readsAs(read.form), outcome.change)
+    return true
   }
   function forget(names: readonly BoxName[]): void {
     for (const name of names) {
@@ -200,7 +143,6 @@ export function usePostingEditor(
     form,
     invalid,
     refusal,
-    checking,
     revision,
     title: facts === null ? props.label : `Posting: ${facts.account}`,
     blocked: blockedText(props.read),

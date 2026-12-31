@@ -131,3 +131,30 @@ export function hiddenCount(
   }
   return [...shown.values()].filter((s) => !s).length
 }
+
+/** A refused save's words naming the transaction and the posting the server refused (S1074 fix round 2; the owner's
+ * "2", 2026-12-31: edits are kept at once and the server judges them at the save, naming the posting). The server's
+ * issue path is the refused step's (`/draft/<step id>`, more after it for the fold's own refusals); the transaction
+ * is the step's first row as the draft holds it (its base), the posting its written place (`source_index`), each as
+ * the server named them, never worked out here. Null when the path names no step of this draft (the server's words
+ * then show as any refusal does). */
+export function refusedSaveWords(draft: Draft, path: string, message: string): string | null {
+  const id = /^\/draft\/([^/]+)/.exec(path)?.[1]
+  const step = id === undefined ? undefined : draft.steps.find((st) => st.id === id)
+  if (step === undefined) return null
+  const target = step.scope?.kind === 'targets' ? step.scope.targets[0] : undefined
+  const block =
+    target === undefined
+      ? undefined
+      : [...draft.bases.values()].find((b) => b.id === target.id && b.content_hash === target.content_hash)
+  const where: string[] = []
+  if (block !== undefined) where.push(`${block.date} ${block.payee ?? block.narration}`)
+  const a = step.action
+  const place = a.kind === 'posting' || a.kind === 'posting_remove' ? a.source_index : null
+  if (place !== null) {
+    const account = block?.postings.find((l) => l.source_index === place)?.account
+    where.push(`line ${String(place + 1)}${account === undefined ? '' : ` (${account})`}`)
+  }
+  const at = where.length > 0 ? `${where.join(', ')}: ` : ''
+  return `Not saved. ${at}${message} Change it and save again.`
+}

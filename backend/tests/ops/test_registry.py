@@ -412,7 +412,6 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
         "transactions.add",
-        "transactions.check_steps",  # S1074
         "transactions.drafts.discard",  # S1012
         "transactions.drafts.get",  # S1012
         "transactions.drafts.settle",  # S1066

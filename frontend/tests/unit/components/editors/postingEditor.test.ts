@@ -62,15 +62,7 @@ const PAYEE = 3
 const AMOUNT = 6
 const TODAY = parseCivilDate('2026-12-29') as CivilDate
 
-/** The server's check of a kept edit (S1074): each call recorded with its change, answered when the test says. */
-function checker() {
-  const calls: { change: unknown; answer: (refused: string | null) => void }[] = []
-  const check = (_b: unknown, _lines: unknown, _line: number, change: unknown): Promise<string | null> =>
-    new Promise((resolve) => calls.push({ change, answer: resolve }))
-  return { calls, check }
-}
-
-function setup(check?: ReturnType<typeof checker>['check']) {
+function setup() {
   const server = createListServer({ count: 0, delay: 0, accounts: 0 })
   const sink = createErrorSink()
   sink.setOpenWorkspace(HARNESS_WORKSPACE)
@@ -85,12 +77,7 @@ function setup(check?: ReturnType<typeof checker>['check']) {
         h(TooltipProvider, null, () =>
           h(DataTable as never, {
             label: 'Transactions',
-            columns:
-              check === undefined
-                ? CELL_COLUMNS
-                : CELL_COLUMNS.map((c) =>
-                    c.editor?.kind === 'posting' ? { ...c, editor: { ...c.editor, check } } : c,
-                  ),
+            columns: CELL_COLUMNS,
             blocks: makeBlocks(2, true),
             total: 7,
             noun: { one: 'transaction', other: 'transactions' },
@@ -116,7 +103,7 @@ function setup(check?: ReturnType<typeof checker>['check']) {
     },
   })
   mounted.push(w)
-  return { commits, w }
+  return { commits }
 }
 
 const settle = async () => {
@@ -433,153 +420,33 @@ describe('V1, V2: a kept edit reads every box whole, as the box would', () => {
   })
 })
 
-describe('S1074 (BL-1178, OQ-1 C): a kept edit asks the server, which alone refuses', () => {
-  it('Enter: "Checking…", then the server\'s refusal keeps the editor open with its words; nothing kept', async () => {
-    const { calls, check } = checker()
-    const { commits } = setup(check)
+describe('S1074 fix round 2 (the owner\'s "2"): a change that reads is kept at once; the server judges it at the save', () => {
+  it('Enter keeps zero units under @@ at once (the server, not the editor, says what Beancount refuses)', async () => {
+    const { commits } = setup()
     await settle()
     await open('v0', 0, AMOUNT)
     type(field('Units'), '0')
     key(field('Units'), 'Enter')
     await settle()
-    expect(text()).toContain('Checking…')
-    expect(calls).toHaveLength(1)
-    expect(calls[0]?.change).toMatchObject({ kind: 'posting', source_index: 0, set: { units: '0' } })
-    calls[0]?.answer('Beancount would not read this as the change asked for.')
-    await settle()
-    expect(commits).toEqual([])
-    expect(dialog()).not.toBeNull()
-    expect(alert()).toBe('Beancount would not read this as the change asked for.')
-    expect(text()).not.toContain('Checking…')
-  })
-  it('must not pass: Enter keeps before the server answers; the answer null keeps the change', async () => {
-    const { calls, check } = checker()
-    const { commits } = setup(check)
-    await settle()
-    await open('v0', 0, AMOUNT)
-    type(field('Units'), '-5')
-    key(field('Units'), 'Enter')
-    await settle()
-    expect(commits).toEqual([])
-    calls[0]?.answer(null)
-    await settle()
-    expect(commits[0]?.posting?.set).toEqual({ units: '-5' })
+    expect(commits[0]?.posting?.set).toEqual({ units: '0' })
     expect(dialog()).toBeNull()
   })
-  it('Done asks the server too', async () => {
-    const { calls, check } = checker()
-    const { commits } = setup(check)
+  it('a press outside keeps the edit at once, before anything else runs (RT2-1)', async () => {
+    const { commits } = setup()
     await settle()
     await open('v0', 0, AMOUNT)
     type(field('Units'), '-5')
-    button('Done')?.click()
-    await settle()
-    expect(calls).toHaveLength(1)
-    calls[0]?.answer('A refusal.')
-    await settle()
-    expect(commits).toEqual([])
-    expect(alert()).toBe('A refusal.')
-  })
-  it('a press outside asks the server; its refusal brings focus back into the editor', async () => {
-    const { calls, check } = checker()
-    const { commits } = setup(check)
-    await settle()
-    await open('v0', 0, AMOUNT)
-    type(field('Units'), '0')
     outside()
-    await settle()
-    expect(calls).toHaveLength(1)
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    calls[0]?.answer('A refusal.')
-    await settle()
-    expect(commits).toEqual([])
-    expect(dialog()?.contains(document.activeElement)).toBe(true)
+    expect(commits[0]?.posting?.set).toEqual({ units: '-5' }) // no settle: kept on the press itself
   })
-  it('a second Enter while the server checks sends no second check', async () => {
-    const { calls, check } = checker()
-    setup(check)
-    await settle()
-    await open('v0', 0, AMOUNT)
-    type(field('Units'), '-5')
-    key(field('Units'), 'Enter')
-    await settle()
-    key(field('Units'), 'Enter')
-    button('Done')?.click()
-    await settle()
-    expect(calls).toHaveLength(1)
-  })
-  it('Esc while the server checks: the answer, when it comes, keeps nothing', async () => {
-    const { calls, check } = checker()
-    const { commits } = setup(check)
-    await settle()
-    await open('v0', 0, AMOUNT)
-    type(field('Units'), '-5')
-    key(field('Units'), 'Enter')
-    await settle()
-    key(field('Units'), 'Escape')
-    await settle()
-    expect(dialog()).toBeNull()
-    calls[0]?.answer(null)
-    await settle()
-    expect(commits).toEqual([])
-  })
-  it('must not pass: an edit typed while the server checks is lost to the earlier answer', async () => {
-    const { calls, check } = checker()
-    const { commits } = setup(check)
-    await settle()
-    await open('v0', 0, AMOUNT)
-    type(field('Units'), '-5')
-    key(field('Units'), 'Enter')
-    await settle()
-    type(field('Units'), '-6')
-    calls[0]?.answer(null)
-    await settle()
-    expect(commits).toEqual([])
-    expect(dialog()).not.toBeNull()
-    key(field('Units'), 'Enter')
-    await settle()
-    expect(calls[1]?.change).toMatchObject({ set: { units: '-6' } })
-    calls[1]?.answer(null)
-    await settle()
-    expect(commits[0]?.posting?.set).toEqual({ units: '-6' })
-  })
-  it('an editor gone while the server checks (the table drawn anew): the answer keeps nothing', async () => {
-    const { calls, check } = checker()
-    const { commits, w } = setup(check)
-    await settle()
-    await open('v0', 0, AMOUNT)
-    type(field('Units'), '-5')
-    key(field('Units'), 'Enter')
-    await settle()
-    w.unmount()
-    mounted.splice(mounted.indexOf(w), 1)
-    calls[0]?.answer(null)
-    await settle()
-    expect(commits).toEqual([])
-  })
-  it("⌘F keeps the edit after the server's answer, then leaves the editor (fix round 1, RT1-4; R2-D1)", async () => {
-    const { calls, check } = checker()
-    const { commits } = setup(check)
+  it('⌘F keeps the edit, then leaves the editor (RT1-4; R2-D1)', async () => {
+    const { commits } = setup()
     await settle()
     await open('v0', 0, AMOUNT)
     type(field('Units'), '-5')
     key(field('Units'), 'f', { metaKey: true })
     await settle()
-    expect(calls).toHaveLength(1)
-    expect(commits).toEqual([])
-    calls[0]?.answer(null)
-    await settle()
     expect(commits[0]?.posting?.set).toEqual({ units: '-5' })
-    expect(dialog()).toBeNull()
-  })
-  it('an unchanged posting asks nothing', async () => {
-    const { calls, check } = checker()
-    setup(check)
-    await settle()
-    await open('v0', 0, AMOUNT)
-    key(field('Units'), 'Enter')
-    await settle()
-    expect(calls).toEqual([])
     expect(dialog()).toBeNull()
   })
 })

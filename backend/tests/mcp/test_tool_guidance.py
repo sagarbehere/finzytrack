@@ -283,7 +283,6 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     assert hidden == [
         "transactions_of_targets",  # S1067: the window's draft rows (R2-D8); an AI app reads transactions_list
         "transactions_drafts_settle",  # S1066: an AI app's draft is never proposed
-        "transactions_check_steps",  # S1074: the posting editor's check; an AI app proposes
         "changes_mark_reviewed",
         "secrets_set",
         "secrets_clear",

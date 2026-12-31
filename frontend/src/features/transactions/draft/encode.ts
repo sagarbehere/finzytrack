@@ -15,9 +15,8 @@ import {
   type FieldKind,
   type StepAnswer,
   type StepInput,
-  type TransactionItem,
 } from '../../../api/schemas'
-import { effectiveSteps, handStepsOn, heldTarget, rowKey, type Draft, type DraftStep, type HandAction } from './draft'
+import { effectiveSteps, type Draft, type DraftStep } from './draft'
 
 export const NOT_SENT_YET = 'Drop my edit and Apply my edit are not sent to the draft yet.'
 export const UNKNOWN_STEP = 'The draft holds a step this version cannot read.'
@@ -152,39 +151,5 @@ export function inputsToSend(draft: Draft): readonly StepInput[] {
     const sent = encodeStep({ ...e.step, scope: now })
     if (sent.ok) out.push(sent.input)
   }
-  return out
-}
-
-/** What the posting editor's server check sends (S1074, BL-1178; `transactions.check_steps`): the hand steps on the row
- * that its view applied (`view.steps` less the steps it lists in `view.problems`: the view lists a step it could not
- * apply in both, fix round 1, V2), in the draft's order, each naming this row only as the step names it, then the new
- * acts on the row as the list gives it. So the server judges the posting as the user sees it. Scope steps are not sent
- * (the server refuses them until TS7; the view draws them only where TS22's marks say). Null when the row is held by no
- * file (no step can name it). */
-export function checkInputs(
-  draft: Draft,
-  block: TransactionItem,
-  view: { readonly steps: readonly string[]; readonly problems: readonly { readonly stepId: string }[] },
-  acts: readonly { readonly label: string; readonly action: HandAction }[],
-): StepInput[] | null {
-  const now = heldTarget(block)
-  if (now === null) return null
-  const key = rowKey(block)
-  const refused = new Set(view.problems.map((p) => p.stepId))
-  const drawn = new Set(view.steps.filter((id) => !refused.has(id)))
-  const out: StepInput[] = []
-  for (const e of handStepsOn(draft, key)) {
-    const target = e.targetOf.get(key)
-    if (!drawn.has(e.step.id) || target === undefined) continue
-    const sent = encodeStep({ ...e.step, scope: { kind: 'targets', targets: [{ ...target }] } })
-    if (sent.ok) out.push(sent.input)
-  }
-  for (const a of acts)
-    out.push({
-      label: a.label,
-      scope: { kind: 'targets', targets: [{ ...now }] },
-      action: copy(a.action),
-      reached_off_screen: false,
-    })
   return out
 }

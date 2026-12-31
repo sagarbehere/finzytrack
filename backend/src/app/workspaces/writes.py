@@ -478,10 +478,11 @@ class WorkspacePreviews:
     def check_plan(
         self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
     ) -> DomainError | None:
-        """Queue the preview on `generation`, wait for it and **keep no plan** (S1074; `transactions.check_steps`):
-        None when the engine plans the request, else the refusal (`NotPrepared`'s, the queue's, or `INTERNAL` for an
-        answer that is neither). The plan store is never touched, so a check never pushes out a plan the user
-        reviews. The window's own job: it never takes the AI slot."""
+        """Queue the preview on `generation`, wait for it and **keep no plan** (S1074 fix round 2: the propose's
+        search for the step an engine refusal names, `app.transactions.propose`): None when the engine plans the
+        request, else the refusal (`NotPrepared`'s, the queue's, or `INTERNAL` for an answer that is neither). The
+        plan store is never touched, so a search never pushes out a plan the user reviews. The window's own job: it
+        never takes the AI slot."""
         if ledger.lineage is None:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
         where = PreviewTarget(key, ledger.root, ledger.lineage, self.app_local_data)

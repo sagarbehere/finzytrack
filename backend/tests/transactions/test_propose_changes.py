@@ -30,7 +30,7 @@ from app.domain.errors import DomainError, Issue
 from app.platform.callers import Caller
 from app.platform.clock import FrozenClock
 from app.platform.engine import PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
-from app.platform.errors import ContractStepDetails, ErrorCode, JobCancelledDetails, TargetsDetails, error
+from app.platform.errors import ErrorCode, TargetsDetails, error
 from app.platform.plans import PlanId, PlannedFile, PreviewHash
 from app.platform.sessions import SessionStore
 from app.transactions.drafts import FAMILY, FOLDER
@@ -794,113 +794,85 @@ def test_no_log_line_carries_a_steps_text_or_a_target(rig: ProposeRig, caplog: p
     assert ref(1)["id"] not in caplog.text
 
 
-# -- transactions.check_steps (S1074, BL-1178; the owner's OQ-1 "C": the posting editor's refusals live only on the
-# server, which the editor asks on Enter). The steps go through the propose's own path (targets, fold, declared
-# accounts, the engine's preview) and **no plan is kept** (`check_plan`, never `preview`: the window's store holds at
-# most four); the answer is `{refused}`, the refusal of the steps' content with Finzytrack's words, or null when the
-# engine plans them (a fold that changes nothing too); anything that is not about the steps' content (the row changed,
-# the engine busy) is answered as that error, so the window keeps the edit for the save. The real engine:
-# `test_propose_changes_real_engine.py`'s check test.
+# -- the step an engine refusal names (S1074 fix round 2; the owner's "2", 2026-12-31: the refusals live on the server
+# and the save names the posting). The engine refuses a request's text with no place; the propose finds the first step
+# it refuses alone (a binary search over the targets, then the steps on that target), each asked with a preview that
+# keeps no plan, and gives the refusal that step's path. The real engine: `test_propose_changes_real_engine.py`.
 
-CHECK = "transactions.check_steps"
-PRICE = {"kind": "posting", "source_index": 0, "set": {"price": {"form": "@", "number": "2", "currency": "EUR"}}}
+BAD_PRICE = {"kind": "posting", "source_index": 0, "set": {"price": {"form": "@", "number": "-2", "currency": "EUR"}}}
+READ_BACK = "Beancount would not read this as the change asked for."
 
 
-@pytest.mark.op("transactions.check_steps")
+def _engine_refuses_line(n: int) -> Any:
+    """The fake engine: it refuses any request whose edits name transaction `n` with a negative price."""
+
+    def answer(request: Any) -> Any:
+        for edit in request.get("edits", ()):
+            if edit["target"]["id"] == ref(n)["id"] and any(
+                str(p.get("price", {}).get("number", "")).startswith("-") for p in edit.get("postings", ())
+            ):
+                return error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+        return None
+
+    return answer
+
+
+def _issues(rig: ProposeRig, payload: Any) -> list[dict[str, Any]]:
+    r = rig.post(CHANGES, payload)
+    assert r.status_code >= 400, r.text
+    e = body(r)["error"]
+    assert e["code"] == "VALIDATION_FAILED"
+    return e["issues"]
+
+
 @pytest.mark.inv("INV-22")
-def test_steps_the_engine_plans_are_not_refused_and_no_plan_is_kept(rig: ProposeRig) -> None:
-    answer = rig.ok(CHECK, {"steps": [step({"kind": "set", "field": "narration", "value": "dinner"}), step(PRICE)]})
-    assert answer == {"refused": None}
-    [(key, _ledger, generation, mutator, request)] = rig.previews.checks
-    assert (key, generation, mutator) == ("000000000000000a", 1, "txn.batch")
-    assert request == {
-        "edits": [
-            {
-                "target": base(1),
-                "narration": "dinner",
-                "postings": [{"index": 0, "price": {"form": "@", "number": "2", "currency": "EUR"}}],
-            }
-        ]
-    }
-    assert rig.previews.orders == []  # the keeping preview is never asked: nothing reaches the plan store
+def test_an_engine_refusal_names_the_draft_step_it_refuses_and_the_draft_stays(rig: ProposeRig) -> None:
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = _engine_refuses_line(3)
+    staged = stage(
+        rig,
+        step({"kind": "set", "field": "narration", "value": "dinner"}, 1),
+        step({"kind": "set", "field": "narration", "value": "fee"}, 2),
+        step({"kind": "set", "field": "narration", "value": "buy"}, 3),
+        step(BAD_PRICE, 3),
+    )
+    draft_id = staged["draft_id"]
+    bad = staged["added"][3]
+    issues = _issues(rig, {"draft_id": draft_id, "expected_revision": 1})
+    assert issues == [{"path": f"/draft/{bad}", "message": READ_BACK}]
+    # nothing kept: the store holds no plan from the search, and the draft takes the next step (the queue not jammed)
+    assert len(rig.previews.orders) == 1
+    again = rig.ok(
+        "transactions.drafts.stage",
+        {"request_id": uid(), "draft_id": draft_id, "expected_revision": 1, "append": [step({"kind": "keep"}, 3)]},
+    )
+    assert again["revision"] == 2
 
 
-@pytest.mark.op("transactions.check_steps")
-@pytest.mark.inv("INV-22")
-def test_the_engines_refusal_is_answered_with_its_words(rig: ProposeRig) -> None:
-    issue = Issue(path="", message="beancount would not read this as the change asked for.")
-    rig.previews.checked = error(ErrorCode.VALIDATION_FAILED, issues=(issue,))
-    answer = rig.ok(CHECK, {"steps": [step(PRICE)]})
-    assert answer == {
-        "refused": {"code": "VALIDATION_FAILED", "message": "Beancount would not read this as the change asked for."}
-    }
+def test_must_not_pass_an_engine_refusal_named_at_the_wrong_step_or_left_with_no_place(rig: ProposeRig) -> None:
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = _engine_refuses_line(1)
+    issues = _issues(
+        rig,
+        {
+            "steps": [
+                step(BAD_PRICE, 1, 2),  # on two rows: the engine refuses it on the first
+                step({"kind": "set", "field": "narration", "value": "x"}, 1),
+            ]
+        },
+    )
+    assert issues == [{"path": "/steps/0", "message": READ_BACK}]
 
 
-@pytest.mark.op("transactions.check_steps")
-@pytest.mark.inv("INV-22")
-def test_the_folds_refusal_is_answered_before_the_engine_is_asked(rig: ProposeRig) -> None:
+def test_a_refusal_no_single_step_reproduces_keeps_no_place(rig: ProposeRig) -> None:
+    rig.previews.answer = error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=READ_BACK),))
+    rig.previews.refuses = lambda _request: None  # the engine plans every part alone
+    issues = _issues(rig, {"steps": [step(BAD_PRICE, 1)]})
+    assert issues == [{"path": "", "message": READ_BACK}]
+
+
+def test_a_refusal_with_a_place_is_answered_as_it_is_and_nothing_is_searched(rig: ProposeRig) -> None:
     bad = {"kind": "posting", "source_index": 9, "set": {"account": "Expenses:Food"}}
-    answer = rig.ok(CHECK, {"steps": [step(bad)]})
-    assert answer == {
-        "refused": {"code": "VALIDATION_FAILED", "message": "The transaction has no written posting at this place"}
-    }
+    issues = _issues(rig, {"steps": [step(bad, 1)]})
+    assert issues[0]["path"] == "/steps/0/action/source_index"
     assert rig.previews.checks == []
-    # near miss: the same step at a place the transaction writes is checked by the engine
-    assert rig.ok(CHECK, {"steps": [step(bad | {"source_index": 1})]}) == {"refused": None}
-
-
-@pytest.mark.op("transactions.check_steps")
-@pytest.mark.inv("INV-22")
-def test_an_undeclared_account_and_an_identity_key_are_refusals_with_the_registrys_words(rig: ProposeRig) -> None:
-    unknown = {"kind": "posting", "source_index": 0, "set": {"account": "Expenses:Nowhere"}}
-    answer = rig.ok(CHECK, {"steps": [step(unknown)]})
-    assert answer["refused"]["code"] == "ACCOUNT_UNKNOWN"
-    assert answer["refused"]["message"] == "Your ledger does not have this account. Nothing was changed."
-    rig.previews.checked = error(ErrorCode.IDENTITY_KEY)
-    assert rig.ok(CHECK, {"steps": [step(PRICE)]})["refused"]["code"] == "IDENTITY_KEY"
-    # fix round 1, V3: the engine's text that is not the change asked for refuses the steps' content too
-    rig.previews.checked = error(ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE, ContractStepDetails(step="diff"))
-    refused = rig.ok(CHECK, {"steps": [step(PRICE)]})["refused"]
-    assert refused["code"] == "WRITE_REFUSED_UNINTENDED_CHANGE"
-    assert refused["message"].startswith("Finzytrack did not save this change")
-
-
-@pytest.mark.op("transactions.check_steps")
-@pytest.mark.inv("INV-22")
-def test_steps_that_change_nothing_are_not_refused(rig: ProposeRig) -> None:
-    keep = {"kind": "keep"}
-    assert rig.ok(CHECK, {"steps": [step(keep)]}) == {"refused": None}
-    assert rig.previews.checks == []
-
-
-@pytest.mark.op("transactions.check_steps")
-@pytest.mark.inv("INV-22")
-@pytest.mark.parametrize(
-    "code",
-    [ErrorCode.BUSY, ErrorCode.ENGINE_QUEUE_FULL, ErrorCode.JOB_CANCELLED, ErrorCode.LEDGER_CHANGING],
-)
-def test_what_is_not_about_the_steps_is_answered_as_the_error_itself(rig: ProposeRig, code: ErrorCode) -> None:
-    rig.previews.checked = error(code) if code != ErrorCode.JOB_CANCELLED else _cancelled()
-    assert rig.refused(CHECK, {"steps": [step(PRICE)]})[0] == code
-
-
-@pytest.mark.op("transactions.check_steps")
-@pytest.mark.inv("INV-22")
-def test_a_row_changed_elsewhere_is_not_checked_but_answered_as_changed(rig: ProposeRig) -> None:
-    old: dict[str, Any] = ref(1) | {"key_digest": "0" * 64}
-    stale = {"label": "", "scope": {"kind": "targets", "targets": [old]}, "action": PRICE}
-    code, _details = rig.refused(CHECK, {"steps": [stale]})
-    assert code == "TARGET_CHANGED"
-    assert rig.previews.checks == []
-
-
-@pytest.mark.op("transactions.check_steps")
-@pytest.mark.inv("INV-22")
-def test_the_check_is_the_windows_only(rig: ProposeRig) -> None:
-    tools = {t["name"] for t in rig.agent().result("tools/list")["tools"]}
-    assert "transactions_check_steps" not in tools
-    assert "transactions_propose_changes" in tools
-
-
-def _cancelled() -> Any:
-    return error(ErrorCode.JOB_CANCELLED, JobCancelledDetails(cannot_stop_ahead=False))

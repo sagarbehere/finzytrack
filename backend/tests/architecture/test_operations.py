@@ -159,7 +159,6 @@ OPERATIONS = [
     "secrets.clear",  # S1506
     "secrets.set",  # S1506
     "transactions.add",
-    "transactions.check_steps",  # S1074
     "transactions.drafts.discard",
     "transactions.drafts.get",
     "transactions.drafts.settle",
@@ -247,7 +246,6 @@ def test_the_lists_are_the_registrys() -> None:
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
         "transactions.add",
-        "transactions.check_steps",  # S1074
         "transactions.drafts.discard",
         "transactions.drafts.get",
         "transactions.drafts.settle",
@@ -341,7 +339,6 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
         "transactions.add",
-        "transactions.check_steps",  # S1074
         "transactions.drafts.discard",
         "transactions.drafts.get",
         "transactions.drafts.settle",

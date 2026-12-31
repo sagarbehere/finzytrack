@@ -300,12 +300,12 @@ def test_r1_a_twins_id_is_never_told_wrong(copy: main.UserContainer) -> None:
     assert told.key_digest == left.key_digest
 
 
-# -- transactions.check_steps on the real engine (S1074, BL-1178): the posting editor's former refusals asked of the
-# server. The engine refuses a negative price, zero units under `@@` and units left out under `@@` (its read-back);
-# Beancount's booking errors (zero units with a cost, a negative cost of one unit) and a `{{}}` with no amount are
-# planned, with Beancount's errors as advice at the save (ADR-0067), so the check does not refuse them. A check keeps no
-# plan: after more checks than the window's store holds, the plan the user reviews still saves.
-
+# -- the posting editor's former refusals at the save, on the real engine (S1074 fix round 2; the owner's "2",
+# 2026-12-31: edits are kept at once and the server judges them at the save). The engine refuses a negative price, zero
+# units under `@@` and units left out under `@@` (its read-back), and the propose names the draft's step it refuses;
+# the draft stays as it was and takes the next step. Beancount's booking errors (zero units with a cost, a negative
+# cost of one unit) and a `{{}}` with no amount are planned, with Beancount's errors as advice ("Save anyway?",
+# ADR-0067).
 REFUSED: dict[str, dict[str, Any]] = {
     "a negative price": {"set": {"price": {"form": "@", "number": "-2", "currency": "EUR"}}},
     "zero units under a total price": {
@@ -317,7 +317,6 @@ REFUSED: dict[str, dict[str, Any]] = {
     },
 }
 PLANNED: dict[str, dict[str, Any]] = {
-    "a price": {"set": {"price": {"form": "@", "number": "2", "currency": "EUR"}}},
     "zero units with a cost (Beancount's error: advice)": {
         "set": {"units": "0", "cost": {"form": "{}", "per": "10", "currency": "EUR"}}
     },
@@ -335,24 +334,57 @@ def posting_step(block: Any, part: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@pytest.mark.op("transactions.check_steps")
 @pytest.mark.inv("INV-22")
-def test_the_engine_refuses_and_plans_as_it_does_at_save_and_no_check_pushes_out_a_plan(
+def test_the_editors_former_refusals_at_the_save_name_the_step_or_plan_with_advice(
     copy: main.UserContainer, tmp_path: Path
 ) -> None:
     key = copy.current_workspace().key
     assert key is not None
     first, second = plain_blocks(copy, key)[:2]
-    review = {"scope": {"kind": "targets", "targets": [ref(second)]}, "action": {"kind": "delete"}}
-    plan = call(copy, "transactions.propose_changes", key, {"steps": [review]}).envelope.data
+    fine = {
+        "scope": {"kind": "targets", "targets": [ref(second)]},
+        "action": {"kind": "set", "field": "narration", "value": "Fine"},
+    }
     before = ledger_bytes(tmp_path / "Demo")
     for name, part in REFUSED.items():
-        answer = call(copy, "transactions.check_steps", key, {"steps": [posting_step(first, part)]}).envelope.data
-        assert answer.refused is not None, name
-        assert answer.refused.code == "VALIDATION_FAILED", name
-        assert answer.refused.message.startswith("Beancount would not read this"), name
+        staged = call(
+            copy,
+            "transactions.drafts.stage",
+            key,
+            {"request_id": str(uuid.uuid4()), "append": [fine, posting_step(first, part)]},
+        ).envelope.data
+        bad = staged.added[1]
+        with pytest.raises(DomainError) as e:
+            call(
+                copy,
+                "transactions.propose_changes",
+                key,
+                {"draft_id": staged.draft_id, "expected_revision": staged.revision},
+            )
+        assert e.value.code == ErrorCode.VALIDATION_FAILED, name
+        assert [i.path for i in e.value.issues] == [f"/draft/{bad}"], name
+        assert e.value.issues[0].message.startswith("Beancount would not read this"), name
+        # the draft stays and takes the next step: the user fixes the cell and saves again
+        again = call(
+            copy,
+            "transactions.drafts.stage",
+            key,
+            {
+                "request_id": str(uuid.uuid4()),
+                "draft_id": staged.draft_id,
+                "expected_revision": staged.revision,
+                "remove": [bad],
+            },
+        ).envelope.data
+        plan = call(
+            copy,
+            "transactions.propose_changes",
+            key,
+            {"draft_id": staged.draft_id, "expected_revision": again.revision},
+        ).envelope.data
+        assert plan.plan_id, name
+        call(copy, "transactions.drafts.discard", key, {"request_id": str(uuid.uuid4()), "draft_id": staged.draft_id})
     for name, part in PLANNED.items():
-        answer = call(copy, "transactions.check_steps", key, {"steps": [posting_step(first, part)]}).envelope.data
-        assert answer.refused is None, name
-    assert ledger_bytes(tmp_path / "Demo") == before  # a check writes nothing (INV-13)
-    saved(copy, key, plan)  # seven checks, and the store (four window plans) still holds the plan under review
+        plan = call(copy, "transactions.propose_changes", key, {"steps": [posting_step(first, part)]}).envelope.data
+        assert plan.new_errors, name  # Beancount's errors: the review asks "Save anyway?"
+    assert ledger_bytes(tmp_path / "Demo") == before  # nothing written (INV-13)

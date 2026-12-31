@@ -167,54 +167,6 @@ test('[INV-33] [CAP-TXN-INLINE-EDIT] a payee edited by keyboard, Show changes, D
   await checkA11y(page)
 })
 
-test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: the posting editor asks the server at Done and Enter, which alone refuses (BL-1178)', async ({
-  page,
-}) => {
-  await openTransactions(page)
-  const grid = page.getByRole('grid', { name: 'Transactions' })
-  const bar = page.getByRole('region', { name: /^Draft:/ })
-  await grid.locator('[tabindex="0"]').first().focus()
-  await toColumn(page, grid, 'Amount')
-  const editor = page.getByRole('dialog', { name: /^Posting: / })
-  // the first line whose amount is written once opens the editor (a line booked as lots says so instead)
-  for (let i = 0; i < 12; i += 1) {
-    await page.keyboard.press('Enter')
-    if ((await editor.count()) > 0 && (await editor.getByRole('radio', { name: 'Per unit @' }).count()) > 0) break
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('ArrowDown')
-  }
-  await expect(editor).toBeVisible()
-  // a negative price: Beancount would not read it as asked, which the server (the engine's read-back) says
-  await editor.getByRole('radio', { name: 'Per unit @' }).focus()
-  await page.keyboard.press('Space')
-  await expect(editor.getByRole('radio', { name: 'Per unit @' })).toBeChecked()
-  await page.keyboard.press('Tab')
-  await page.keyboard.type('-2')
-  await page.keyboard.press('Tab')
-  await page.keyboard.type('USD')
-  await expect(page.getByRole('option', { name: /USD/ }).first()).toBeVisible() // the list read, USD highlighted
-  await page.keyboard.press('Enter')
-  await expect(editor.getByRole('button', { name: 'Price currency: USD' })).toBeFocused()
-  await editor.getByRole('button', { name: /^Done/ }).click()
-  await expect(editor.getByRole('alert')).toHaveText(/^Beancount would not read this as the change asked for/)
-  await expect(editor).toBeVisible()
-  await expect(bar).toHaveCount(0) // nothing kept
-  // the same price made positive: the server plans it, and the edit is one step
-  const price = editor.getByRole('textbox', { name: 'Price Per unit' })
-  await price.focus()
-  await price.fill('2')
-  await page.keyboard.press('Enter')
-  await expect(editor).toHaveCount(0)
-  await expect(bar).toContainText('1 step')
-
-  // leave the demo's draft as it was: Discard…, Tab, Enter
-  await bar.getByRole('button', { name: /^Discard/ }).focus()
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Tab')
-  await page.keyboard.press('Enter')
-  await expect(bar).toHaveCount(0)
-})
-
 // --- S1074 fix round 1 (RT1-1, V1; RT1-2) -----------------------------------------------------------------------------
 
 /** Moves the harness's frozen clock on (S1074 fix round 1, RT1-2). Vue runs a second listener of one key press only when
@@ -272,19 +224,67 @@ function opsOf(page: Page): string[] {
   return seen
 }
 /** Discards the demo's draft for the next test: once a review's plan was let go and the steps unlocked (until then
- * Discard keeps the sent steps), "Discard the draft?" and its Discard. */
+ * Discard keeps the sent steps), "Discard the draft?" and its Discard; a page read again settles a plan let go. */
 async function discardDraft(page: Page, bar: Locator): Promise<void> {
   const ask = page.getByRole('alertdialog', { name: 'Discard the draft?' })
-  await expect(async () => {
+  for (let i = 0; i < 4; i += 1) {
     await bar.getByRole('button', { name: /^Discard/ }).click()
-    await expect(ask).toBeVisible({ timeout: 1000 })
-  }).toPass({ timeout: 30_000 })
+    const shown = await ask.waitFor({ state: 'visible', timeout: 3000 }).then(
+      () => true,
+      () => false,
+    )
+    if (shown) break
+    await page.reload() // the page reads its kept draft back and settles it (TS18)
+    await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
+  }
   await ask.getByRole('button', { name: /^Discard/ }).click()
   await expect(bar).toHaveCount(0)
 }
 
+test('[INV-22] [CAP-TXN-INLINE-EDIT] S1074: a price Beancount would not read is kept at once and refused at the save, naming the posting (BL-1178)', async ({
+  page,
+  problems,
+}) => {
+  const ops = opsOf(page)
+  await page.setViewportSize({ width: 1600, height: 1500 })
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const editor = page.getByRole('dialog', { name: /^Posting: / })
+  await grid.locator('[tabindex="0"]').first().focus()
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '-2')
+  await page.keyboard.press('Enter') // kept at once: the server, not the editor, says what Beancount refuses
+  await expect(editor).toHaveCount(0)
+  await expect(bar).toContainText('1 step')
+  await bar.getByRole('button', { name: /^Save/ }).click()
+  // the server refuses at the save: the bar names the transaction, the posting's line and account, and its words
+  await expect(bar).toContainText(
+    /Not saved\. \d{4}-\d{2}-\d{2} [^,]+, line \d+ \([^)]+\): Beancount would not read this as the change asked for/,
+    { timeout: 30_000 },
+  )
+  await expect(bar).toContainText('1 step') // the draft as it was
+  expect(ops).not.toContain('changes.apply')
+  // the refusal is the only error the flow meets (the propose's 422, VALIDATION_FAILED)
+  expect(problems.filter((p) => !p.includes('/ops/transactions.propose_changes') && !p.includes('422'))).toEqual([])
+  problems.length = 0
+  // the price made positive: the same posting's next step, and the save goes on (the review asks first: unbalanced)
+  await grid.locator('[tabindex="0"]').first().focus()
+  await page.keyboard.press('ArrowUp') // the refused line (Enter moved down from it)
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '2')
+  await page.keyboard.press('Enter')
+  await expect(bar).toContainText('2 steps')
+  await bar.getByRole('button', { name: /^Save/ }).click()
+  const review = page.getByRole('dialog', { name: 'Review before saving' })
+  await expect(review).toBeVisible({ timeout: 30_000 })
+  await page.keyboard.press('Escape')
+  await expect(review).toHaveCount(0)
+  await discardDraft(page, bar)
+})
+
 for (const sameRow of [false, true])
-  test(`[INV-22] S1074 fix round 1: Save pressed while the server checks keeps the edit first (${sameRow ? 'the same row' : 'another row'})`, async ({
+  test(`[INV-22] S1074 fix rounds 1-2: Save pressed with the posting editor open keeps its edit first (${sameRow ? 'the same row' : 'another row'})`, async ({
     page,
   }) => {
     const ops = opsOf(page)
@@ -299,18 +299,12 @@ for (const sameRow of [false, true])
     await page.keyboard.press('Enter') // a first step: the bar and its Save
     await expect(editor).toHaveCount(0)
     await expect(bar).toContainText('1 step')
-    // the check held back a moment, so the press on Save comes while it runs
-    await page.route('**/ops/transactions.check_steps', async (route) => {
-      await new Promise((r) => setTimeout(r, 1500))
-      await route.fallback()
-    })
-    if (!sameRow) await page.keyboard.press('ArrowDown')
+    if (sameRow) await page.keyboard.press('ArrowUp')
     await openPosting(page, grid, editor)
     await priceOf(page, editor, '3')
     await bar.getByRole('button', { name: /^Save/ }).click()
     await expect(editor).toHaveCount(0)
     await expect.poll(() => ops.includes('transactions.propose_changes'), { timeout: 15_000 }).toBe(true)
-    // the edit is a step before the propose, never lost to "This row is being saved."
     const propose = ops.indexOf('transactions.propose_changes')
     expect(ops.slice(0, propose).filter((o) => o === 'stage:posting')).toHaveLength(2)
     await expect(page.getByText('This row is being saved.')).toHaveCount(0)
@@ -320,9 +314,6 @@ for (const sameRow of [false, true])
     await page.keyboard.press('Escape')
     await expect(review).toHaveCount(0)
     await expect(bar).toContainText('2 steps')
-    // the review's plan is let go first (the steps unlock), then the draft is discarded, for the next test
-    await expect(bar.getByRole('button', { name: /^Save/ })).toBeEnabled({ timeout: 30_000 })
-    await expect(page.getByText('This row is being saved.')).toHaveCount(0)
     await discardDraft(page, bar)
     await page.reload()
     await expect(grid).toBeVisible()
@@ -330,11 +321,8 @@ for (const sameRow of [false, true])
   })
 
 for (const box of ['Units', 'Price Per unit'])
-  test(`[INV-33] S1074 fix round 1: Esc in ${box} cancels the posting editor, during a check too, and the answer keeps nothing`, async ({
-    page,
-  }) => {
+  test(`[INV-33] S1074 fix round 1: Esc in ${box} cancels the posting editor and keeps nothing`, async ({ page }) => {
     const ops = opsOf(page)
-    await page.setViewportSize({ width: 1600, height: 1500 }) // the bar's Save clear of the editor's panel
     await openTransactions(page)
     const grid = page.getByRole('grid', { name: 'Transactions' })
     const bar = page.getByRole('region', { name: /^Draft:/ })
@@ -344,7 +332,6 @@ for (const box of ['Units', 'Price Per unit'])
     await priceOf(page, editor, '2')
     await page.keyboard.press('Enter')
     await expect(bar).toContainText('1 step')
-    // Esc with focus in the box, no check: the editor closes, nothing kept
     await page.keyboard.press('ArrowUp') // back to the line with the price (Enter moved down)
     await openPosting(page, grid, editor)
     const field = editor.getByRole('textbox', { name: box })
@@ -352,21 +339,31 @@ for (const box of ['Units', 'Price Per unit'])
     await field.focus()
     await page.keyboard.press('Escape')
     await expect(editor).toHaveCount(0)
-    // Esc while the check runs: the editor closes, and the answer, when it comes, keeps nothing
-    await page.route('**/ops/transactions.check_steps', async (route) => {
-      await new Promise((r) => setTimeout(r, 1500))
-      await route.fallback()
-    })
-    await openPosting(page, grid, editor)
-    await editor.getByRole('textbox', { name: box }).fill(box === 'Units' ? '-9' : '7')
-    await editor.getByRole('textbox', { name: box }).focus()
-    await page.keyboard.press('Enter')
-    await expect(editor.getByText('Checking…')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(editor).toHaveCount(0)
-    await expect.poll(() => ops.filter((o) => o === 'transactions.check_steps').length).toBe(2)
-    await page.waitForTimeout(500) // the answer has come
     expect(ops.filter((o) => o.startsWith('stage:'))).toEqual(['stage:posting'])
     await expect(bar).toContainText('1 step')
     await discardDraft(page, bar)
   })
+
+test("[INV-22] S1074 fix round 2 (RT2-1): a press on the main navigation keeps the posting editor's edit", async ({
+  page,
+}) => {
+  await openTransactions(page)
+  const grid = page.getByRole('grid', { name: 'Transactions' })
+  const bar = page.getByRole('region', { name: /^Draft:/ })
+  const editor = page.getByRole('dialog', { name: /^Posting: / })
+  await grid.locator('[tabindex="0"]').first().focus()
+  await openPosting(page, grid, editor)
+  await priceOf(page, editor, '3')
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: /Accounts/ })
+    .click()
+  await expect(page).toHaveURL(/accounts$/)
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: /Transactions/ })
+    .click()
+  await expect(grid).toBeVisible()
+  await expect(bar).toContainText('1 step')
+  await discardDraft(page, bar)
+})
