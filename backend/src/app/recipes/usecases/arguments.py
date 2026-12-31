@@ -1,10 +1,10 @@
-"""An `fn` step's arguments with the run's values in place of their tokens, read again (B-core B.1 "Templates";
-BL-2506; S2513, BC6a part 2).
+"""An `fn` step's arguments, or a `ledger` step's spec, with the run's values in place of their tokens, read again
+(B-core B.1 "Templates"; BL-2506; S2513, BC6a part 2; the spec S2522).
 
-A whole-value token keeps its parameter's type (a number stays one); a token with text around it makes text. What
-comes out is read with the very model stage 4 read the recipe with (`function_args`), so a date or a choice built from
-tokens is held to its form, and a wrong one is an issue at its argument, never passed on. So that no token is left for
-that model to accept, an argument that still holds a `{{…}}` with the values in place is refused; so is
+A whole-value token keeps its parameter's type (a number stays one); a token with text around it makes text. What comes
+out is read with the very model stage 4 read the recipe with (`function_args`, `LedgerSpec`), so a date or a choice
+built from tokens is held to its form, and a wrong one is an issue at its argument, never passed on. So that no token
+is left for that model to accept, an argument that still holds a `{{…}}` with the values in place is refused; so is
 `{{params.x:format}}`, whose formats are for showing (the window's, ADR-0023; the checker refuses it too).
 """
 
@@ -14,13 +14,16 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from typing import cast
 
+from pydantic import BaseModel
+
 from app.recipes.catalog.args import function_args
+from app.recipes.catalog.ledger import LedgerSpec
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.params import NO_DATES, Resolved, Value, written
 from app.recipes.core.tokens import TOKEN, inner
 from app.recipes.usecases.shape import Reader
 
-__all__ = ["arguments"]
+__all__ = ["arguments", "ledger_spec"]
 
 
 class _Bad(Exception):
@@ -37,17 +40,38 @@ def arguments(
     add: Callable[[Issue], None],
 ) -> dict[str, object] | None:
     """The arguments the function gets, or None after an issue (the step stands at `at`)."""
-    place = (*at, "args")
+    return _read(function_args(cast("str", step["fn"])), step.get("args") or {}, (*at, "args"), values, period, add)
+
+
+def ledger_spec(
+    step: Mapping[str, object],
+    at: Parts,
+    values: Mapping[str, Resolved],
+    period: tuple[str, str] | None,
+    add: Callable[[Issue], None],
+) -> LedgerSpec | None:
+    """The spec of the `ledger` step at `at`, or None after an issue."""
+    spec = _read(LedgerSpec, step["ledger"], (*at, "ledger"), values, period, add)
+    return None if spec is None else LedgerSpec.model_validate(spec)
+
+
+def _read(
+    model: type[BaseModel] | None,
+    written_: object,
+    place: Parts,
+    values: Mapping[str, Resolved],
+    period: tuple[str, str] | None,
+    add: Callable[[Issue], None],
+) -> dict[str, object] | None:
     try:
-        args = cast("dict[str, object]", _filled(step.get("args") or {}, place, values, period))
+        filled = cast("dict[str, object]", _filled(written_, place, values, period))
     except _Bad as bad:
         add(bad.issue)
         return None
-    model = function_args(cast("str", step["fn"]))
     reader = Reader(add)
     if model is not None:
-        reader.read(model, args, place)
-    return args if reader.shaped else None
+        reader.read(model, filled, place)
+    return filled if reader.shaped else None
 
 
 def _filled(value: object, at: Parts, values: Mapping[str, Resolved], period: tuple[str, str] | None) -> object:

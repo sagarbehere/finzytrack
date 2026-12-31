@@ -7,9 +7,9 @@ generated from `Dashboard` (EP-16; `backend/scripts/export_recipe_schema.py`).
 
 A visualization's own keys are models too (`app.recipes.format.viz`, S2502). **Left to the catalog's stage 4**
 (`app.recipes.usecases.stage4`): an `fn` step's function and `args`, a generator's name and arguments, `optionsFrom`'s
-sources, a link's query keys per page. **Left to their own slices:** a `ledger` step's spec (BC12a), a column type's
-words (BC6a), and the colour grammar and INV-09's scan of option strings (stage 6, BC5). Stage 3 checks what the keys
-here name (`app.recipes.core.references`).
+sources, a link's query keys per page, a `ledger` step's spec (`app.recipes.catalog.ledger`, S2522). **Left to their
+own slices:** a column type's words (BC6a), and the colour grammar and INV-09's scan of option strings (stage 6, BC5).
+Stage 3 checks what the keys here name (`app.recipes.core.references`).
 
 **The count limits are stated in the schema** (B.1 "Count limits"; BL-2500): every list has its `maxItems` and every
 open map its `maxProperties`, from `app.recipes.core.limits`, so an editor or an AI app reading the schema sees them;
@@ -174,12 +174,12 @@ class BqlStep(BaseModel, extra="forbid", strict=True, frozen=True):
 
 
 class LedgerStep(BaseModel, extra="forbid", strict=True, frozen=True):
-    """Finzytrack's finance measures on the kernel (B.4); the spec's schema is the ledger step's (BC12a), not counted
-    here (B.1 "Count limits")."""
+    """Finzytrack's finance measures on the kernel (B.4); the spec's schema is the catalog's (stage 4: the `ledger` step
+    kind's `args`)."""
 
     id: Id
     kind: Literal["ledger"]
-    ledger: dict[str, JsonValue]
+    ledger: Annotated[dict[str, JsonValue], Field(max_length=MAX_KEYS)]
 
 
 class FnStep(BaseModel, extra="forbid", strict=True, frozen=True):

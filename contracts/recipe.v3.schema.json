@@ -2644,7 +2644,7 @@
     },
     "LedgerStep": {
       "additionalProperties": false,
-      "description": "Finzytrack's finance measures on the kernel (B.4); the spec's schema is the ledger step's (BC12a), not counted\nhere (B.1 \"Count limits\").",
+      "description": "Finzytrack's finance measures on the kernel (B.4); the spec's schema is the catalog's (stage 4: the `ledger` step\nkind's `args`).",
       "properties": {
         "id": {
           "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
@@ -2660,6 +2660,7 @@
           "additionalProperties": {
             "$ref": "#/$defs/JsonValue"
           },
+          "maxProperties": 100,
           "title": "Ledger",
           "type": "object"
         }

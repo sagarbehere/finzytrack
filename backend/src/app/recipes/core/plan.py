@@ -25,11 +25,35 @@ from app.recipes.core.issues import Parts
 from app.recipes.core.tokens import TOKEN, inner, param_name
 from app.recipes.core.walk import texts
 
-__all__ = ["NOT_BUILT", "input_places", "not_built", "order", "param_deps", "reads", "shared_steps", "step_at"]
+__all__ = [
+    "NOT_BUILT",
+    "dimension",
+    "input_places",
+    "ledger_names",
+    "not_built",
+    "order",
+    "param_deps",
+    "reads",
+    "shared_steps",
+    "step_at",
+]
 
 NOT_BUILT: Final = (
-    ("step_kinds", "ledger"),  # BC12a
     ("step_kinds", "bql"),  # BC17
+    ("measures", "value"),  # BC13, with the two below
+    ("measures", "cost"),
+    ("measures", "unrealized_gain"),
+    ("measures", "budget"),  # BC14, with the one below and "goal"
+    ("measures", "budget_actual"),
+    ("measures", "balance_check"),  # BC12d
+    ("dimensions", "payee"),  # BL-2527, with the two below, "where" and "meta"
+    ("dimensions", "tag"),
+    ("dimensions", "meta"),
+    ("dimensions", "goal"),
+    ("ledger_keys", "where"),
+    ("ledger_keys", "convert"),  # BC12b
+    ("ledger_keys", "tree"),  # B-boards' BB0
+    ("account_keys", "meta"),
     ("functions", "groupBy"),  # BC8, with the three below
     ("functions", "appendTotal"),
     ("functions", "runningSum"),
@@ -46,7 +70,10 @@ NOT_BUILT: Final = (
     ("sources", "budgetTotals"),  # BC14
 )
 """What the catalog names and a run does not do yet (`NOT_BUILT_YET`), by section: the slice that builds one takes it
-out (a test holds this equal to the catalog minus what runs)."""
+out (a test holds this equal to the catalog minus what runs). `ledger_keys` and `account_keys` are the keys of a
+`ledger` step's spec and of its `accounts` that the format has and no slice has built."""
+META: Final = "meta."
+"""How a metadata dimension starts: `meta.<key>`."""
 
 type Json = object
 type Obj = Mapping[str, Json]
@@ -60,12 +87,43 @@ def _list(value: Json) -> list[Obj]:
     return cast("list[Obj]", value) if isinstance(value, list) else []
 
 
-def not_built(step: Obj) -> str | None:
-    """The name in `step` a run does not do yet (`NOT_BUILT`), or None."""
-    kind, fn = step.get("kind"), step.get("fn")
-    if ("step_kinds", kind) in NOT_BUILT:
-        return cast("str", kind)
-    return cast("str", fn) if kind == "fn" and ("functions", fn) in NOT_BUILT else None
+def not_built(step: Obj) -> tuple[Parts, str] | None:
+    """The first name in `step` a run does not do yet (`NOT_BUILT`), with its place in the step, or None."""
+    return next(((at, name) for at, section, key, name in _names(step) if (section, key) in NOT_BUILT), None)
+
+
+def _names(step: Obj) -> Iterator[tuple[Parts, str, str, str]]:
+    """What `step` names of the catalog: each name's place, its section, its key there, and as it is written."""
+    kind = cast("str", step.get("kind"))
+    yield ("kind",), "step_kinds", kind, kind
+    if kind == "fn":
+        fn = cast("str", step.get("fn"))
+        yield ("fn",), "functions", fn, fn
+    if kind != "ledger":
+        return
+    spec = cast("Obj", step["ledger"])
+    for at, section, name in ledger_names(spec):
+        yield ("ledger", *at), section, dimension(name) if section == "dimensions" else name, name
+    for key in spec:
+        yield ("ledger", key), "ledger_keys", key, key
+    for key in cast("Obj", spec.get("accounts") or {}):
+        yield ("ledger", "accounts", key), "account_keys", key, key
+
+
+def ledger_names(spec: Obj) -> Iterator[tuple[Parts, str, str]]:
+    """The measures and dimensions a `ledger` spec names: each one's place in it, its section and its name."""
+    for key, section in (("measure", "measures"), ("by", "dimensions")):
+        named = spec.get(key)
+        if isinstance(named, str) and key == "measure":
+            yield (key,), section, named
+        for i, name in enumerate(cast("list[Json]", named) if isinstance(named, list) else []):
+            if isinstance(name, str):
+                yield (key, i), section, name
+
+
+def dimension(name: str) -> str:
+    """The catalog's entry for the dimension `name`: `meta` for a `meta.<key>` with a key."""
+    return "meta" if name.startswith(META) and len(name) > len(META) else name
 
 
 def _steps_of(doc: Obj, widget: int | None) -> dict[str, Parts]:

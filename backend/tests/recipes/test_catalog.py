@@ -107,9 +107,11 @@ def names(cat: Catalog, section: str, status: str | None = None) -> set[str]:
     return {e.name for e in cat.section(section) if status is None or e.status == status}
 
 
-def test_the_sections_are_b8s_but_the_ledger_steps_own() -> None:
+def test_the_sections_are_b8s() -> None:
     assert SECTIONS == (
         "step_kinds",
+        "measures",
+        "dimensions",
         "functions",
         "visualizations",
         "chart_types",

@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from app.measures.ledger import MEASURES
+from app.recipes.catalog.ledger import LATER, Accounts, LedgerSpec
 from app.recipes.catalog.registry import catalog
 from app.recipes.core.functions import RUNS, apply
 from app.recipes.core.params import SOURCES
@@ -160,11 +162,15 @@ def test_not_built_is_the_catalog_minus_what_runs() -> None:
     cat = catalog()
     names = {
         (section, entry.name)
-        for section in ("step_kinds", "functions", "sources")
+        for section in ("step_kinds", "measures", "dimensions", "functions", "sources")
         for entry in cat.section(section)
         if entry.status != "dropped"
     }
-    runs = {("step_kinds", "sql"), ("step_kinds", "fn")}
+    for section, model in (("ledger_keys", LedgerSpec), ("account_keys", Accounts)):  # a key marked `LATER`
+        names |= {(section, one.alias or key) for key, one in model.model_fields.items() if LATER in one.metadata}
+    runs = {("step_kinds", name) for name in ("sql", "ledger", "fn")}
+    runs |= {("measures", name) for name in MEASURES}
+    runs |= {("dimensions", name) for name in ("account", "account_kind", "currency", "period")}
     runs |= {("functions", name) for name in RUNS} | {("sources", name) for name in SOURCES}
     assert set(NOT_BUILT) == names - runs
     assert callable(apply)

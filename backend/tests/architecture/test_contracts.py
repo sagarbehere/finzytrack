@@ -118,6 +118,10 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.mirror.planted", "import app.categorizer\n", "Kernel layers"),
         ("app.categorizer.core.planted", "import app.mirror.reader\n", "Every slice core is pure"),
         ("app.workspaces.planted", "import app.boot\n", "Kernel layers"),
+        # S2522 (F9, T36): the dashboards' measures sit below the slices and above `ops`; they import no slice.
+        ("app.measures.planted", "import app.accounts\n", "Kernel layers"),
+        ("app.measures.planted", "from app.recipes.core import frames\n", "Kernel layers"),
+        ("app.ops.planted", "import app.measures\n", "Kernel layers"),
         # §2.3, ADR-0022, EP-10: content (the demo generator) is pure, with no clock, randomness or file system.
         ("app.content.demo.planted", "import random\n", "content is pure"),
         ("app.content.demo.planted", "import time\n", "content is pure"),
@@ -338,10 +342,10 @@ def _lines(value: str) -> list[str]:
 
 def layered(text: str) -> tuple[set[str], set[str]]:
     """Every module the `kernel-layers` contract names (optional ones without their parentheses), and the slices' line:
-    the line of independent packages (`a | b`) just above `app.ops`."""
+    the line of independent packages (`a | b`) just above `app.measures`."""
     layers = _lines(_contract(text, "kernel-layers")["layers"])
     names = {m.strip().strip("()") for line in layers for m in line.split("|")}
-    slices = {m.strip() for m in layers[layers.index("app.ops") - 1].split("|")}
+    slices = {m.strip() for m in layers[layers.index("app.measures") - 1].split("|")}
     return names, slices
 
 

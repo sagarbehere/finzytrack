@@ -83,6 +83,17 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_balances_vectors.py", "--stdout"],
         ["scripts/oracle/gen_balances_vectors.py", "corpora/vectors/balances/", "engine/uv.lock"],
     ),
+    # The dashboards' `ledger` step's oracle (S2522; INV-02): Beancount's own sums for each step of its cases
+    # (backend/tests/recipes/test_ledger_oracle.py), over the balances oracle's ledgers.
+    "corpora/vectors/ledger_step/ledger_step.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_ledger_step_vectors.py", "--stdout"],
+        [
+            "scripts/oracle/gen_ledger_step_vectors.py",
+            "corpora/vectors/ledger_step/",
+            "corpora/vectors/balances/",
+            "engine/uv.lock",
+        ],
+    ),
     # The per-unit oracle (S1058; A-transactions R2-T12, S1010 RF-4; INV-02): Beancount's own per-unit price under
     # `@@` and cost under a cost total, which the window's display must equal
     # (frontend/tests/unit/domain/perUnit.oracle.test.ts).

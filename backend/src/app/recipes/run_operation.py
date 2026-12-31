@@ -34,7 +34,7 @@ from app.domain.accounts import KINDS, AccountKind
 from app.mirror.apart import SqlChildren
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
-from app.ops.fields import CivilDate, Untrusted
+from app.ops.fields import CivilDate, Money, Untrusted
 from app.ops.op import Op
 from app.platform.callers import is_ai_caller
 from app.platform.errors import ErrorCode, MirrorUnavailableDetails, RecipeInvalidDetails, RecipeProblem, error
@@ -144,10 +144,21 @@ class FrameOut(BaseModel, frozen=True):
     """Only the first rows are here (`ROWS_CAPPED`)."""
 
 
+class HelpLine(BaseModel, frozen=True):
+    """One line of a card, its sign turned."""
+
+    amount: Money
+    currency: Untrusted
+
+
 class HelpOut(BaseModel, frozen=True):
     template: Untrusted
     """The card's `helpText` with its values filled; a `{{…}}` still in it is the window's to write. Plain text: values
     can make `<img onerror=…>` or `javascript:` of it, so it is only ever shown as text, never as markup or a link."""
+    lines_negated: list[HelpLine] | None
+    """What the window writes for `{{lines.negated}}`: the card's own amounts as the ledger has them when the card shows
+    them negated, and the other way round. Null when the text does not ask, or the card draws no money or too many
+    lines; with `check_only` too."""
 
 
 class CardOut(BaseModel, frozen=True):
@@ -340,8 +351,13 @@ def _card(card: CardRun, lists: _Lists) -> CardOut:
         issues=[issue_out(one) for one in card.issues],
         issues_total=card.issues_total,
         params=[_param(one, lists) for one in card.params],
-        help=None if card.help is None else HelpOut(template=card.help),
+        help=None if card.help is None else _help(card.help, card.lines_negated),
     )
+
+
+def _help(template: str, lines: Sequence[tuple[str, str]] | None) -> HelpOut:
+    turned = None if lines is None else [HelpLine(amount=amount, currency=code) for amount, code in lines]
+    return HelpOut(template=template, lines_negated=turned)
 
 
 def _output(ran: Ran, today: str, kinds: list[KindRoots], ledger: Sequence[Issue]) -> RunOutput:

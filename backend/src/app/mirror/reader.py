@@ -31,7 +31,7 @@ from decimal import Decimal
 from typing import Final, LiteralString, TypeGuard
 
 from app.domain import booking
-from app.domain.balances import PostingAmount
+from app.domain.balances import HeldAt, PostingAmount
 from app.domain.text import UntrustedText
 from app.mirror import listing, past
 from app.mirror.files import (
@@ -271,6 +271,24 @@ class Reader:
         none): the name of one of `app.domain.booking.METHODS` (S0327). A row missing, repeated or of another form is
         not the build's (`MirrorUnavailable`), never a guessed default."""
         return self._read(lambda m: _booking_method(m.con))
+
+    def measured_accounts(self) -> listing.MeasuredAccounts | MirrorUnavailable:
+        """The ledger's accounts as the dashboards' measures read them (`listing.measured_accounts`; S2522)."""
+        return self._read(lambda m: listing.measured_accounts(m.con))
+
+    def dated_amounts(
+        self, accounts: Sequence[str], start: str, end: str
+    ) -> tuple[listing.DatedAmount, ...] | MirrorUnavailable:
+        """The postings of exactly `accounts` from `start` to `end` (`listing.dated_amounts`; S2522)."""
+        return self._read(lambda m: listing.dated_amounts(m.con, accounts, start, end))
+
+    def dated_counts(self, accounts: Sequence[str], start: str, end: str) -> tuple[int, int] | MirrorUnavailable:
+        """How many postings `dated_amounts` gives, and of how many transactions (`listing.dated_counts`; S2522)."""
+        return self._read(lambda m: listing.dated_counts(m.con, accounts, start, end))
+
+    def held_at(self, accounts: Sequence[str], cut: int) -> dict[str, tuple[HeldAt, ...]] | MirrorUnavailable:
+        """The running sums of `accounts` after the posting `cut` (`listing.held_at`; S2522)."""
+        return self._read(lambda m: listing.held_at(m.con, accounts, cut))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)

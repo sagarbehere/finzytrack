@@ -1,11 +1,12 @@
 """A recipe's located issues and the closed registry of their codes (B-core B.3; F14; S2500).
 
-**An issue** names its place and says what is wrong: `severity` (error: the widget, or the dashboard, does not run and a
-save is refused; warning: it runs and saves; note: the editor only), `code` (a key of the registry), `args` (the values
-of its template's named holes), `at` (its place: the keys and list indexes from the document's root as the recipe has
-them, never cut, so the order and the line are found from it), `path` (`at` as a JSON Pointer, each part cut; the AI's
-place, never shown on screen, [UX-D24]), and, where known, `widget` (the widget's title), `step` (the step's id), `line`
-and `column` (in the text the caller sent) and `suggestion` (a key of our own models, for a near-miss).
+**An issue** names its place and says what is wrong: `severity` (error: the widget, or the dashboard, does not run and
+a save is refused; warning: it runs and saves; note: the editor only, or, from a run, what the card's figures count),
+`code` (a key of the registry), `args` (the values of its template's named holes), `at` (its place: the keys and list
+indexes from the document's root as the recipe has them, never cut, so the order and the line are found from it),
+`path` (`at` as a JSON Pointer, each part cut; the AI's place, never shown on screen, [UX-D24]), and, where known,
+`widget` (the widget's title), `step` (the step's id), `line` and `column` (in the text the caller sent) and
+`suggestion` (a key of our own models, for a near-miss).
 
 **Words and untrusted text** (B.3, [RR-F14]): an issue never carries a composed sentence. Each code's words are a
 template with named holes, and `args` holds the values; the window composes the sentence and an AI gets the template and
@@ -87,6 +88,9 @@ class Code(StrEnum):
     ROWS_CAPPED = "ROWS_CAPPED"
     LEDGER_ERRORS = "LEDGER_ERRORS"
     STALE = "STALE"
+    SCHEDULED_INCLUDED = "SCHEDULED_INCLUDED"
+    FUTURE_EXCLUDED = "FUTURE_EXCLUDED"
+    CLOSED_LEFT_OUT = "CLOSED_LEFT_OUT"
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +308,30 @@ def spec_for(code: Code) -> CodeSpec:
                 "warning",
                 "The ledger changed while this ran: these figures are from before the change.",
                 "Run it again.",
+            )
+        case Code.SCHEDULED_INCLUDED:
+            # S2522 (BC12a; Part A 1, ADR-0025 as amended 2026-12-17): `count`, the postings
+            return CodeSpec(
+                code,
+                "note",
+                "Including {count} scheduled lines dated after today.",
+                'Choose today, or write "future": "exclude", to leave them out.',
+            )
+        case Code.FUTURE_EXCLUDED:
+            # S2522 (BC12a; Part A 1): `count`, the transactions; only of a step that says `future: "exclude"`
+            return CodeSpec(
+                code,
+                "note",
+                "{count} entries dated after today are not counted.",
+                'Take "future" out of the step to count them.',
+            )
+        case Code.CLOSED_LEFT_OUT:
+            # S2522 (BC12a; conventions §3, "Count it and say so"): only of a step that says `include_closed: false`
+            return CodeSpec(
+                code,
+                "note",
+                "These rows leave out {count} closed accounts that hold money.",
+                'Take "include_closed" out of the step to list them.',
             )
 
 

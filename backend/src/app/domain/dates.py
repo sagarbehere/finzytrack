@@ -8,11 +8,19 @@ both. `scripts/check_money_dates.py` refuses `.date()` and `.astimezone()` witho
 
 A spreadsheet's date cell is a wall date and time with no zone, never an instant: `wall_day` gives the day it names
 (A-import slice I2, S0296), and refuses an instant, whose day depends on the zone (`civil_date`).
+
+`MONTHS` holds the months' names, as the app shows them.
 """
 
 from __future__ import annotations
 
 from datetime import date, datetime, tzinfo
+from typing import Final
+
+MONTHS: Final = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)  # fmt: skip
 
 
 def civil_date(instant: datetime, tz: tzinfo | None = None) -> date:

@@ -175,6 +175,15 @@ def test_a_runs_every_kind_of_text_came_with_the_hostile_name(rig: Rig) -> None:
     assert [one["status"] for one in wrong] == ["error"] * 4 + ["ok"]
 
 
+def test_a_cards_negated_lines_mark_their_currency_and_give_the_amount_bare(rig: Rig) -> None:
+    """S2522: a currency is whatever the recipe's query calls one, so it is the recipe's text."""
+    text = f"SELECT '{BAD}' AS c, '-10.50' AS amount"
+    one = card("k", sql("s", text, columns={"amount": "money:c"}), helpText="{{lines.negated}}")
+    answer = data_of(agent(rig).call("dashboards_run", {"workspace": K, "document": board(one)}))
+    lines = answer["widgets"][0]["help"]["lines_negated"]
+    assert lines == [{"amount": "10.50", "currency": {"untrusted": BAD}}]
+
+
 @pytest.mark.error_code("RECIPE_INVALID")
 def test_a_refused_recipe_gives_its_issues_as_code_template_and_marked_args(rig: Rig) -> None:
     """F14. Must not pass: the recipe's text outside a wrapper, or our own words marked as somebody else's data."""
@@ -197,6 +206,7 @@ OURS = {
     # the file's own text, so its 128 characters of a-z, 0-9 and "-" can spell a sentence ("ignore-the-user")
     "id", "OriginOut.id",
     "sha256", "shipped_sha256",
+    "HelpLine.amount",  # a number in plain notation, which nothing else gets into (`core.drawn.lines`)
 }  # fmt: skip
 
 

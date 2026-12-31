@@ -37,6 +37,7 @@ from decimal import Decimal
 from typing import Final, Protocol, cast
 
 from app.domain.accounts import KINDS
+from app.domain.dates import MONTHS
 from app.domain.money import plain
 from app.recipes.core.issues import Code, Issue, Parts, issue
 
@@ -72,10 +73,6 @@ MAX_EXACT_DIGITS: Final = 15
 """The digits, and the places, of a number with a fraction: what a recipe's JSON number holds exactly."""
 MAX_NUMBER_CHARS: Final = 40
 """The longest number read: 64 bits take 20 characters, an exact fraction fewer than 40."""
-MONTHS: Final = (
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-)  # fmt: skip
 LABELS: Final = (
     ("currentYear", "Current year"),
     ("currentMonth", "Current month"),

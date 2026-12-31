@@ -196,12 +196,8 @@ def test_a_function_not_built_is_an_error_never_empty(rig: Rig, name: str) -> No
     assert "NOT_BUILT_YET" in codes(got)
 
 
-@pytest.mark.parametrize(
-    "step",
-    [{"id": "l", "kind": "ledger", "ledger": {"measure": "flow"}}, {"id": "b", "kind": "bql", "bql": "SELECT 1"}],
-)
-def test_a_step_kind_not_built_is_an_error_never_empty(rig: Rig, step: dict[str, Any]) -> None:
-    got = rig.card(step)
+def test_a_step_kind_not_built_is_an_error_never_empty(rig: Rig) -> None:
+    got = rig.card({"id": "b", "kind": "bql", "bql": "SELECT 1"})
     assert (got["status"], got["frame"], codes(got)) == ("error", None, ["NOT_BUILT_YET"])
 
 
@@ -350,7 +346,10 @@ def test_help_is_filled_but_for_what_the_window_writes(rig: Rig) -> None:
     text = "In {{params.year}} from {{period.from}}: {{lines.negated}}, {{params.year:monthShort}}"
     doc = board(card("c", sql("a", "SELECT 1 AS x"), helpText=text), params=[YEAR], period={"year": "year"})
     got = rig.run(doc)["widgets"][0]["help"]
-    assert got == {"template": "In 2026 from 2026-01-01: {{lines.negated}}, {{params.year:monthShort}}"}
+    assert got == {
+        "template": "In 2026 from 2026-01-01: {{lines.negated}}, {{params.year:monthShort}}",
+        "lines_negated": None,
+    }
 
 
 def test_a_value_never_makes_a_token_in_help(rig: Rig) -> None:
@@ -358,7 +357,7 @@ def test_a_value_never_makes_a_token_in_help(rig: Rig) -> None:
     text = "{{params.a}}{{params.b}}"
     doc = board(card("c", sql("s", "SELECT 1 AS x"), helpText=text), params=params)
     got = rig.run(doc, params={"a": "{", "b": "{lines.negated}}"})["widgets"][0]["help"]
-    assert got == {"template": text}
+    assert got == {"template": text, "lines_negated": None}
 
 
 # -- stage 5: what a card draws ----------------------------------------------------------------------------------------

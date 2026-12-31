@@ -7338,7 +7338,10 @@
               "RUN_TIMEOUT",
               "ROWS_CAPPED",
               "LEDGER_ERRORS",
-              "STALE"
+              "STALE",
+              "SCHEDULED_INCLUDED",
+              "FUTURE_EXCLUDED",
+              "CLOSED_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -8105,7 +8108,10 @@
               "RUN_TIMEOUT",
               "ROWS_CAPPED",
               "LEDGER_ERRORS",
-              "STALE"
+              "STALE",
+              "SCHEDULED_INCLUDED",
+              "FUTURE_EXCLUDED",
+              "CLOSED_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -9165,7 +9171,10 @@
               "RUN_TIMEOUT",
               "ROWS_CAPPED",
               "LEDGER_ERRORS",
-              "STALE"
+              "STALE",
+              "SCHEDULED_INCLUDED",
+              "FUTURE_EXCLUDED",
+              "CLOSED_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"
@@ -9294,16 +9303,52 @@
             "title": "Generated",
             "type": "object"
           },
+          "HelpLine": {
+            "description": "One line of a card, its sign turned.",
+            "properties": {
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "title": "HelpLine",
+            "type": "object"
+          },
           "HelpOut": {
             "properties": {
               "template": {
                 "title": "Template",
                 "type": "string",
                 "x-ft-type": "UntrustedText"
+              },
+              "lines_negated": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/HelpLine"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Lines Negated"
               }
             },
             "required": [
-              "template"
+              "template",
+              "lines_negated"
             ],
             "title": "HelpOut",
             "type": "object"
@@ -9728,7 +9773,10 @@
               "RUN_TIMEOUT",
               "ROWS_CAPPED",
               "LEDGER_ERRORS",
-              "STALE"
+              "STALE",
+              "SCHEDULED_INCLUDED",
+              "FUTURE_EXCLUDED",
+              "CLOSED_LEFT_OUT"
             ],
             "title": "Code",
             "type": "string"

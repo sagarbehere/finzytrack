@@ -154,7 +154,7 @@ def test_V1_F4_a_hostile_key_in_the_document_reaches_an_ai_only_inside_the_wrapp
     # the maps whose keys are the author's (S2502: a visualization's and a generator's keys are closed since BC2)
     doc["widgets"][0]["visualization"]["noteTexts"] = {HOSTILE: "x"}
     doc["widgets"][0]["steps"][0]["columns"] = {HOSTILE: "money:currency"}
-    doc["steps"] = [{"id": "l", "kind": "ledger", "ledger": {HOSTILE: 1}}]
+    doc["steps"] = [{"id": "l", "kind": "ledger", "ledger": {"measure": "flow", HOSTILE: 1}}]
     data = data_of(rig.agent().call("dashboards_validate", {"workspace": K, "document": doc}))
     # S2503: each key's "</untrusted>" is markup (INV-09's scan, keys included); the issue names it only wrapped
     key = HOSTILE.replace("/", "~1")  # as a JSON Pointer writes it
@@ -162,6 +162,7 @@ def test_V1_F4_a_hostile_key_in_the_document_reaches_an_ai_only_inside_the_wrapp
         ("MARKUP", f"/steps/0/ledger/{key}"),
         ("MARKUP", f"/widgets/0/steps/0/columns/{key}"),
         ("MARKUP", f"/widgets/0/visualization/noteTexts/{key}"),
+        ("UNKNOWN_KEY", f"/steps/0/ledger/{key}"),  # a spec's keys are closed since S2522
     ]
     assert set(data["document"]) == {"untrusted"}
     assert json.loads(data["document"]["untrusted"]) == doc

@@ -4175,7 +4175,7 @@ export interface components {
          * @description The issue codes this slice gives (B.3's list; later stages add theirs).
          * @enum {string}
          */
-        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE";
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "TOO_MANY" | "UNKNOWN_NAME" | "DROPPED" | "DEPRECATED" | "MARKUP" | "URL_IN_OPTION" | "SQL_REFUSED" | "SQL_ERROR" | "SQL_UNCHECKED" | "BQL_REFUSED" | "DASHBOARD_LINK_TARGET" | "DASHBOARD_LINK_PARAM" | "PARAM_UNSET" | "BAD_ARG" | "NOT_BUILT_YET" | "LOW_CONTRAST" | "SHAPE" | "RUN_TIMEOUT" | "ROWS_CAPPED" | "LEDGER_ERRORS" | "STALE" | "SCHEDULED_INCLUDED" | "FUTURE_EXCLUDED" | "CLOSED_LEFT_OUT";
         /** @enum {string} */
         ColumnType: "money" | "units" | "number" | "percent" | "text" | "date" | "bool" | "account";
         /**
@@ -6346,8 +6346,24 @@ export interface components {
             /** Key Digest */
             key_digest: string;
         };
+        /**
+         * HelpLine
+         * @description One line of a card, its sign turned.
+         */
+        HelpLine: {
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Currency */
+            currency: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
         /** HelpOut */
         HelpOut: {
+            /** Lines Negated */
+            lines_negated: components["schemas"]["HelpLine"][] | null;
             /** Template */
             template: string & {
                 readonly __ftBrand: 'UntrustedText';

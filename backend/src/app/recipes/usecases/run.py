@@ -1,12 +1,13 @@
 """One run of a dashboard's cards on one generation of the mirror (B-core B.3 stage 5, B.5, B.7; S2514, BC6a part 3).
 
-**What may run.** `RunSql.query` is the one way a recipe's SQL runs (`app.mirror.run_apart`: a process of its own that
-the run ends), and it takes a `Passed`: a statement the gate prepared whole and allowed (`app.mirror.prepare_apart`;
-BL-2510, BL-2511). A statement with any other answer, a step
-kind or function other slices own (`app.recipes.core.plan.NOT_BUILT`) and a step the checker has an error on are errors
-of the cards that read them, known before anything runs; a card with one runs none of its steps. The run refuses the
-dashboard as a whole (`RecipeInvalid`) when it has no document, when an error stands where no card can say it, and when
-the check lists fewer errors than it counted, since the rest could be any card's.
+**What may run.** A `ledger` step's figures are the domain's (`app.recipes.usecases.figures`, `app.measures`; S2522);
+what it says of them (`notes`) reaches every card that reads it, also through a function. `RunSql.query` is the one way
+a recipe's SQL runs (`app.mirror.run_apart`: a process of its own that the run ends), and it takes a `Passed`: a
+statement the gate prepared whole and allowed (`app.mirror.prepare_apart`; BL-2510, BL-2511). A statement with any
+other answer, a step kind or function other slices own (`app.recipes.core.plan.NOT_BUILT`) and a step the checker has
+an error on are errors of the cards that read them, known before anything runs; a card with one runs none of its steps.
+The run refuses the dashboard as a whole (`RecipeInvalid`) when it has no document, when an error stands where no card
+can say it, and when the check lists fewer errors than it counted, since the rest could be any card's.
 
 **One step at a time**, inputs first, each once; the generation, the ledger's facts and `today` are the caller's, one
 for the run. A step that fails fails what reads it, and nothing else. **Nothing is worked out from a part**: a function
@@ -35,13 +36,17 @@ from datetime import date
 from itertools import accumulate, islice
 from typing import Any, Final, Literal, cast
 
+from app.domain.money import exact_sum, negated, plain
+from app.measures.ledger import MeasuredRows, NoReading
 from app.mirror.apart import SqlChildren
 from app.mirror.files import MirrorUnavailable
+from app.mirror.listing import MeasuredAccounts
 from app.mirror.query import SLOT, QueryRefused, QueryRows
+from app.mirror.reader import Reader
 from app.mirror.run_apart import NoAnswer, RunSql
 from app.mirror.schema_only import Passed
 from app.recipes.core import functions, plan
-from app.recipes.core.drawn import can_draw
+from app.recipes.core.drawn import can_draw, lines
 from app.recipes.core.frames import Cell, Column, Frame, typed
 from app.recipes.core.issues import Code, Issue, Parts, cut_middle, issue
 from app.recipes.core.limits import MAX_WIDGETS
@@ -49,6 +54,7 @@ from app.recipes.core.params import MAX_SENT, Ledger, Option, Resolved, bind, pe
 from app.recipes.core.tokens import TOKEN, inner
 from app.recipes.usecases.arguments import arguments
 from app.recipes.usecases.check import Checked, issue_size, named
+from app.recipes.usecases.figures import figures
 from app.recipes.usecases.stage6 import gate_issue
 
 __all__ = [
@@ -92,6 +98,10 @@ class RunLimits:
 ISSUES_PART: Final = 8
 """One part in this many of `answer_bytes` is kept for the cards' issues, shared by the most cards there can be."""
 FAILED: Final = "the process that ran it stopped before it had answered; try again"
+MAX_LINES: Final = 50
+"""The most lines of a card its help repeats negated: with more, none."""
+LINES: Final = "lines.negated"
+"""The token in a help text that asks for them."""
 NO_ROOM: Final = "its rows do not fit in the memory one dashboard may use; show fewer cards or rows"
 
 
@@ -144,6 +154,8 @@ class CardRun:
     """What it draws, its rows in `rows`; None for an error, and with `check_only`."""
     rows: Sequence[Sequence[WireCell]] = ()
     truncated: bool = False
+    lines_negated: tuple[tuple[str, str], ...] | None = None
+    """For a help text that asks for them, the amounts it draws with the sign turned, each with its currency."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +225,10 @@ def run(
     lists: dict[str, tuple[Option, ...]] = {}
     params = resolve(doc.get("params") or [], asked.params, today, ledger, lists=lists, wrong=errors.params)
     queries = RunSql(mirror, children, monotonic)
-    steps = _Steps(doc, shared, checked, queries, limits, deadline, monotonic, children.stopped, params)
+    steps = _Steps(
+        doc, shared, checked, queries, Reader(mirror), ledger.operating, today, limits, deadline, monotonic,
+        children.stopped, params,
+    )  # fmt: skip
     before: dict[int, list[Issue]] = {}
     for i in cards:
         steps.tick()  # each card may read long lists of accounts (RT-L1)
@@ -247,7 +262,8 @@ def run(
     if fixed > limits.answer_bytes // 2:  # the frames need the rest
         what = "bytes of options, parameters and help to answer"
         raise RecipeInvalid((issue(Code.TOO_MANY, (), count=fixed, limit=limits.answer_bytes // 2, what=what),), 1)
-    answer = _Answer(limits, limits.answer_bytes - limits.answer_bytes // ISSUES_PART - fixed, asked.check_only)
+    room = limits.answer_bytes - limits.answer_bytes // ISSUES_PART - fixed
+    answer = _Answer(limits, room, asked.check_only, ledger.operating)
     out: list[CardRun] = []
     for i in cards:
         steps.tick()
@@ -266,8 +282,8 @@ def _cannot_run(doc: Obj, checked: Checked, errors: _Errors, place: Parts) -> li
     """Why the step at `place` cannot run, known before anything runs; none when it can."""
     found = list(errors.steps.get(cast("int", place[1]), ())) if place[0] == "steps" else []
     step = plan.step_at(doc, place)
-    if (name := plan.not_built(step)) is not None:
-        found.append(issue(Code.NOT_BUILT_YET, (*place, "fn" if step["kind"] == "fn" else "kind"), name=name))
+    if (later := plan.not_built(step)) is not None:
+        found.append(issue(Code.NOT_BUILT_YET, (*place, *later[0]), name=later[1]))
     if not found and step["kind"] == "sql" and not isinstance(judged := checked.gate.get(place), Passed):
         found.append(gate_issue(judged, place))
     return found
@@ -282,6 +298,9 @@ class _Steps:
         shared: Mapping[str, Parts],
         checked: Checked,
         queries: RunSql,
+        reader: Reader,
+        operating: Sequence[str],
+        today: date,
         limits: RunLimits,
         deadline: float,
         monotonic: Callable[[], float],
@@ -292,6 +311,9 @@ class _Steps:
         self.shared = shared
         self.checked = checked
         self.queries = queries
+        self.reader = reader
+        self.operating = operating
+        self.today = today
         self.limits = limits
         self.deadline = deadline
         self.monotonic = monotonic
@@ -301,6 +323,9 @@ class _Steps:
         self.done: dict[Parts, Frame | Failed] = {}
         self.cut: set[Parts] = set()
         """The steps whose frames hold a part of their rows."""
+        self.notes: dict[Parts, list[Issue]] = {}
+        """What a step says of the figures it gave, for every card that reads it."""
+        self.accounts: MeasuredAccounts | None = None
         self.room = limits.frames_bytes
 
     def tick(self) -> None:
@@ -325,7 +350,13 @@ class _Steps:
             return
         issues: list[Issue] = []
         step = plan.step_at(self.doc, place)
-        frame = self._sql(step, place, issues) if step["kind"] == "sql" else self._fn(step, place, inputs, issues)
+        match step["kind"]:
+            case "sql":
+                frame = self._sql(step, place, issues)
+            case "ledger":
+                frame = self._ledger(step, place, issues)
+            case _:
+                frame = self._fn(step, place, inputs, issues)
         self.done[place] = tuple(issues) if frame is None else frame
 
     def _sql(self, step: Obj, place: Parts, issues: list[Issue]) -> Frame | None:
@@ -375,6 +406,37 @@ class _Steps:
         kept = self._kept(frame, place, cells=True, cut=got.truncated is not None)
         if kept is None:
             issues.append(issue(Code.SQL_REFUSED, at, what=NO_ROOM))
+        return kept
+
+    def _ledger(self, step: Obj, place: Parts, issues: list[Issue]) -> Frame | None:
+        """The domain's figures for the step (`app.recipes.usecases.figures`), on the run's one generation."""
+        values, period = self.values(cast("int", place[1]) if place[0] == "widgets" else None)
+        got: MeasuredRows | None
+        try:
+            if self.accounts is None:
+                found = self.reader.measured_accounts()
+                if isinstance(found, MirrorUnavailable):
+                    raise NoMirror(found)
+                self.accounts = found
+            got = figures(
+                step, place, values, period, self.accounts, self.reader, self.operating, self.today,
+                self.limits.rows, self.tick, issues.append,
+            )  # fmt: skip
+        except NoReading as bad:
+            raise NoMirror(bad.read) from None
+        if got is None:
+            return None
+        frame = Frame("rows", tuple(Column(c.name, c.type, c.currency_column) for c in got.columns), got.rows)
+        kept = self._kept(frame, place, cells=True, cut=got.cut)
+        if kept is None:
+            issues.append(issue(Code.BAD_ARG, place, rule=NO_ROOM))
+            return None
+        counts = (
+            (Code.SCHEDULED_INCLUDED, got.scheduled),
+            (Code.FUTURE_EXCLUDED, got.excluded),
+            (Code.CLOSED_LEFT_OUT, got.closed_left_out),
+        )
+        self.notes[place] = [issue(code, (*place, "ledger"), count=count) for code, count in counts if count]
         return kept
 
     def _fn(self, step: Obj, place: Parts, inputs: Sequence[Parts], issues: list[Issue]) -> Frame | None:
@@ -432,6 +494,7 @@ class _Answer:
     limits: RunLimits
     room: int
     check_only: bool
+    operating: Sequence[str] = ()
     wires: dict[Parts, _Wire] = field(default_factory=dict[Parts, _Wire])
 
     def card(
@@ -465,6 +528,7 @@ class _Answer:
         failed = frame is None or bool(issues)
         if cut:
             issues.append(issue(Code.ROWS_CAPPED, ("widgets", i), rows=len(rows)))
+        issues += [note for place in reads for note in steps.notes.get(place, ())]
         issues = list({(one.code, one.at, *one.args.values()): one for one in (*issues, *warnings)}.values())
         listed = [named(one, steps.doc) for one in issues[: self.limits.card_issues]]
         ends = list(accumulate(map(issue_size, listed)))
@@ -475,7 +539,25 @@ class _Answer:
         elif not rows:
             status = "empty"
         shown = None if failed or self.check_only else frame
-        return CardRun(card["id"], status, tuple(listed), len(issues), own, help_, shown, rows, cut)
+        turned = None if shown is None or not _asks_lines(help_) else self._negated(card["visualization"], shown, rows)
+        return CardRun(card["id"], status, tuple(listed), len(issues), own, help_, shown, rows, cut, turned)
+
+    def _negated(
+        self, viz: Obj, frame: Frame, rows: Sequence[Sequence[WireCell]]
+    ) -> tuple[tuple[str, str], ...] | None:
+        """The card's own lines with the sign turned (B-boards B.8 item 14), the ledger's operating currencies first,
+        then by code; None when it draws no money, or more lines than its help or the answer has room for."""
+        found = lines(viz, frame, rows)
+        if found is None or len(found) > MAX_LINES:
+            return None
+        rank = {code: n for n, code in reversed(list(enumerate(self.operating)))}
+        found.sort(key=lambda line: (rank.get(line[1], len(rank)), line[1]))
+        turned = tuple((plain(negated(exact_sum((amount,)))), code) for amount, code in found)
+        size = _bytes(turned)
+        if size > self.room:
+            return None
+        self.room -= size
+        return turned
 
     def _rows(self, place: Parts, frame: Frame) -> Sequence[Sequence[WireCell]] | None:
         """The frame's rows that fit, counted for this card; None when it has rows and room for none."""
@@ -519,6 +601,10 @@ def _lists_size(lists: Mapping[str, Sequence[Option]]) -> int:
 
 def _written(cell: Cell) -> WireCell:
     return cell if cell is None or isinstance(cell, bool | str) else written(cell)
+
+
+def _asks_lines(help_: str | None) -> bool:
+    return help_ is not None and any(inner(token) == LINES for token in TOKEN.findall(help_))
 
 
 def _help(text: object, values: Mapping[str, Resolved], period: tuple[str, str] | None) -> str | None:

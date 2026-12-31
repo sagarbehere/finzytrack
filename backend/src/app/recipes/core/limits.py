@@ -13,11 +13,11 @@ with at most 200 widgets every pair of places is compared (19,900 pairs), and ea
 (widgets, shared steps, a widget's steps, the dashboard's and a widget's parameters, a parameter's literal options, a
 step's inputs, actions), a step's `columns` map, and the keys of every closed object (one per model of
 `app.recipes.format.v3`, each place a model stands). **What stage 4 reads entry by entry** (S2502, BC2; BL-2500): in a
-visualization, a generator object (its name and arguments) and an `fn` step's `args`, every object holds at most
-`MAX_KEYS` keys and every list at most `MAX_ENTRIES` entries, whatever its key (a table's columns, a menu of links, a
-map of series links or note texts, a link's query, a function's list of fields), a chart's `options` included (the
-allow-list, S2503, BC5). **Not counted:** a `ledger` spec (the ledger step's, BC12a): stages 1-4 read its texts once
-and judge no entry of it. The tokens of one text are limited where the text is read (`app.recipes.core.references`).
+visualization, a generator object (its name and arguments), an `fn` step's `args` and a `ledger` step's spec (S2522,
+BC12a), every object holds at most `MAX_KEYS` keys and every list at most `MAX_ENTRIES` entries, whatever its key (a
+table's columns, a menu of links, a map of series links or note texts, a link's query, a function's list of fields), a
+chart's `options` included (the allow-list, S2503, BC5). The tokens of one text are limited where the text is read
+(`app.recipes.core.references`).
 """
 
 from __future__ import annotations
@@ -135,8 +135,9 @@ class _Counter:
             self.listed(step.get("inputs"), (*at, i, "inputs"), MAX_INPUTS, "inputs")
             if isinstance(step.get("columns"), dict):
                 self.within(step.get("columns"), (*at, i, "columns"), MAX_COLUMNS, "column types")
-            if step.get("kind") == "fn":
-                self.open_part(step.get("args"), (*at, i, "args"))
+            for kind, key in (("fn", "args"), ("ledger", "ledger")):
+                if step.get("kind") == kind:
+                    self.open_part(step.get(key), (*at, i, key))
 
     def open_part(self, value: object, at: Parts) -> None:
         """Every object in `value` within `MAX_KEYS` and every list within `MAX_ENTRIES`; an object or a list over its

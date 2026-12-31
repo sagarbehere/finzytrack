@@ -1,15 +1,17 @@
 """The checker's stage 4: what a recipe names from the catalog (B-core B.3 stage 4; S2502, BC2).
 
-Every `fn` step's function exists (`UNKNOWN_NAME`, with its near-miss among the functions that run); a dropped one is an
-error naming what to use (`DROPPED`), a deprecated one a warning (`DEPRECATED`) that still has its arguments checked; a
-function's `args` are read with its model (`app.recipes.catalog.args`: unknown, missing and wrong arguments located,
-each unknown one with its near-miss) and its `inputs` are as many as it reads. Every generator object (`{"$gen": …}`) of
-a parameter names a generator, of the kind its place takes (a value in `default`, a list in `options`), with its
-arguments read by its model. Every `optionsFrom` names a source. Every link to a page takes that page's query keys (the
-`transactions` page the Transactions URL's names, `dashboard` its `tab`), and only a `transactions` link's `account`
-takes `{"$kind": …}` (S2502 V1; a key the page lacks is already its own issue). Each type in an `sql` or `bql` step's
-`columns` is one of the run's (`app.recipes.core.frames.column_type`, S2514). A chart's first series, when it states
-a series type ECharts has, is the type its `chartType` draws (B.1: "the first series may not contradict `chartType`";
+Every `fn` step's function exists (`UNKNOWN_NAME`, with its near-miss among the functions that run); a dropped one is
+an error naming what to use (`DROPPED`), a deprecated one a warning (`DEPRECATED`) that still has its arguments
+checked; a function's `args` are read with its model (`app.recipes.catalog.args`: unknown, missing and wrong arguments
+located, each unknown one with its near-miss) and its `inputs` are as many as it reads. Every generator object
+(`{"$gen": …}`) of a parameter names a generator, of the kind its place takes (a value in `default`, a list in
+`options`), with its arguments read by its model. Every `optionsFrom` names a source. Every link to a page takes that
+page's query keys (the `transactions` page the Transactions URL's names, `dashboard` its `tab`), and only a
+`transactions` link's `account` takes `{"$kind": …}` (S2502 V1; a key the page lacks is already its own issue). A
+`ledger` step's spec is read with its model (`app.recipes.catalog.ledger`), and each measure and dimension it names is
+the catalog's (S2522, BC12a). Each type in an `sql` or `bql` step's `columns` is one of the run's
+(`app.recipes.core.frames.column_type`, S2514). A chart's first series, when it states a series type ECharts has, is
+the type its `chartType` draws (B.1: "the first series may not contradict `chartType`";
 `app.recipes.format.options.series_type`; S2503, BC5); later series and a first series with no `type` are not judged.
 The visualizations' own keys, chart types and formats are the models' (stage 2), theme colours stage 3's
 (`app.recipes.core.references`), with the catalog's names.
@@ -27,11 +29,13 @@ from typing import Final, cast, get_args
 from pydantic import BaseModel
 
 from app.recipes.catalog.args import page_query
+from app.recipes.catalog.ledger import LedgerSpec
 from app.recipes.catalog.registry import Catalog
 from app.recipes.core.frames import TYPE_WORDS, column_type
 from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.links import links
 from app.recipes.core.nearmiss import near_miss
+from app.recipes.core.plan import dimension, ledger_names
 from app.recipes.format.options import SeriesType, series_type
 from app.recipes.format.viz import ChartType
 from app.recipes.usecases.shape import Reader
@@ -71,6 +75,8 @@ class _Stage4:
             name = step.get("fn")
             if step.get("kind") == "fn" and isinstance(name, str):
                 self.function(name, step, (*at, i))
+            if step.get("kind") == "ledger" and isinstance(step.get("ledger"), dict):
+                self.ledger(cast("dict[str, object]", step["ledger"]), (*at, i, "ledger"))
             columns = step.get("columns")
             if step.get("kind") in ("sql", "bql") and isinstance(columns, dict):
                 for key, said in cast("dict[str, object]", columns).items():
@@ -104,6 +110,15 @@ class _Stage4:
             else:
                 reads = "no input; it reads the ledger" if wanted == 0 else f"{wanted} input{'s' if wanted > 1 else ''}"
                 self.add(issue(Code.BAD_VALUE, (*at, "inputs"), rule=f'"{name}" reads {reads}'))
+
+    def ledger(self, spec: dict[str, object], at: Parts) -> None:
+        self.reader.read(LedgerSpec, spec, at)
+        for where, section, name in ledger_names(spec):
+            if name and self.cat.entry(section, dimension(name) if section == "dimensions" else name) is None:
+                known = [e.name for e in self.cat.section(section)]
+                what = section.removesuffix("s")
+                found = issue(Code.UNKNOWN_NAME, (*at, *where), suggestion=near_miss(name, known), name=name, what=what)
+                self.add(found)
 
     def params(self, value: object, at: Parts) -> None:
         for i, param in _dicts(value):

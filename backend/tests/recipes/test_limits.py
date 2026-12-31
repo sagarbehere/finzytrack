@@ -218,11 +218,16 @@ def test_what_stage_4_reads_entry_by_entry_is_counted(
     ]
 
 
-def test_a_ledger_spec_is_not_counted_here() -> None:
-    """The `ledger` spec is the ledger step's (BC12a): stages 1-4 read its texts once and judge no entry of it."""
+def test_a_ledger_steps_spec_is_counted_as_a_functions_arguments_are() -> None:
+    """S2522 (BC12a): its lists hold at most 200 entries and its objects 100 keys."""
     doc = full()
-    doc["widgets"][0]["steps"].append({"id": "l", "kind": "ledger", "ledger": {f"a{i}": [0] * 300 for i in range(300)}})
-    assert _too_many(doc) == []
+    names = [f"Assets:A{i}" for i in range(201)]
+    spec: dict[str, Any] = {"measure": "flow", "accounts": {"under": names}}
+    doc["widgets"][0]["steps"].append({"id": "l", "kind": "ledger", "ledger": spec})
+    at = f"/widgets/0/steps/{len(doc['widgets'][0]['steps']) - 1}/ledger"
+    assert [(c, p) for c, p, _ in _too_many(doc)] == [("TOO_MANY", f"{at}/accounts/under")]
+    doc["widgets"][0]["steps"][-1]["ledger"] = {f"a{i}": 0 for i in range(101)}
+    assert [(c, p) for c, p, _ in _too_many(doc)] == [("TOO_MANY", at)]
 
 
 def test_a_charts_options_are_counted_as_the_rest_of_a_visualization() -> None:
@@ -238,14 +243,10 @@ def test_a_charts_options_are_counted_as_the_rest_of_a_visualization() -> None:
     assert [(c, p) for c, p, _ in _too_many(doc)] == [("TOO_MANY", "/widgets/0/visualization/options/series")]
 
 
-UNCOUNTED = ("ledger",)
-"""A `ledger` spec (above)."""
-
-
 def test_the_generated_schema_states_every_count_limit() -> None:
     """BL-2500 (S2500 V4-F6): `contracts/recipe.v3.schema.json` states B.1's count limits, so an editor or an AI app
-    reading it sees them: every list has `maxItems` and every open map `maxProperties`, but the open part named above
-    (a chart's options are closed since S2503)."""
+    reading it sees them: every list has `maxItems` and every open map `maxProperties` (a chart's options are closed
+    since S2503)."""
     schema = json.loads((SPEC.parents[3] / "contracts/recipe.v3.schema.json").read_text(encoding="utf-8"))
     missing: list[str] = []
     seen: dict[str, int] = {}
@@ -256,7 +257,7 @@ def test_the_generated_schema_states_every_count_limit() -> None:
             if node.get("type") == "array" and "maxItems" not in node:
                 missing.append(at)
             open_map = node.get("type") == "object" and node.get("additionalProperties", True) is not False
-            if open_map and "maxProperties" not in node and not any(f"/properties/{k}" in at for k in UNCOUNTED):
+            if open_map and "maxProperties" not in node:
                 missing.append(at)
             for key in ("maxItems", "maxProperties"):
                 if key in node:

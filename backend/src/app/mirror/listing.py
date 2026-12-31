@@ -82,6 +82,7 @@ __all__ = [
     "Choices",
     "CloseFacts",
     "Counts",
+    "DatedAmount",
     "DirectiveList",
     "Docs",
     "DocumentRow",
@@ -90,6 +91,7 @@ __all__ = [
     "Listing",
     "MarkPage",
     "MatchRow",
+    "MeasuredAccounts",
     "MetaEntry",
     "NoteRow",
     "Off",
@@ -113,10 +115,14 @@ __all__ = [
     "balances_after",
     "choices",
     "commodities_page",
+    "dated_amounts",
+    "dated_counts",
+    "held_at",
     "in_subtree",
     "listed",
     "mark_page",
     "match_candidates",
+    "measured_accounts",
     "passed_assertions",
     "posting_amounts",
     "searched_amount",
@@ -2441,3 +2447,99 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     existing = tuple(c for c in dict.fromkeys(codes) if c in checked)
     operating = _operating_currencies(con)
     return CheckFacts(allowed_codes, posted, marks, operating, _precisions(con, codes), existing, children)
+
+
+# -- the dashboards' `ledger` step (S2522, BC12a): kept apart from the reads above --------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredAccounts:
+    """The ledger's accounts as the dashboards' measures read them, all of one generation:
+
+    - `parent`: each name (declared, a parent no `open` names, or only posted to) with its parent, None for a root;
+    - `kinds`: each one's canonical kind; a name the mirror gives none is absent;
+    - `closed`: the accounts with a `close`, at any date (as `accounts.balances`' "closed now");
+    - `first`: the date of each account's own first posting in each commodity;
+    - `days`, `lasts`: each posting date in order, with the last `posting_id` dated on it."""
+
+    parent: Mapping[str, str | None]
+    kinds: Mapping[str, str]
+    closed: frozenset[str]
+    first: Mapping[tuple[str, str], str]
+    days: list[str]
+    lasts: list[int]
+
+    def cut(self, day: str) -> int:
+        """The last `posting_id` dated on or before `day`; 0 when none is."""
+        return _last_by(self.days, self.lasts, day, inclusive=True)
+
+
+@dataclass(frozen=True, slots=True)
+class DatedAmount:
+    """One posting a flow sums: its account, its date, its commodity and its amount as the ledger's decimal text."""
+
+    account: str
+    date: str
+    commodity: str
+    amount: str
+
+
+_FIRSTS: Final = (
+    "SELECT account, currency, MAX(account_kind), MIN(transaction_date) FROM m_postings WHERE amount IS NOT NULL"
+    " GROUP BY account, currency ORDER BY account, currency"
+)
+_DATED: Final = (
+    " FROM m_postings WHERE amount IS NOT NULL AND transaction_date >= ? AND transaction_date <= ?"
+    " AND account IN (SELECT value FROM json_each(?))"
+)
+
+
+def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
+    """The ledger's `MeasuredAccounts`. A posting without units (Beancount leaves none only on an error) is no
+    posting here, as in `posting_amounts`."""
+    for table in ("m_postings", "m_accounts", "m_account_parents", "m_running_balances"):
+        require_table(con, table)
+    kinds: dict[str, str | None] = {}
+    first: dict[tuple[str, str], str] = {}
+    for account, commodity, kind, date in _run(con, _FIRSTS, ()):
+        kinds[_text(account)] = _opt_text(kind)
+        first[_text(account), _text(commodity)] = _text(date)
+    kinds |= {_text(n): _opt_text(k) for n, k in _run(con, f"SELECT name, account_kind FROM {_NAMES}", ())}  # noqa: S608 (fixed fragments)
+    names = sorted(kinds.keys() | _holding_accounts(con))
+    days, lasts = _day_cuts(con)
+    return MeasuredAccounts(
+        parent=_parents(con, names),
+        kinds={name: kind for name, kind in kinds.items() if kind is not None},
+        closed=frozenset(_text(n) for n, _ in _run(con, _CLOSED, ())),
+        first=first,
+        days=days,
+        lasts=lasts,
+    )
+
+
+def dated_amounts(con: sqlite3.Connection, accounts: Sequence[str], start: str, end: str) -> tuple[DatedAmount, ...]:
+    """Every posting of exactly `accounts` dated from `start` to `end`, both included, in the load's order."""
+    require_table(con, "m_postings")
+    names = json.dumps(list(accounts), ensure_ascii=False)
+    sql = f"SELECT account, transaction_date, currency, amount{_DATED} ORDER BY posting_id"
+    return tuple(
+        DatedAmount(_text(account), _text(date), _text(commodity), _amount(amount))
+        for account, date, commodity, amount in _run(con, sql, (start, end, names))
+    )
+
+
+def dated_counts(con: sqlite3.Connection, accounts: Sequence[str], start: str, end: str) -> tuple[int, int]:
+    """How many postings `dated_amounts` gives, and of how many transactions."""
+    require_table(con, "m_postings")
+    names = json.dumps(list(accounts), ensure_ascii=False)
+    sql = f"SELECT COUNT(*), COUNT(DISTINCT transaction_ordinal){_DATED}"
+    ((postings, transactions),) = _run(con, sql, (start, end, names))
+    return _int(postings), _int(transactions)
+
+
+def held_at(con: sqlite3.Connection, accounts: Sequence[str], cut: int) -> dict[str, tuple[HeldAt, ...]]:
+    """The running sums of each of `accounts` after the posting `cut` (`MeasuredAccounts.cut`), as `balance_page` reads
+    them; an account with none is left out."""
+    require_table(con, "m_running_balances")
+    held = {name: _held(con, name, cut, None) for name in accounts}
+    return {name: sums for name, sums in held.items() if sums}

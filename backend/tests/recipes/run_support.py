@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -55,10 +55,20 @@ def make(path: Path, version: str = V1, rows: Sequence[Row] = ROWS, operating: S
 
 
 class Rig:
-    def __init__(self, tmp: Path, now: datetime = NOW, rows: Sequence[Row] = ROWS, **more: Any) -> None:
+    def __init__(
+        self,
+        tmp: Path,
+        now: datetime = NOW,
+        rows: Sequence[Row] = ROWS,
+        build: Callable[[Path], None] | None = None,
+        **more: Any,
+    ) -> None:
         self.mirror = tmp / "mirror"
         self.mirror.mkdir()
-        make(self.mirror / GEN1, rows=rows, **more)
+        if build is None:
+            make(self.mirror / GEN1, rows=rows, **more)
+        else:
+            build(self.mirror / GEN1)
         publish(self.mirror, GEN1)
         self.workspace = tmp / "ws"
         self.folder = self.workspace / ".finzytrack" / "dashboards"
