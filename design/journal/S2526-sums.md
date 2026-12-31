@@ -100,6 +100,7 @@
 - The red team's `hand.py` after the fixes: cases 1 to 5 as asked. Its `fuzz.py`, seeds 101 and 202, a minute each: 0 failures, 727 and 726 chains. Its own reading of `row_totals`, `column_totals` and the grand total was the rule F2 replaced, so a copy with the new rule was run (six lines); the unchanged script also gave no failure in 40 s of seed 101.
 - The verifier's `bigdeadline.py`: 60 cards 1.0 s with the table made once; 200 cards 1.2 s (27.9 s before). 200 cards over one frame of 10,000 rows that asks for its negated lines: 2.2 to 3.4 s. The answer writes each frame once; what a card repeats is counted in the answer's room.
 - Contracts: the catalog's words. New regexes, dependencies, rows filed: none.
+- A flake, first sighting: `test_run_bounds.py::test_many_fast_steps_stop_at_the_deadline` failed once in the suites at ddecbdc3 (load 9 to 19) and 3 times in 62 runs alone. It is older than this slice (2 of 59 runs at 2b015d6e): its clock moved to 60 before the 60th query ran, so the thread that ends a slow query could end that one. The clock moves after the query now; the test still wants the same 60 answers.
 - Not run: CI, any test on Windows or macOS (pyright covers their types), the backend suites outside those named in the report.
 
 ## Retro

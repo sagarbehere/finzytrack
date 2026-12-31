@@ -110,8 +110,9 @@ def test_many_fast_steps_stop_at_the_deadline(path: Path, monkeypatch: pytest.Mo
 
     def slow(self: RunSql, *args: Any, **kwargs: Any) -> Any:
         seen.append(min(kwargs["timeout_s"], kwargs["until"] - clock.at))
-        clock.at += 1
-        return real(self, *args, **kwargs)
+        got = real(self, *args, **kwargs)
+        clock.at += 1  # after it: the thread that ends a slow query reads this clock too, and the last one ends at 60
+        return got
 
     monkeypatch.setattr(RunSql, "query", slow)
     doc = board(*(card(f"c{i}", sql(f"s{i}", "SELECT 1 AS x")) for i in range(200)))
