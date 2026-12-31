@@ -13,16 +13,22 @@
 // documents, (TS34) reconciled, (TS19) changed, (TS36) a category confidence below 95%; each later kind is added here
 // by the slice that gives the page its facts, and Import's mode registers its own beside them (TS37, J-D4). "Possible
 // duplicate" is Import's only: this page never marks a saved transaction as a duplicate (A-J21).
+// - **S1067 (TS19a): the draft's kinds**, last: "changed" (a row with steps in the draft, not saved yet) and
+//   "deleted" (marked for deletion in the draft). An edited row states no "unbalanced": its balance is Beancount's to
+//   work out when you save (the view's written parts only, S1059), so the list's mark of the version before the edit is
+//   not shown on it.
 import type { TransactionItem } from '../../api/schemas'
 import { formatAmount, formatCount, groupingFor } from '../../domain/format'
+import type { TxnRow } from './rows'
 
-export type StatusKind = 'unbalanced' | 'pending' | 'documents'
+export type StatusKind = 'unbalanced' | 'pending' | 'documents' | 'changed' | 'deleted'
 
 /** The kinds this page shows, in the order the cell draws them; `legend` is the legend line's word (board 1). */
 export const STATUS_KINDS: readonly { readonly kind: StatusKind; readonly legend: string }[] = [
   { kind: 'unbalanced', legend: 'unbalanced' },
   { kind: 'pending', legend: 'pending' },
   { kind: 'documents', legend: 'documents' },
+  { kind: 'changed', legend: 'changed in your draft' },
 ]
 
 /** One status of a transaction: its kind, its words (the icon's accessible name and the focused row's tooltip), and
@@ -49,6 +55,25 @@ export function unbalancedWords(off: readonly Off[]): string {
   return `Unbalanced: the postings miss zero ${each.join(' and ')}`
 }
 
+/** The draft's words on a row (S1067). */
+const CHANGED_WORDS = 'Changed in your draft, not saved yet'
+const DELETED_WORDS = 'Will be deleted when you save'
+
+/** A row's statuses (S1067): the transaction's as the row shows it, then the draft's kind. */
+export function rowMarks(row: Pick<TxnRow, 'item' | 'view'>): StatusMark[] {
+  const v = row.view
+  if (v.kind === 'deleted') return [...statusMarks(row.item), { kind: 'deleted', words: DELETED_WORDS, count: null }]
+  if (v.kind === 'edited') {
+    // a row whose steps leave it as it was (a delete then Keep, a value set back) is not marked changed
+    const changed = v.old.size > 0 || v.added.length > 0 || v.meta.length > 0
+    return [
+      ...statusMarks({ flag: v.row.flag, document_count: v.row.document_count, unbalanced: null }),
+      ...(changed ? [{ kind: 'changed' as const, words: CHANGED_WORDS, count: null }] : []),
+    ]
+  }
+  return statusMarks(row.item)
+}
+
 /** The transaction's statuses, in the registry's order; none for a balanced, cleared transaction with no documents. */
 export function statusMarks(t: StatusFacts): StatusMark[] {
   const marks: StatusMark[] = []
@@ -64,6 +89,13 @@ export function statusMarks(t: StatusFacts): StatusMark[] {
 /** Every status's words in one line (the copy's cell, the focused row's tooltip); empty with none. */
 export function statusText(t: StatusFacts): string {
   return statusMarks(t)
+    .map((m) => m.words)
+    .join('. ')
+}
+
+/** A row's statuses in one line, the draft's kind included (S1067; the Status column's ⌘C). */
+export function rowStatusText(row: Pick<TxnRow, 'item' | 'view'>): string {
+  return rowMarks(row)
     .map((m) => m.words)
     .join('. ')
 }

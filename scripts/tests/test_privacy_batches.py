@@ -798,20 +798,29 @@ class EveryFileRead(unittest.TestCase):
         for ext in SKIPPED_IN_A_POOL:
             self.assertEqual({suffix for _, _, suffix in got[f"a{ext}"]}, {".txt", ext})
 
-    def run_as(self, before: str, *args: str, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        """`proven_scan.py` as the main module, after `before`, over `files`."""
+    def run_as(self, before: str, *args: str, files: dict[str, str], workers: bool = False, method: str | None = None
+               ) -> subprocess.CompletedProcess[str]:
+        """`proven_scan.py` as the main module, after `before`, over `files`. With `workers`, `before` runs in every
+        process of the run, the pool's too, as a `sitecustomize` (S1072): a pool that spawns its processes (macOS,
+        Windows) runs the script again in each, never `before`, so a change made only in the main process would not
+        reach the files the pool reads (Linux forks, and copies it). `method`: the pool's start method, set in the main
+        process, so a test proves its case for each one this system has, not only its default."""
         script = str(SCRIPTS / "secrets-scan" / "proven_scan.py")
-        code = f"import sys, multiprocessing, runpy\n{before}\nsys.argv = sys.argv[1:]\n" \
+        start = f"multiprocessing.set_start_method({method!r}, force=True)\n" if method else ""
+        code = f"import sys, multiprocessing, runpy\n{start}{'' if workers else before}\nsys.argv = sys.argv[1:]\n" \
                "runpy.run_path(sys.argv[0], run_name='__main__')"
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as site:
+            env = {**os.environ, "PYTHONUTF8": "1"}
+            if workers:
+                (Path(site) / "sitecustomize.py").write_text(before + "\n")
+                env["PYTHONPATH"] = os.pathsep.join([site, *filter(None, [env.get("PYTHONPATH")])])
             for name, text in files.items():
                 (Path(tmp) / name).write_text(text, encoding="latin-1")  # so a letter past ASCII is no UTF-8
             if "blocked.txt" in files:
                 (Path(tmp) / "blocked.txt").chmod(0)
             return subprocess.run(["uv", "run", "--project", str(SCRIPTS / "secrets-scan"), "--locked", "--quiet", "python",
                                    "-c", code, script, "--cores", "2", "scan", *args, "--", *files, "gone.txt"],
-                                  cwd=tmp, capture_output=True, text=True, check=False,
-                                  env={**os.environ, "PYTHONUTF8": "1"})
+                                  cwd=tmp, capture_output=True, text=True, check=False, env=env)
 
     def test_the_proof_holds_however_a_pool_starts_its_processes(self) -> None:
         # macOS and Windows spawn them, Linux forks them; every way this system has is tried.
@@ -830,8 +839,11 @@ class EveryFileRead(unittest.TestCase):
         # As an update might: the wrapped places are not used, or not there. Then no file is in `read`, or it fails.
         other_way = ("from detect_secrets.core import scan\nold = scan.scan_file\n"
                      "def scan_file(name):\n    list(open(name))\n    return iter(())\nscan.scan_file = scan_file")
-        r = self.run_as(other_way, "--no-verify", files={"a.py": self.SECRET, "b.py": "x\n"})
-        self.assertEqual((r.returncode, json.loads(r.stdout)["read"]), (0, {}), r.stderr)
+        for method in multiprocessing.get_all_start_methods():  # S1072: each way a pool starts its processes
+            with self.subTest(method=method):
+                r = self.run_as(other_way, "--no-verify", files={"a.py": self.SECRET, "b.py": "x\n"}, workers=True,
+                                method=method)
+                self.assertEqual((r.returncode, json.loads(r.stdout)["read"]), (0, {}), r.stderr)
         r = self.run_as("from detect_secrets.core import scan\ndel scan._get_lines_from_file", "--no-verify",
                         files={"a.py": self.SECRET})
         self.assertNotEqual(r.returncode, 0)
@@ -843,18 +855,22 @@ class EveryFileRead(unittest.TestCase):
         fails = ("from detect_secrets.core import scan\nold = scan._get_lines_from_file\ndef lines(name):\n"
                  "    yield from old(name)\n    if name == 'b.py':\n        raise OSError('read error')\n"
                  "scan._get_lines_from_file = lines")
-        r = self.run_as(fails, "--no-verify", files={"a.py": "x\n", "b.py": "x\n"})
-        self.assertEqual((r.returncode, set(json.loads(r.stdout)["read"])), (0, {"a.py"}), r.stderr)
+        for method in multiprocessing.get_all_start_methods():  # S1072: each way a pool starts its processes
+            with self.subTest(method=method):
+                r = self.run_as(fails, "--no-verify", files={"a.py": "x\n", "b.py": "x\n"}, workers=True, method=method)
+                self.assertEqual((r.returncode, set(json.loads(r.stdout)["read"])), (0, {"a.py"}), r.stderr)
 
     def test_a_file_whose_detectors_fail_on_the_way_is_not_read(self) -> None:
         # In the first reading, and in the last (the quoted values): the tool swallows an OSError there too (S3005).
-        for at in ("plain", '"' + "v" * 16 + '"'):
-            with self.subTest(at=at):
+        for at, method in [(at, m) for at in ("plain", '"' + "v" * 16 + '"')
+                           for m in multiprocessing.get_all_start_methods()]:  # S1072: each way a pool starts
+            with self.subTest(at=at, method=method):
                 fails = ("from detect_secrets.core import scan\nold = scan._process_line_based_plugins\n"
                          "def detectors(lines, filename):\n    yield from old(lines=lines, filename=filename)\n"
                          f"    if any(line.strip() == {at!r} for _, line in lines):\n        raise OSError('failed')\n"
                          "scan._process_line_based_plugins = detectors")
-                r = self.run_as(fails, "--no-verify", files={"a.py": "x\n", "b.py": f"plain\nk={'v' * 16}\n"})
+                r = self.run_as(fails, "--no-verify", files={"a.py": "x\n", "b.py": f"plain\nk={'v' * 16}\n"},
+                                workers=True, method=method)
                 self.assertEqual((r.returncode, set(json.loads(r.stdout)["read"])), (0, {"a.py"}), r.stderr)
 
     def test_the_digest_is_of_the_handle_the_tool_reads(self) -> None:

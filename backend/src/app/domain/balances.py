@@ -1,4 +1,10 @@
-"""The figures of `accounts.balances`, pure (S0324; A-accounts AC1b, Finance meaning 1-5; Full weight: money).
+"""The exact balances and sums of the ledger's accounts, pure: the one home that `accounts.balances`,
+`transactions.totals` and the dashboards' measures share (S2521, from `app.accounts.balances` and
+`app.transactions.totals`; BL-0638, ADR-0077).
+
+`per_commodity` sums postings per commodity: the drill-down headline (a card payment split Groceries +70.00 and
+Household +30.00, filtered on Groceries, gives 70.00). The rest are the figures of `accounts.balances`
+(S0324; A-accounts AC1b, Finance meaning 1-5; Full weight: money).
 
 Each figure is read off TS32's running sums (`app.mirror.listing.balance_page`: an account's balance **with all its
 sub-accounts** after a posting, with and without the pending `!` transactions) at two day cuts, and is exact:
@@ -25,18 +31,60 @@ Every subtraction is in the context that never rounds (`app.domain.money.exact_c
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
 from app.domain.accounts import PERIOD_KINDS
-from app.domain.money import exact_context
-from app.mirror.listing import HeldAt
+from app.domain.money import exact_context, exact_sum
 
-__all__ = ["Basis", "Closed", "ClosedAccount", "Figure", "Figures", "basis_of", "figures_of"]
+__all__ = [
+    "Basis",
+    "Closed",
+    "ClosedAccount",
+    "Figure",
+    "Figures",
+    "HeldAt",
+    "PostingAmount",
+    "Sums",
+    "basis_of",
+    "figures_of",
+    "per_commodity",
+]
 
 type Basis = Literal["balance", "period"]
+
+
+@dataclass(frozen=True, slots=True)
+class Sums:
+    """An account's running sums (with all its sub-accounts) in one commodity after one posting (README "Running
+    balances"): `units` counts every transaction, `cleared` leaves out the pending (`!`) ones; both the mirror's plain
+    decimal text, checked."""
+
+    posting_id: int
+    units: str
+    cleared: str
+
+
+@dataclass(frozen=True, slots=True)
+class HeldAt:
+    """One commodity an account (with its sub-accounts) has a posting in up to the end cut: its sums at the end cut
+    and at the start cut (None: no posting in the commodity up to that cut, or no start cut was asked)."""
+
+    commodity: str
+    end: Sums
+    start: Sums | None
+
+
+@dataclass(frozen=True, slots=True)
+class PostingAmount:
+    """One posting a total sums: its canonical kind (`account_kind`; the root as written when the mirror has no
+    kind), its commodity and its amount as the ledger's decimal text."""
+
+    root: str
+    commodity: str
+    amount: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,3 +240,11 @@ def _in_closed(
 def _unsigned(value: Decimal) -> Decimal:
     """A zero without its sign (`-0.00` is `0.00`), any other number as it is."""
     return value.copy_abs() if value.is_zero() else value
+
+
+def per_commodity(amounts: Iterable[PostingAmount]) -> list[tuple[str, Decimal]]:
+    """(commodity, total) for every commodity the postings hold, by code."""
+    groups: dict[str, list[str]] = {}
+    for a in amounts:
+        groups.setdefault(a.commodity, []).append(a.amount)
+    return [(commodity, exact_sum(groups[commodity])) for commodity in sorted(groups)]

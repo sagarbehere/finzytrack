@@ -273,13 +273,15 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     # import_parse_file, _drafts_list; S1012: the three drafts tools; S1013: four; S1055: commodities_list;
     # S2500: dashboards_validate; S2502: dashboards_catalog; S2505: dashboards_list, dashboards_get;
     # S2513: dashboard_themes_list; S1516: import_drafts_update;
-    # S1517: import_drafts_totals; S1518: import_stage_rows; S3001: investments_holdings, investments_get;
+    # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
+    # S1526: import_add_blank; S2520: dashboards_run; S3001: investments_holdings, investments_get;
     # S3003: investments_layouts
-    assert len(offered) == 44
+    assert len(offered) == 48
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
-    # S2514: dashboards_run until BC6c; S1506, S1508: the window's alone; S1038: the AI apps' switch and keys too
+    # S1506, S1508: the window's alone; S1038: the AI apps' switch and keys too
     assert hidden == [
+        "transactions_of_targets",  # S1067: the window's draft rows (R2-D8); an AI app reads transactions_list
         "transactions_drafts_settle",  # S1066: an AI app's draft is never proposed
         "changes_mark_reviewed",
         "secrets_set",
@@ -299,7 +301,6 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
         "agents_keys_change",
         "agents_keys_revoke",
         "agents_keys_remove",
-        "dashboards_run",
     ]
 
 
@@ -945,4 +946,5 @@ def test_the_registrys_sees_are_set_only_where_one_tool_is_the_plain_remedy() ->
         "DRAFT_SAVED": "transactions_drafts_discard",  # S1013 round 1: its saved changes are in the ledger
         "DRAFT_UNSETTLED": "changes_list",  # S1013 round 2: look for the save in Activity
         "TARGET_CHANGED": "transactions_get",  # S1013: read the transaction again
+        "RECIPE_INVALID": "dashboards_validate",  # S2520: check it until it has no mistake
     }

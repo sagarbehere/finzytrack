@@ -5,7 +5,7 @@ test producer to every real one).
 One Hypothesis test runs over every producer registered in `ledger_engine.ledger.preview.PRODUCERS`, each with its own
 generator of requests (`GENERATORS`); a registered producer with no generator fails, so each new producer adds its
 generator in its own slice (lane/accounts' `account.edit` added its own when it merged `next`, BL-0620; S2000's
-`balance.add` its own).
+`balance.add` its own; S2006's `balance.edit` and `balance.delete` theirs, each on a check `balance.add` saved first).
 
 **The ledgers** are generated here from blocks whose exact place the generator records (it never asks the code under
 test where an entry is): a root file with the options, the opens and an optional `include`, and an optional second
@@ -53,8 +53,18 @@ from beancount.parser import parser
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
+from ledger_engine.kernel import values
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import account_edit, balance_add, entry_keys, text_rules, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import (
+    account_edit,
+    balance_add,
+    balance_edit,
+    entry_keys,
+    text_rules,
+    txn_add,
+    txn_batch,
+    undo,
+)
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -501,12 +511,94 @@ def gen_balance(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     ] is None else "inserts"
 
 
+def _saved_check(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """A check of one commodity, with or without its pad, added by `balance.add` and saved (as `gen_undo` saves its
+    change), each entry recorded as a block by its exact text (the generator's own record, never the code's answer);
+    the references of the check and its pad as the mirror gives them (S2006)."""
+    date = datetime.date(2024, 1, 2) + datetime.timedelta(days=draw(st.integers(0, 400)))
+    account, source = draw(st.lists(st.sampled_from(ACCOUNTS), min_size=2, max_size=2, unique=True))
+    number = draw(st.sampled_from(["0", "12.30", "-7.5", "1000.000"]))
+    pad_from = draw(st.one_of(st.none(), st.just(source)))
+    request = {"account": account, "date": date.isoformat(), "amounts": [{"number": number, "commodity": "USD"}]}
+    made = balance_add.produce(se.Snapshot(files), {**request, "pad_from": pad_from}, w.root)
+    assert isinstance(made, sd.Produced), made
+    first = contract.prepare(files, made, w.root, Counter(), DESKTOP)
+    assert isinstance(first, contract.Prepared), first
+    for f in first.files:
+        files[f.path] = f.text.encode()
+        Path(f.path).write_bytes(files[f.path])
+    lines = [f"{date.isoformat()} balance {account}  {number} USD"]
+    if pad_from is not None:
+        lines.append(f"{(date - datetime.timedelta(days=1)).isoformat()} pad {account} {pad_from}")
+    for line in lines:
+        for path, data in files.items():
+            text = data.decode()
+            at = text.find(line)
+            if at < 0:
+                continue
+            nl = "\r\n" if text[at + len(line) :].startswith("\r\n") else "\n"
+            name = Path(path).name
+            w.gen.blocks.append(Block(name, at, min(at + len(line) + len(nl), len(text)), line, (), (), (), False))
+    parsed = [e for path, data in files.items() for e in parser.parse_string(data.decode(), path)[0]]
+    (check,) = [e for e in parsed if isinstance(e, bdata.Balance) and e.date == date]
+    ref = {
+        "date": date.isoformat(),
+        "key_digest": entry_keys.digest(entry_keys.entry_key(check)),
+        "number": values.number(check.amount.number),
+        "commodity": "USD",
+    }
+    pads = [e for e in parsed if isinstance(e, bdata.Pad)]
+    pad = None
+    if pads:
+        (p,) = pads
+        pad = {"date": p.date.isoformat(), "key_digest": entry_keys.digest(entry_keys.entry_key(p)), "source": source}
+    return {"account": account, "check": ref, "pad": pad, "source": source}, pad
+
+
+def gen_balance_edit(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    """A saved check (`_saved_check`) edited: its day, its number, its pad kept, moved, given another source, removed
+    or added (S2006's request)."""
+    saved, pad = _saved_check(draw, w, files)
+    old = datetime.date.fromisoformat(saved["check"]["date"])
+    day = old + datetime.timedelta(days=draw(st.sampled_from([0, 0, 1, 30, -1])))
+    number = draw(st.sampled_from([saved["check"]["number"], "99.99", "-0.5", "100"]))
+    sources = [a for a in ACCOUNTS if a != saved["account"]]
+    choice = draw(st.sampled_from(["keep", "remove", "source", "add"]))
+    before = (day - datetime.timedelta(days=1)).isoformat()
+    new_pad: dict[str, Any] | None
+    if choice == "remove" or (choice == "keep" and pad is None):
+        new_pad = None
+    elif choice == "keep" and pad is not None and day == old:
+        new_pad = {"date": pad["date"], "source": pad["source"]}
+    else:
+        source = draw(st.sampled_from(sources)) if choice in {"source", "add"} else saved["source"]
+        new_pad = {"date": before, "source": source}
+    request = {
+        "account": saved["account"],
+        "check": saved["check"],
+        "new": {"date": day.isoformat(), "number": number},
+        "pad": pad,
+        "new_pad": new_pad,
+    }
+    return balance_edit.produce_edit(se.Snapshot(files), request, w.root), "replace"
+
+
+def gen_balance_delete(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    """A saved check deleted, with its pad or without it (S2006)."""
+    saved, pad = _saved_check(draw, w, files)
+    with_pad = pad is not None and draw(st.booleans())
+    request = {"account": saved["account"], "check": saved["check"], "pad": pad if with_pad else None}
+    return balance_edit.produce_delete(se.Snapshot(files), request, w.root), "replace"
+
+
 GENERATORS: Mapping[str, Callable[[st.DrawFn, World, dict[str, bytes]], Made]] = {
     txn_add.MUTATOR: gen_add,
     undo.MUTATOR: gen_undo,
     txn_batch.MUTATOR: gen_batch,
     account_edit.MUTATOR: gen_account,
     balance_add.MUTATOR: gen_balance,
+    balance_edit.EDIT: gen_balance_edit,
+    balance_edit.DELETE: gen_balance_delete,
 }
 
 

@@ -136,6 +136,7 @@ OPERATIONS = [
     "dashboards.run",  # S2514
     "dashboards.validate",  # S2500
     "guide.get",
+    "import.add_blank",  # S1526
     "import.drafts.list",  # S1500
     "import.drafts.totals",  # S1517
     "import.drafts.update",  # S1516
@@ -152,6 +153,8 @@ OPERATIONS = [
     "query.schema",
     "query.sql",
     "reconcile.propose_check",
+    "reconcile.propose_check_delete",  # S2006
+    "reconcile.propose_check_edit",  # S2006
     "reconcile.status",
     "secrets.clear",  # S1506
     "secrets.set",  # S1506
@@ -162,6 +165,7 @@ OPERATIONS = [
     "transactions.drafts.stage",
     "transactions.get",
     "transactions.list",
+    "transactions.of_targets",  # S1067: the window's draft rows (R2-D8)
     "transactions.propose_changes",
     "transactions.propose_delete",
     "transactions.propose_edit",
@@ -219,6 +223,7 @@ def test_the_lists_are_the_registrys() -> None:
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
+        "import.add_blank",  # S1526
         "import.drafts.list",  # S1500
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
@@ -235,6 +240,8 @@ def test_the_lists_are_the_registrys() -> None:
         "query.schema",
         "query.sql",
         "reconcile.propose_check",
+        "reconcile.propose_check_delete",  # S2006
+        "reconcile.propose_check_edit",  # S2006
         "reconcile.status",
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
@@ -245,6 +252,7 @@ def test_the_lists_are_the_registrys() -> None:
         "transactions.drafts.stage",
         "transactions.get",
         "transactions.list",
+        "transactions.of_targets",  # S1067
         "transactions.propose_changes",
         "transactions.propose_delete",
         "transactions.propose_edit",
@@ -308,6 +316,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "dashboards.run",  # S2514
         "dashboards.validate",  # S2500
         "guide.get",
+        "import.add_blank",  # S1526
         "import.drafts.list",  # S1500
         "import.drafts.totals",  # S1517
         "import.drafts.update",  # S1516
@@ -324,6 +333,8 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "query.schema",
         "query.sql",
         "reconcile.propose_check",
+        "reconcile.propose_check_delete",  # S2006
+        "reconcile.propose_check_edit",  # S2006
         "reconcile.status",
         "secrets.clear",  # S1506
         "secrets.set",  # S1506
@@ -334,6 +345,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "transactions.drafts.stage",
         "transactions.get",
         "transactions.list",
+        "transactions.of_targets",  # S1067
         "transactions.propose_changes",
         "transactions.propose_delete",
         "transactions.propose_edit",

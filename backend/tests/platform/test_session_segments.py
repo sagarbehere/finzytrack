@@ -58,6 +58,7 @@ from tests.platform.session_segments_support import (
     counted,
     files_of,
     held_bytes,
+    made,
     never,
     ok,
     open_store,
@@ -104,8 +105,7 @@ def test_a_call_too_large_after_the_fold_is_refused_and_changes_nothing_that_is_
 ) -> None:
     bounded(monkeypatch, 20_000)
     session_id, source_id = begun(store, rows(0, 20, pad=500))
-    hand = Step("edited", echo, edits=((draft_target("hand"), set_fields({"payee": "Cash"})),))
-    ok(store.stage(WINDOW, session_id, uid(), hand))
+    ok(store.stage(WINDOW, session_id, uid(), made("hand", payee="Cash")))
     for i in range(20):
         ok(store.stage(WINDOW, session_id, uid(), setting("d0", payee=f"P{i}")))
     before = state(store, session_id)
@@ -212,16 +212,21 @@ def test_folded_lines_a_crash_left_are_never_folded_twice(tmp_path: Path, monkey
     store = SessionStore(tmp_path / "local" / "k", replace(FAMILY, fold=count), Clock().now)
     session_id, source_id = begun(store, rows(0, 2, pad=300))
 
-    def lost(*_args: Any) -> None:
-        raise OSError(errno.EIO, "edits")
+    real = session_files.replace
+
+    def lost(where: Path, name: str, data: Iterable[bytes]) -> None:
+        if name == EDITS:
+            raise OSError(errno.EIO, "edits")
+        real(where, name, data)
 
     folds: set[int] = set()
-    monkeypatch.setattr(SessionStore, "_drop_folded", lost)
+    monkeypatch.setattr(session_files, "replace", lost)
     for _ in range(40):
         ok(store.stage(WINDOW, session_id, uid(), setting("d0")))
         folds.add(seen(store, session_id).folded_through)
     assert len(folds) >= 3
     assert store.page(WINDOW, session_id, source_id, 0, 1)[0]["n"] == 40
+    assert store.drafts(WINDOW, session_id, [source_id], lambda d: d.get("n"), never, hand=True) == [40, None]
 
 
 def test_an_error_while_the_fold_is_weighed_never_fails_the_applied_call(
@@ -252,7 +257,7 @@ def test_a_family_with_no_drafts_is_refused_at_its_bound_never_folded(
     """The Transactions draft keeps its whole state in its lines: a fold would drop their answers. So is an import of
     hand lines only."""
     session_id = uid()
-    ok(store.create(WINDOW, session_id, uid(), setting("hand", payee="x" * 1000)))
+    ok(store.create(WINDOW, session_id, uid(), made("hand", payee="x" * 1000)))
     before = files_of(root(tmp_path) / session_id)
     bounded(monkeypatch, 1500)
     assert store.stage(WINDOW, session_id, uid(), setting("hand", payee="y" * 1000)) == TooLarge(1500)
@@ -418,7 +423,8 @@ def test_hand_lines_are_read_in_the_order_added_and_kept_by_every_fold(store: Se
     session_id, source_id = begun(store, rows(0, 4, pad=200))
     edits = [("h2", {"payee": "Second id, first added"}), ("d1", {"payee": "X"}), ("h1", {"payee": "Then"})]
     for draft, fields in edits:
-        ok(store.stage(WINDOW, session_id, uid(), setting(draft, **fields)))
+        step = setting(draft, **fields) if draft == "d1" else made(draft, **fields)
+        ok(store.stage(WINDOW, session_id, uid(), step))
     folds: set[int] = set()
     for i in range(25):
         ok(store.stage(WINDOW, session_id, uid(), setting("d0", payee=f"P{i}")))
@@ -435,7 +441,7 @@ def test_hand_lines_are_read_in_the_order_added_and_kept_by_every_fold(store: Se
 
 def test_hand_lines_are_their_readers_and_a_stop_ends_the_read(store: SessionStore) -> None:
     session_id, _ = begun(store, rows(0, 4, pad=200), owner=AGENT)
-    ok(store.stage(AGENT, session_id, uid(), setting("h1", payee="Mine")))
+    ok(store.stage(AGENT, session_id, uid(), made("h1", payee="Mine")))
     for viewer, ids in ((AGENT, ["h1"]), (WINDOW, ["h1"]), (OTHER, [])):
         assert store.hand_lines(viewer, session_id, lambda d: d["draft_id"], never) == ids
     assert store.hand_lines(WINDOW, "../x", lambda d: d, never) == []
@@ -693,7 +699,7 @@ def test_a_reader_racing_batches_and_folds_sees_whole_batches_only(
 def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, tmp_path: Path, line_only: bool) -> None:
     session_id, source_id = begun(store, rows(0, 30, pad=100))
     ok(store.stage(WINDOW, session_id, uid(), setting("d1", payee="Edited")))
-    ok(store.stage(WINDOW, session_id, uid(), setting("hand", payee="Cash")))
+    ok(store.stage(WINDOW, session_id, uid(), made("hand", payee="Cash")))
     second = uid()
     ok(store.stage(WINDOW, session_id, uid(), batch(second, rows(100, 2), append=False)))
     held = state(store, session_id)
@@ -702,7 +708,7 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
     assert state(store, session_id) == held
     ok(store.stage(WINDOW, session_id, uid(), batch(source_id, rows(30, 2))))
     value = json.loads((folder / SESSION).read_bytes())
-    assert value["format"] == 5
+    assert value["format"] == 6
     assert [len(s["segments"]) for s in value["sources"]] == [2, 1]
     ids = [[d["draft_id"] for d in s[1]] for s in state(store, session_id)[1]]
     assert ids == [[f"d{i}" for i in range(32)], ["d100", "d101"]]
@@ -711,7 +717,8 @@ def test_a_format_2_session_opens_whole_and_takes_a_batch(store: SessionStore, t
 @pytest.mark.inv("INV-17")
 @pytest.mark.usefixtures("keep_segments")
 @pytest.mark.parametrize(
-    ("written", "as_written"), [(2, as_format_2), (3, partial(as_format, 3)), (4, partial(as_format, 4))]
+    ("written", "as_written"),
+    [(2, as_format_2), (3, partial(as_format, 3)), (4, partial(as_format, 4)), (5, partial(as_format, 5))],
 )
 def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
     store: SessionStore,
@@ -749,7 +756,7 @@ def test_an_earlier_formats_snapshot_is_replaced_before_a_call_writes_anything(
         if formats[-1] == written:
             assert {k: v for k, v in found.items() if k != SESSION + ".part"} == old
     assert formats == sorted(formats)
-    assert set(formats) == {written, 5}
+    assert set(formats) == {written, 6}
 
 
 # -- cost ----------------------------------------------------------------------------------------------------------
@@ -786,7 +793,7 @@ def test_hand_lines_never_make_every_call_fold(store: SessionStore, monkeypatch:
     counted(monkeypatch)
     folds: set[int] = set()
     for i in range(200):
-        ok(store.stage(WINDOW, session_id, uid(), setting(f"h{i}", payee="Cash")))
+        ok(store.stage(WINDOW, session_id, uid(), made(f"h{i}", payee="Cash")))
         folds.add(seen(store, session_id).folded_through)
     assert len(folds) < 20
     assert len(store.hand_lines(WINDOW, session_id, lambda d: d, never)) == 200

@@ -75,6 +75,17 @@ describe('[CAP-TXN-SAVE] after a save', () => {
     )
     expect(lastSaveLine({ entries: null }, at)).toBe('Last save at 14:32.')
   })
+  // Δ10 (S1067 verifier round 2, V2-1): the line has the toast's shape for the same Proposal, so the deleted ones are
+  // said apart and never counted in the first number ("Saved 42 transactions. 2 deleted.").
+  it('the Last save line says the deleted apart, as the toast does; only deletions: "2 transactions deleted"', () => {
+    const at = '14:32'
+    const of = (changes: string[]) => ({ entries: changes.map((change) => ({ change })) }) as unknown as Proposal
+    const mixed = of([...Array.from({ length: 42 }, () => 'changed'), 'removed', 'removed'])
+    expect(lastSaveLine(mixed, at)).toBe('Last save: 42 transactions, 2 deleted, at 14:32.')
+    expect(lastSaveLine(of(['added', 'removed']), at)).toBe('Last save: 1 transaction, 1 deleted, at 14:32.')
+    expect(lastSaveLine(of(['removed', 'removed']), at)).toBe('Last save: 2 transactions deleted at 14:32.')
+    expect(lastSaveLine(of(['removed']), at)).toBe('Last save: 1 transaction deleted at 14:32.')
+  })
 
   it('a row follows the server’s pair; must not pass: a row paired when the server gave none', () => {
     const answer = {

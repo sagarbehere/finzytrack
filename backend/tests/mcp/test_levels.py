@@ -42,6 +42,7 @@ QUERIES: frozenset[str] = frozenset(
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
+        "dashboards.run",  # S2520
         "dashboards.validate",  # S2500
         "guide.get",
         "import.drafts.list",  # S1500 (lane/import; placed at its merge of next, S1504)
@@ -69,11 +70,14 @@ CHANGES: frozenset[str] = frozenset(
         "changes.apply",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "import.add_blank",  # S1526
         "import.drafts.update",  # S1516
         "import.parse_file",  # S1500: a stage (S1504)
         "import.sessions.discard",
         "import.stage_rows",  # S1518
         "reconcile.propose_check",  # lane/accounts S2000: a propose needs "Read and change"
+        "reconcile.propose_check_delete",  # S2006
+        "reconcile.propose_check_edit",  # S2006
         "transactions.add",
         "transactions.drafts.discard",  # S1012: a stage is not a query (S1008)
         "transactions.drafts.stage",

@@ -291,11 +291,11 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Kind of edit:** many
 - **Old endpoint:** PUT /api/accounts/{name}/balance-directives
 - **Edits:** replace; insert; delete
-- **Files:** the file holding the assertion (and its paired `pad`)
-- **Intended change:** the one targeted `balance` replaced with the new date, amount or currency; its paired `pad` added, moved or removed as asked
+- **Files:** the files holding the check and its own `pad`; a `pad` the edit adds goes where `balance.add` routes one
+- **Intended change:** the targeted `balance` (found by its key digest with its date, number and commodity) changed in place: only its date token and, when the number changes, its amount's number tokens, its tolerance, metadata and comments kept; its own `pad` (the one Beancount pairs with it, on the same account) kept as it is, rewritten in place (date and source tokens, dated the day before the check), removed whole, or one added, as asked (A-accounts AC4b, MR5-5; S2006)
 - **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** BalanceError on the edited assertion; PadError on its paired `pad`
-- **Refused when:** target: the targeted assertion is not found by (account, date, currency, amount) exactly once
+- **The preview may list (never a refusal, ADR-0067):** BalanceError on the edited assertion; BalanceError on an existing assertion the edit or its pad now makes fail (the reconciled-balance guard names it); PadError on its paired `pad`; Warning: a pad fills a check it did not fill before (PadFillsMore, EarlierPadFills); Warning: a pad no longer fills a check it filled before, other than its own pad's fill of the edited check (EarlierPadFills); Warning: another check of the commodity on the new day (BalanceCheckExists)
+- **Refused when:** target: no `balance` of the account has the key digest, date, number and commodity read, or, when the edit moves, re-sources or removes the check's own pad, that pad as read is not there (TARGET_CHANGED; a pad the edit leaves as it is is not looked for); two have it (TARGET_AMBIGUOUS); a line a `lineno:` key claims, or a number change of an amount written as an expression (TARGET_NOT_EDITABLE); policy: the edit moves, re-sources, removes or adds the check's own pad while another pad of the account has that pad's date and source, before or after the edit (PAD_AMBIGUOUS: Beancount's fills name a pad by date, account and source only; S2006 fix round 2); user-choice: the edit changes nothing (NOTHING_TO_CHANGE); removing a pad from a check that has none of its own (VALIDATION_FAILED); policy: the result keeps or writes a pad on an account that holds or allows a security, on a parent, from the account itself, or a pad (kept, moved or another) that would then fill a security (PAD_NOT_OFFERED, EARLIER_PAD_FILLS_SECURITY, VALIDATION_FAILED; conventions §1, as `balance.add`); target: a pad's source the ledger does not declare (ACCOUNT_UNKNOWN; INV-15); grammar: a number that is not a plain number, a text Beancount does not read back exactly as asked (VALIDATION_FAILED)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins)
 - **Status:** decided
 - **Milestone:** M4
@@ -307,11 +307,11 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Kind of edit:** many
 - **Old endpoint:** DELETE /api/accounts/{name}/balance-directives
 - **Edits:** delete
-- **Files:** the file holding the assertion (and its paired `pad`)
-- **Intended change:** the one targeted `balance` removed, and its paired `pad` when asked
+- **Files:** the files holding the check and its own `pad`
+- **Intended change:** the targeted `balance` (found by its key digest with its date, number and commodity) removed whole, and its own `pad` (the one Beancount pairs with it, on the same account) when asked (A-accounts AC4b, MR5-2; S2006)
 - **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** PadError on a paired `pad` the user chose to keep
-- **Refused when:** target: the targeted assertion is not found exactly once
+- **The preview may list (never a refusal, ADR-0067):** PadError on a paired `pad` the user chose to keep; BalanceError on an existing assertion the removed pad no longer fills (the reconciled-balance guard names it); Warning: a kept or older pad fills a check it did not fill before (EarlierPadFills); Warning: a pad no longer fills a check it filled before, other than its own pad's fill of the deleted check (EarlierPadFills)
+- **Refused when:** target: no `balance` of the account has the key digest, date, number and commodity read, or, deleting its own pad too, that pad as read is not there (TARGET_CHANGED); two have it (TARGET_AMBIGUOUS); a line a `lineno:` key claims (TARGET_NOT_EDITABLE); policy: deleting its own pad too while another pad of the account has that pad's date and source (PAD_AMBIGUOUS; S2006 fix round 2); user-choice: deleting its pad when the check has none of its own (VALIDATION_FAILED); policy: a kept or older pad that would then fill a security (EARLIER_PAD_FILLS_SECURITY; conventions §1, as `balance.add`)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins)
 - **Status:** decided
 - **Milestone:** M4

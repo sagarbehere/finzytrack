@@ -168,6 +168,10 @@ defineExpose({
   clearSelection: selection.clearSelection,
   copy: keys.copy,
   keepLoaded: selection.keepLoaded,
+  /** S1067: the active block's line (cell mode), for the page's line acts (Remove line); null with none. */
+  activeLine: (): number | null => (cursor.activeId.value === null ? null : cursor.lineIn(cursor.activeId.value)),
+  /** S1067: the active block's id, or null. */
+  activeId: (): string | null => cursor.activeId.value,
 })
 </script>
 

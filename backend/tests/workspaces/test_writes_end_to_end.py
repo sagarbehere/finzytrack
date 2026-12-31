@@ -711,7 +711,8 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         cwd=tmp_path,
         env=engine_env(os.environ),
     )
-    assert out.stdout.split() == ["account.edit,balance.add,data.undo,txn.add,txn.batch", "True"], out
+    built = "account.edit,balance.add,balance.delete,balance.edit,data.undo,txn.add,txn.batch"
+    assert out.stdout.split() == [built, "True"], out
     product = EngineCommand.for_venv(ENGINE_VENV).argv
     assert "producer" not in " ".join(product)
     sources = {
@@ -740,7 +741,7 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         cwd=tmp_path,
         env=engine_env(os.environ),
     )
-    built = ["account.edit,balance.add,data.undo,txn.add,txn.batch"]
+    built = ["account.edit,balance.add,balance.delete,balance.edit,data.undo,txn.add,txn.batch"]
     assert (out.returncode, out.stdout.split()) == (0, built), out.stderr[-2000:]
 
 

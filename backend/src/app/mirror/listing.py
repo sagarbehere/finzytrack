@@ -65,6 +65,7 @@ from decimal import Decimal
 from typing import Final, Literal, cast
 
 from app.domain.accounts import KINDS
+from app.domain.balances import HeldAt, PostingAmount, Sums
 from app.domain.investments.lots import AtCost
 from app.domain.money import PLAIN_NOTATION, exact_context
 from app.domain.text import UntrustedText
@@ -89,7 +90,6 @@ __all__ = [
     "DirectiveList",
     "Docs",
     "DocumentRow",
-    "HeldAt",
     "Holding",
     "HoldingsFacts",
     "Listed",
@@ -101,14 +101,12 @@ __all__ = [
     "Off",
     "OpenFacts",
     "Padding",
-    "PostingAmount",
     "PostingRow",
     "PriceRow",
     "Since",
     "Sort",
     "Step",
     "Subtree",
-    "Sums",
     "Through",
     "TransactionRow",
     "TxnFilter",
@@ -294,16 +292,6 @@ class TxnPage:
     rows: tuple[TransactionRow, ...]
     has_before: bool
     has_after: bool
-
-
-@dataclass(frozen=True, slots=True)
-class PostingAmount:
-    """One posting a total sums: its canonical kind (`account_kind`; the root as written when the mirror has no
-    kind), its commodity and its amount as the ledger's decimal text."""
-
-    root: str
-    commodity: str
-    amount: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -710,6 +698,40 @@ def referenced(
     return {k: tuple(v) for k, v in out.items()}
 
 
+def of_targets(
+    con: sqlite3.Connection, f: TxnFilter, refs: Sequence[tuple[str, str]]
+) -> tuple[tuple[TransactionRow, bool], ...]:
+    """Each transaction a reference `(id, content_hash)` names, once, with whether the filter selects it, in the list's
+    date order, newest first (S1067, A-transactions R2-D8: the window's draft rows the filters hide are counted by the
+    server, never from the pages it loaded). Every transaction a reference names is answered (twins too, BL-0059); a
+    reference that names none is absent. Two scans of the postings and the filter's own selection (`_selected`), so a
+    transaction is selected here exactly when the list holds it."""
+    require_table(con, "m_postings")
+    wanted = sorted(set(refs))
+    if not wanted:
+        return ()
+    named = (
+        "SELECT transaction_ordinal FROM m_postings WHERE (transaction_id, transaction_content_hash) IN"
+        " (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))"
+    )
+    keys = [
+        (_int(o), _int(ord_), _text(date))
+        for o, ord_, date in _run(
+            con,
+            "SELECT transaction_ordinal, MIN(posting_id), transaction_date FROM m_postings"  # noqa: S608 (fixed fragments, every value bound)
+            f" WHERE transaction_ordinal IN ({named}) GROUP BY transaction_ordinal",
+            [json.dumps(wanted)],
+        )
+    ]
+    params: list[object] = []
+    sql = _selected(f, "date", params) + f" SELECT txn FROM sel WHERE txn IN ({named})"  # noqa: S608 (fixed fragments, every value bound)
+    chosen = {_int(t) for (t,) in _run(con, sql, [*params, json.dumps(wanted)])}
+    keys.sort(key=lambda k: (k[2], k[1]), reverse=True)
+    blocks = _blocks(con, [(ord_, date) for _, ord_, date in keys])
+    selected = {ord_: o in chosen for o, ord_, _ in keys}
+    return tuple((b, selected[b.row_id]) for b in blocks)
+
+
 def posting_amounts(
     con: sqlite3.Connection, f: TxnFilter, account: str | None, subtree: bool
 ) -> tuple[PostingAmount, ...]:
@@ -928,27 +950,6 @@ def passed_assertions(con: sqlite3.Connection, candidates: Sequence[Assertion]) 
 
 
 # -- the tree's balances (accounts.balances, S0324) --------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class Sums:
-    """An account's running sums (with all its sub-accounts) in one commodity after one posting (README "Running
-    balances"): `units` counts every transaction, `cleared` leaves out the pending (`!`) ones; both the mirror's plain
-    decimal text, checked."""
-
-    posting_id: int
-    units: str
-    cleared: str
-
-
-@dataclass(frozen=True, slots=True)
-class HeldAt:
-    """One commodity an account (with its sub-accounts) has a posting in up to the end cut: its sums at the end cut
-    and at the start cut (None: no posting in the commodity up to that cut, or no start cut was asked)."""
-
-    commodity: str
-    end: Sums
-    start: Sums | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2530,6 +2531,104 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     existing = tuple(c for c in dict.fromkeys(codes) if c in checked)
     operating = _operating_currencies(con)
     return CheckFacts(allowed_codes, posted, marks, operating, _precisions(con, codes), existing, children)
+
+
+# ---- a balance check's edit and delete (S2006, A-accounts AC4b) ---------------------------------------------------
+
+_PAD_AT: Final = (
+    " JOIN m_pad_directives d ON p.account = d.account"
+    " AND json_extract(p.transaction_metadata_json, '$.filename') = json_extract(d.metadata_json, '$.filename')"
+    " AND json_extract(p.transaction_metadata_json, '$.lineno') = json_extract(d.metadata_json, '$.lineno')"
+)
+"""Beancount's padding posting on the pad's own account, joined to its `pad` by place: the padding transaction carries
+the pad's metadata (`beancount.ops.pad`; mirror README "Pad pairing"), its posting the check's. A pad or check without a
+location is never paired (`=`, never `IS`)."""
+_CHECK_AT: Final = (
+    "json_extract(p.posting_metadata_json, '$.filename') = json_extract(b.metadata_json, '$.filename')"
+    " AND json_extract(p.posting_metadata_json, '$.lineno') = json_extract(b.metadata_json, '$.lineno')"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PadOf:
+    """A `pad` as the generation holds it: its key digest (None: no file holds it), date, account and source."""
+
+    key_digest: str | None
+    date: str
+    account: str
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
+class CheckTarget:
+    """A balance check found by its reference (S2006): its date, amount as written (the mirror's plain notation) and
+    commodity, the guard's tuple with its account ([T15]); and the pads Beancount paired with it by place (`pads`:
+    the pad whose padding transaction stands at the check's place, so at most one in a ledger Beancount loads)."""
+
+    date: str
+    amount: str
+    commodity: str
+    pads: tuple[PadOf, ...]
+
+
+type PaddingEntry = tuple[str, str, str, str, str, str, str]
+"""One of Beancount's padding entries as the generation holds it: the pad's date, account and source, the amount and
+commodity it adds to the pad's account, and the check's account and date (the engine's `pads.Fill`'s fields)."""
+
+
+def check_targets(con: sqlite3.Connection, account: str, date: str, digest: str) -> tuple[CheckTarget, ...]:
+    """The balance checks of `account` dated `date` whose key digest is `digest` (two: the same text written twice),
+    each with the pads Beancount paired with it by place (`_PAD_AT`, `_CHECK_AT`)."""
+    for table in ("m_balance_assertions", "m_postings", "m_pad_directives"):
+        require_table(con, table)
+    rows = _run(
+        con,
+        "SELECT rowid, amount_number, amount_currency FROM m_balance_assertions"
+        " WHERE account = ? AND date = ? AND key_digest = ? ORDER BY rowid",
+        (account, date, digest),
+    )
+    paired = (
+        "SELECT d.key_digest, d.date, d.account, d.source_account FROM m_balance_assertions b"  # noqa: S608 (fixed fragments)
+        f" JOIN m_postings p ON p.transaction_flag = 'P' AND p.currency = b.amount_currency AND {_CHECK_AT}"
+        f"{_PAD_AT} WHERE b.rowid = ? ORDER BY d.rowid"
+    )
+    out: list[CheckTarget] = []
+    for row_id, amount, commodity in rows:
+        pads = tuple(
+            PadOf(_opt_text(k), _text(d), _text(a), _text(s)) for k, d, a, s in _run(con, paired, (_int(row_id),))
+        )
+        out.append(CheckTarget(date, _text(amount), _text(commodity), pads))
+    return tuple(out)
+
+
+def padding_of(con: sqlite3.Connection, account: str) -> frozenset[PaddingEntry]:
+    """Every padding entry of a pad on `account` or an account above it in this generation, Beancount's result before
+    a change (S2006's M4: the engine reports the plan's padding of the same pads, `pads.plan_fills`' watched
+    accounts); "above" is `_under` turned round: the account is the pad's account or below it."""
+    for table in ("m_balance_assertions", "m_postings", "m_pad_directives"):
+        require_table(con, table)
+    sql = (
+        "SELECT d.date, d.account, d.source_account, p.amount, p.currency, b.account, b.date"  # noqa: S608 (fixed fragments, values bound)
+        f" FROM m_postings p{_PAD_AT}"
+        f" JOIN m_balance_assertions b ON b.amount_currency = p.currency AND {_CHECK_AT}"
+        f" WHERE p.transaction_flag = 'P' AND {_under('?', 'd.account')}"
+    )
+    rows = _run(con, sql, (account, account))
+    return frozenset(
+        (_text(a), _text(b), _text(c), _text(n), _text(cur), _text(ca), _text(cd)) for a, b, c, n, cur, ca, cd in rows
+    )
+
+
+def pad_count(con: sqlite3.Connection, account: str, date: str, source: str) -> int:
+    """How many `pad` directives of `account` the generation holds with this date and source, used or not, a plugin's
+    included: a padding entry names its pad by these three alone (S2006 fix round 2), so two cannot be told apart."""
+    require_table(con, "m_pad_directives")
+    [(count,)] = _run(
+        con,
+        "SELECT COUNT(*) FROM m_pad_directives WHERE account = ? AND date = ? AND source_account = ?",
+        (account, date, source),
+    )
+    return _int(count)
 
 
 # -- Investments' holdings (S3001; I-investments D2, B.2's `investments.holdings` and `investments.get`, B.3) ----------

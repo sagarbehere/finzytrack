@@ -814,15 +814,20 @@ def test_s2003_the_assistants_agreeing_check_is_planned(rig: CheckRig) -> None:
 def test_s2003_the_only_propose_that_adds_a_balance_check_is_propose_check() -> None:
     """The population (S2003: every write operation on the lane checked for the rule): the registry's proposes, each by
     the engine mutator it plans. Only `balance.add` writes a `balance` or `pad`: `txn.add` writes one transaction,
-    `data.undo` takes a change's lines back out (no producer here removes a check, so an undo never writes one back),
+    `data.undo` takes a change's lines back out (no producer removed a check before S2006),
     and `next`'s S1013 proposes (`transactions.propose_changes`, `_edit`, `_delete`) plan `txn.batch`, which edits,
     deletes and adds transactions only (its adds by the transaction builder, its edits whole transactions,
     `txn_batch.whole_entry_only`). A new propose that adds a check must apply `when_agrees` and be named here.
+    S2006: `reconcile.propose_check_edit` (`balance.edit`) changes a check and applies `when_agrees` to it
+    (`test_propose_check_edit.py`); `reconcile.propose_check_delete` (`balance.delete`) only removes one. An undo of
+    that delete puts the check back as the ledger had it (a stated limit, A-accounts B.2 "As built (S2006)").
     @regression-guard: a population pin."""
     proposes = sorted(op.name for op in REGISTRY.ops if op.kind == "propose")
     assert proposes == [
         "changes.propose_undo",
         "reconcile.propose_check",
+        "reconcile.propose_check_delete",  # S2006: removes a check, adds none
+        "reconcile.propose_check_edit",  # S2006: `when_agrees` on the edited check
         "transactions.add",
         "transactions.propose_changes",  # S1013: txn.batch, transactions only
         "transactions.propose_delete",

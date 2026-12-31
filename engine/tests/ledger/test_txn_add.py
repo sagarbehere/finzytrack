@@ -29,6 +29,7 @@ from ledger_engine.ledger import contract, preview
 from ledger_engine.ledger.core import (
     account_edit,
     balance_add,
+    balance_edit,
     effect,
     entry_keys,
     postings,
@@ -638,6 +639,8 @@ def test_the_shipped_producers_are_exactly_the_built_mutators() -> None:
         "txn.batch": preview.Resolving(txn_batch.produce),
         "account.edit": account_edit.produce,
         "balance.add": balance_add.produce,
+        "balance.edit": balance_edit.produce_edit,  # S2006
+        "balance.delete": balance_edit.produce_delete,
     } == preview.PRODUCERS
 
 

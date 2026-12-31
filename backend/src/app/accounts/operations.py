@@ -15,7 +15,7 @@ The order is the name's first `NAME_KEY_CHARS` characters, then the row (`app.mi
 bounded however long a name is.
 
 - **`accounts.balances`** (ledger, query; Full weight: money; S0324, A-accounts AC1b): the same names in the same
-  order and pages, each with its figure per commodity (`app.accounts.balances`): Assets, Liabilities and Equity (and
+  order and pages, each with its figure per commodity (`app.domain.balances`): Assets, Liabilities and Equity (and
   an account of no known kind) the balance at the end of `as_of`; Income and Expenses the total from `period_from`
   (from the first posting without one) to `as_of`, both days included; with the cleared and pending parts, the
   account's own part when it has sub-accounts, the money in closed accounts below it (closed now: a `close` at any
@@ -26,15 +26,14 @@ bounded however long a name is.
 
 from __future__ import annotations
 
-import datetime as dt
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.accounts import balances
-from app.domain import account_keys
+from app.builders.balance import day_before
+from app.domain import account_keys, balances
 from app.domain.accounts import KINDS, RECONCILED_KINDS
 from app.domain.money import plain
 from app.domain.text import UntrustedText
@@ -572,10 +571,6 @@ def _ref(
     return None if digest is None else DirectiveRef(kind=kind, account=account, date=date, key_digest=digest)
 
 
-def _day_before(date: str) -> str:
-    return (dt.date.fromisoformat(date) - dt.timedelta(days=1)).isoformat()
-
-
 def check_tolerance(check: CheckRow, multiplier: str | None) -> str | None:
     """The check's tolerance as Beancount computes it (`app.domain.tolerance`; S0328, BL-0570), from the amount as
     written, its own `~` tolerance and the ledger's multiplier, in plain notation; None when it cannot be told."""
@@ -634,7 +629,7 @@ def get_account(ctx: OpContext, inp: GetAccount) -> AccountDetails:
             read.checks,
             lambda c: BalanceCheck(
                 target=_ref("balance", name, c.date, c.key_digest),
-                day_end=_day_before(c.date),
+                day_end=day_before(c.date),
                 commodity=c.commodity,
                 amount=c.amount,
                 passes=c.passed,

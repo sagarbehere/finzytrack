@@ -32,6 +32,7 @@ from decimal import Decimal
 from typing import Final, LiteralString, TypeGuard
 
 from app.domain import booking
+from app.domain.balances import PostingAmount
 from app.domain.investments.lots import AtCost
 from app.domain.text import UntrustedText
 from app.mirror import listing, past
@@ -53,7 +54,6 @@ from app.mirror.listing import (
     DirectiveList,
     Holding,
     Listed,
-    PostingAmount,
     Sort,
     Step,
     TxnFilter,
@@ -205,6 +205,21 @@ class Reader:
         this one file."""
         return self._read(lambda m: listing.commodities_page(m.con, after, limit))
 
+    def check_targets(
+        self, account: str, date: str, digest: str
+    ) -> tuple[listing.CheckTarget, ...] | MirrorUnavailable:
+        """The balance checks a reference names, each with the pads Beancount paired with it (`listing.check_targets`;
+        S2006)."""
+        return self._read(lambda m: listing.check_targets(m.con, account, date, digest))
+
+    def padding_of(self, account: str) -> frozenset[listing.PaddingEntry] | MirrorUnavailable:
+        """Every padding entry of a pad on `account` or an account above it (`listing.padding_of`; S2006)."""
+        return self._read(lambda m: listing.padding_of(m.con, account))
+
+    def pad_count(self, account: str, date: str, source: str) -> int | MirrorUnavailable:
+        """How many pads of `account` have this date and source (`listing.pad_count`; S2006 fix round 2)."""
+        return self._read(lambda m: listing.pad_count(m.con, account, date, source))
+
     def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
         """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
         return self._read(lambda m: listing.currency_marks(m.con, codes))
@@ -215,6 +230,12 @@ class Reader:
         """The transactions each `(id, content_hash)` reference names, with their metadata (`listing.referenced`;
         S1013)."""
         return self._read(lambda m: listing.referenced(m.con, refs))
+
+    def of_targets(
+        self, f: listing.TxnFilter, refs: Sequence[tuple[str, str]]
+    ) -> tuple[tuple[listing.TransactionRow, bool], ...] | MirrorUnavailable:
+        """Each transaction the references name, with whether `f` selects it (`listing.of_targets`; S1067)."""
+        return self._read(lambda m: listing.of_targets(m.con, f, refs))
 
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""

@@ -359,10 +359,11 @@ def _lines(value: str) -> list[str]:
 
 def layered(text: str) -> tuple[set[str], set[str]]:
     """Every module the `kernel-layers` contract names (optional ones without their parentheses), and the slices' line:
-    the line of independent packages (`a | b`) just above `app.ops`."""
+    the line of independent packages (`a | b`) just below `app.mcp` (S2006: `app.builders` now sits between it and
+    `app.ops`)."""
     layers = _lines(_contract(text, "kernel-layers")["layers"])
     names = {m.strip().strip("()") for line in layers for m in line.split("|")}
-    slices = {m.strip() for m in layers[layers.index("app.ops") - 1].split("|")}
+    slices = {m.strip() for m in layers[layers.index("app.mcp") + 1].split("|")}
     return names, slices
 
 

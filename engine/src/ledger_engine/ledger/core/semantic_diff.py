@@ -108,10 +108,13 @@ class IntendedChange:
 
 @dataclass(frozen=True, slots=True)
 class Produced:
-    """What an edit producer returns (ADR-0009): the plan and the change it is meant to make."""
+    """What an edit producer returns (ADR-0009): the plan and the change it is meant to make; `watch` names the accounts
+    whose pads' fills the preview reports whatever the plan inserted (`pads.plan_fills`; S2006: a balance check's edit
+    or delete can make a pad it never touches fill another check), empty for every other producer."""
 
     plan: se.EditPlan
     intent: IntendedChange
+    watch: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

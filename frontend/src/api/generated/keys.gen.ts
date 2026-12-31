@@ -122,6 +122,9 @@ export const operations = {
   '/api/w/{ws}/ops/dashboards.validate': {
     post: { scope: 'config', writes: 'none' },
   },
+  '/api/w/{ws}/ops/import.add_blank': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/import.drafts.list': {
     get: { scope: 'ledger', writes: 'none' },
   },
@@ -167,6 +170,12 @@ export const operations = {
   '/api/w/{ws}/ops/reconcile.propose_check': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/reconcile.propose_check_delete': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/reconcile.propose_check_edit': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/reconcile.status': {
     get: { scope: 'ledger', writes: 'none' },
   },
@@ -196,6 +205,9 @@ export const operations = {
   },
   '/api/w/{ws}/ops/transactions.list': {
     get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.of_targets': {
+    post: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/transactions.propose_changes': {
     post: { scope: 'ledger', writes: 'none' },

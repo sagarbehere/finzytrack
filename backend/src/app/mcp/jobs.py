@@ -75,6 +75,8 @@ JOBS: Final = (
     ),
     GuideJob("reconcile.status", "find out up to which day each account is reconciled, and which balance checks fail"),
     GuideJob("reconcile.check", "record a balance check: what a statement says an account held at the end of a day"),
+    GuideJob("reconcile.check_edit", "change a balance check's day, amount or pad"),
+    GuideJob("reconcile.check_delete", "delete a balance check, with or without its pad"),
     GuideJob(
         "txn.find", "find transactions by date, account, payee, text, tag, link or amount, with all their postings"
     ),
@@ -106,7 +108,11 @@ JOBS: Final = (
     ),
     GuideJob("import.rows", "bring in the lines you read yourself from a PDF, a screenshot or pasted text"),
     GuideJob("import.lines", "see the lines of an import in progress, a page at a time"),
-    GuideJob("import.edit", "give the lines of an import in progress their categories, payees, narrations and tags"),
+    GuideJob(
+        "import.edit",
+        "give an import's lines their categories, payees and tags, split one, complete or remove one added by hand",
+    ),
+    GuideJob("import.add_line", "add one line by hand to an import, such as a cash entry or a row that was not read"),
     GuideJob("import.decide", "keep or leave out one flagged line of an import"),
     GuideJob("import.totals", "see what each file of an import adds up to and how many lines are still to decide"),
     GuideJob("import.list", "see the imports in progress"),
@@ -116,6 +122,7 @@ JOBS: Final = (
     GuideJob("dashboards.find", "find which dashboards exist and what each shows"),
     GuideJob("dashboards.read", "read a dashboard's recipe, or the shipped version of it"),
     GuideJob("dashboards.check", "check a dashboard recipe for mistakes before saving it"),
+    GuideJob("dashboards.figures", "see the numbers a dashboard or one of its cards shows"),
     GuideJob("dashboards.themes", "see the dashboards' colour themes"),
     GuideJob(
         "dashboards.learn",
