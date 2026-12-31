@@ -173,6 +173,8 @@ def amounts(frame: Frame, name: object, key: Parts) -> Amounts:
     currency, day = beside(frame, column, key)
     if column.adds == "totalled":
         raise NotAdditive(key, f'some rows of "{said}" are totals of others already')
+    if column.adds == "repeated":
+        raise NotAdditive(key, f'"{said}" counts a posting under each of its tags, so its rows add up to too much')
     if column.type == "percent":
         raise NotAdditive(key, f'"{said}" holds percentages')
     if column.adds == "never":

@@ -10,13 +10,15 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from typing import cast, get_args
 
+from app.domain.dates import is_date
+from app.measures.facts import BOUNDS, Bound, MetaIs, Where
 from app.measures.ledger import MEASURES, Ask, BadAsk, Dimension, MeasuredRows, measured
 from app.measures.periods import Every
 from app.mirror.listing import MeasuredAccounts
 from app.mirror.reader import Reader
-from app.recipes.catalog.ledger import Accounts, LedgerSpec
+from app.recipes.catalog.ledger import Accounts, Dates, LedgerSpec, Meta, meta_keys
 from app.recipes.core.issues import Code, Issue, Parts, issue
-from app.recipes.core.params import Resolved, is_date
+from app.recipes.core.params import Resolved
 from app.recipes.usecases.arguments import ledger_spec
 
 __all__ = ["figures"]
@@ -46,8 +48,15 @@ def figures(
             add(issue(Code.BAD_ARG, (*at, key), rule="the calendar has no such day"))
             return None
         dates[key] = None if text is None else date.fromisoformat(text)
+    metas: dict[str, tuple[MetaIs, ...]] = {}
+    for holder, part in (("accounts", spec.accounts), ("where", spec.where)):
+        try:
+            metas[holder] = _conditions(None if part is None else part.meta)
+        except _NoDay as bad:
+            add(issue(Code.BAD_ARG, (*at, holder, "meta", *bad.at), rule="the calendar has no such day"))
+            return None
     try:
-        return measured(_ask(spec, dates, today), accounts, reader, operating, today, limit, tick)
+        return measured(_ask(spec, dates, metas, today), accounts, reader, operating, today, limit, tick)
     except BadAsk as bad:
         where = (*at, *_place(bad))
         if bad.unknown is None:
@@ -64,8 +73,34 @@ def _place(bad: BadAsk) -> Parts:
     return ("from" if bad.key == "start" else bad.key,)
 
 
-def _ask(spec: LedgerSpec, dates: Mapping[str, date | None], today: date) -> Ask:
+class _NoDay(Exception):
+    def __init__(self, *at: str) -> None:
+        super().__init__(*at)
+        self.at = at
+
+
+def _conditions(meta: Meta | None) -> tuple[MetaIs, ...]:
+    out: list[MetaIs] = []
+    for key, asked in (meta or {}).items():
+        if not isinstance(asked, Dates):
+            out.append(MetaIs(key, values=tuple(asked) if isinstance(asked, list) else (asked,)))
+            continue
+        days: list[tuple[Bound, date | None]] = []
+        for bound in BOUNDS:
+            text: str | None = getattr(asked, bound)
+            if text is not None and text != "as_of" and not is_date(text):
+                raise _NoDay(key, bound)
+            if text is not None:
+                days.append((bound, None if text == "as_of" else date.fromisoformat(text)))
+        out.append(MetaIs(key, days=tuple(days)))
+    return tuple(out)
+
+
+def _ask(
+    spec: LedgerSpec, dates: Mapping[str, date | None], metas: Mapping[str, tuple[MetaIs, ...]], today: date
+) -> Ask:
     accounts = spec.accounts or Accounts()
+    where = spec.where
     as_of = dates["as_of"] or today
     by = spec.by or []
     return Ask(
@@ -74,6 +109,7 @@ def _ask(spec: LedgerSpec, dates: Mapping[str, date | None], today: date) -> Ask
         end=dates["to"] or as_of,
         start=dates["from"],
         by=tuple(one for one in get_args(Dimension.__value__) if one in by),
+        keys=tuple(meta_keys(by)),
         level=cast("int | None", spec.account_level),
         every=cast("Every | None", spec.every),
         kinds=None if accounts.kind is None else tuple(accounts.kind),
@@ -81,6 +117,10 @@ def _ask(spec: LedgerSpec, dates: Mapping[str, date | None], today: date) -> Ask
         not_under=tuple(accounts.not_under or ()),
         self_only=accounts.self_only is True,
         include_closed=accounts.include_closed is not False,
+        account_meta=metas["accounts"],
+        where=None
+        if where is None
+        else Where(where.payee_contains, where.narration_contains, where.tag, where.link, metas["where"]),
         exclude=spec.future == "exclude",
         negate=spec.sign == "negated",
         keep_zeros=spec.zeros == "keep",

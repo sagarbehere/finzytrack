@@ -50,14 +50,24 @@ WRONG: tuple[Any, ...] = tuple(
 
 
 def shapes() -> list[tuple[str, dict[str, Any]]]:
-    """Every key of a `ledger` spec and of its `accounts`, and an argument of a function, with every wrong value: the
-    parts of a step the format leaves to the catalog. A step's own keys of a wrong shape refuse the whole dashboard."""
+    """Every key of a `ledger` spec, of its `accounts` and of its `where`, what `meta` asks, and an argument of a
+    function, with every wrong value: the parts of a step the format leaves to the catalog. A step's own keys of a
+    wrong shape refuse the whole dashboard."""
     out: list[tuple[str, dict[str, Any]]] = []
     for wrong in WRONG:
         out += [(f"{key}={wrong!r}", step(**{**SPEC, key: wrong})) for key in SPEC_KEYS]
         out += [
             (f"accounts.{key}={wrong!r}", step(**{**SPEC, "accounts": {key: wrong}}))
             for key in ("kind", "under", "not_under", "self_only", "include_closed", "meta")
+        ]
+        out += [
+            (f"where.{key}={wrong!r}", step(**{**SPEC, "where": {key: wrong}}))
+            for key in ("payee_contains", "narration_contains", "tag", "link", "meta")
+        ]
+        out += [
+            (f"{part}.meta {asked}", step(**{**SPEC, part: {"meta": asked}}))
+            for part in ("accounts", "where")
+            for asked in ({"city": wrong}, {"maturity-date": wrong}, {"maturity-date": {"after": wrong}})
         ]
         out.append((f"count={wrong!r}", fn("s", "limit", "one", count=wrong)))
     return out
@@ -68,7 +78,7 @@ def test_a_shared_step_of_any_wrong_shape_fails_its_card_alone(r: Rig, check_onl
     """Must not pass: a 500, or the healthy card beside it lost. A hundred shapes at a time, each read by a card."""
     healthy = card("healthy", step(measure="flow", accounts={"under": ["Expenses:Gym"]}))
     every = shapes()
-    assert len(every) == 14 * 21
+    assert len(every) == 14 * 32
     for at in range(0, len(every), 100):
         wrong = every[at : at + 100]
         steps = [{**shape, "id": f"s{n}"} for n, (_, shape) in enumerate(wrong)]
@@ -93,7 +103,7 @@ def test_accounts_that_are_no_object_are_located(r: Rig, wrong: object) -> None:
     )
 
 
-@pytest.mark.parametrize("more", [{"where": None}, {"convert": None}, {"accounts": {"meta": None}}])
+@pytest.mark.parametrize("more", [{"convert": None}, {"tree": None}])
 def test_a_key_not_built_is_refused_with_null_in_it_too(r: Rig, more: dict[str, Any]) -> None:
     assert codes(r.card(step(measure="flow", **more))) == ["NOT_BUILT_YET"]
 

@@ -386,8 +386,8 @@ backend/src/app/
                  Built (S2522, BC12a): the `ledger` step, its spec in `catalog/ledger.py`, its figures in a run by
                  `usecases/figures.py`, which asks `measures/`
   measures/      KERNEL, between the slices and `ops` (S2522; `specs/verticals/B-dashboards-core.md` B.4): the
-                 dashboards' `balance` and `flow` by dimension (`ledger.py`) and a series' periods
-                 (`periods.py`); it reads `mirror` and calls `domain`, never a slice, and derives no amount itself
+                 dashboards' `balance` and `flow` by dimension (`ledger.py`), what a posting, its transaction
+                 and its account say (`facts.py`, S2533) and a series' periods (`periods.py`); it reads `mirror` and calls `domain`, never a slice, and derives no amount itself
                  (ADR-0077, EP-32). Budgets and Investments are to import it too; the budget resolver is
                  planned as pure, in `domain/`, as the balance functions and `PriceIndex` are (BL-0630)
   investments/   SLICE (`specs/verticals/I-investments.md`, S0339). Holdings by institution, the event

@@ -24,10 +24,10 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from typing import Final, cast
 
+from app.domain.dates import is_date
 from app.recipes.core.fields import BadArg, Key, NotAdditive, comparable, field_of, key_of
 from app.recipes.core.frames import NUMERIC, Cell, Column, Frame, is_amount
 from app.recipes.core.issues import Code, Issue, Parts, issue
-from app.recipes.core.params import is_date
 from app.recipes.core.pivots import pivot
 from app.recipes.core.sums import append_total, group_by, running_sum
 

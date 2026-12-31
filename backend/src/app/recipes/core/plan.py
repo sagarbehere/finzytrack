@@ -51,14 +51,9 @@ NOT_BUILT: Final = (
     ("measures", "budget"),  # BC14, with the one below and "goal"
     ("measures", "budget_actual"),
     ("measures", "balance_check"),  # BC12d
-    ("dimensions", "payee"),  # BL-2527, with the two below, "where" and "meta"
-    ("dimensions", "tag"),
-    ("dimensions", "meta"),
     ("dimensions", "goal"),
-    ("ledger_keys", "where"),
     ("ledger_keys", "convert"),  # BC12b
     ("ledger_keys", "tree"),  # B-boards' BB0
-    ("account_keys", "meta"),
     ("functions", "joinBudgetActual"),  # BC14, BC15a and BC15b, with the rest
     ("functions", "joinByPeriod"),
     ("functions", "joinBudgetActualByPeriod"),
@@ -71,8 +66,8 @@ NOT_BUILT: Final = (
     ("sources", "budgetTotals"),  # BC14
 )
 """What the catalog names and a run does not do yet (`NOT_BUILT_YET`), by section: the slice that builds one takes it
-out (a test holds this equal to the catalog minus what runs). `ledger_keys` and `account_keys` are the keys of a
-`ledger` step's spec and of its `accounts` that the format has and no slice has built."""
+out (a test holds this equal to the catalog minus what runs). `ledger_keys` are the keys of a `ledger` step's spec that
+the format has and no slice has built."""
 META: Final = "meta."
 """How a metadata dimension starts: `meta.<key>`."""
 
@@ -107,8 +102,6 @@ def _names(step: Obj) -> Iterator[tuple[Parts, str, str, str]]:
         yield ("ledger", *at), section, dimension(name) if section == "dimensions" else name, name
     for key in spec:
         yield ("ledger", key), "ledger_keys", key, key
-    for key in cast("Obj", spec.get("accounts") or {}):
-        yield ("ledger", "accounts", key), "account_keys", key, key
 
 
 def ledger_names(spec: Obj) -> Iterator[tuple[Parts, str, str]]:

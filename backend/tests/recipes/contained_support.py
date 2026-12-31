@@ -10,7 +10,7 @@ from tests.mcp.support import Agent, data_of
 from tests.recipes.run_support import K, Rig, board, card, fn, sql
 
 SPENT = "SELECT account, amount, currency FROM r_postings WHERE account_kind = 'Expenses' ORDER BY posting_id"
-FLOW = {"measure": "flow", "by": ["account"], "accounts": {"kind": ["Expenses"]}}
+FLOW = {"measure": "flow", "by": ["account", "payee", "tag", "meta.city"], "accounts": {"kind": ["Expenses"]}}
 SERIES = {
     "measure": ["balance", "flow"],
     "by": ["period", "account", "currency"],

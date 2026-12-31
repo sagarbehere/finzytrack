@@ -38,7 +38,7 @@ from functools import partial
 from typing import Final, Protocol, cast
 
 from app.domain.accounts import KINDS
-from app.domain.dates import MONTHS
+from app.domain.dates import MONTHS, is_date
 from app.domain.money import plain
 from app.recipes.core.issues import Code, Issue, Parts, issue
 
@@ -53,7 +53,6 @@ __all__ = [
     "Resolved",
     "Value",
     "bind",
-    "is_date",
     "option_list",
     "period_of",
     "resolve",
@@ -292,14 +291,6 @@ def _rule(param: Mapping[str, Json]) -> str:
             return "a value is a text of at most 1,000 characters, or a number of at most 15 digits with its fraction"
         case _:
             return "a number is whole, or has at most 15 digits with its fraction"
-
-
-def is_date(text: str) -> bool:
-    """Whether `text` is a day of the calendar written `YYYY-MM-DD`."""
-    try:
-        return date.fromisoformat(text).isoformat() == text
-    except ValueError:
-        return False
 
 
 def _number(raw: Json) -> int | Decimal | None:

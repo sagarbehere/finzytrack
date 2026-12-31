@@ -135,6 +135,7 @@ __all__ = [
     "mark_page",
     "match_candidates",
     "measured_accounts",
+    "open_meta",
     "passed_assertions",
     "posting_amounts",
     "searched_amount",
@@ -2563,12 +2564,41 @@ class MeasuredAccounts:
 
 @dataclass(frozen=True, slots=True)
 class DatedAmount:
-    """One posting a flow sums: its account, its date, its commodity and its amount as the ledger's decimal text."""
+    """One posting a flow sums: its account, its date, its commodity and its amount as the ledger's decimal text; the
+    ordinal of its transaction, and of the facts asked for (`Facts`) the payee (None also for an empty one), the tags,
+    and for each key what the posting or its transaction says."""
 
     account: str
     date: str
     commodity: str
     amount: str
+    transaction: int = 0
+    payee: str | None = None
+    tags: tuple[str, ...] = ()
+    meta: tuple[MetaValue | None, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MetaValue:
+    """A metadata value as the mirror holds it (README "Metadata JSON"): `text` (Beancount's text, number, date,
+    account, tag or currency, which the mirror does not tell apart), `yes_no` (`TRUE` or `FALSE`) or `other` (an amount,
+    `10.50 USD`, or what a plugin set); `text` None is a key written with no value."""
+
+    kind: Literal["text", "yes_no", "other"]
+    text: str | None
+
+
+type Named = tuple[str, ...]
+"""The spellings one key is read under, the first before the others."""
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    """The facts `dated_amounts` reads beside each amount."""
+
+    payee: bool = False
+    tags: bool = False
+    keys: tuple[Named, ...] = ()
 
 
 _FIRSTS: Final = (
@@ -2576,8 +2606,8 @@ _FIRSTS: Final = (
     " GROUP BY account, currency ORDER BY account, currency"
 )
 _DATED: Final = (
-    " FROM m_postings WHERE amount IS NOT NULL AND transaction_date >= ? AND transaction_date <= ?"
-    " AND account IN (SELECT value FROM json_each(?))"
+    " FROM m_postings p WHERE p.amount IS NOT NULL AND p.transaction_date >= ? AND p.transaction_date <= ?"
+    " AND p.account IN (SELECT value FROM json_each(?)) AND "
 )
 FEW_DAYS: Final = 12
 """The most days `held_over` reads by the index: a year of months; more cost more than the one pass."""
@@ -2611,23 +2641,112 @@ def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
     )
 
 
-def dated_amounts(con: sqlite3.Connection, accounts: Sequence[str], start: str, end: str) -> tuple[DatedAmount, ...]:
-    """Every posting of exactly `accounts` dated from `start` to `end`, both included, in the load's order."""
+def dated_amounts(
+    con: sqlite3.Connection,
+    accounts: Sequence[str],
+    start: str,
+    end: str,
+    only: TxnFilter | None = None,
+    facts: Facts | None = None,
+) -> tuple[DatedAmount, ...]:
+    """Every posting of exactly `accounts` dated from `start` to `end`, both included, whose transaction meets `only`
+    (the Transactions page's filters, by the one `_selection`), in the load's order, with `facts`."""
     require_table(con, "m_postings")
-    names = json.dumps(list(accounts), ensure_ascii=False)
-    sql = f"SELECT account, transaction_date, currency, amount{_DATED} ORDER BY posting_id"
+    params: list[object] = [start, end, json.dumps(list(accounts), ensure_ascii=False)]
+    where = _selection(only or TxnFilter(), params)
+    facts = facts or Facts()
+    columns = "p.account, p.transaction_date, p.currency, p.amount, p.transaction_ordinal"
+    columns += ", p.transaction_payee" if facts.payee else ", NULL"
+    columns += ", p.transaction_tags" if facts.tags else ", NULL"
+    sought = [f'"{one}"' for spellings in facts.keys for one in spellings]
+    for column in ("p.posting_metadata_json", "p.transaction_metadata_json"):  # only the few that hold a key asked for
+        held = " OR ".join(f"instr({column}, ?)" for _ in sought)
+        columns += f", CASE WHEN {held} THEN {column} END" if sought else ", NULL"
+    sql = f"SELECT {columns}{_DATED}{where} ORDER BY p.posting_id"
     return tuple(
-        DatedAmount(_text(account), _text(date), _text(commodity), _amount(amount))
-        for account, date, commodity, amount in _run(con, sql, (start, end, names))
+        DatedAmount(
+            _text(account),
+            _text(date),
+            _text(commodity),
+            _amount(amount),
+            _int(transaction),
+            _opt_text(payee) or None,
+            () if tags in (None, "[]") else tuple(_tags(tags)),
+            _said((posting, whole), facts.keys),
+        )
+        for account, date, commodity, amount, transaction, payee, tags, posting, whole in _run(
+            con, sql, (*sought, *sought, *params)
+        )
     )
 
 
-def dated_counts(con: sqlite3.Connection, accounts: Sequence[str], start: str, end: str) -> tuple[int, int]:
+def _json(value: object) -> object:
+    try:
+        return json.loads(_text(value), parse_float=str)
+    except ValueError as e:
+        raise _bad(value) from e
+
+
+def _tags(value: object) -> list[str]:
+    found = _json(value)
+    if not isinstance(found, list):
+        raise _bad(value)
+    return [_text(one) for one in cast("list[object]", found)]
+
+
+def _said(places: Sequence[object], keys: Sequence[Named]) -> tuple[MetaValue | None, ...]:
+    """What the first of `places` (metadata JSON, or None) that has each of `keys` says of it; None when none has."""
+    if not keys or all(one is None for one in places):
+        return (None,) * len(keys)
+    held = [_meta_of(one) for one in places if one is not None]
+    return tuple(next((v for one in held if (v := _value_of(one, spellings)) is not None), None) for spellings in keys)
+
+
+def _meta_of(text: object) -> dict[str, object]:
+    found = _json(text)
+    if not isinstance(found, dict):
+        raise _bad(text)
+    return cast("dict[str, object]", found)
+
+
+def _value_of(meta: Mapping[str, object], spellings: Named) -> MetaValue | None:
+    """The value under the first spelling that has one; a key there with none is a `MetaValue` of no text."""
+    there = [meta[one] for one in spellings if one in meta]
+    if not there:
+        return None
+    match next((one for one in there if one is not None), None):
+        case None:
+            return MetaValue("text", None)
+        case str() as text:
+            return MetaValue("text", text)
+        case bool() as said:
+            return MetaValue("yes_no", "TRUE" if said else "FALSE")
+        case [str() as number, str() as commodity]:  # an amount
+            return MetaValue("other", f"{number} {commodity}")
+        case other:
+            return MetaValue("other", json.dumps(other, ensure_ascii=False))
+
+
+def open_meta(con: sqlite3.Connection, keys: Sequence[Named]) -> tuple[Mapping[str, MetaValue], ...]:
+    """For each of `keys`, what each account's own `open` says of it, by the account; one that has none is absent."""
+    require_table(con, "m_accounts")
+    out: list[dict[str, MetaValue]] = [{} for _ in keys]
+    for name, meta in _run(con, "SELECT name, metadata_json FROM m_accounts WHERE metadata_json IS NOT NULL", ()):
+        for found, one in zip(out, _said((meta,), keys), strict=True):
+            if one is not None:
+                found[_text(name)] = one
+    return tuple(out)
+
+
+def dated_counts(
+    con: sqlite3.Connection, accounts: Sequence[str], start: str, end: str, only: TxnFilter | None = None
+) -> tuple[int, int]:
     """How many postings `dated_amounts` gives, and of how many transactions."""
     require_table(con, "m_postings")
-    names = json.dumps(list(accounts), ensure_ascii=False)
-    sql = f"SELECT COUNT(*), COUNT(DISTINCT transaction_ordinal){_DATED}"
-    ((postings, transactions),) = _run(con, sql, (start, end, names))
+    params: list[object] = [start, end, json.dumps(list(accounts), ensure_ascii=False)]
+    where = _selection(only or TxnFilter(), params)
+    sql = f"SELECT COUNT(*), COUNT(DISTINCT p.transaction_ordinal){_DATED}{where}"
+    ((postings, transactions),) = _run(con, sql, params)
     return _int(postings), _int(transactions)
 
 

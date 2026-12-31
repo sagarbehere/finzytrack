@@ -167,11 +167,11 @@ def test_not_built_is_the_catalog_minus_what_runs() -> None:
         for entry in cat.section(section)
         if entry.status != "dropped"
     }
-    for section, model in (("ledger_keys", LedgerSpec), ("account_keys", Accounts)):  # a key marked `LATER`
-        names |= {(section, one.alias or key) for key, one in model.model_fields.items() if one.description == LATER}
+    names |= {("ledger_keys", key) for key, one in LedgerSpec.model_fields.items() if one.description == LATER}
+    assert not [key for key, one in Accounts.model_fields.items() if one.description == LATER]
     runs = {("step_kinds", name) for name in ("sql", "ledger", "fn")}
     runs |= {("measures", name) for name in MEASURES}
-    runs |= {("dimensions", name) for name in ("account", "account_kind", "currency", "period")}
+    runs |= {("dimensions", name) for name in ("account", "account_kind", "currency", "period", "payee", "tag", "meta")}
     runs |= {("functions", name) for name in RUNS} | {("sources", name) for name in SOURCES}
     assert set(NOT_BUILT) == names - runs
     assert callable(apply)

@@ -337,14 +337,28 @@ class Reader:
         return self._read(lambda m: listing.measured_accounts(m.con))
 
     def dated_amounts(
-        self, accounts: Sequence[str], start: str, end: str
+        self,
+        accounts: Sequence[str],
+        start: str,
+        end: str,
+        only: listing.TxnFilter | None = None,
+        facts: listing.Facts | None = None,
     ) -> tuple[listing.DatedAmount, ...] | MirrorUnavailable:
-        """The postings of exactly `accounts` from `start` to `end` (`listing.dated_amounts`; S2522)."""
-        return self._read(lambda m: listing.dated_amounts(m.con, accounts, start, end))
+        """The postings of exactly `accounts` from `start` to `end` that `only` takes, with their `facts`
+        (`listing.dated_amounts`; S2522, S2533)."""
+        return self._read(lambda m: listing.dated_amounts(m.con, accounts, start, end, only, facts))
 
-    def dated_counts(self, accounts: Sequence[str], start: str, end: str) -> tuple[int, int] | MirrorUnavailable:
+    def dated_counts(
+        self, accounts: Sequence[str], start: str, end: str, only: listing.TxnFilter | None = None
+    ) -> tuple[int, int] | MirrorUnavailable:
         """How many postings `dated_amounts` gives, and of how many transactions (`listing.dated_counts`; S2522)."""
-        return self._read(lambda m: listing.dated_counts(m.con, accounts, start, end))
+        return self._read(lambda m: listing.dated_counts(m.con, accounts, start, end, only))
+
+    def open_meta(
+        self, keys: Sequence[listing.Named]
+    ) -> tuple[Mapping[str, listing.MetaValue], ...] | MirrorUnavailable:
+        """What each account's own `open` says of each of `keys` (`listing.open_meta`; S2533)."""
+        return self._read(lambda m: listing.open_meta(m.con, keys))
 
     def held_over(
         self,

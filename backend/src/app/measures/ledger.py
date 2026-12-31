@@ -1,5 +1,5 @@
 """`balance` and `flow` by dimension: what a `ledger` step answers (B-core Part A "Finance meaning", B.4; ADR-0025 as
-amended 2026-12-17; S2522, BC12a).
+amended 2026-12-17; S2522, BC12a; by a transaction's facts and metadata S2533, BC12e).
 
 **The figures are the domain's** (`app.domain.balances`; ADR-0077). A `flow` is the exact sum of the postings of the
 period (`per_commodity`); a `balance` is what each account holds itself at the end of a day, read off the engine's
@@ -10,20 +10,27 @@ read from a kind: `negate` turns every amount of the step, because its author wr
 - **Accounts.** The filters hold together: one of `kinds`, `under` one of the names (or, with `self_only`, one of
   them), under none of `not_under`. Each account counted has its own postings once, a closed one's and a pending (`!`)
   transaction's too, so the rows add up to the whole. `by` `account` gives a row to each account, or to its ancestor
-  `level` steps below the root (1 is a root's child; an account above that stays itself).
+  `level` steps below the root (1 is a root's child; an account above that stays itself). `account_meta` takes the
+  accounts whose own `open` says so (`app.measures.facts`).
+- **Facts** (S2533). A flow counts the postings that meet all of `where`, and goes by their transaction's payee, by its
+  tags and by the metadata keys of `keys`; a posting that does not say has a row of its own, its cell empty. A posting
+  with two tags counts whole under each, so no amount by `tag` is ever added (`adds` `repeated`; the owner,
+  2026-12-31: "For 2, I want A"). A balance is an account's, so it goes by the keys of the account's own `open`.
 - **Closed accounts** (a `close` at any date): a balance says how much of each row they hold, and how many of them hold
   something. With `include_closed` off a closed account has no row, unless an open one counts in it, and
-  `closed_left_out` is how many of those left out hold money; in any other row its money counts.
+  `closed_left_out` is how many of those left out hold money, or had a flow in a row they would have had; in any other
+  row its money counts.
 - **Days.** Every entry up to the step's end counts, or up to today with `exclude`. `scheduled` is the number of
   postings after today a balance counts; `excluded` the number of transactions after today left out of the days asked
-  for; both of the accounts that have a row. A series that leaves them out ends today.
+  for; both of the accounts that have a row, and of what `where` takes. A series that leaves them out ends today.
 - **Series.** `every` gives each period of the range (`app.measures.periods`): a flow over its days, a balance at the
   end of its last day, the running sums read once for all of them. With no first day the range starts at the first
   posting of the accounts counted.
 - **What adds up** its columns say (S2526): flows do; balances do for one day, which a series names in `period_to`.
-- **Rows** come by period, account, kind and currency (the ledger's operating currencies first, in their order, then by
-  code), at most `limit` of them (`cut`). A row whose amounts are all zero is left out, unless `keep_zeros`: then each
-  group with a posting of its own in the range has one, in every period.
+- **Rows** come by period, account, kind, payee, tag, the keys as asked (nothing last) and currency (the ledger's
+  operating currencies first, in their order, then by code), at most `limit` of them (`cut`). A row whose amounts are
+  all zero is left out, unless `keep_zeros`: then each group with a posting of its own in the range has one, in every
+  period.
 """
 
 from __future__ import annotations
@@ -40,9 +47,10 @@ from app.domain.accounts import KINDS
 from app.domain.balances import HeldAt, PostingAmount, own_figures, per_commodity
 from app.domain.dates import MONTHS
 from app.domain.money import exact_sum, negated, plain
+from app.measures.facts import Fact, FactType, MetaIs, Where, cells, fact_of, meets, named, nearest
 from app.measures.periods import Every, Period, split
 from app.mirror.files import MirrorUnavailable
-from app.mirror.listing import MeasuredAccounts
+from app.mirror.listing import DatedAmount, Facts, MeasuredAccounts, MetaValue, TxnFilter
 from app.mirror.reader import Reader
 
 __all__ = [
@@ -59,7 +67,7 @@ __all__ = [
 ]
 
 type Measure = Literal["balance", "flow"]
-type Dimension = Literal["account", "account_kind"]
+type Dimension = Literal["account", "account_kind", "payee", "tag"]
 MEASURES: Final[tuple[Measure, ...]] = ("balance", "flow")
 MAX_PERIODS: Final = 1000
 """The most periods of one step: over two years of days, or 83 of months."""
@@ -75,6 +83,8 @@ class Ask:
     """A flow's last day."""
     start: date | None = None
     by: tuple[Dimension, ...] = ()
+    keys: tuple[str, ...] = ()
+    """The metadata keys the rows go by, after `by`."""
     level: int | None = None
     every: Every | None = None
     kinds: tuple[str, ...] | None = None
@@ -82,6 +92,8 @@ class Ask:
     not_under: tuple[str, ...] = ()
     self_only: bool = False
     include_closed: bool = True
+    account_meta: tuple[MetaIs, ...] = ()
+    where: Where | None = None
     exclude: bool = False
     negate: bool = False
     keep_zeros: bool = False
@@ -90,12 +102,13 @@ class Ask:
 @dataclass(frozen=True, slots=True)
 class MeasuredColumn:
     name: str
-    type: Literal["money", "text", "account", "date", "number"]
+    type: Literal["money", "text", "account", "date", "number", "bool"]
     currency_column: str | None = None
     day_column: str | None = None
     """For a balance in a series, the column with the day it is held on: balances of two days are never added."""
-    additive: bool = True
-    """False for a number whose sum means nothing: a year, a month, a count of accounts."""
+    adds: Literal["yes", "never", "repeated"] = "yes"
+    """`never`, a number whose sum means nothing: a year, a month, a count of accounts; `repeated`, an amount that
+    counts one posting in several rows."""
     period: bool = False
     """Whether its cells say which period a row is of."""
 
@@ -103,7 +116,7 @@ class MeasuredColumn:
 @dataclass(frozen=True, slots=True)
 class MeasuredRows:
     columns: tuple[MeasuredColumn, ...]
-    rows: tuple[tuple[str | int | None, ...], ...]
+    rows: tuple[Line, ...]
     cut: bool
     scheduled: int
     excluded: int
@@ -130,8 +143,11 @@ class NoReading(Exception):
         self.read = read
 
 
-type Group = tuple[str | None, str | None, str]
-"""A row's account, kind and commodity, the first two only when asked for."""
+type Head = tuple[str | None, str | None, tuple[Fact, ...]]
+"""A row's account, kind and facts (payee, tag, then the keys), each only when asked for."""
+type Group = tuple[str | None, str | None, tuple[Fact, ...], str]
+"""`Head` and the row's commodity."""
+type Line = tuple[str | int | bool | None, ...]
 type Balances = Mapping[Group, tuple[Decimal, Decimal, int]]
 """By group: what it holds, what closed accounts hold of it, and how many of them hold something."""
 
@@ -151,12 +167,29 @@ def measured(
         raise BadAsk("start", why="the first day is after the last one")
     if ask.every is not None and ask.start is not None and ask.start > _last(ask):
         raise BadAsk("start", why="the first day is after the last one")
-    chosen = _chosen(ask, accounts)
-    rows = _Rows(ask, accounts, chosen, reader, operating, today, tick)
+    opens = _opens(ask, reader)
+    chosen = _chosen(ask, accounts, opens)
+    rows = _Rows(ask, accounts, chosen, opens, reader, operating, today, tick)
     periods = rows.periods()
     found, cut = rows.rows(periods, limit)
     scheduled, excluded = rows.after_today(periods)
-    return MeasuredRows(_columns(ask), tuple(found), cut, scheduled, excluded, len(rows.closed_left_out))
+    columns, lines = _typed(ask, found)
+    return MeasuredRows(columns, lines, cut, scheduled, excluded, len(rows.closed_left_out))
+
+
+type Opens = Mapping[str, Mapping[str, MetaValue]]
+"""For each metadata key the step names, what each account's own `open` says of it."""
+
+
+def _opens(ask: Ask, reader: Reader) -> Opens:
+    where = () if ask.where is None else ask.where.meta
+    keys = list(dict.fromkeys((*ask.keys, *(one.key for one in (*ask.account_meta, *where)))))
+    if not keys:
+        return {}
+    found = reader.open_meta([named(key) for key in keys])
+    if isinstance(found, MirrorUnavailable):
+        raise NoReading(found)
+    return dict(zip(keys, found, strict=True))
 
 
 def _last(ask: Ask) -> date:
@@ -164,7 +197,7 @@ def _last(ask: Ask) -> date:
     return ask.end if "flow" in ask.measures else ask.as_of
 
 
-def _chosen(ask: Ask, accounts: MeasuredAccounts) -> list[str]:
+def _chosen(ask: Ask, accounts: MeasuredAccounts, opens: Opens) -> list[str]:
     """The accounts the step counts, by name."""
     for key, names in (("under", ask.under or ()), ("not_under", ask.not_under)):
         for i, name in enumerate(names):
@@ -177,6 +210,8 @@ def _chosen(ask: Ask, accounts: MeasuredAccounts) -> list[str]:
         if ask.kinds is not None and accounts.kinds.get(name) not in ask.kinds:
             return False
         if ask.under is not None and not (name in under if ask.self_only else under & line):
+            return False
+        if not all(meets(one, opens[one.key].get(name), ask.as_of) for one in ask.account_meta):
             return False
         return not not_under & line
 
@@ -197,6 +232,7 @@ class _Rows:
         ask: Ask,
         accounts: MeasuredAccounts,
         chosen: Sequence[str],
+        opens: Opens,
         reader: Reader,
         operating: Sequence[str],
         today: date,
@@ -205,6 +241,7 @@ class _Rows:
         self.ask = ask
         self.accounts = accounts
         self.chosen = chosen
+        self.opens = opens
         self.reader = reader
         self.today = today
         self.tick = tick
@@ -222,6 +259,15 @@ class _Rows:
         wanted = set(chosen)
         self.needed = sorted(wanted | {name for name, up in accounts.parent.items() if up in wanted})
         """The accounts whose running sums the balances are made from: a parent's own is its sum less its children's."""
+        self.where = Where() if ask.where is None else ask.where
+        self.only = TxnFilter(
+            payee_contains=self.where.payee_contains,
+            narration_contains=self.where.narration_contains,
+            tag=self.where.tag,
+            link=self.where.link,
+        )
+        self.asked = tuple(dict.fromkeys((*ask.keys, *(one.key for one in self.where.meta))))
+        """The keys read of each posting."""
 
     def _row_of(self, name: str) -> tuple[str | None, str | None]:
         account = kind = None
@@ -232,6 +278,35 @@ class _Rows:
         if "account_kind" in self.ask.by:
             kind = self.accounts.kinds.get(name)
         return account, kind
+
+    def _held_in(self, name: str) -> Head:
+        """The row of what `name` holds: its account's, and what its own `open` says."""
+        return (*self.shown[name], tuple(fact_of(self.opens[key].get(name)) for key in self.ask.keys))
+
+    def _flows_in(self, one: DatedAmount) -> list[Head]:
+        """The rows the posting counts in: one, or one for each of its tags; none when it does not meet `where`."""
+        said = {
+            key: nearest(found, one.account, self.opens[key]) for key, found in zip(self.asked, one.meta, strict=True)
+        }
+        if not all(meets(asked, said[asked.key], self.ask.as_of) for asked in self.where.meta):
+            return []
+        payee: tuple[Fact, ...] = ()
+        if "payee" in self.ask.by:
+            payee = (None if one.payee is None else ("text", one.payee),)
+        keys = tuple(fact_of(said[key]) for key in self.ask.keys)
+        if "tag" not in self.ask.by:
+            return [(*self.shown[one.account], (*payee, *keys))]
+        tags: list[Fact] = [("text", tag) for tag in one.tags] or [None]
+        return [(*self.shown[one.account], (*payee, tag, *keys)) for tag in tags]
+
+    def _dated(self, names: Sequence[str], first: date, last: date, *, facts: bool) -> Sequence[DatedAmount]:
+        """The postings of `names` that the transaction's part of `where` takes, with what `_flows_in` reads."""
+        by = self.ask.by if facts else ()
+        wanted = Facts("payee" in by, "tag" in by, tuple(named(key) for key in self.asked))
+        found = self.reader.dated_amounts(names, first.isoformat(), last.isoformat(), self.only, wanted)
+        if isinstance(found, MirrorUnavailable):
+            raise NoReading(found)
+        return found
 
     def periods(self) -> list[Period | None]:
         """The periods of a series, or one None for a step without `every`; none when nothing was ever posted."""
@@ -251,14 +326,14 @@ class _Rows:
             raise BadAsk("every", why=why)
         return list(found)
 
-    def rows(self, periods: Sequence[Period | None], limit: int) -> tuple[list[tuple[str | int | None, ...]], bool]:
+    def rows(self, periods: Sequence[Period | None], limit: int) -> tuple[list[Found], bool]:
         """At most `limit` rows, and whether there are more; past them the balances are still looked through for what
         closed accounts hold that no row shows."""
         flows = self._flows(periods)
         kept: set[Group] = {group for cells in flows for group in cells} if self.ask.keep_zeros else set()
         if self.ask.keep_zeros and "balance" in self.ask.measures and periods:
             kept |= self._posted_by(self._balance_day(periods[-1]))
-        out: list[tuple[str | int | None, ...]] = []
+        out: list[Found] = []
         left = iter(zip(periods, flows, strict=True))
 
         def add(balances: Balances) -> bool:
@@ -267,7 +342,7 @@ class _Rows:
             for group in sorted({*flow, *balances, *kept}, key=self._place) if len(out) <= limit else ():
                 cells = self._cells(flow.get(group), balances.get(group))
                 if self.ask.keep_zeros or any(isinstance(cell, Decimal) and cell != 0 for cell in cells):
-                    out.append((*self._labels(period, group), *(self._written(cell) for cell in cells)))
+                    out.append((period, group, tuple(self._written(cell) for cell in cells)))
                     if len(out) > limit:
                         break
             return len(out) <= limit or bool(self.hidden)
@@ -278,10 +353,11 @@ class _Rows:
             all(add({}) for _ in periods)
         return out[:limit], len(out) > limit
 
-    def _place(self, group: Group) -> tuple[str, int, int, str]:
-        account, kind, code = group
+    def _place(self, group: Group) -> tuple[str, int, tuple[tuple[bool, str, str], ...], int, str]:
+        account, kind, facts, code = group
         place = next((n for n, one in enumerate(KINDS) if one == kind), len(KINDS))
-        return account or "", place, self.rank.get(code, len(self.rank)), code
+        by_fact = tuple((True, "", "") if one is None else (False, one[1], one[0]) for one in facts)
+        return account or "", place, by_fact, self.rank.get(code, len(self.rank)), code
 
     # -- the figures --------------------------------------------------------------------------------------------------
 
@@ -291,21 +367,19 @@ class _Rows:
             return [{} for _ in periods]
         start = date.min if self.ask.start is None else self.ask.start
         end = min(self.ask.end, self.today) if self.ask.exclude else self.ask.end
-        found = self.reader.dated_amounts(self.chosen, start.isoformat(), end.isoformat())
-        if isinstance(found, MirrorUnavailable):
-            raise NoReading(found)
+        found = self._dated(self.chosen, start, end, facts=True)
         starts = [p.first.isoformat() for p in periods if p is not None]
-        postings: list[dict[tuple[str | None, str | None], list[PostingAmount]]] = [{} for _ in periods]
-        unshown: dict[tuple[str, int], list[PostingAmount]] = {}
+        postings: list[dict[Head, list[PostingAmount]]] = [{} for _ in periods]
+        unshown: dict[tuple[str, int, Head], list[PostingAmount]] = {}
         for one in found:
             amount = PostingAmount(one.account, one.commodity, one.amount)
-            row = self.shown[one.account]
             at = bisect_right(starts, one.date) - 1 if starts else 0
-            if row[0] in self.hidden:
-                unshown.setdefault((one.account, at), []).append(amount)
-            else:
-                postings[at].setdefault(row, []).append(amount)
-        for (name, _), amounts in unshown.items():
+            for row in self._flows_in(one):
+                if row[0] in self.hidden:
+                    unshown.setdefault((one.account, at, row), []).append(amount)
+                else:
+                    postings[at].setdefault(row, []).append(amount)
+        for (name, _, _), amounts in unshown.items():
             if any(total != 0 for _, total in per_commodity(amounts)):
                 self.closed_left_out.add(name)
         return [
@@ -343,7 +417,7 @@ class _Rows:
         terms: dict[Group, list[Decimal]] = {}
         closed: dict[Group, list[Decimal]] = {}
         for name, figures in own_figures(self.chosen, "balance", held, self.accounts.parent).items():
-            row = self.shown[name]
+            row = self._held_in(name)
             for code, units in figures.items():
                 if self.accounts.first.get((name, code), "9999-99-99") > day:
                     continue  # only accounts below it have a posting in this commodity by then
@@ -363,7 +437,7 @@ class _Rows:
         """The groups with a posting of their own on or before `day`."""
         last = day.isoformat()
         return {
-            (*self.shown[name], code)
+            (*self._held_in(name), code)
             for (name, code), first in self.accounts.first.items()
             if first <= last and name in self.shown and self.shown[name][0] not in self.hidden
         }
@@ -387,7 +461,10 @@ class _Rows:
             return 0, 0
         first = max(after + timedelta(days=1), start or date.min)
         shown = [name for name in self.chosen if self.shown[name][0] not in self.hidden]
-        found = self.reader.dated_counts(shown, first.isoformat(), end.isoformat())
+        if self.where.meta:
+            taken = [one for one in self._dated(shown, first, end, facts=False) if self._flows_in(one)]
+            return len(taken), len({one.transaction for one in taken})
+        found = self.reader.dated_counts(shown, first.isoformat(), end.isoformat(), self.only)
         if isinstance(found, MirrorUnavailable):
             raise NoReading(found)
         return found
@@ -408,41 +485,65 @@ class _Rows:
             return cell
         return plain(negated(cell) if self.ask.negate else cell)
 
-    def _labels(self, period: Period | None, group: Group) -> list[str | int | None]:
-        account, kind, code = group
-        out: list[str | int | None] = []
-        if period is not None:
-            out += [period.key, period.first.isoformat(), period.last.isoformat(), period.year]
-            if self.ask.every in ("month", "quarter"):
-                out.append(period.month)
-            if self.ask.every == "month" and period.month is not None:
-                out.append(MONTHS[period.month - 1])
-        out += [account] if "account" in self.ask.by else []
-        out += [kind] if "account_kind" in self.ask.by else []
-        return [*out, code]
+
+type Figures = tuple[str | int, ...]
+type Found = tuple[Period | None, Group, Figures]
+"""A row as it is worked out."""
 
 
-def _columns(ask: Ask) -> tuple[MeasuredColumn, ...]:
+def _typed(ask: Ask, found: Sequence[Found]) -> tuple[tuple[MeasuredColumn, ...], tuple[Line, ...]]:
+    """The rows as they are given: a key's column has the type of what its rows hold (`app.measures.facts.cells`)."""
+    before = len(_facts(ask))
+    typed = [cells(key, [facts[before + n] for _, (_, _, facts, _), _ in found]) for n, key in enumerate(ask.keys)]
+    lines = tuple(
+        (*_labels(ask, period, group, before), *(said[n] for _, said in typed), group[3], *sums)
+        for n, (period, group, sums) in enumerate(found)
+    )
+    return _columns(ask, [kind for kind, _ in typed]), lines
+
+
+def _facts(ask: Ask) -> tuple[Dimension, ...]:
+    return tuple(one for one in ("payee", "tag") if one in ask.by)
+
+
+def _labels(ask: Ask, period: Period | None, group: Group, facts: int) -> list[str | int | None]:
+    """The row's cells before those of the metadata keys."""
+    account, kind, said, _ = group
+    out: list[str | int | None] = []
+    if period is not None:
+        out += [period.key, period.first.isoformat(), period.last.isoformat(), period.year]
+        if ask.every in ("month", "quarter"):
+            out.append(period.month)
+        if ask.every == "month" and period.month is not None:
+            out.append(MONTHS[period.month - 1])
+    out += [account] if "account" in ask.by else []
+    out += [kind] if "account_kind" in ask.by else []
+    return [*out, *(None if one is None else one[1] for one in said[:facts])]
+
+
+def _columns(ask: Ask, types: Sequence[FactType]) -> tuple[MeasuredColumn, ...]:
     out: list[MeasuredColumn] = []
     if ask.every is not None:
         out += [
             MeasuredColumn("period", "text", period=True),
             MeasuredColumn("period_from", "date", period=True),
             MeasuredColumn("period_to", "date", period=True),
-            MeasuredColumn("period_year", "number", additive=False, period=True),
+            MeasuredColumn("period_year", "number", adds="never", period=True),
         ]
         if ask.every in ("month", "quarter"):
-            out.append(MeasuredColumn("period_month", "number", additive=False, period=True))
+            out.append(MeasuredColumn("period_month", "number", adds="never", period=True))
         if ask.every == "month":
             out.append(MeasuredColumn("period_month_name", "text", period=True))
     out += [MeasuredColumn("account", "account")] if "account" in ask.by else []
     out += [MeasuredColumn("account_kind", "text")] if "account_kind" in ask.by else []
+    out += [MeasuredColumn(name, "text") for name in _facts(ask)]
+    out += [MeasuredColumn(f"meta.{key}", kind) for key, kind in zip(ask.keys, types, strict=True)]
     out.append(MeasuredColumn("currency", "text"))
     for measure in ask.measures:
         if measure == "flow":
-            out.append(MeasuredColumn("flow", "money", "currency"))
+            out.append(MeasuredColumn("flow", "money", "currency", adds="repeated" if "tag" in ask.by else "yes"))
             continue
         day = None if ask.every is None else "period_to"  # without a series every row is of the one day
         out += [MeasuredColumn(name, "money", "currency", day) for name in ("balance", "closed_included")]
-        out.append(MeasuredColumn("closed_accounts", "number", additive=False))  # one of two currencies is in two rows
+        out.append(MeasuredColumn("closed_accounts", "number", adds="never"))  # one of two currencies is in two rows
     return tuple(out)

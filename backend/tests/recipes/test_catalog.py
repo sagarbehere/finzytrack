@@ -114,7 +114,7 @@ def test_the_catalog_says_which_keys_of_a_ledger_spec_a_run_refuses() -> None:
     assert entry.args is not None
     spec, accounts = entry.args["properties"], entry.args["$defs"]["Accounts"]["properties"]
     told = {key for part in (spec, accounts) for key, one in part.items() if "a run refuses it" in str(one)}
-    assert told == {"where", "convert", "tree", "meta"}
+    assert told == {"convert", "tree"}
 
 
 def test_the_sections_are_b8s() -> None:

@@ -428,13 +428,8 @@ def test_a_spec_that_says_something_else_is_located(r: Rig, spec: dict[str, Any]
     [
         ({"measure": "value"}, "value"),
         ({"measure": ["flow", "budget"]}, "budget"),
-        ({"by": ["payee"]}, "payee"),
-        ({"by": ["account", "tag"]}, "tag"),
-        ({"by": ["meta.city"]}, "meta.city"),
-        ({"where": {"tag": "trip"}}, "where"),
         ({"convert": "USD"}, "convert"),
         ({"by": ["account"], "tree": {"order": "name"}}, "tree"),
-        ({"accounts": {"meta": {"institution": "HDFC"}}}, "meta"),
     ],
 )
 def test_what_later_slices_build_is_refused_by_name_never_ignored(r: Rig, more: dict[str, Any], name: str) -> None:

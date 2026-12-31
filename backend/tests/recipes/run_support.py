@@ -39,9 +39,9 @@ def make(path: Path, version: str = V1, rows: Sequence[Row] = ROWS, operating: S
     con = sqlite3.connect(path)
     con.executescript(DDL.read_text(encoding="utf-8"))
     con.executemany(
-        "INSERT INTO m_postings (posting_id, year, account, account_kind, amount, currency, transaction_date)"
-        " VALUES (?, ?, ?, ?, ?, ?, ? || '-03-01')",
-        [(i, *row, row[0]) for i, row in enumerate(rows, start=1)],
+        "INSERT INTO m_postings (posting_id, transaction_ordinal, year, account, account_kind, amount, currency,"
+        " transaction_date) VALUES (?, ?, ?, ?, ?, ?, ?, ? || '-03-01')",
+        [(i, i, *row, row[0]) for i, row in enumerate(rows, start=1)],
     )
     accounts = sorted({(row[1], row[2]) for row in rows})
     con.executemany("INSERT INTO m_accounts (name, account_kind, open_date) VALUES (?, ?, '2020-01-01')", accounts)

@@ -38,8 +38,8 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
+from app.domain.dates import is_date
 from app.recipes.core.issues import Code, Issue, Parts, cut, issue
-from app.recipes.core.params import is_date
 
 __all__ = [
     "NUMERIC",
@@ -60,9 +60,10 @@ __all__ = [
 
 type Cell = str | int | Decimal | bool | None
 type ColumnType = Literal["money", "units", "number", "percent", "text", "date", "bool", "account"]
-type Adds = Literal["yes", "never", "totalled", "unstated"]
+type Adds = Literal["yes", "never", "totalled", "unstated", "repeated"]
 """Whether amounts of a column may be added: `never`, a sum of them means nothing (a year, a count of accounts);
-`totalled`, some are totals of others already; `unstated`, nobody said what they are."""
+`totalled`, some are totals of others already; `repeated`, one posting counts in several rows (one for each of its
+tags); `unstated`, nobody said what they are."""
 NUMERIC: Final = ("money", "units", "number", "percent")
 """The types whose cells compare as decimals."""
 _AMOUNT_OF: Final = re.compile(r"(money|units):(.+)", re.DOTALL)

@@ -4,6 +4,8 @@ and F9; BL-0630).
 - **bean-query**: `corpora/vectors/ledger_step/` holds steps, each with a query written by hand that states the same
   figure; Beancount ran the queries (`scripts/oracle/gen_ledger_step_vectors.py`). Here the product's own engine opens
   the ledger and `dashboards.run` runs the step.
+- **The facts** (S2533): 200 random steps by payee, tag and metadata and filtered by them, over a ledger of random
+  entries, both from one seed; every row of each is bean-query's, and there is no other.
 - **One meaning on two pages**: for every account that `accounts.balances` answers, on the balances oracle's ledgers and
   on the demo household at its own size and at 54,000 transactions, the step's `balance` (`flow` for Income and
   Expenses) under that account is the page's figure, and `closed_included` its closed accounts' part. The page reads
@@ -34,7 +36,8 @@ pytestmark = [
 ]
 
 VECTORS = Path(__file__).resolve().parents[3] / "corpora" / "vectors"
-CASES: dict[str, Any] = json.loads((VECTORS / "ledger_step/ledger_step.json").read_text(encoding="utf-8"))["cases"]
+HELD: dict[str, Any] = json.loads((VECTORS / "ledger_step/ledger_step.json").read_text(encoding="utf-8"))
+CASES: dict[str, Any] = HELD["cases"]
 LEDGERS = sorted({one["ledger"] for one in CASES.values()})
 AT_ONCE = 150
 """The cards of one run: a dashboard holds at most 200."""
@@ -82,6 +85,25 @@ def test_every_case_equals_bean_query(tmp_path: Path, ledger: str) -> None:
 
         found = sorted(line([row[column] for column in one["columns"]]) for row in rows)
         assert found == sorted(line(row) for row in one["rows"]), name
+
+
+def test_every_random_step_by_the_facts_equals_bean_query(tmp_path: Path) -> None:
+    ledger = (VECTORS / "ledger_step/facts/main.beancount").read_text(encoding="utf-8")
+    steps = [{"id": "main", "kind": "ledger", "ledger": one["spec"]} for one in HELD["facts"]]
+    with running(workspace(tmp_path, {"main.beancount": ledger}), tmp_path) as user:
+        got = answers(user, steps)
+    assert sum(bool(rows) for rows in got) > len(steps) / 2
+    for one, rows in zip(HELD["facts"], got, strict=True):
+        names = [*one["spec"]["by"], "currency"]
+        measure = one["spec"]["measure"]
+        ours = [(*(said(row[name]) for name in names), Decimal(row[measure])) for row in rows]
+        assert len(set(ours)) == len(ours), one["spec"]
+        assert set(ours) == {(*row[:-1], Decimal(row[-1])) for row in one["rows"]}, one["spec"]
+
+
+def said(cell: Any) -> Any:
+    """A cell as the ledger writes it."""
+    return str(cell).upper() if isinstance(cell, bool) else cell
 
 
 def agree(user: main.UserContainer, as_of: str, start: str) -> int:

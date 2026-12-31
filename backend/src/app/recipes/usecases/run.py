@@ -896,8 +896,7 @@ def _pivot(found: Pivot) -> Obj:
 
 
 def _measured(one: MeasuredColumn) -> Column:
-    adds = "yes" if one.additive else "never"
-    return Column(one.name, one.type, one.currency_column, one.day_column, adds, period=one.period)
+    return Column(one.name, one.type, one.currency_column, one.day_column, one.adds, period=one.period)
 
 
 def _param_size(one: Resolved) -> int:
