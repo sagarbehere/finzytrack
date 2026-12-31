@@ -201,7 +201,6 @@ describe('[S0046] the generated API types', () => {
       | 'RECIPE_INVALID' // S2514: dashboards.run
       | 'WIDGET_UNKNOWN'
       | 'PARAM_UNKNOWN'
-      | 'RUN_DEADLINE'
       | 'ANSWER_TOO_LARGE' // S2520: an AI app's dashboards.run
       | 'RUN_BUSY'
       | 'INTERNAL'
