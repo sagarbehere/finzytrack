@@ -126,6 +126,14 @@ Nothing here was checked against the live services. Once, by a person, before P6
 | V2-F3 | Low | a | `SSLKEYLOGFILE` naming a missing folder makes every look-up fail as "Could not reach"; a usable path gets an empty file (no key is written). BL-3017, before P6; ARCHITECTURE says it exactly |
 | V2-F4 | Low | a | Two refusals name a cause that is not the real one. BL-3018, before P6 |
 
+- Round 3, fresh, head `0edc4456` (fix round 2 alone): PASS WITH FINDINGS (0 High, 0 Medium, 3 Low). 1,200 random searches on a virtual clock: every cause true, the deadline held, at most four at once; 6 mutants, 4 killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-F1 | Low | c | The test for V2-F1 passed on the old code in some runs, by the threads' order. Six failures in place of four: 20 of 20 runs fail on the old code |
+| V3-F2 | Low | c | Two mutants lived: wall time as the default clock, and a good answer dropped at the deadline itself. `test_the_deadline_is_kept_by_a_clock_that_never_jumps`, `test_an_answer_that_came_by_the_deadline_is_kept` |
+| V3-F3 | Low | d | A line of this journal still gave BL-3015 the deadline: corrected |
+
 ## Security red team
 - Round 1, head `7eb24824`: PASS WITH FINDINGS (0 High). About 35 hostile server shapes and 30,000 mutated answers, on loopback only.
 
@@ -139,7 +147,7 @@ Nothing here was checked against the live services. Once, by a person, before P6
 | S-F6 | Low | e | Splits had no cap. They count with the bars: `test_splits_count_towards_the_row_cap` |
 | S-F7 | Low | d | `MAX_BYTES` counts the body alone: said, with the limit for an answer that streams overhead until its deadline |
 
-Text for P6's brief: BL-3013 (certifi's file in the packaged app), BL-3015 (today's unfinished bar, a 400, one deadline for Find, the digits' bound), BL-3016.
+Text for P6's brief: BL-3013 (certifi's file in the packaged app), BL-3015 (today's unfinished bar, a 400, the digits' bound; the one deadline for Find was there too until fix round 2 built it), BL-3016.
 
 ## Decisions, fix round 1
 - **The slack is one day:** a price may be dated up to the day after the user's today, since an exchange ahead of the user is already there. The readers take `today` from their caller, who reads the `Clock` (P6); none reads a clock. (agent)
@@ -169,4 +177,4 @@ Text for P6's brief: BL-3013 (certifi's file in the packaged app), BL-3015 (toda
 - **Self-mutation** on the changed lines: 14 mutants, the unmutated copy passing first: 13 killed, 1 survived (a search that gives up with five seconds left); a case with four seconds left kills it in a second run.
 
 ## Retro
-- 2 verifier rounds and 1 security red team, findings 0H/8M/12L (two of them in both reviews), 2 fix rounds. Cheaper gate: for each reader, a test with one bad row among good ones; and run `tests/architecture` before the whole suite when a package is added. Process checks: privacy scan 0 catch / 1 false positive (an invented scheme code of 11 digits); concept counters 1 catch / 1 false positive (the scale built by hand now uses the kernel's exact context; a comparison rewritten); node id guard 1 catch / 0 false positive; layer contracts 1 catch / 0 false positive.
+- Build 75 min, fix 45 min, 3 verifier rounds, 1 security red team, findings 0H/8M/15L (two of them in both reviews), 2 fix rounds. Cheaper gate: for each reader, a test with one bad row among good ones; and run `tests/architecture` before the whole suite when a package is added. Process checks: privacy scan 0 catch / 1 false positive (an invented scheme code of 11 digits); concept counters 1 catch / 1 false positive (the scale built by hand now uses the kernel's exact context; a comparison rewritten); node id guard 1 catch / 0 false positive; layer contracts 1 catch / 0 false positive.

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import inspect
 import subprocess
 import sys
 import threading
+import time
 from datetime import date
 from decimal import Decimal
 from typing import override
@@ -164,8 +166,9 @@ def test_T1_schemes_that_fail_leave_the_others(failure: HttpAnswer | HttpWhy) ->
 
 @pytest.mark.cap("CAP-INV-AMFI-FINDER")
 def test_failures_beside_a_slow_good_answer_stop_nothing() -> None:
-    """Fix round 2, V2-F1: 0, 1, 2 and 4 fail at once while 3, a good one, is still under way."""
-    bad = {0, 1, 2, 4}
+    """Fix round 2, V2-F1: 0, 1, 2, 4, 5 and 6 fail at once while 3, a good one, is still under way (six, so the three
+    free threads meet failures alone before any good answer, whichever runs first; V3-F1)."""
+    bad = {0, 1, 2, 4, 5, 6}
     answers: dict[str, HttpAnswer | HttpWhy] = {
         f"{MF}/{1000 + i}/latest": raw("", 503) if i in bad else navs(1000 + i, ("11-12-2026", "1.5"))
         for i in range(20)
@@ -242,6 +245,32 @@ def test_the_whole_search_ends_at_its_one_deadline(search: float, waits: list[fl
     assert (http.waits, http.now) == (waits, 130.0)
     assert [scheme.refused for scheme in found.schemes] == [Refused("timed_out", "mfapi.in")] * 20
     assert not [thread for thread in threading.enumerate() if thread.name.startswith("find-scheme")]
+
+
+@pytest.mark.cap("CAP-INV-AMFI-FINDER")
+def test_an_answer_that_came_by_the_deadline_is_kept() -> None:
+    """V3-F2: the names at 29 s, the one scheme's NAV at 30 s exactly."""
+    now = 100.0
+
+    class LateHttp(FakeHttp):
+        @override
+        def get(self, request: HttpGet) -> HttpAnswer:
+            nonlocal now
+            now += 29.0 if request.url == SEARCH else 1.0
+            return super().get(request)
+
+    http = LateHttp({SEARCH: schemes(1), f"{MF}/1000/latest": navs(1000, ("11-12-2026", "1.5"))})
+    found = lookups.suggest_schemes(http, "lotus", TODAY, monotonic=lambda: now)
+    assert isinstance(found, lookups.Suggestions)
+    [scheme] = found.schemes
+    assert now == 130.0
+    assert scheme.nav
+    assert scheme.refused is None
+
+
+def test_the_deadline_is_kept_by_a_clock_that_never_jumps() -> None:
+    """V3-F2: wall time can be set back or forward during a search."""
+    assert inspect.signature(lookups.suggest_schemes).parameters["monotonic"].default is time.monotonic
 
 
 @pytest.mark.cap("CAP-PRICE-UPDATE")
