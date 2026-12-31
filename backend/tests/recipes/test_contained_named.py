@@ -258,7 +258,11 @@ def test_a_number_nobody_can_read_is_its_cards(rig: Rig, number: str) -> None:
     (rig.folder / "board.json").write_text(text.replace('"default": 5', f'"default": {number}'), encoding="utf-8")
     got = rig.run("board")["widgets"]
     assert [(one["status"], codes(one)) for one in got] == [("ok", []), ("error", ["BAD_VALUE"])]
-    assert got[1]["issues"][0]["path"] == "/widgets/1/params/0/default"
+    first = got[1]["issues"][0]
+    assert (first["path"], first["args"]["rule"]) == (
+        "/widgets/1/params/0/default",
+        "it holds a number too large to read",
+    )
 
 
 def test_the_log_names_each_kind_of_part() -> None:

@@ -100,17 +100,18 @@ def scan(doc: object, add: Callable[[Issue], None], each: Each = plainly) -> Non
     if not isinstance(doc, dict):
         _scan(doc, doc, (), add)
         return
-    frame = dict(cast("dict[str, object]", doc))
+    whole = cast("dict[str, object]", doc)
+    frame = dict(whole)
     lists: list[tuple[str, list[object]]] = []
     for key in _LISTS:
         held = frame.get(key)
         if isinstance(held, list):
             lists.append((key, cast("list[object]", held)))
             frame[key] = None
-    _scan(frame, doc, (), add)
+    _scan(frame, whole, (), add)
     for key, parts in lists:
         for i, part in enumerate(parts):
-            each((key, i), partial(_scan, part, doc, (key, i), add))
+            each((key, i), partial(_scan, part, whole, (key, i), add))
 
 
 def _scan(value: object, doc: object, at: Sequence[Part], add: Callable[[Issue], None]) -> None:
