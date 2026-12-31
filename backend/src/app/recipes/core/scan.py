@@ -29,10 +29,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from functools import partial
 from html.entities import html5
 from typing import Final, cast
 
-from app.recipes.core.issues import Code, Issue, issue
+from app.recipes.core.issues import Code, Each, Issue, issue, plainly
 from app.recipes.core.walk import texts
 
 __all__ = ["scan"]
@@ -45,6 +46,7 @@ _NAMED: Final = re.compile(r"&([A-Za-z][A-Za-z0-9]*);")
 _SCRIPT: Final = re.compile(r"javascript:", re.IGNORECASE | re.ASCII)
 _IMAGE: Final = re.compile(r"image://", re.IGNORECASE | re.ASCII)
 _URL: Final = re.compile(r"url\(", re.IGNORECASE | re.ASCII)
+_LISTS: Final = ("params", "steps", "widgets")
 _SHOWN: Final = 24
 """The most characters of the text an issue repeats from where the markup starts."""
 
@@ -92,9 +94,24 @@ def _in_options(place: Sequence[Part]) -> bool:
     return len(place) >= 4 and place[0] == "widgets" and place[2] == "visualization" and place[3] == "options"
 
 
-def scan(doc: object, add: Callable[[Issue], None]) -> None:
-    """INV-09's issues of `doc` (any parsed JSON value), each given to `add` as found (the module's docstring)."""
-    for place, text, is_key in texts(doc, keys=True):
+def scan(doc: object, add: Callable[[Issue], None], each: Each = plainly) -> None:
+    """INV-09's issues of `doc` (any parsed JSON value), each given to `add` as found (the module's docstring): first
+    the dashboard's own, then each of its parts'."""
+    if not isinstance(doc, dict):
+        _scan(doc, doc, (), add)
+        return
+    parsed = cast("dict[str, object]", doc)
+    held = {key: parsed[key] for key in _LISTS if isinstance(parsed.get(key), list)}
+    lists = cast("dict[str, list[object]]", held)
+    _scan({**parsed, **dict.fromkeys(lists)}, doc, (), add)
+    for key, some in lists.items():
+        for i, part in enumerate(some):
+            each((key, i), partial(_scan, part, doc, (key, i), add))
+
+
+def _scan(value: object, doc: object, at: Sequence[Part], add: Callable[[Issue], None]) -> None:
+    """The issues of `value`, which stands at `at` in `doc`."""
+    for place, text, is_key in texts(value, keys=True, start=at):
         if not is_key and _code(doc, place):
             continue
         markup = _markup(text)

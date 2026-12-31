@@ -7,6 +7,8 @@ shipped id is that theme's edited copy, unless it is pristine (its canonical tex
 (`app.recipes.usecases.check.check_theme`) and let go before the next; nothing is kept between calls: a theme is small
 (at most `MAX_THEME_BYTES`) and its check runs no SQL.
 
+An exception nobody expected on one theme lists that one as not shown (`failed`, S2524), and the others go on.
+
 A theme with a mistake has no `document`, so nothing can draw with it; the shipped Quiet Slate is always given beside
 the list as what to draw with instead (B.9, [UX-D25]). Which theme is in use is a setting nothing reads before BC10.
 """
@@ -14,10 +16,12 @@ the list as what to draw with instead (B.9, [UX-D25]). Which theme is in use is 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Final
 
 from app.recipes.core.shipped import Pack
 from app.recipes.usecases.check import Checked, check_theme
+from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.store import (
     Facts,
     Folder,
@@ -31,7 +35,16 @@ from app.recipes.usecases.store import (
     why_unreadable,
 )
 
-__all__ = ["FALLBACK", "MAX_THEME_BYTES", "MAX_THEME_ISSUES", "THEMES", "ThemeEntry", "fallback", "list_themes"]
+__all__ = [
+    "FALLBACK",
+    "MAX_THEME_BYTES",
+    "MAX_THEME_ISSUES",
+    "THEMES",
+    "ThemeEntry",
+    "fallback",
+    "list_themes",
+    "theme_failed",
+]
 
 THEMES: Final = (".finzytrack", "dashboard-themes")
 """The workspace's themes folder, inside the workspace folder (B.10)."""
@@ -62,14 +75,28 @@ class ThemeEntry:
     not_shown: NotShown | None = None
 
 
-def list_themes(pack: Pack, folder: Folder) -> tuple[ThemeEntry, ...]:
+def _failed() -> Unreadable:
+    return "failed"
+
+
+def theme_failed(path: str | None, fid: str | None = None) -> ThemeEntry:
+    """A theme our own code failed on: it is not shown."""
+    words = NotShown("FILE_UNREADABLE", (("why", why_unreadable("failed")),))
+    return ThemeEntry(fid, None, path, None, unreadable="failed", not_shown=words)
+
+
+def list_themes(pack: Pack, folder: Folder, contained: Contained | None = None) -> tuple[ThemeEntry, ...]:
     """Every theme by id, then the files that are not shown, by file name (`TooManyFiles` past the folder's bound)."""
-    shown = {fid: _shipped(pack, fid) for fid in pack.ids("theme")}
+    contained = Contained() if contained is None else contained
+    shown = {
+        fid: contained.run("file", (), partial(_shipped, pack, fid), partial(theme_failed, None, fid))
+        for fid in pack.ids("theme")
+    }
     others: list[ThemeEntry] = []
     groups: dict[str, list[tuple[Facts, Checked]]] = {}
     for file in folder.names():
         name = display_name(file.name)
-        found = _read(folder, file, name)
+        found = contained.run("file", (), partial(_read, folder, file, name), _failed)
         if isinstance(found, str):
             words = NotShown("FILE_UNREADABLE", (("why", why_unreadable(found, TOO_LARGE)),))
             others.append(ThemeEntry(None, None, name, None, unreadable=found, not_shown=words))
@@ -84,7 +111,8 @@ def list_themes(pack: Pack, folder: Folder) -> tuple[ThemeEntry, ...]:
         winner = opens(fid, [facts for facts, _ in group])
         for facts, checked in group:
             if facts is winner:
-                shown[fid] = _workspace(pack, fid, facts, checked)
+                work = partial(_workspace, pack, fid, facts, checked)
+                shown[fid] = contained.run("file", (), work, partial(theme_failed, facts.name, fid))
                 continue
             words = NotShown("DUPLICATE_ID", (("file", facts.name), ("id", fid)))
             others.append(_entry(facts, None, None, winner.name, words))

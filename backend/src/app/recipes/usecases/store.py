@@ -37,6 +37,10 @@ or memory, or a check stopped before it: `Checked.settled` false) is answered bu
 is listed `newer` and never read further (INV-17); a format 2 file is listed with the checker's interim error until the
 upgrader reads it (BL-2500).
 
+**One file never hides another** (S2524; the owner, 2026-12-31): an exception nobody expected while one file, or one
+shipped dashboard, is read or checked is logged and lists that one as not shown (`failed`), and the others go on; for
+the one dashboard a caller asked for it is the call's own error.
+
 **Links to other dashboards** (`targets`): each listed dashboard's parameters, read from its facts (its parsed bytes),
 never by the checker (F4), for each `validate` (and later each run), never kept in the cache.
 """
@@ -48,6 +52,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from typing import Final, Literal, Protocol, cast
 
 from app.mirror.apart import SqlChildren
@@ -57,6 +62,7 @@ from app.recipes.core.dashboard_links import Target, target_of
 from app.recipes.core.issues import cut
 from app.recipes.core.shipped import Pack, sha256_hex
 from app.recipes.usecases.check import Checked, FormatNewer, check_text
+from app.recipes.usecases.contained import Contained
 
 __all__ = [
     "DASHBOARDS",
@@ -79,6 +85,7 @@ __all__ = [
     "Unknown",
     "Unreadable",
     "display_name",
+    "entry_failed",
     "facts_of",
     "not_shown_words",
     "opens",
@@ -96,7 +103,7 @@ MAX_DESCRIPTION: Final = 500
 _ID: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
 """B.1's id (`app.recipes.format.v3.ID_PATTERN`), matched only on a text of at most `MAX_ID` characters."""
 
-type Unreadable = Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed"]
+type Unreadable = Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed", "failed"]
 type Source = Literal["shipped", "edited", "yours"]
 type Status = Literal["ok", "warnings", "errors", "newer"]
 type NotShownCode = Literal["DUPLICATE_ID", "ID_TOO_LONG", "NO_ID", "FILE_UNREADABLE"]
@@ -151,6 +158,8 @@ def why_unreadable(why: Unreadable, too_large: str = "it is larger than 512 KiB,
             return "its name is not valid text"
         case "changed":
             return "it changed while Finzytrack read it"
+        case "failed":
+            return "something went wrong inside Finzytrack while it read it"
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,7 +281,8 @@ def _origin(value: object) -> tuple[str, int] | None:
 
 def _text_of(value: object, key: str, limit: int) -> str | None:
     found = _field(value, key)
-    return cut(found, limit) if isinstance(found, str) else None
+    # half a character pair (`\ud800` in the JSON) is text no answer can carry (S2524)
+    return cut(found, limit).encode("utf-8", "replace").decode("utf-8") if isinstance(found, str) else None
 
 
 def _format(value: object) -> int | None:
@@ -325,7 +335,15 @@ class Store:
     """One call's view of the dashboards (the module's docstring): the pack, the folder, the workspace's cache and the
     SQL-check children."""
 
-    def __init__(self, pack: Pack, folder: Folder, cache: Cache, children: SqlChildren | None) -> None:
+    def __init__(
+        self,
+        pack: Pack,
+        folder: Folder,
+        cache: Cache,
+        children: SqlChildren | None,
+        contained: Contained | None = None,
+    ) -> None:
+        self.contained = Contained() if contained is None else contained
         self.pack = pack
         self.folder = folder
         self.cache = cache
@@ -347,9 +365,7 @@ class Store:
             if not entry.regular:
                 self._others.append(_unreadable(entry.name, "not_a_file"))
                 continue
-            data = self.folder.read(entry.name)
-            found = data if isinstance(data, str) else facts_of(entry.name, data)
-            del data  # one file's bytes at a time (F1)
+            found = self.contained.run("file", (), partial(self._facts, entry.name), _failed)
             if isinstance(found, str):
                 self._others.append(_unreadable(entry.name, found))
                 continue
@@ -361,6 +377,10 @@ class Store:
             winner = opens(fid, group)
             self._winners[fid] = winner
             self._others.extend(_duplicate(f, fid, winner.name) for f in group if f is not winner)
+
+    def _facts(self, name: str) -> Facts | Unreadable:
+        data = self.folder.read(name)  # let go on return: one file's bytes at a time (F1)
+        return data if isinstance(data, str) else facts_of(name, data)
 
     def _bytes(self, facts: Facts) -> bytes | None:
         """The file read again, or None when it changed since its facts were read (the module's docstring)."""
@@ -376,7 +396,7 @@ class Store:
             return found
         text = data.decode("utf-8") if text is None else text
         try:
-            checked: Checked | None = check_text(text, self.children)
+            checked: Checked | None = check_text(text, self.children, contained=self.contained)
         except FormatNewer:
             checked = None
         made = Reading(sha, checked)
@@ -482,15 +502,16 @@ class Store:
         shown: list[Entry] = []
         others = list(self._others)
         for fid in self.ids():
-            if fid not in self._winners:
-                shown.append(self._shipped(fid, None).entry)
-                continue
-            found = self._workspace(fid)
+            path = self._winners[fid].name if fid in self._winners else None
+            work = partial(self._shipped, fid, None) if path is None else partial(self._workspace, fid)
+            found = self.contained.run("file", (), work, partial(entry_failed, path, fid))
             if isinstance(found, Served):
                 shown.append(found.entry)
             else:
                 others.append(found)
-        others.extend(self._without_id(facts) for facts in self._no_id)
+        for facts in self._no_id:
+            work = partial(self._without_id, facts)
+            others.append(self.contained.run("file", (), work, partial(entry_failed, facts.name, None)))
         return (*shown, *sorted(others, key=lambda e: ((e.path or "").casefold(), e.path or "")))
 
     def _without_id(self, facts: Facts) -> Entry:
@@ -519,15 +540,26 @@ class Store:
         """Each listed dashboard as a link target: its served version's parameters, from its facts (no check, F4)."""
         out: dict[str, Target] = {}
         for fid in self.ids():
-            facts = self._winners.get(fid)
-            if facts is None or (self.pack.shipped("dashboard", fid) is not None and self._pristine(fid, facts)):
-                out[fid] = self._pack_facts(fid).target
-            else:
-                out[fid] = facts.target
+            out[fid] = self.contained.run("file", (), partial(self._target, fid), lambda: Target(None))
         return out
 
+    def _target(self, fid: str) -> Target:
+        facts = self._winners.get(fid)
+        if facts is None or (self.pack.shipped("dashboard", fid) is not None and self._pristine(fid, facts)):
+            return self._pack_facts(fid).target
+        return facts.target
 
-def _unreadable(name: str, why: Unreadable, fid: str | None = None) -> Entry:
+
+def _failed() -> Unreadable:
+    return "failed"
+
+
+def entry_failed(path: str | None, fid: str | None) -> Entry:
+    """A dashboard our own code failed on: it is not shown."""
+    return _unreadable(path, "failed", fid)
+
+
+def _unreadable(name: str | None, why: Unreadable, fid: str | None = None) -> Entry:
     """A file that is not shown because it was not read (or changed while it was)."""
     return Entry(
         fid,

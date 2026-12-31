@@ -113,7 +113,8 @@ def test_a_parameters_name_is_at_most_64_characters() -> None:
     assert [(i.code.value, i.path, i.args["rule"]) for i in checked.issues if i.severity == "error"] == [
         ("BAD_VALUE", "/params/0/name", "it holds at most 64 characters")
     ]
-    assert checked.param_deps is None
+    assert checked.param_deps is not None  # S2524: the cards are there, and the long name is not repeated for each
+    assert set(checked.param_deps.values()) == {()}
 
 
 def test_a_card_with_sql_the_gate_did_not_pass_has_no_known_list() -> None:

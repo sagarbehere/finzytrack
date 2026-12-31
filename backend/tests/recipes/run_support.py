@@ -89,7 +89,9 @@ class Rig:
 
     def post(self, op: str, payload: dict[str, Any]) -> Any:
         app = client(create_app(lambda: self.container), raise_app_exceptions=False)
-        return app.request("POST", f"/api/w/{K}/ops/{op}", json=payload)
+        # escaped, so half a character (a lone surrogate) reaches the server as a client can send it
+        text, kind = json.dumps(payload), {"content-type": "application/json"}
+        return app.request("POST", f"/api/w/{K}/ops/{op}", content=text.encode("ascii"), headers=kind)
 
     def run(self, doc: dict[str, Any] | str, **more: Any) -> dict[str, Any]:
         """The answer's data for a document, or for an id."""

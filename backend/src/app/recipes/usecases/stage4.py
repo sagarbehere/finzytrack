@@ -24,6 +24,7 @@ each issue goes to `add`.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Final, cast, get_args
 
 from pydantic import BaseModel
@@ -32,7 +33,7 @@ from app.recipes.catalog.args import page_query
 from app.recipes.catalog.ledger import LedgerSpec
 from app.recipes.catalog.registry import Catalog
 from app.recipes.core.frames import TYPE_WORDS, column_type
-from app.recipes.core.issues import Code, Issue, Parts, issue
+from app.recipes.core.issues import Code, Each, Issue, Parts, issue, plainly
 from app.recipes.core.links import links
 from app.recipes.core.nearmiss import near_miss
 from app.recipes.core.plan import dimension, ledger_names
@@ -45,17 +46,15 @@ __all__ = ["stage4"]
 type Add = Callable[[Issue], None]
 
 
-def stage4(doc: Mapping[str, object], add: Add, cat: Catalog) -> None:
+def stage4(doc: Mapping[str, object], add: Add, cat: Catalog, each: Each = plainly) -> None:
     """Stage 4's issues for a parsed version 3 document (the module's docstring), each given to `add`."""
     check = _Stage4(add, cat)
-    check.params(doc.get("params"), ("params",))
-    check.steps(doc.get("steps"), ("steps",))
-    widgets = doc.get("widgets")
-    for i, widget in _dicts(widgets):
-        check.params(widget.get("params"), ("widgets", i, "params"))
-        check.steps(widget.get("steps"), ("widgets", i, "steps"))
-        check.links(widget.get("visualization"), ("widgets", i, "visualization"))
-        check.first_series(widget.get("visualization"), ("widgets", i, "visualization"))
+    for i, param in _dicts(doc.get("params")):
+        each(("params", i), partial(check.param, param, ("params", i)))
+    for i, step in _dicts(doc.get("steps")):
+        each(("steps", i), partial(check.step, step, ("steps", i)))
+    for i, widget in _dicts(doc.get("widgets")):
+        each(("widgets", i), partial(check.widget, widget, ("widgets", i)))
 
 
 def _dicts(value: object) -> list[tuple[int, dict[str, object]]]:
@@ -70,18 +69,25 @@ class _Stage4:
         self.cat = cat
         self.reader = Reader(add)
 
-    def steps(self, value: object, at: Parts) -> None:
-        for i, step in _dicts(value):
-            name = step.get("fn")
-            if step.get("kind") == "fn" and isinstance(name, str):
-                self.function(name, step, (*at, i))
-            if step.get("kind") == "ledger" and isinstance(step.get("ledger"), dict):
-                self.ledger(cast("dict[str, object]", step["ledger"]), (*at, i, "ledger"))
-            columns = step.get("columns")
-            if step.get("kind") in ("sql", "bql") and isinstance(columns, dict):
-                for key, said in cast("dict[str, object]", columns).items():
-                    if isinstance(said, str) and column_type(said) is None:
-                        self.add(issue(Code.BAD_VALUE, (*at, i, "columns", key), rule=TYPE_WORDS))
+    def widget(self, widget: dict[str, object], at: Parts) -> None:
+        for i, param in _dicts(widget.get("params")):
+            self.param(param, (*at, "params", i))
+        for i, step in _dicts(widget.get("steps")):
+            self.step(step, (*at, "steps", i))
+        self.links(widget.get("visualization"), (*at, "visualization"))
+        self.first_series(widget.get("visualization"), (*at, "visualization"))
+
+    def step(self, step: dict[str, object], at: Parts) -> None:
+        name = step.get("fn")
+        if step.get("kind") == "fn" and isinstance(name, str):
+            self.function(name, step, at)
+        if step.get("kind") == "ledger" and isinstance(step.get("ledger"), dict):
+            self.ledger(cast("dict[str, object]", step["ledger"]), (*at, "ledger"))
+        columns = step.get("columns")
+        if step.get("kind") in ("sql", "bql") and isinstance(columns, dict):
+            for key, said in cast("dict[str, object]", columns).items():
+                if isinstance(said, str) and column_type(said) is None:
+                    self.add(issue(Code.BAD_VALUE, (*at, "columns", key), rule=TYPE_WORDS))
 
     def function(self, name: str, step: dict[str, object], at: Parts) -> None:
         entry = self.cat.entry("functions", name)
@@ -120,23 +126,22 @@ class _Stage4:
                 found = issue(Code.UNKNOWN_NAME, (*at, *where), suggestion=near_miss(name, known), name=name, what=what)
                 self.add(found)
 
-    def params(self, value: object, at: Parts) -> None:
-        for i, param in _dicts(value):
-            for key, gives in (("default", "value"), ("options", "options")):
-                gen = param.get(key)
-                if isinstance(gen, dict) and isinstance(cast("dict[str, object]", gen).get("$gen"), str):
-                    self.generator(cast("dict[str, object]", gen), (*at, i, key), gives)
-            source = param.get("optionsFrom")
-            if isinstance(source, str) and self.cat.entry("sources", source) is None:
-                names = [e.name for e in self.cat.section("sources")]
-                found = issue(
-                    Code.UNKNOWN_NAME,
-                    (*at, i, "optionsFrom"),
-                    suggestion=near_miss(source, names),
-                    name=source,
-                    what="source of options",
-                )
-                self.add(found)
+    def param(self, param: dict[str, object], at: Parts) -> None:
+        for key, gives in (("default", "value"), ("options", "options")):
+            gen = param.get(key)
+            if isinstance(gen, dict) and isinstance(cast("dict[str, object]", gen).get("$gen"), str):
+                self.generator(cast("dict[str, object]", gen), (*at, key), gives)
+        source = param.get("optionsFrom")
+        if isinstance(source, str) and self.cat.entry("sources", source) is None:
+            names = [e.name for e in self.cat.section("sources")]
+            found = issue(
+                Code.UNKNOWN_NAME,
+                (*at, "optionsFrom"),
+                suggestion=near_miss(source, names),
+                name=source,
+                what="source of options",
+            )
+            self.add(found)
 
     def generator(self, gen: dict[str, object], at: Parts, gives: str) -> None:
         name = cast("str", gen["$gen"])

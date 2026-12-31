@@ -21,9 +21,10 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from typing import Final, cast
 
-from app.recipes.core.issues import Code, Issue, Parts, issue
+from app.recipes.core.issues import Code, Each, Issue, Parts, issue, plainly
 from app.recipes.core.links import links
 
 __all__ = ["NO_PARAM", "NO_VALUE", "Target", "dashboard_links", "target_of"]
@@ -88,20 +89,23 @@ def target_of(doc: object) -> Target:
     return Target(out)
 
 
-def dashboard_links(doc: dict[str, object], add: Callable[[Issue], None], targets: Mapping[str, Target]) -> None:
+def dashboard_links(
+    doc: dict[str, object], add: Callable[[Issue], None], targets: Mapping[str, Target], each: Each = plainly
+) -> None:
     """Each `dashboard` link of `doc`'s widgets judged against `targets` (the module's docstring), in the document's
     order."""
     widgets = doc.get("widgets")
     if not isinstance(widgets, list):
         return
     for i, widget in enumerate(cast("list[object]", widgets)):
-        if not isinstance(widget, dict):
-            continue
-        at: Parts = ("widgets", i, "visualization")
-        for where, link in links(cast("dict[str, object]", widget).get("visualization"), at):
-            query = link.get("query")
-            if link.get("page") != "dashboard" or not isinstance(query, dict):
-                continue
+        if isinstance(widget, dict):
+            each(("widgets", i), partial(_widget, cast("dict[str, object]", widget), ("widgets", i), add, targets))
+
+
+def _widget(widget: dict[str, object], at: Parts, add: Callable[[Issue], None], targets: Mapping[str, Target]) -> None:
+    for where, link in links(widget.get("visualization"), (*at, "visualization")):
+        query = link.get("query")
+        if link.get("page") == "dashboard" and isinstance(query, dict):
             _one(cast("dict[str, object]", query), (*where, "query"), add, targets)
 
 

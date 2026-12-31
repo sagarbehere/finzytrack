@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 import string
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, Literal
@@ -32,6 +32,7 @@ __all__ = [
     "SEVERITIES",
     "Code",
     "CodeSpec",
+    "Each",
     "Issue",
     "Parts",
     "Severity",
@@ -39,6 +40,7 @@ __all__ = [
     "cut_middle",
     "holes",
     "issue",
+    "plainly",
     "pointer",
     "spec_for",
     "specs",
@@ -48,6 +50,15 @@ type Severity = Literal["error", "warning", "note"]
 type ArgValue = str | int
 type Parts = tuple[str | int, ...]
 """A place in a document: its keys and list indexes from the root."""
+type Each = Callable[[Parts, Callable[[], None]], None]
+"""How a stage of the checker works on one part of a dashboard (a widget, a shared step, a parameter; the part's place,
+and the work): the checker's own keeps a fault to its part (`app.recipes.usecases.check`, S2524)."""
+
+
+def plainly(_at: Parts, work: Callable[[], None]) -> None:
+    """The work done, and nothing kept to its part: a stage by itself."""
+    work()
+
 
 SEVERITIES: Final = ("error", "warning", "note")
 """The levels, most severe first: the issue list's order."""
@@ -91,6 +102,8 @@ class Code(StrEnum):
     SCHEDULED_INCLUDED = "SCHEDULED_INCLUDED"
     FUTURE_EXCLUDED = "FUTURE_EXCLUDED"
     CLOSED_LEFT_OUT = "CLOSED_LEFT_OUT"
+    RUN_DEADLINE = "RUN_DEADLINE"
+    INTERNAL = "INTERNAL"
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,12 +296,28 @@ def spec_for(code: Code) -> CodeSpec:
                 'Change the query, the step\'s "columns", or what the card draws.',
             )
         case Code.RUN_TIMEOUT:
-            # S2514 (Part A 1, [UX-D3]): one query's own limit; the whole run's is the operation's RUN_DEADLINE
+            # S2514 (Part A 1, [UX-D3]): one query's own limit; the whole run's is RUN_DEADLINE
             return CodeSpec(
                 code,
                 "error",
                 "This query took longer than {seconds} seconds and was stopped.",
                 "Ask for a shorter period, or make the query simpler.",
+            )
+        case Code.RUN_DEADLINE:
+            # S2524 (Part A 1): the whole run's limit, on each card that was not done
+            return CodeSpec(
+                code,
+                "error",
+                "This dashboard took longer than {seconds} seconds in all, so this card was not finished.",
+                "Ask for a shorter period, or show fewer charts.",
+            )
+        case Code.INTERNAL:
+            # S2524: a bug of ours in this one part (`app.recipes.usecases.contained`), its details in the log
+            return CodeSpec(
+                code,
+                "error",
+                "Something went wrong inside Finzytrack here.",
+                "Try again. If it happens again, report it.",
             )
         case Code.ROWS_CAPPED:
             # S2514 (Part A 1, [UX-D3])

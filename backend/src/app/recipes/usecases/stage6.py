@@ -17,7 +17,8 @@ and `PrepareBudget` their time and memory. A refusal's words end with why, so a 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
+from functools import partial
 from typing import Final, cast
 
 from app.mirror.apart import SqlChildren
@@ -25,7 +26,7 @@ from app.mirror.prepare_apart import Statement, prepare_apart
 from app.mirror.query import UserSql
 from app.mirror.schema_only import Mistake, Passed, Prepared, Refused, Unchecked, Why
 from app.recipes.core.bql import allowed
-from app.recipes.core.issues import Code, Issue, Parts, cut_middle, issue
+from app.recipes.core.issues import Code, Each, Issue, Parts, cut_middle, issue, plainly
 
 __all__ = ["gate_issue", "stage6"]
 
@@ -36,25 +37,27 @@ NOT_CHECKED: Final = "the check stopped before it"
 
 
 def stage6(
-    doc: dict[str, object], add: Callable[[Issue], None], children: SqlChildren | None = None
+    doc: dict[str, object], add: Callable[[Issue], None], children: SqlChildren | None = None, each: Each = plainly
 ) -> dict[Parts, Prepared]:
     """Stage 6's SQL and BQL checks over `doc`'s steps (the module's docstring); each issue goes to `add`, in the
     document's order. Answers what the gate said of each `sql` step's statement, by the step's place (S2514): the run
-    gives SQLite only a `Passed`."""
-    gate: dict[Parts, Prepared] = {}
-    steps = list(_steps(doc))
-    statements: list[Statement] = []
-    for _, kind, step in steps:
+    gives SQLite only a `Passed`. A shared step's statement is prepared first, then each widget's first, then each one's
+    second, and so on: a widget of many costly ones uses up the check's time after the others' (S2524)."""
+    steps = _steps(doc, each)
+    statements: dict[Parts, Statement] = {}
+    for at, kind, step in steps:
         if kind == "sql" and (sql := _sql(step)) is not None:
-            statements.append((UserSql(sql), [i for i in _list(step.get("inputs")) if isinstance(i, str)]))
-    answers = iter(prepare_apart(statements, children)) if statements else iter(())
+            statements[at] = (UserSql(sql), [i for i in _list(step.get("inputs")) if isinstance(i, str)])
+    order = sorted(statements, key=lambda at: (len(at), at[-1]))
+    answers = prepare_apart([statements[at] for at in order], children) if order else []
+    gate = dict(zip(order, answers, strict=True))
     for at, kind, step in steps:
         if kind == "bql":
             _bql(at, step, add)
             continue
-        if _sql(step) is None:
+        judged = gate.get(at)
+        if judged is None:
             continue
-        gate[at] = judged = next(answers)
         if isinstance(judged, Unchecked):
             add(issue(Code.SQL_UNCHECKED, (*at, "sql"), why=_words(judged.why)))
         elif not isinstance(judged, Passed):
@@ -101,19 +104,30 @@ def _bql(at: Parts, step: dict[str, object], add: Callable[[Issue], None]) -> No
         add(issue(Code.BQL_REFUSED, (*at, "bql")))
 
 
-def _steps(doc: dict[str, object]) -> Iterator[tuple[Parts, str, dict[str, object]]]:
+type Step = tuple[Parts, str, dict[str, object]]
+
+
+def _steps(doc: dict[str, object], each: Each) -> list[Step]:
     """Each step of kind `sql` or `bql` with its place, in the document's order: shared steps, then each widget's."""
-    lists: list[tuple[Parts, object]] = [(("steps",), doc.get("steps"))]
-    for i, widget in enumerate(_list(doc.get("widgets"))):
-        if isinstance(widget, dict):
-            lists.append((("widgets", i, "steps"), cast("dict[str, object]", widget).get("steps")))
-    for at, value in lists:
-        for j, step in enumerate(_list(value)):
-            if isinstance(step, dict):
-                one = cast("dict[str, object]", step)
-                kind = one.get("kind")
-                if kind in ("sql", "bql"):
-                    yield (*at, j), cast("str", kind), one
+    out: list[Step] = []
+
+    def add(at: Parts, step: object) -> None:
+        if isinstance(step, dict):
+            one = cast("dict[str, object]", step)
+            kind = one.get("kind")
+            if kind in ("sql", "bql"):
+                out.append((at, cast("str", kind), one))
+
+    def widget(at: Parts, value: object) -> None:
+        if isinstance(value, dict):
+            for j, step in enumerate(_list(cast("dict[str, object]", value).get("steps"))):
+                add((*at, "steps", j), step)
+
+    for i, step in enumerate(_list(doc.get("steps"))):
+        each(("steps", i), partial(add, ("steps", i), step))
+    for i, value in enumerate(_list(doc.get("widgets"))):
+        each(("widgets", i), partial(widget, ("widgets", i), value))
+    return out
 
 
 def _list(value: object) -> list[object]:

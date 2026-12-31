@@ -1,0 +1,531 @@
+# ruff: noqa: S608 (fixed texts, joined here)
+# pyright: reportPrivateUsage=false, reportUnknownLambdaType=false, reportUnknownMemberType=false
+# pyright: reportUnknownArgumentType=false
+"""The named ways one card, step, parameter or file could take down the rest (S2524; `test_contained.py` is the general
+test): each is said on what it broke, and on nothing else."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, override
+
+import pytest
+
+from app.mirror import run_apart
+from app.recipes import agent_answer, run_operation
+from app.recipes.adapters import folder
+from app.recipes.agent_answer import AgentLimits
+from app.recipes.core import dashboard_links, params
+from app.recipes.usecases import check, run, stage6, store, themes
+from app.recipes.usecases.run import RunLimits
+from tests.recipes.contained_support import but, cards_of, ran_as_agent, read, served
+from tests.recipes.run_support import Rig, board, card, codes, fn, sql
+
+pytestmark = [pytest.mark.cap("CAP-DASH-RUN"), pytest.mark.cap("CAP-DASH-VALIDATION"), pytest.mark.op("dashboards.run")]
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Rig:
+    return Rig(tmp_path)
+
+
+def ok(wid: str = "good", **more: Any) -> dict[str, Any]:
+    return card(wid, sql("s", "SELECT 1 AS n"), **more)
+
+
+def limited(monkeypatch: pytest.MonkeyPatch, **limits: Any) -> None:
+    monkeypatch.setattr(run_operation, "RunLimits", lambda: RunLimits(**limits))
+
+
+BAD: dict[str, tuple[Any, str]] = {
+    "a card that is a number": (5, "BAD_VALUE"),
+    "a card that is null": (None, "BAD_VALUE"),
+    "a card without an id": ({k: v for k, v in ok().items() if k != "id"}, "MISSING_KEY"),
+    "steps that are a number": ({**ok("bad"), "steps": 5}, "BAD_VALUE"),
+    "a step kind nobody knows": ({**ok("bad"), "steps": [{"id": "s", "kind": "zzz"}]}, "BAD_VALUE"),
+    "a step that is null": ({**ok("bad"), "steps": [None]}, "BAD_VALUE"),
+    "an area that is a number": ({**ok("bad"), "area": 5}, "BAD_VALUE"),
+    "a visualization that is text": ({**ok("bad"), "visualization": "x"}, "BAD_VALUE"),
+    "a title that is a number": ({**ok("bad"), "title": 5}, "BAD_VALUE"),
+    "an unknown key": ({**ok("bad"), "zzz": 1}, "UNKNOWN_KEY"),
+    "params that are text": ({**ok("bad"), "params": "x"}, "BAD_VALUE"),
+    "a help text that is a number": ({**ok("bad"), "helpText": 5}, "BAD_VALUE"),
+    "too many steps": (card("bad", *(sql(f"s{i}", "SELECT 1 AS n") for i in range(60))), "TOO_MANY"),
+    "nested too deep": ({**ok("bad"), "zzz": json.loads("[" * 200 + "]" * 200)}, "BAD_VALUE"),
+    "half a character": ({**ok("bad"), "description": "\ud800"}, "BAD_VALUE"),
+    "SQL that is wrong": (card("bad", sql("s", "SELEC 1")), "SQL_ERROR"),
+}
+
+
+@pytest.mark.parametrize("first", [False, True])
+@pytest.mark.parametrize("name", BAD)
+def test_a_wrong_card_says_so_and_the_others_answer(rig: Rig, name: str, first: bool) -> None:
+    bad, code = BAD[name]
+    alone = cards_of(rig.run(board(ok())))
+    got = rig.run(board(*((bad, ok()) if first else (ok(), bad))))
+    i = 0 if first else 1
+    assert but(cards_of(got), i) == alone
+    mine = got["widgets"][i]
+    assert (mine["status"], mine["frame"], codes(mine)[0]) == ("error", None, code)
+    assert mine["id"] == (bad.get("id") if isinstance(bad, dict) else None)
+
+
+@pytest.mark.parametrize("name", BAD)
+def test_the_checks_alone_keep_the_others_too(rig: Rig, name: str) -> None:
+    """`check_only`, `validate` and `list`."""
+    doc = board(ok(), BAD[name][0])
+    got = rig.run(doc, check_only=True)["widgets"]
+    assert [one["status"] for one in got] == ["ok", "error"]
+    answer = rig.post("dashboards.validate", {"document": doc}).json()["data"]
+    assert all(one["path"].startswith("/widgets/1") for one in answer["issues"] if one["severity"] == "error")
+    assert json.loads(answer["document"])["widgets"][0] == ok()
+    rig.write(doc)
+    rig.write({**board(ok()), "id": "other"})
+    listed = {one["id"]: one["status"] for one in read(rig, "dashboards.list")["dashboards"]}
+    assert (listed["board"], listed["other"]) == ("errors", "ok")
+
+
+@pytest.mark.parametrize("step", [5, None, {"id": "all", "kind": "zzz"}, {**sql("all", "SELECT 1 AS n"), "zzz": 1}])
+def test_a_broken_shared_step_stops_the_cards_that_read_it_alone(rig: Rig, step: Any) -> None:
+    doc = board(card("reads", output="all"), card("through", fn("few", "limit", "all", count=1)), ok(), steps=[step])
+    got = rig.run(doc)["widgets"]
+    assert [one["status"] for one in got] == ["error", "error", "ok"]
+    assert all(one["issues"] for one in got[:2])
+
+
+@pytest.mark.parametrize(
+    "param",
+    [5, {"name": 5, "type": "number"}, {"name": "p", "type": "zzz"}, {"name": "p", "type": "number", "zzz": 1}],
+)
+def test_a_broken_parameter_stops_the_cards_that_read_it_alone(rig: Rig, param: Any) -> None:
+    doc = board(card("reads", sql("s", "SELECT :p AS n")), ok(), params=[param])
+    got = rig.run(doc, params={"p": 1})  # the address still has its value: no reason to refuse the run
+    assert [one["status"] for one in got["widgets"]] == ["error", "ok"]
+    rig.write(doc)
+    assert [one["params"] for one in served(rig)["param_deps"]][1] == []
+
+
+def test_a_broken_cards_values_in_the_address_do_not_refuse_the_run(rig: Rig) -> None:
+    bad = {**ok("bad"), "params": [{"name": 5}]}
+    got = rig.run(board(ok(), bad), widget_params={"bad": {"p": 1}})
+    assert [one["status"] for one in got["widgets"]] == ["ok", "error"]
+
+
+def test_thousands_of_mistakes_in_one_card_hide_no_other_cards(rig: Rig) -> None:
+    """The checker lists 1,000 issues in all; what a card says is its own."""
+    wrong = card("wrong", sql("s", "SELECT nope FROM r_postings"))
+    crowd = {**ok("crowd"), "visualization": {"type": "table", "columns": [{"key": "a", "label": "{{x}}"}] * 200}}
+    six = [{**crowd, "id": f"crowd{i}"} for i in range(6)]
+    got = rig.run(board(*six, ok(), wrong))["widgets"]
+    assert [one["status"] for one in got] == ["error"] * 6 + ["ok", "error"]
+    assert got[-1]["issues"][0]["args"] == {"reason": "no such column: nope"}
+    assert (codes(got[-1]), got[-1]["issues_total"], got[0]["issues_total"]) == (["SQL_ERROR"], 1, 200)
+
+
+def test_of_two_cards_with_one_id_the_first_keeps_it(rig: Rig) -> None:
+    good = card("a", sql("s", "SELECT :p AS n"))
+    doc = board(good, ok("a"), params=[{"name": "p", "type": "number", "default": 1}])
+    assert [one["status"] for one in rig.run(doc)["widgets"]] == ["ok", "error"]
+    rig.write(doc)
+    assert served(rig)["param_deps"] == [{"widget": "a", "params": ["p"]}]
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        {**board(ok()), "widgets": 5},
+        {**board(ok()), "widgets": []},
+        {**board(ok()), "layout": 5},
+        {**board(ok()), "zzz": 1},
+        {**board(ok()), "schemaVersion": 4},
+    ],
+)
+def test_a_broken_frame_fails_that_dashboard_alone(rig: Rig, doc: dict[str, Any]) -> None:
+    rig.write(doc)
+    rig.write({**board(ok()), "id": "other"})
+    assert rig.refused("board")[0] == 422
+    assert rig.run("other")["widgets"][0]["status"] == "ok"
+    assert {"board", "other"} <= {one["id"] for one in read(rig, "dashboards.list")["dashboards"]}
+
+
+# -- a fault of ours ---------------------------------------------------------------------------------------------------
+
+BROKEN = "recipes.part_failed"
+
+
+def failing(monkeypatch: pytest.MonkeyPatch, target: Any, name: str, when: Any) -> None:
+    """`target.name` raises once its arguments satisfy `when`."""
+    real = getattr(target, name)
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        if when(*args, **kwargs):
+            msg = "secret 12.34 of Assets:Bank"
+            raise RuntimeError(msg)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, boom)
+
+
+def told(rig: Rig) -> list[dict[str, object]]:
+    return [fields for event, fields in rig.container.log.lines if event.name == BROKEN]
+
+
+FAULTS: dict[str, Any] = {
+    "a step": (run._Steps, "_sql", lambda _s, _step, place, _i: place[:2] == ("widgets", 1)),
+    "its answer": (run._Answer, "card", lambda _s, _steps, i, *_: i == 1),
+    "its help": (run, "_help", lambda text, *_: text == "h"),
+    "its parameters": (run, "resolve", lambda *_a, **_k: len(_a) > 4 and _a[4][:2] == ("widgets", 1)),
+    "the answer it is written to": (run_operation, "_card", lambda one, _lists: one.id == "bad"),
+    "the check of its links": (dashboard_links, "links", lambda _viz, at: at[1] == 1),
+}
+
+
+@pytest.mark.parametrize("name", FAULTS)
+def test_an_exception_in_one_cards_work_is_that_cards(rig: Rig, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    bad = ok("bad", helpText="h", params=[{"name": "p", "type": "number", "default": 1}])
+    whole = rig.run(board(ok(), bad, ok("last")))
+    target, function, when = FAULTS[name]
+    rig.container.log.failures_expected = True
+    failing(monkeypatch, target, function, when)
+    got = rig.run(board(ok(), bad, ok("last")))
+    assert but(cards_of(got), 1) == but(cards_of(whole), 1)
+    mine = got["widgets"][1]
+    assert (mine["id"], mine["status"], codes(mine), mine["frame"]) == ("bad", "error", ["INTERNAL"], None)
+    (line,) = told(rig)
+    assert line["exception_type"] == "RuntimeError"
+    assert "secret" not in repr({k: v for k, v in line.items() if k != "exception"})
+    assert "secret" not in json.dumps(got)
+
+
+STAGES = ("references", "stage4", "scan", "stage6", "over_limits")
+
+
+@pytest.mark.parametrize("name", STAGES)
+def test_an_exception_in_the_checker_on_one_card_is_that_cards_and_is_not_kept(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """A stage meets a value it cannot take, in the card `bad` alone."""
+
+    class Mine(dict[str, Any]):
+        @override
+        def get(self, key: str, default: Any = None) -> Any:
+            msg = "a value nobody expected"
+            raise RuntimeError(msg)
+
+        @override
+        def items(self) -> Any:
+            return self.get("")
+
+    rig.container.log.failures_expected = True
+    real = getattr(check, name)
+
+    def on(doc: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        widgets = [Mine(one) if i == 1 else one for i, one in enumerate(doc["widgets"])]
+        return real({**doc, "widgets": widgets}, *args, **kwargs)
+
+    doc = board(ok(), ok("bad"), ok("last"))
+    rig.write(doc)
+    with monkeypatch.context() as broken:
+        broken.setattr(check, name, on)
+        got = rig.run("board")["widgets"]
+        assert [(one["status"], codes(one)) for one in got] == [("ok", []), ("error", ["INTERNAL"]), ("ok", [])]
+    assert [one["status"] for one in rig.run("board")["widgets"]] == ["ok"] * 3  # the fault was not kept
+
+
+def test_an_exception_while_a_query_is_read_leaves_the_next_card_its_own_rows(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.container.log.failures_expected = True
+    n: list[int] = []
+
+    def once(*_a: Any) -> bool:
+        n.append(1)
+        return len(n) == 1
+
+    failing(monkeypatch, run_apart, "_wire", once)
+    got = rig.run(board(ok("bad"), card("good", sql("s", "SELECT 2 AS n"))))["widgets"]
+    assert [(one["status"], one["frame"] and one["frame"]["rows"]) for one in got] == [("error", None), ("ok", [["2"]])]
+
+
+def test_an_exception_in_a_dashboard_parameter_stops_its_readers(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+
+    rig.container.log.failures_expected = True
+    failing(monkeypatch, params, "_one", lambda _p, name, *_: name == "p")
+    names = [{"name": n, "type": "number", "default": 1} for n in ("p", "q")]
+    doc = board(card("reads", sql("s", "SELECT :p AS n")), card("other", sql("s", "SELECT :q AS n")), params=names)
+    got = rig.run(doc)
+    assert [codes(one) for one in got["widgets"]] == [["INTERNAL"], []]
+    assert [one["value"] for one in got["params"]] == [None, 1]
+
+
+# -- the run's time ----------------------------------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.ahead = 0.0
+
+    def monotonic(self) -> float:
+        return time.monotonic() + self.ahead
+
+
+def slow(monkeypatch: pytest.MonkeyPatch, *names: str) -> Clock:
+    """The cards `names` take 61 seconds each, on a clock of ours."""
+    clock = Clock()
+    monkeypatch.setattr(run_operation, "time", SimpleNamespace(monotonic=clock.monotonic))
+    real = run._Steps._sql
+
+    def slowly(self: Any, step: Any, place: Any, issues: Any) -> Any:
+        found = real(self, step, place, issues)
+        if self.doc["widgets"][place[1]]["id"] in names:
+            clock.ahead += 61
+        return found
+
+    monkeypatch.setattr(run._Steps, "_sql", slowly)
+    return clock
+
+
+def test_at_the_deadline_the_cards_done_are_answered_and_the_others_say_why(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = board(ok("first"), ok("slow"), ok("late"), card("never", sql("s", "SELECT nope FROM r_postings")))
+    whole = rig.run(doc)
+    slow(monkeypatch, "slow")
+    got = rig.run(doc)["widgets"]
+    assert (got[0], got[1], got[3]) == tuple(cards_of(whole)[i] for i in (0, 1, 3))
+    assert (got[2]["status"], codes(got[2]), got[2]["issues"][0]["args"]) == (
+        "error",
+        ["RUN_DEADLINE"],
+        {"seconds": 60},
+    )
+
+
+def test_a_card_without_sql_never_waits_for_one_with_it(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The order of a run: the cards that run no SQL first, then the others in the file's order."""
+    flow = {"id": "s", "kind": "ledger", "ledger": {"measure": "flow", "by": ["account"]}}
+    slow(monkeypatch, "slow")
+    got = rig.run(board(ok("slow"), card("figures", flow), ok("late")))["widgets"]
+    assert [one["status"] for one in got] == ["ok", "ok", "error"]
+
+
+def test_a_query_that_never_ends_leaves_what_was_done(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    limited(monkeypatch, run_s=4.0)
+    forever = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) AS n FROM n"
+    got = rig.run(board(ok(), card("slow", sql("s", forever))))["widgets"]
+    assert [(one["status"], codes(one)) for one in got] == [("ok", []), ("error", ["RUN_DEADLINE"])]
+
+
+# -- the limits all cards share ----------------------------------------------------------------------------------------
+
+
+def test_too_many_statements_are_the_error_of_the_card_with_the_most(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    limited(monkeypatch, statements=3)
+    many = card("many", sql("a", "SELECT 1 AS n"), fn("b", "limit", "a", count=1), output="b")
+    assert [one["status"] for one in rig.run(board(many, ok(), ok("x")))["widgets"]] == ["ok"] * 3
+    got = rig.run(board(ok("a"), ok("b"), ok("c"), ok("d")))["widgets"]
+    assert [codes(one) for one in got] == [[], [], [], ["TOO_MANY"]]
+
+
+def years(n: int) -> list[dict[str, Any]]:
+    """`n` parameters, each with a list of 100 options of its own."""
+    lists = [{"$gen": "yearRange", "startYear": 2000 + i, "count": 100} for i in range(n)]
+    return [{"name": f"p{i}", "type": "select", "options": one, "default": 1990} for i, one in enumerate(lists)]
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_too_many_options_are_the_error_of_the_card_that_has_them(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, first: bool
+) -> None:
+    limited(monkeypatch, options=450)
+    good, bad = ok(params=years(1)), ok("bad", params=years(5))
+    alone = cards_of(rig.run(board(good)))
+    got = rig.run(board(*((bad, good) if first else (good, bad))))
+    assert but(cards_of(got), 0 if first else 1) == alone
+    mine = got["widgets"][0 if first else 1]
+    assert (mine["status"], codes(mine), mine["params"]) == ("error", ["TOO_MANY"], [])
+    assert len(got["option_lists"]) == 1
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_texts_too_long_for_the_answer_are_the_error_of_their_card(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, first: bool
+) -> None:
+    limited(monkeypatch, answer_bytes=100_000)
+    good, bad = ok(helpText="short"), ok("bad", helpText="x" * 60_000)
+    alone = cards_of(rig.run(board(good)))
+    got = rig.run(board(*((bad, good) if first else (good, bad))))
+    assert but(cards_of(got), 0 if first else 1) == alone
+    mine = got["widgets"][0 if first else 1]
+    assert (mine["status"], codes(mine), mine["help"]) == ("error", ["TOO_MANY"], None)
+
+
+ROWS = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 3000)"
+
+
+@pytest.mark.parametrize("limit", ["frames_bytes", "answer_bytes"])
+def test_one_card_never_takes_all_the_room_for_rows(rig: Rig, monkeypatch: pytest.MonkeyPatch, limit: str) -> None:
+    good = card("good", sql("s", f"{ROWS} SELECT x FROM n WHERE x < 50"))
+    alone = cards_of(rig.run(board(good)))
+    limited(monkeypatch, **{limit: 400_000})
+    got = rig.run(board(card("big", sql("s", f"{ROWS} SELECT x, printf('%0200d', x) AS y FROM n")), good))
+    assert but(cards_of(got), 0) == alone
+    assert codes(got["widgets"][0]) == ["ROWS_CAPPED"]
+
+
+def test_the_check_prepares_each_cards_first_statement_before_any_second(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check's time for SQL is one for all: a card of many costly statements uses it up after the others."""
+    asked: list[str] = []
+    real = stage6.prepare_apart
+
+    def seen(statements: Any, *more: Any) -> Any:
+        asked.extend(str(text) for text, _ in statements)
+        return real(statements, *more)
+
+    monkeypatch.setattr(stage6, "prepare_apart", seen)
+    many = card("many", *(sql(f"s{i}", f"SELECT {i} AS a") for i in range(3)))
+    rig.run(board(many, ok(), steps=[sql("all", "SELECT 9 AS a")]))
+    order = [next(n for n in ("9 AS a", "0 AS a", "1 AS n", "1 AS a", "2 AS a") if n in text) for text in asked]
+    assert order == ["9 AS a", "0 AS a", "1 AS n", "1 AS a", "2 AS a"]
+
+
+def test_a_card_that_fails_as_it_is_written_spoils_no_shared_frame(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two cards draw one step: the first stops between a row and its size, and the second still has every row."""
+    shared = sql("all", f"{ROWS} SELECT x FROM n WHERE x < 50")
+    doc = board(card("bad", output="all"), card("good", output="all"), steps=[shared])
+    whole = rig.run(doc)
+    n: list[int] = []
+
+    def tenth(*_: Any) -> bool:
+        n.append(1)
+        return len(n) == 10
+
+    rig.container.log.failures_expected = True
+    failing(monkeypatch, run, "_written", tenth)
+    limited(monkeypatch, answer_bytes=6000)
+    got = rig.run(doc)
+    assert (codes(got["widgets"][0]), cards_of(got)[1]) == (["INTERNAL"], cards_of(whole)[1])
+
+
+# -- an AI app ---------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_an_ai_app_gets_the_others_when_one_cards_texts_are_too_long(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, first: bool
+) -> None:
+    monkeypatch.setattr(run_operation, "AgentLimits", lambda: AgentLimits(answer_bytes=100_000))
+    good, bad, third = ok(helpText="short"), ok("bad", helpText="x " * 15_000), ok("third", helpText="y " * 12_000)
+    cards = (bad, good, third) if first else (good, bad, third)
+    got = ran_as_agent(rig, board(*cards))["widgets"]
+    told = {one["id"]: (one["status"], codes(one)) for one in got}
+    assert told == {"good": ("ok", []), "third": ("ok", []), "bad": ("error", ["TOO_MANY"])}
+
+
+def test_an_exception_while_an_ai_apps_answer_is_cut_is_one_cards(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    whole = ran_as_agent(rig, board(ok(), ok("bad"), ok("last")))
+    rig.container.log.failures_expected = True
+    failing(monkeypatch, agent_answer, "_bare", lambda one: one.id == "bad" and one.frame is not None)
+    got = ran_as_agent(rig, board(ok(), ok("bad"), ok("last")))
+    assert but(cards_of(got), 1) == but(cards_of(whole), 1)
+    assert codes(got["widgets"][1]) == ["INTERNAL"]
+
+
+# -- the files of a list -----------------------------------------------------------------------------------------------
+
+HOSTILE: dict[str, bytes] = {
+    "empty": b"",
+    "no JSON": b"{",
+    "a list": b"[1]",
+    "deep": b"[" * 100_000,
+    "half a character in its title": b'{"schemaVersion": 3, "id": "hostile", "title": "\\ud800", "name": "\\ud800"}',
+    "half a character in its id": b'{"schemaVersion": 3, "id": "\\udfff", "title": "x", "description": "\\ud801"}',
+    "a number nobody can hold": b'{"schemaVersion": 1e99999999999999999999, "id": "hostile", "title": 1e400}',
+    "a very long number": b'{"schemaVersion": ' + b"9" * 4000 + b', "id": "hostile"}',
+    "keys of every wrong type": b'{"schemaVersion": 3, "id": "hostile", "origin": 5, "params": 5, "widgets": {}}',
+    "bytes that are no text": b"\xff\xfe{}",
+}
+
+
+@pytest.mark.parametrize("op", ["dashboards.list", "dashboard_themes.list"])
+@pytest.mark.parametrize("name", HOSTILE)
+def test_one_hostile_file_hides_no_other(rig: Rig, op: str, name: str) -> None:
+    where = rig.folder if op == "dashboards.list" else rig.folder.parent / "dashboard-themes"
+    where.mkdir(exist_ok=True)
+    key = "dashboards" if op == "dashboards.list" else "themes"
+    (where / "good.json").write_text(json.dumps({**board(ok()), "id": "good"}), encoding="utf-8")
+    alone = read(rig, op)[key]
+    (where / "hostile.json").write_bytes(HOSTILE[name])
+    now = read(rig, op)[key]
+    assert [one for one in now if one["path"] != "hostile.json"] == alone
+    (mine,) = [one for one in now if one["path"] == "hostile.json"]
+    assert mine["status"] in ("errors", "newer")
+    if op == "dashboards.list":
+        assert rig.run("good")["widgets"][0]["status"] == "ok"
+
+
+@pytest.mark.parametrize("where", ["facts_of", "_check"])
+@pytest.mark.parametrize("op", ["dashboards.list", "dashboard_themes.list"])
+def test_an_exception_on_one_file_is_that_files(rig: Rig, monkeypatch: pytest.MonkeyPatch, op: str, where: str) -> None:
+    dashboards = op == "dashboards.list"
+    held = rig.folder if dashboards else rig.folder.parent / "dashboard-themes"
+    held.mkdir(exist_ok=True)
+    for fid in ("a", "bad", "c"):
+        (held / f"{fid}.json").write_text(json.dumps({**board(ok()), "id": fid}), encoding="utf-8")
+    key = "dashboards" if dashboards else "themes"
+    module: Any = store if dashboards else themes
+    rig.container.log.failures_expected = True
+    with monkeypatch.context() as broken:
+        if where == "facts_of":
+            failing(broken, module, "facts_of", lambda name, *_: name == "bad.json")
+        else:
+            checks = "check_text" if dashboards else "check_theme"
+            failing(broken, module, checks, lambda text, *_a, **_k: '"id": "bad"' in text)
+        now = read(rig, op)[key]
+        assert len(told(rig)) == 1
+        if dashboards:
+            assert rig.run("a")["widgets"][0]["status"] == "ok"  # the other files are only its links' targets
+    whole = read(rig, op)[key]
+    assert [one for one in now if one["path"] != "bad.json"] == [one for one in whole if one["path"] != "bad.json"]
+    (mine,) = [one for one in now if one["path"] == "bad.json"]
+    assert (mine["status"], mine["unreadable"], mine["not_shown"]["code"]) == ("errors", "failed", "FILE_UNREADABLE")
+
+
+def test_a_file_the_system_will_not_describe_hides_no_other(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+
+    rig.write({**board(ok()), "id": "good"})
+    rig.write({**board(ok()), "id": "odd"})
+    real = folder.os.scandir
+
+    class Entry:
+        def __init__(self, entry: Any) -> None:
+            self.name = entry.name
+            self.entry = entry
+
+        def is_file(self, *, follow_symlinks: bool) -> bool:
+            if self.name == "odd.json":
+                raise PermissionError
+            return bool(self.entry.is_file(follow_symlinks=follow_symlinks))
+
+    class Found:
+        def __init__(self, path: Any) -> None:
+            self.found = real(path)
+
+        def __enter__(self) -> Any:
+            return iter([Entry(one) for one in self.found])
+
+        def __exit__(self, *_: object) -> None:
+            self.found.close()
+
+    monkeypatch.setattr(folder.os, "scandir", Found)
+    assert "good" in {one["id"] for one in read(rig, "dashboards.list")["dashboards"]}
+
+
+def test_an_unexpected_failure_that_no_test_expects_fails_it(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The recorder of every test's app raises on a contained fault: a bug of ours never passes as one card's error."""
+    failing(monkeypatch, run, "_help", lambda *_: True)
+    assert rig.refused(board(ok(helpText="h")))[1]["code"] == "INTERNAL"

@@ -13,7 +13,9 @@ that JSON, escaped once more.) **Every part that is cut says so**, and by its ow
   alone. The ledger's own notices (`LEDGER`) are always listed.
 
 What says no such thing is never cut: the parameters, the help texts, the ids and the columns. When they leave less than
-half of the budget there is no answer (`AnswerTooLarge`); asking for fewer cards (`widgets`) helps.
+half of the budget, the card with the most of them is set aside (`TOO_MANY`, S2524), the later of two alike, until the
+rest fit: only here does a card's status differ from what the person sees. There is no answer (`AnswerTooLarge`) when
+the dashboard's own parts alone take that half. A bug of ours in shortening one card is that card's `INTERNAL`.
 
 **The room is given in turns** (`_turns`): each card gets one row more, for as long as its next one fits. So each cap is
 used up before a row is left out, whether cards differ by their count of rows or by the size of one, and what a small
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import BaseModel
@@ -32,6 +35,7 @@ from pydantic_core import to_json
 from app.recipes.core.issues import Code, issue
 from app.recipes.operations import RecipeIssue, issue_out
 from app.recipes.usecases.check import named
+from app.recipes.usecases.contained import Contained, EndsAll
 
 if TYPE_CHECKING:
     from app.recipes.run_operation import CardOut, RunOutput
@@ -49,6 +53,7 @@ class AgentLimits:
 
 MARK: Final = 14
 """The bytes a mark adds to a text: `{"untrusted":}`."""
+TEXTS: Final = "bytes of parameters, help and columns for an AI app"
 PART: Final = 4
 """One part in this many of the budget is the most that all issues take, and of the room left then the options."""
 
@@ -57,23 +62,67 @@ LEDGER: Final = (Code.LEDGER_ERRORS, Code.STALE)
 turn (S2520 R2-1; the owner, 2026-12-31)."""
 
 
-class AnswerTooLarge(Exception):
-    """What is never cut leaves the figures less than half of the budget."""
+class AnswerTooLarge(EndsAll):
+    """What is never cut of the dashboard's own leaves the figures less than half of the budget."""
 
 
-def shortened(out: RunOutput, doc: Mapping[str, Any], limits: AgentLimits) -> RunOutput:
-    """`out` within `limits` (the module's docstring); `doc`, the dashboard it is of."""
-    places = {card["id"]: i for i, card in enumerate(doc["widgets"])}
+def shortened(
+    out: RunOutput, doc: Mapping[str, Any], places: Sequence[int], limits: AgentLimits, contained: Contained
+) -> RunOutput:
+    """`out` within `limits` (the module's docstring); `doc`, the dashboard it is of, and `places`, where each of its
+    cards stands there."""
+
+    def failing(widgets: list[CardOut], where: Sequence[int]) -> RunOutput:
+        return _shortened(out.model_copy(update={"widgets": widgets}), doc, where, limits)
+
+    whole = contained.run("answer", (), partial(failing, out.widgets, places), lambda: None)
+    if whole is not None:
+        return whole
+    # which card it was: each is shortened alone, and one that fails again is sent as an error
+    cards: list[CardOut] = []
+    for card, place in zip(out.widgets, places, strict=True):
+        alone = contained.run("answer", ("widgets", place), partial(failing, [card], [place]), lambda: None)
+        said = issue_out(named(issue(Code.INTERNAL, ("widgets", place)), doc))
+        cards.append(card if alone is not None else _only(card, said))
+    return failing(cards, places)
+
+
+def _only(card: CardOut, said: RecipeIssue) -> CardOut:
+    """`card` as an error with nothing but why."""
+    update = {"status": "error", "frame": None, "issues": [said], "issues_total": 1, "params": [], "help": None}
+    return card.model_copy(update=update)
+
+
+def _set_aside(
+    out: RunOutput, doc: Mapping[str, Any], places: Sequence[int], half: int
+) -> tuple[RunOutput, list[CardOut], int]:
+    """`out` with the cards of the most texts set aside until what is never cut fits in `half`; those cards without
+    their rows and issues; and the bytes of all that is never cut."""
+    cards = list(out.widgets)
+    bare = [_bare(card) for card in cards]
+    sizes = [_size(card) + 1 for card in bare]
+    lists = [one.model_copy(update={"options": []}) for one in out.option_lists]
+    fixed = _size(out.model_copy(update={"option_lists": lists, "widgets": [], "issues": []})) + sum(sizes)
+    left = set(range(len(cards)))
+    while fixed > half:
+        if not left:
+            raise AnswerTooLarge
+        i = max(left, key=lambda i: (sizes[i], i))
+        left.remove(i)
+        why = issue(Code.TOO_MANY, ("widgets", places[i]), count=fixed, limit=half, what=TEXTS)
+        cards[i] = _only(cards[i], issue_out(named(why, doc)))
+        bare[i] = _bare(cards[i])
+        fixed += _size(bare[i]) + 1 - sizes[i]
+    return out.model_copy(update={"widgets": cards}), bare, fixed
+
+
+def _shortened(out: RunOutput, doc: Mapping[str, Any], places: Sequence[int], limits: AgentLimits) -> RunOutput:
+    out, bare, fixed = _set_aside(out, doc, places, limits.answer_bytes // 2)
+    where = dict(zip(map(id, bare), places, strict=True))
 
     def capped(card: CardOut, rows: int) -> RecipeIssue:
-        return issue_out(named(issue(Code.ROWS_CAPPED, ("widgets", places[card.id]), rows=rows), doc))
+        return issue_out(named(issue(Code.ROWS_CAPPED, ("widgets", where[id(card)]), rows=rows), doc))
 
-    bare = [_bare(card) for card in out.widgets]
-    lists = [one.model_copy(update={"options": []}) for one in out.option_lists]
-    said = out.model_copy(update={"option_lists": lists, "widgets": bare, "issues": []})
-    fixed = _size(said)
-    if fixed > limits.answer_bytes // 2:
-        raise AnswerTooLarge
     notices = [one for one in out.issues if one.code in LEDGER]
     told = sum(_size(one) + 1 for one in notices)
     found = [[one for one in out.issues if one.code not in LEDGER], *(_uncapped(card) for card in out.widgets)]
@@ -81,7 +130,9 @@ def shortened(out: RunOutput, doc: Mapping[str, Any], limits: AgentLimits) -> Ru
     used += told
     room = limits.answer_bytes - fixed - used
     room -= sum(_size(capped(card, limits.rows)) + 1 for card in bare if card.frame is not None)
-    counts, used = _turns([one.options for one in out.option_lists], None, room // PART)
+    offered = {one.options for some in (out.params, *(card.params for card in out.widgets)) for one in some}
+    stated = [one.options if i in offered else () for i, one in enumerate(out.option_lists)]
+    counts, used = _turns(stated, None, room // PART)
     lists = [
         one.model_copy(update={"options": one.options[:n], "cut": one.cut or n < len(one.options)})
         for one, n in zip(out.option_lists, counts, strict=True)
@@ -97,7 +148,7 @@ def shortened(out: RunOutput, doc: Mapping[str, Any], limits: AgentLimits) -> Ru
             if cut:
                 update |= {"issues": [capped(card, n), *own[:listed]], "issues_total": card.issues_total + 1}
         cards.append(card.model_copy(update=update))
-    return said.model_copy(
+    return out.model_copy(
         update={"option_lists": lists, "widgets": cards, "issues": [*notices, *found[0][: issues[0]]]}
     )
 

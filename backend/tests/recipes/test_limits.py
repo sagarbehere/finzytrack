@@ -165,12 +165,16 @@ def _too_many(doc: dict[str, Any]) -> list[tuple[str, str, dict[str, object]]]:
 def test_a_list_at_its_limit_is_read_and_one_over_is_refused_with_one_issue(path: str, limit: int, what: str) -> None:
     assert _too_many(_grown(path, limit)) == []
     over = _grown(path, limit + 1)
-    over["layout"]["columns"] = "twelve"  # a shape error elsewhere: never reported, stage 2 does not run
+    over["layout"]["columns"] = "twelve"  # a shape error elsewhere
+    part = path.startswith(("/widgets/", "/steps/", "/params/"))
     for checked in (check_text(text_of(over)), check_value(over)):
-        assert [(i.severity, i.code.value, i.path, dict(i.args)) for i in checked.issues] == [
-            ("error", "TOO_MANY", path, {"count": limit + 1, "limit": limit, "what": what})
-        ]
-        assert (checked.total, checked.document) == (1, None)
+        assert [
+            (i.severity, i.code.value, i.path, dict(i.args)) for i in checked.issues if i.path.startswith(path)
+        ] == [("error", "TOO_MANY", path, {"count": limit + 1, "limit": limit, "what": what})]
+        assert checked.document is None
+        # S2524: in one part of the dashboard it stops that part alone; in its frame no later stage runs
+        assert ("/layout/columns" in [i.path for i in checked.issues]) == part
+        assert part or checked.total == 1
 
 
 @pytest.mark.parametrize("path", OBJECTS, ids=[p or "the dashboard" for p in OBJECTS])

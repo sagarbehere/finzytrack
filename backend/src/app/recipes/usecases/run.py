@@ -6,20 +6,29 @@ a recipe's SQL runs (`app.mirror.run_apart`: a process of its own that the run e
 statement the gate prepared whole and allowed (`app.mirror.prepare_apart`; BL-2510, BL-2511). A statement with any
 other answer, a step kind or function other slices own (`app.recipes.core.plan.NOT_BUILT`) and a step the checker has
 an error on are errors of the cards that read them, known before anything runs; a card with one runs none of its steps.
-The run refuses the dashboard as a whole (`RecipeInvalid`) when it has no document, when an error stands where no card
-can say it, and when the check lists fewer errors than it counted, since the rest could be any card's.
+The run refuses the dashboard as a whole (`RecipeInvalid`) only when it has no document or an error stands in its frame
+(`app.recipes.usecases.check`): where no card can say it.
 
-**One step at a time**, inputs first, each once; the generation, the ledger's facts and `today` are the caller's, one
-for the run. A step that fails fails what reads it, and nothing else. **Nothing is worked out from a part**: a function
-whose input was cut (`ROWS_CAPPED`) is an error; a cut frame is only shown. `empty` is a step that ran to its end and
-gave no row.
+**One card never takes down another** (S2524; the owner, 2026-12-31: "one broke dashboard or widget should never take
+down the rest"). Each card, step and parameter is worked out inside a boundary (`Contained`): an exception nobody
+expected is logged and is `INTERNAL` on the cards that read that part. `EndsAll` alone ends the run: it was told to
+stop, or the mirror cannot be read.
 
-**Bounds** (`RunLimits`; IMP-0146): the statements and the options of the parameters' lists, counted before anything
-runs; the run's time, read before each step and each card, with each query given what is left of it (`RunDeadline`: no
-answer at all), and the run's stop (`Stopped`), both kept by ending the query's process whatever it is doing; the rows
-of a query; the memory of all the frames the run keeps, a function's rows too, and the bytes of the whole answer
-(`_Answer`), a frame counted for each card that draws it: past either the rows are cut, and with room for none the step
-or card is an error.
+**One step at a time**, inputs first, each once, the cards that run no SQL first and then the others, each in the
+document's order: a slow statement never keeps a card without one waiting. The generation, the ledger's facts and
+`today` are the caller's, one for the run. A step that fails fails what reads it, and nothing else. **Nothing is worked
+out from a part**: a function whose input was cut (`ROWS_CAPPED`) is an error; a cut frame is only shown. `empty` is a
+step that ran to its end and gave no row.
+
+**Bounds** (`RunLimits`; IMP-0146). *The run's time* is read before each step and each card, and each query is given
+what is left of it. Once it is up, the cards already done are answered and each other one says so (`RUN_DEADLINE`); the
+run's stop (`Stopped`) ends all of it, whatever a query's process is doing. *What the cards share* (`_Share`: the
+statements, the options of the parameters' lists, the bytes of the lists, values and help texts) is counted before
+anything runs: past a limit the card that asks the most is set aside (`TOO_MANY`), the later of two alike, until the
+rest fit; what the dashboard's own parameters ask alone is never a card's, and past a limit refuses the run. *The rows*:
+those of a query; the memory of all the frames the run keeps, a function's rows too; and the bytes of the whole answer
+(`_Answer`), a frame counted for each card that draws it. Of the last two one card's own steps, or one card, take at
+most half while others run too. Past either the rows are cut, and with room for none the step or card is an error.
 
 `check_only` (F19) runs the same steps on the same rows and leaves the frames out, so it says of each card what the run
 says (V2-F3: one row of each query said wrong things of the others).
@@ -30,9 +39,11 @@ from __future__ import annotations
 import json
 import sys
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 from itertools import accumulate, islice
 from typing import Any, Final, Literal, cast
 
@@ -53,7 +64,8 @@ from app.recipes.core.limits import MAX_WIDGETS
 from app.recipes.core.params import MAX_SENT, Ledger, Option, Resolved, bind, period_of, resolve, written
 from app.recipes.core.tokens import TOKEN, inner
 from app.recipes.usecases.arguments import arguments
-from app.recipes.usecases.check import Checked, issue_size, named
+from app.recipes.usecases.check import MAX_ISSUES, PART_ISSUES, Checked, PartIssues, issue_size, named
+from app.recipes.usecases.contained import Contained, EndsAll
 from app.recipes.usecases.figures import figures
 from app.recipes.usecases.stage6 import gate_issue
 
@@ -63,7 +75,6 @@ __all__ = [
     "NoMirror",
     "Ran",
     "RecipeInvalid",
-    "RunDeadline",
     "RunLimits",
     "Stopped",
     "WireCell",
@@ -90,8 +101,8 @@ class RunLimits:
     answer_bytes: int = 64 * 1024 * 1024
     """The JSON of the whole answer (`_Answer`)."""
     options: int = 200_000
-    """The options of every list a source or a generator gives, as sent: more than every source together sends."""
-    card_issues: int = 20
+    """The options of every list, as sent: more than every source together sends."""
+    card_issues: int = PART_ISSUES
     """The issues listed for a card; all are counted."""
 
 
@@ -102,6 +113,9 @@ MAX_LINES: Final = 50
 """The most lines of a card its help repeats negated: with more, none."""
 LINES: Final = "lines.negated"
 """The token in a help text that asks for them."""
+STATEMENTS: Final = "SQL statements to run at once"
+OPTIONS: Final = "options in the parameters' lists"
+TEXTS: Final = "bytes of options, parameters and help to answer"
 NO_ROOM: Final = "its rows do not fit in the memory one dashboard may use; show fewer cards or rows"
 
 
@@ -114,15 +128,15 @@ class RecipeInvalid(Exception):
         self.total = total
 
 
-class RunDeadline(Exception):
-    """The run's time is up: it has no answer."""
+class _TimeUp(Exception):
+    """The run's time is up: what was being worked out is not done."""
 
 
-class Stopped(Exception):
+class Stopped(EndsAll):
     """It was told to stop: its client left, its workspace's open ended, or the app quits."""
 
 
-class NoMirror(Exception):
+class NoMirror(EndsAll):
     """The mirror could not be read: no card's fault, so no card says it."""
 
     def __init__(self, read: MirrorUnavailable) -> None:
@@ -142,7 +156,10 @@ class Asked:
 
 @dataclass(frozen=True, slots=True)
 class CardRun:
-    id: str
+    place: int
+    """Its index in the document's `widgets`."""
+    id: str | None
+    """None for a card that has none, an error."""
     status: Literal["ok", "empty", "error"]
     """`empty`: its step ran to its end and gave no row."""
     issues: tuple[Issue, ...]
@@ -163,36 +180,76 @@ class Ran:
     params: tuple[Resolved, ...]
     cards: tuple[CardRun, ...]
     issues: tuple[Issue, ...]
-    """The checker's errors and warnings that stand in no card."""
+    """The checker's errors and warnings that stand in no card, each part's first `PART_ISSUES`."""
+    issues_total: int
 
 
 @dataclass(frozen=True, slots=True)
 class _Errors:
     """The checker's errors by where they stop the run (the module's docstring)."""
 
-    cards: Mapping[int, list[Issue]]
-    steps: Mapping[int, list[Issue]]
+    cards: Mapping[int, Sequence[Issue]]
+    steps: Mapping[int, Sequence[Issue]]
     params: Mapping[str, Issue]
 
 
-def _errors(checked: Checked, doc: Obj) -> _Errors:
-    found = checked.errors
-    if found is None:
-        raise RecipeInvalid(checked.issues, checked.total)
+def _errors(checked: Checked, doc: Obj, links: Iterable[Issue]) -> _Errors:
     cards: dict[int, list[Issue]] = {}
     steps: dict[int, list[Issue]] = {}
     params: dict[str, Issue] = {}
-    for one in found:
-        match one.at:
-            case ("widgets", int() as i, *_):
-                cards.setdefault(i, []).append(one)
-            case ("steps", int() as i, *_):
-                steps.setdefault(i, []).append(one)
-            case ("params", int() as i, *_):
-                params.setdefault(doc["params"][i]["name"], one)
+    for (key, i), part in cast("Mapping[tuple[str, int], PartIssues]", checked.parts).items():
+        if not part.errors:
+            continue
+        match key:
+            case "widgets":
+                cards[i] = list(part.listed_errors)
+            case "steps":
+                steps[i] = list(part.listed_errors)
             case _:
-                raise RecipeInvalid(checked.issues, checked.total)
+                params.setdefault(doc["params"][i].get("name", ""), part.listed_errors[0])
+    for one in links:
+        if one.severity == "error":
+            cards.setdefault(cast("int", one.at[1]), []).append(one)
     return _Errors(cards, steps, params)
+
+
+@dataclass(slots=True)
+class _Ready:
+    """A card before any step runs: the steps it reads, why it cannot have a figure, its own values and its help."""
+
+    reads: Sequence[Parts] = ()
+    found: Sequence[Issue] = ()
+    own: Mapping[str, Resolved] = field(default_factory=dict[str, Resolved])
+    help: str | None = None
+
+
+class _Share:
+    """One limit the cards share (the module's docstring): what each asks of it, by a key, a key two cards ask for
+    counted once; `base`, what the dashboard's own parts ask."""
+
+    def __init__(self, limit: int, base: Mapping[Hashable, int] | None = None) -> None:
+        self.limit = limit
+        self.base: Mapping[Hashable, int] = {} if base is None else base
+        self.total = sum(self.base.values())
+        self.asks: dict[int, dict[Hashable, int]] = {}
+        self.used: Counter[Hashable] = Counter()
+
+    def add(self, card: int, asks: Mapping[Hashable, int]) -> list[tuple[int, int]]:
+        """`card` asks too: the cards set aside for it, each with the count that was too many."""
+        own = self.asks[card] = {key: n for key, n in asks.items() if key not in self.base}
+        self.total += sum(n for key, n in own.items() if not self.used[key])
+        self.used.update(own.keys())
+        out: list[tuple[int, int]] = []
+        while self.total > self.limit and self.asks:
+            most = max(self.asks, key=lambda i: (sum(self.asks[i].values()), i))
+            out.append((most, self.total))
+            self.drop(most)
+        return out
+
+    def drop(self, card: int) -> None:
+        own = self.asks.pop(card, {})
+        self.used.subtract(own.keys())
+        self.total -= sum(n for key, n in own.items() if not self.used[key])
 
 
 def run(
@@ -206,76 +263,197 @@ def run(
     limits: RunLimits,
     deadline: float,
     monotonic: Callable[[], float],
+    contained: Contained,
 ) -> Ran:
-    """The answer for the asked cards (the module's docstring); `links`, the warnings of links to other dashboards;
+    """The answer for the asked cards (the module's docstring); `links`, what is said of links to other dashboards;
     `mirror`, the file of the generation the run pinned; `children` starts the process of its SQL and says when the run
-    is to stop; `deadline`, on `monotonic`'s clock, when the run's time is up."""
-    if checked.document is None:
+    is to stop; `deadline`, on `monotonic`'s clock, when the run's time is up; `contained`, where a fault of ours is
+    told."""
+    if checked.document is None or checked.frame_errors:
         raise RecipeInvalid(checked.issues, checked.total)
     doc: Obj = checked.document
-    errors = _errors(checked, doc)
-    cards = [i for i, card in enumerate(doc["widgets"]) if asked.widgets is None or card["id"] in asked.widgets]
+    links = tuple(links)
+    errors = _errors(checked, doc, links)
+    cards = [i for i, card in enumerate(doc["widgets"]) if asked.widgets is None or card.get("id") in asked.widgets]
     shared = plan.shared_steps(doc)
-    reads = {i: plan.reads(doc, shared, i) for i in cards}
-    places = dict.fromkeys(place for i in cards for place in reads[i])
-    count = sum(plan.step_at(doc, place)["kind"] == "sql" for place in places)
-    if count > limits.statements:
-        what = "SQL statements to run at once"
-        raise RecipeInvalid((issue(Code.TOO_MANY, (), count=count, limit=limits.statements, what=what),), 1)
     lists: dict[str, tuple[Option, ...]] = {}
-    params = resolve(doc.get("params") or [], asked.params, today, ledger, lists=lists, wrong=errors.params)
+
+    def param(name: str, at: Parts, work: Callable[[], Resolved]) -> Resolved:
+        return contained.run("param", at, work, lambda: Resolved(name, None, problem=issue(Code.INTERNAL, at)))
+
+    params = resolve(
+        doc.get("params") or [], asked.params, today, ledger, lists=lists, wrong=errors.params, contain=param
+    )
     queries = RunSql(mirror, children, monotonic)
     steps = _Steps(
         doc, shared, checked, queries, Reader(mirror), ledger.operating, today, limits, deadline, monotonic,
-        children.stopped, params,
+        children.stopped, params, contained,
     )  # fmt: skip
-    before: dict[int, list[Issue]] = {}
-    for i in cards:
-        steps.tick()  # each card may read long lists of accounts (RT-L1)
-        card = doc["widgets"][i]
-        found = list(errors.cards.get(i, ()))
-        if not found:
-            given = asked.widget_params.get(card["id"], {})
-            at: Parts = ("widgets", i, "params")
-            own = resolve(card.get("params") or [], given, today, ledger, at, inherited=params, lists=lists)
-            steps.own[i] = own
-            _few_options(lists, limits.options)
-            asks = [params[name] for name in (checked.param_deps or {}).get(card["id"]) or ()]
-            found += [one.problem for one in (*own.values(), *asks) if one.problem is not None]
-            for place in reads[i]:
-                found += _cannot_run(doc, checked, errors, place)
-            if not reads[i] and not found:  # stage 3 has an error for it: never a card with nothing to say
-                found.append(issue(Code.MISSING_KEY, ("widgets", i, "output"), key="output"))
-        before[i] = found
+    elsewhere, elsewhere_total = _elsewhere(checked)
+    cards_ready = _Cards(steps, errors, asked, ledger, lists, elsewhere)
+    ready = cards_ready.all(cards)
+    todo = sorted((i for i in cards if not ready[i].found), key=lambda i: _runs_sql(doc, ready[i].reads))
+    if len(cards) > 1:
+        steps.share //= 2
     with queries:
-        for place in dict.fromkeys(place for i in cards if not before[i] for place in reads[i]):
+        for place in dict.fromkeys(place for i in todo for place in ready[i].reads):
             steps.step(place)
-    warnings: dict[int | None, list[Issue]] = {}
-    for one in (*(one for one in checked.issues if one.severity == "warning"), *links):
-        at_card = one.at[1] if one.at[:1] == ("widgets",) and len(one.at) > 1 else None
-        warnings.setdefault(cast("int | None", at_card), []).append(one)
-    elsewhere = [one for one in checked.errors or () if one.at[:1] != ("widgets",)] + warnings.get(None, [])
-    helps = {i: _help(doc["widgets"][i].get("helpText"), *steps.values(i)) for i in cards}
-    values = [*params.values(), *(one for own in steps.own.values() for one in own.values())]
-    fixed = _lists_size(lists) + sum(map(_param_size, values)) + sum(map(issue_size, elsewhere))
-    fixed += _bytes([*helps.values(), *(doc["widgets"][i]["id"] for i in cards), *ledger.roots.values()])
-    if fixed > limits.answer_bytes // 2:  # the frames need the rest
-        what = "bytes of options, parameters and help to answer"
-        raise RecipeInvalid((issue(Code.TOO_MANY, (), count=fixed, limit=limits.answer_bytes // 2, what=what),), 1)
-    room = limits.answer_bytes - limits.answer_bytes // ISSUES_PART - fixed
-    answer = _Answer(limits, room, asked.check_only, ledger.operating)
+    warnings: dict[int, list[Issue]] = {}
+    unlisted: dict[int, int] = {}
+    for i in cards:
+        part = checked.parts.get(("widgets", i))
+        if part is not None:
+            warnings[i] = [one for one in part.issues if one.severity == "warning"]
+            unlisted[i] = part.total - len(part.issues)
+    for one in links:
+        if one.severity == "warning":
+            warnings.setdefault(cast("int", one.at[1]), []).append(one)
+    room = limits.answer_bytes - limits.answer_bytes // ISSUES_PART - cards_ready.texts.total
+    answer = _Answer(limits, room, room // 2 if len(cards) > 1 else room, asked.check_only, ledger.operating)
     out: list[CardRun] = []
     for i in cards:
-        steps.tick()
-        out.append(answer.card(steps, i, reads[i], before[i], warnings.get(i, []), helps[i]))
-    return Ran(tuple(params.values()), tuple(out), tuple(elsewhere))
+        steps.look()
+        room = answer.room
+        work = partial(answer.card, steps, i, ready[i], warnings.get(i, []), unlisted.get(i, 0))
+        out.append(contained.run("card", ("widgets", i), work, partial(answer.failed, steps, i, ready[i], room)))
+    return Ran(tuple(params.values()), tuple(out), elsewhere, elsewhere_total)
 
 
-def _few_options(lists: Mapping[str, Sequence[Option]], limit: int) -> None:
-    count = sum(min(len(options), MAX_SENT) for options in lists.values())
-    if count > limit:
-        found = issue(Code.TOO_MANY, (), count=count, limit=limit, what="options in the parameters' lists")
-        raise RecipeInvalid((found,), 1)
+def _runs_sql(doc: Obj, reads: Sequence[Parts]) -> bool:
+    return any(plan.step_at(doc, place)["kind"] == "sql" for place in reads)
+
+
+def _elsewhere(checked: Checked) -> tuple[tuple[Issue, ...], int]:
+    """What the checker says of the dashboard's own parameters and shared steps, and of its frame: the first errors,
+    then the first warnings; and how many there are."""
+    parts = [part for at, part in checked.parts.items() if at[0] != "widgets"]
+    framed = [one for one in checked.issues if one.severity == "warning" and one.at[:2] not in checked.parts]
+    found = [one for part in parts for one in part.issues] + framed
+    found.sort(key=lambda one: one.severity == "warning")
+    return tuple(found[:MAX_ISSUES]), sum(part.total for part in parts) + len(framed)
+
+
+class _Cards:
+    """Makes each card ready (`_Ready`), within what the cards share (the module's docstring)."""
+
+    def __init__(
+        self,
+        steps: _Steps,
+        errors: _Errors,
+        asked: Asked,
+        ledger: Ledger,
+        lists: dict[str, tuple[Option, ...]],
+        elsewhere: Sequence[Issue],
+    ) -> None:
+        self.steps = steps
+        self.errors = errors
+        self.asked = asked
+        self.ledger = ledger
+        self.lists = lists
+        self.ready: dict[int, _Ready] = {}
+        self.sizes: dict[int, int] = {}
+        """The bytes of each list of options, by its identity: `lists` and the values of the cards hold it."""
+        limits, params = steps.limits, steps.params
+        own = self._lists_of(params)
+        self.statements = _Share(limits.statements)
+        self.options = _Share(limits.options, _counts(own))
+        texts: dict[Hashable, int] = {key: self._size(options) for key, options in own.items()}
+        texts["dashboard"] = sum(map(_param_size, params.values())) + sum(map(issue_size, elsewhere))
+        texts["dashboard"] += _bytes([*ledger.roots.values()])
+        self.texts = _Share(limits.answer_bytes // 2, texts)  # the frames need the rest
+        for share, what in ((self.options, OPTIONS), (self.texts, TEXTS)):
+            if share.total > share.limit:
+                raise RecipeInvalid((issue(Code.TOO_MANY, (), count=share.total, limit=share.limit, what=what),), 1)
+
+    def all(self, cards: Sequence[int]) -> dict[int, _Ready]:
+        for i in cards:
+            at: Parts = ("widgets", i)
+            work = partial(self._one, i)
+            contained = self.steps.contained
+            self.ready[i] = contained.run("card", at, work, lambda at=at: _Ready(found=[_internal(at)]))
+            contained.run("card", at, partial(self._within, i), partial(self._set_aside, i, _internal(at)))
+        return self.ready
+
+    def _one(self, i: int) -> _Ready:
+        steps, doc = self.steps, self.steps.doc
+        card = doc["widgets"][i]
+        at: Parts = ("widgets", i)
+        found = list(self.errors.cards.get(i, ()))
+        if at in steps.checked.broken:
+            steps.look()
+            return _Ready(found=found)
+        own: Mapping[str, Resolved] = {}
+        reads = plan.reads(doc, steps.shared, i)
+        if not found:
+            try:
+                steps.tick()  # each card may read long lists of accounts (RT-L1)
+            except _TimeUp:
+                return _Ready(found=[steps.time_up(at)])
+            given = self.asked.widget_params.get(card["id"], {})
+            own = resolve(
+                card.get("params") or [], given, steps.today, self.ledger, (*at, "params"), inherited=steps.params,
+                lists=self.lists,
+            )  # fmt: skip
+            asks = [steps.params[name] for name in (steps.checked.param_deps or {}).get(card["id"]) or ()]
+            found += [one.problem for one in (*own.values(), *asks) if one.problem is not None]
+            for place in reads:
+                found += _cannot_run(doc, steps.checked, self.errors, place)
+            if not reads and not found:  # stage 3 has an error for it: never a card with nothing to say
+                found.append(issue(Code.MISSING_KEY, (*at, "output"), key="output"))
+        steps.own[i] = own
+        return _Ready(reads, found, own, _help(card.get("helpText"), *steps.values(i)))
+
+    def _within(self, i: int) -> None:
+        """What the card `i` asks of the limits, and the cards that no longer fit."""
+        card = self.ready[i]
+        own = self._lists_of(card.own)
+        texts: dict[Hashable, int] = {key: self._size(options) for key, options in own.items()}
+        texts["card", i] = sum(map(_param_size, card.own.values())) + _bytes(
+            [card.help, self.steps.doc["widgets"][i].get("id")]
+        )
+        doc = self.steps.doc
+        runs = () if card.found else card.reads
+        sql: dict[Hashable, int] = {place: 1 for place in runs if plan.step_at(doc, place)["kind"] == "sql"}
+        shares = ((self.statements, sql, STATEMENTS), (self.options, _counts(own), OPTIONS), (self.texts, texts, TEXTS))
+        for share, asks, what in shares:
+            if i in self.ready and not isinstance(self.ready[i], _SetAside):
+                for most, count in share.add(i, asks):
+                    self._set_aside(
+                        most, issue(Code.TOO_MANY, ("widgets", most), count=count, limit=share.limit, what=what)
+                    )
+
+    def _set_aside(self, i: int, why: Issue) -> None:
+        for share in (self.statements, self.options, self.texts):
+            share.drop(i)
+        self.steps.own.pop(i, None)
+        self.ready[i] = _SetAside(found=[why])
+        for key in [key for key, options in self.lists.items() if self._unused(options)]:
+            del self.lists[key]
+
+    def _unused(self, options: Sequence[Option]) -> bool:
+        return id(options) not in self.options.base and not self.options.used[id(options)]
+
+    def _lists_of(self, values: Mapping[str, Resolved]) -> dict[int, Sequence[Option]]:
+        return {id(one.options): one.options for one in values.values() if one.options is not None}
+
+    def _size(self, options: Sequence[Option]) -> int:
+        """The bytes of a list's options as sent, worked out once while something the run keeps holds the list."""
+        key = id(options)
+        if key not in self.sizes or not (key in self.options.base or self.options.used[key]):
+            self.sizes[key] = sum(_bytes({"value": one.value, "label": one.label}) for one in options[:MAX_SENT])
+        return self.sizes[key]
+
+
+class _SetAside(_Ready):
+    """A card that asked the most of a limit."""
+
+
+def _counts(lists: Mapping[int, Sequence[Option]]) -> dict[Hashable, int]:
+    return {key: min(len(options), MAX_SENT) for key, options in lists.items()}
+
+
+def _internal(at: Parts) -> Issue:
+    return issue(Code.INTERNAL, at)
 
 
 def _cannot_run(doc: Obj, checked: Checked, errors: _Errors, place: Parts) -> list[Issue]:
@@ -306,7 +484,9 @@ class _Steps:
         monotonic: Callable[[], float],
         stopped: Callable[[], bool],
         params: Mapping[str, Resolved],
+        contained: Contained,
     ) -> None:
+        self.contained = contained
         self.doc = doc
         self.shared = shared
         self.checked = checked
@@ -327,12 +507,35 @@ class _Steps:
         """What a step says of the figures it gave, for every card that reads it."""
         self.accounts: MeasuredAccounts | None = None
         self.room = limits.frames_bytes
+        self.share = limits.frames_bytes
+        """What one card's own steps may take of it: all for a card that runs alone, else half."""
+        self.card_room: dict[int, int] = {}
+        """What is left of its share for each card whose own steps kept rows."""
 
-    def tick(self) -> None:
+    def look(self) -> None:
+        """Whether the run was told to stop."""
         if self.stopped():
             raise Stopped
+
+    def tick(self) -> None:
+        self.look()
         if self.monotonic() >= self.deadline:
-            raise RunDeadline
+            raise _TimeUp
+
+    def time_up(self, at: Parts) -> Issue:
+        return issue(Code.RUN_DEADLINE, at, seconds=int(self.limits.run_s))
+
+    def _left(self, place: Parts) -> int:
+        """The memory the step at `place` may still take."""
+        if place[0] == "steps":
+            return self.room
+        return min(self.room, self.card_room.get(cast("int", place[1]), self.share))
+
+    def _take(self, place: Parts, size: int) -> None:
+        if place[0] != "steps":
+            card = cast("int", place[1])
+            self.card_room[card] = self.card_room.get(card, self.share) - size
+        self.room -= size
 
     def values(self, card: int | None) -> tuple[Mapping[str, Resolved], tuple[str, str] | None]:
         """The values and the period a card's texts and steps read, or a shared step's (None): the dashboard's."""
@@ -342,12 +545,23 @@ class _Steps:
         return values, period_of(self.doc["widgets"][card].get("period") or self.doc.get("period"), values)
 
     def step(self, place: Parts) -> None:
-        self.tick()
+        """Runs the step at `place`, its inputs done: its frame, or why it has none, in `done`."""
+        work = partial(self._step, place)
+        self.done[place] = self.contained.run("step", place, work, lambda: (_internal(place),))
+
+    def _step(self, place: Parts) -> Frame | Failed:
         inputs = plan.input_places(self.doc, self.shared, place)
         failed = {id(one): one for at in inputs if isinstance(found := self.done[at], tuple) for one in found}
         if failed:
-            self.done[place] = tuple(failed.values())  # each once, however many ways lead to it
-            return
+            self.look()
+            return tuple(failed.values())  # each once, however many ways lead to it
+        try:
+            self.tick()
+            return self._made(place, inputs)
+        except _TimeUp:
+            return (self.time_up(place),)
+
+    def _made(self, place: Parts, inputs: Sequence[Parts]) -> Frame | Failed:
         issues: list[Issue] = []
         step = plan.step_at(self.doc, place)
         match step["kind"]:
@@ -357,7 +571,7 @@ class _Steps:
                 frame = self._ledger(step, place, issues)
             case _:
                 frame = self._fn(step, place, inputs, issues)
-        self.done[place] = tuple(issues) if frame is None else frame
+        return tuple(issues) if frame is None else frame
 
     def _sql(self, step: Obj, place: Parts, issues: list[Issue]) -> Frame | None:
         passed = self.checked.gate.get(place)
@@ -371,14 +585,15 @@ class _Steps:
         bound = bind(passed.params, values, period, at, issues.append, dated=dated)
         if issues:
             return None
-        if self.room <= 0:
+        room = self._left(place)
+        if room <= 0:
             issues.append(issue(Code.SQL_REFUSED, at, what=NO_ROOM))
             return None
         left = self.deadline - self.monotonic()
         if left <= 0:
-            raise RunDeadline
+            raise _TimeUp
         got = self.queries.query(
-            passed, bound, rows=self.limits.rows, room=self.room, timeout_s=self.limits.query_s, until=self.deadline
+            passed, bound, rows=self.limits.rows, room=room, timeout_s=self.limits.query_s, until=self.deadline
         )
         match got:
             case MirrorUnavailable():
@@ -389,7 +604,7 @@ class _Steps:
             case NoAnswer() | QueryRefused(reason="timed_out"):
                 self.tick()  # stopped: that is what the run says, also in its last seconds
                 if left < self.limits.query_s:
-                    raise RunDeadline
+                    raise _TimeUp
                 issues.append(issue(Code.RUN_TIMEOUT, at, seconds=int(self.limits.query_s)))
                 return None
             case QueryRefused(reason="invalid", message=message):
@@ -461,11 +676,14 @@ class _Steps:
         """`frame` counted against the run's memory (its `cells` too, unless another frame holds them), cut to what is
         left; None when it has rows and room for none."""
         kept = len(frame.rows)
+        left = room = self._left(place)
         for n, row in enumerate(frame.rows):
-            self.room -= SLOT + sys.getsizeof(row) + (sum(map(sys.getsizeof, row)) if cells else 0)
-            if self.room < 0:
+            size = SLOT + sys.getsizeof(row) + (sum(map(sys.getsizeof, row)) if cells else 0)
+            if size > left:
                 kept = n
                 break
+            left -= size
+        self._take(place, room - left)
         if kept == 0 and (frame.rows or (cells and cut)):  # a query cut before its first row has rows too
             return None
         if cut or kept < len(frame.rows):
@@ -493,6 +711,8 @@ class _Answer:
 
     limits: RunLimits
     room: int
+    most: int
+    """What one card's frame may take of it."""
     check_only: bool
     operating: Sequence[str] = ()
     wires: dict[Parts, _Wire] = field(default_factory=dict[Parts, _Wire])
@@ -501,14 +721,13 @@ class _Answer:
         self,
         steps: _Steps,
         i: int,
-        reads: Sequence[Parts],
-        before: Sequence[Issue],
+        ready: _Ready,
         warnings: Sequence[Issue],
-        help_: str | None,
+        unlisted: int,
     ) -> CardRun:
-        card = steps.doc["widgets"][i]
-        own = tuple(steps.own.get(i, {}).values())
-        issues = list(before)
+        """The card `i`'s answer; `unlisted`, how many issues the checker found on it beyond those it kept."""
+        card, reads, help_ = steps.doc["widgets"][i], ready.reads, ready.help
+        issues = list(ready.found)
         frame: Frame | None = None
         if not issues:
             done = steps.done[reads[-1]]  # its output, whose inputs all come before it
@@ -540,7 +759,19 @@ class _Answer:
             status = "empty"
         shown = None if failed or self.check_only else frame
         turned = None if shown is None or not _asks_lines(help_) else self._negated(card["visualization"], shown, rows)
-        return CardRun(card["id"], status, tuple(listed), len(issues), own, help_, shown, rows, cut, turned)
+        total = len(issues) + unlisted
+        own = tuple(ready.own.values())
+        return CardRun(i, card.get("id"), status, tuple(listed), total, own, help_, shown, rows, cut, turned)
+
+    def failed(self, steps: _Steps, i: int, ready: _Ready, room: int) -> CardRun:
+        """The card `i` whose answer our own code failed on: what it took of the room is given back, and what it wrote
+        of a shared frame is written again for the next card."""
+        self.room = room
+        if ready.reads:
+            self.wires.pop(ready.reads[-1], None)
+        said = named(_internal(("widgets", i)), steps.doc)
+        own = tuple(ready.own.values())
+        return CardRun(i, steps.doc["widgets"][i].get("id"), "error", (said,), 1, own, ready.help)
 
     def _negated(
         self, viz: Obj, frame: Frame, rows: Sequence[Sequence[WireCell]]
@@ -562,7 +793,7 @@ class _Answer:
     def _rows(self, place: Parts, frame: Frame) -> Sequence[Sequence[WireCell]] | None:
         """The frame's rows that fit, counted for this card; None when it has rows and room for none."""
         wire = self.wires.get(place) or _Wire([], [], _head(frame.columns))
-        room = self.room - wire.head
+        room = min(self.room, self.most) - wire.head
         end = wire.ends[-1] if wire.ends else 0
         # S2520 RT-2: written only until the room is used, since a number of a few bytes may be 300 as text. The room
         # only shrinks, so a later card never needs more of the frame than an earlier one did
@@ -592,11 +823,6 @@ def _head(columns: Sequence[Column]) -> int:
 def _param_size(one: Resolved) -> int:
     generated = {"gen": one.generated, "label": one.generated_label}
     return _bytes({"name": one.name, "value": one.value, "options": 0, "generated": generated, "rejected": False})
-
-
-def _lists_size(lists: Mapping[str, Sequence[Option]]) -> int:
-    sent = (one for options in lists.values() for one in options[:MAX_SENT])
-    return sum(_bytes({"value": one.value, "label": one.label}) for one in sent)
 
 
 def _written(cell: Cell) -> WireCell:

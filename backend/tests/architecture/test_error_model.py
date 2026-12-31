@@ -50,6 +50,13 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the open's settling of the trail (S0259): a bug is logged `trail.not_settled {internal}` and settles nothing "
         "more, so what it did not write stays `unknown` (never a guess, INV-22) and the open goes on",
     ),
+    ("app.recipes.usecases.contained", "Contained.run", "swallow"): (
+        1,
+        'the boundary around one card, step, parameter or file of the dashboards (S2524; the owner: "one broke '
+        'dashboard or widget should never take down the rest"): logged each time as `recipes.part_failed`, that part '
+        "answers an error naming no cause, and the others go on; `EndsAll` (told to stop, no mirror) passes through "
+        "(test_contained.py, test_contained_named.py)",
+    ),
     ("app.importing.rules.store", "_load", "swallow"): (
         1,
         "the YAML loader on one rule file of the workspace (S1509, BL-1500): ruamel.yaml raises many kinds on a "

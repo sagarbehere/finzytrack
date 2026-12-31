@@ -114,11 +114,16 @@ class RunSql:
         self._asked += 1
         child.limit(min(self._monotonic() + timeout_s, until))
         child.ask([self._asked, passed.sql, dict(params), rows, room])
+        found: Answer | None = NoAnswer("failed")
+        whole = False
         try:
             found = _read(child, self._asked, rows, room)
+            whole = True
         except _Malformed:
             self._children.failed("run", "out_of_step")
-            found = NoAnswer("failed")
+        finally:
+            if not whole:  # what is left of its answer is never read as the next statement's (S2524)
+                self._end()
         child.limit(None)
         if found is None:
             found = self._none(child, "ended")

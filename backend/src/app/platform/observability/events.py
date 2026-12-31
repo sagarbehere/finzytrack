@@ -355,6 +355,20 @@ SQL_CHILD_FAILED = Event(
 step (`app.mirror.apart`). One the sidecar ended (its time was up, its workspace closed, the app quits) is no
 failure."""
 
+RECIPE_PART_FAILED = Event(
+    "recipes.part_failed",
+    "error",
+    "recipes",
+    (
+        # which work of a dashboard's failed (`app.recipes.usecases.contained.Part`, held equal by a test)
+        Field("part", Kind.ENUM, frozenset({"check", "param", "step", "card", "answer", "file"})),
+        Field("exception_type", Kind.ID),  # the exception's class name
+        Field("exception", Kind.DEBUG_DETAIL),  # its text and traceback: free text that can carry ledger data
+    ),
+)
+"""A bug of ours in one card, step, parameter or file of the dashboards (S2524): that part says something went wrong
+inside Finzytrack, and the others go on."""
+
 MIRROR_READ_UNAVAILABLE = Event(
     "mirror.read_unavailable",
     "warning",
@@ -895,6 +909,7 @@ EVENTS = (
     MCP_RUN_FILE_NOT_REMOVED,
     MIRROR_READ_UNAVAILABLE,
     SQL_CHILD_FAILED,
+    RECIPE_PART_FAILED,
     OP_UNDECLARED_ERROR,
     OP_NO_LEDGER_VERSION,
     TRAIL_NOT_WRITTEN,

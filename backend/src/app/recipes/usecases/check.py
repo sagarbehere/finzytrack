@@ -33,6 +33,17 @@ counts it and keeps only the first `MAX_ISSUES` in the list's order. Repeated is
 at one place (stage 2), a token repeated in one text (stage 3, by the recipe's own words, never their cut echo, V3-F3).
 An issue's place is kept as the recipe's own parts (`Issue.at`), so the order and the line are found from the uncut key
 (V3-F5).
+
+**One broken part never hides another** (S2524; the owner, 2026-12-31: "one broke dashboard or widget should never take
+down the rest"). A widget, a shared step and a dashboard parameter are parts; the rest of the document is its frame.
+
+- What stopped the whole check stops one part when it stands in one: nesting past `MAX_DEPTH`, a lone surrogate, a
+  number too large to read, a count limit, and an exception nobody expected (`Contained`; `INTERNAL`, and the check is
+  not kept). Such a part is set aside: no later stage reads it, but a step's id and a parameter's name stay known.
+- `Checked.document` holds the version 3 document whenever its frame has the right shape. A part in `broken` (set aside,
+  or of the wrong shape) stands in it as its id or name alone, so nothing of a wrong shape is ever run or drawn.
+- The first `PART_ISSUES` errors and warnings of each part are kept beside the list (`Checked.parts`), so a part with
+  thousands leaves the others theirs.
 """
 
 from __future__ import annotations
@@ -40,9 +51,10 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import partial
 from typing import Annotated, Any, Final, cast
 
 from pydantic import BaseModel, Field
@@ -51,8 +63,8 @@ from app.mirror.apart import SqlChildren
 from app.mirror.schema_only import Passed, Prepared
 from app.recipes.catalog.registry import catalog
 from app.recipes.core.dashboard_links import Target, dashboard_links
-from app.recipes.core.issues import SEVERITIES, Code, Issue, Parts, cut, issue
-from app.recipes.core.limits import over_limits
+from app.recipes.core.issues import SEVERITIES, Code, Each, Issue, Parts, cut, issue
+from app.recipes.core.limits import MAX_NAME, over_limits
 from app.recipes.core.locate import Places, places
 from app.recipes.core.plan import param_deps
 from app.recipes.core.references import references
@@ -61,6 +73,7 @@ from app.recipes.core.walk import texts
 from app.recipes.format import v3
 from app.recipes.format.options import COLOUR_PLACES
 from app.recipes.format.theme import Theme, theme_advice
+from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.shape import Reader, lower
 from app.recipes.usecases.stage4 import stage4
 from app.recipes.usecases.stage6 import READS_STEP, stage6
@@ -70,8 +83,10 @@ __all__ = [
     "MAX_ISSUES",
     "MAX_ISSUE_BYTES",
     "MAX_RECIPE_BYTES",
+    "PART_ISSUES",
     "Checked",
     "FormatNewer",
+    "PartIssues",
     "RecipeTooLarge",
     "check_text",
     "check_theme",
@@ -88,6 +103,8 @@ CURRENT: Final = 3
 MAX_ISSUES: Final = 1000
 """The most issues an answer lists, the first in the list's order (errors first); `Checked.total` counts them all (the
 owner's rule for long lists, "Cap now, page later", 2026-12-26; S2500 V1-F2)."""
+PART_ISSUES: Final = 20
+"""The errors and warnings kept of each part beside the list: as many as a run lists for a card."""
 _SURROGATE: Final = re.compile("[\ud800-\udfff]")
 
 
@@ -104,8 +121,22 @@ class FormatNewer(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class PartIssues:
+    """A part's own errors and warnings, errors first: the first `PART_ISSUES`, and how many there are."""
+
+    issues: tuple[Issue, ...]
+    errors: int
+    total: int
+
+    @property
+    def listed_errors(self) -> tuple[Issue, ...]:
+        return tuple(one for one in self.issues if one.severity == "error")
+
+
+@dataclass(frozen=True, slots=True)
 class Checked:
-    """Stages 1-3's answer: the issues in order, and the version 3 document when it has the right shape."""
+    """Stages 1-3's answer: the issues in order, and the version 3 document when its frame has the right shape (the
+    module's docstring)."""
 
     issues: tuple[Issue, ...]
     document: dict[str, Any] | None
@@ -117,27 +148,44 @@ class Checked:
     """False when an issue depends on the machine's load (a SQL statement left unchecked for its time or memory, or a
     check stopped before it; S2505): such a check is never cached (`app.recipes.usecases.store`)."""
     param_deps: Mapping[str, tuple[str, ...] | None] | None = None
-    """The dashboard's parameters each card reads, by the card's id (`app.recipes.core.plan`, S2513), None for a card
-    nobody can say it of; None as a whole without a `document`."""
+    """The dashboard's parameters each card with an id reads, by that id (`app.recipes.core.plan`, S2513), None for a
+    card nobody can say it of; None as a whole without a `document`."""
     gate: Mapping[Parts, Prepared] = field(default_factory=dict[Parts, Prepared])
     """What the SQL gate said of each `sql` step's statement, by the step's place (S2514): the run executes only a
     `Passed`, and a changed parameter of a stored dashboard checks nothing again."""
 
+    parts: Mapping[Parts, PartIssues] = field(default_factory=dict[Parts, PartIssues])
+    """Each part's own errors and warnings, by its place."""
+    broken: frozenset[Parts] = frozenset()
+    """The parts that stand in `document` as their id or name alone (the module's docstring)."""
+
     @property
-    def errors(self) -> tuple[Issue, ...] | None:
-        """Every error of the recipe, or None when the issues list fewer than it has."""
-        listed = tuple(one for one in self.issues if one.severity == "error")
-        return listed if len(listed) == self.counts[0] else None
+    def frame_errors(self) -> int:
+        """The errors that stand in no part: the dashboard cannot run."""
+        return self.counts[0] - sum(one.errors for one in self.parts.values())
+
+    @property
+    def served(self) -> dict[str, Any] | None:
+        """The document as an answer carries it: null in the place of each broken part."""
+        if self.document is None or not self.broken:
+            return self.document
+        return _with(self.document, dict.fromkeys(self.broken))
 
 
-def check_text(text: str, children: SqlChildren | None = None, links: Mapping[str, Target] | None = None) -> Checked:
+def check_text(
+    text: str,
+    children: SqlChildren | None = None,
+    links: Mapping[str, Target] | None = None,
+    contained: Contained | None = None,
+) -> Checked:
     """Checks a recipe's text (the editor's): issues carry their line and column in it. `children` are the user
     container's SQL-check children (stage 6; a place of its own when None); `links`, the workspace's dashboards, judge
-    each link to a dashboard (`app.recipes.core.dashboard_links`, S2505; not judged when None)."""
+    each link to a dashboard (`app.recipes.core.dashboard_links`, S2505; not judged when None); `contained`, where a
+    fault of ours in one part is told (S2524; not contained when None)."""
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
-    value = _parse(text)
-    return value if isinstance(value, Checked) else _check(value, text, children, links)
+    value = _parse(text, parts=True)
+    return value if isinstance(value, Checked) else _check(value, text, children, links, contained)
 
 
 def check_theme(text: str) -> Checked:
@@ -163,8 +211,9 @@ def check_theme(text: str) -> Checked:
     return _done(listing, None, text, None)
 
 
-def _parse(text: str) -> object:
-    """Stage 1's JSON half: the text's value, or the finished `Checked` of a text that has none."""
+def _parse(text: str, *, parts: bool = False) -> object:
+    """Stage 1's JSON half: the text's value, or the finished `Checked` of a text that has none. With `parts`, a number
+    too large to read that stands in a part is left there as an infinity, for `_check` to set the part aside."""
     if (bad := _SURROGATE.search(text)) is not None:
         line, column = _line_column(text, bad.start())
         found = issue(Code.BAD_VALUE, (), rule=SURROGATE_RULE)
@@ -177,6 +226,10 @@ def _parse(text: str) -> object:
         found = issue(Code.JSON_SYNTAX, (), line=e.lineno, column=e.colno, reason=lower(e.msg))
         return Checked((_placed(found, line=e.lineno, column=e.colno),), None, 1, (1, 0, 0))
     except NotFinite:
+        if parts:
+            value = json.loads(text, parse_constant=_no_constant, parse_float=float, parse_int=_whole_or_infinity)
+            if _not_finite_at(_frame(value)) is None:
+                return value
         line, column = _line_column(text, _too_large_at(text))
         found = issue(Code.JSON_SYNTAX, (), line=line, column=column, reason=TOO_LARGE)
         return Checked((_placed(found, line=line, column=column),), None, 1, (1, 0, 0))
@@ -187,15 +240,21 @@ def _parse(text: str) -> object:
 
 
 def check_value(
-    value: object, children: SqlChildren | None = None, links: Mapping[str, Target] | None = None
+    value: object,
+    children: SqlChildren | None = None,
+    links: Mapping[str, Target] | None = None,
+    contained: Contained | None = None,
 ) -> Checked:
     """Checks a parsed recipe (an AI's object): issues carry their JSON Pointer, no line. A number the caller's JSON
     reader gave as a `Decimal` (the MCP server reads fractions so, RT-M1) is read as the text form reads it."""
-    if _depth(value) > MAX_DEPTH:
+    if _depth(_frame(value)) > MAX_DEPTH:
         return Checked((issue(Code.BAD_VALUE, (), rule=DEPTH_RULE),), None, 1, (1, 0, 0))
+    deep = {at: None for at, part in _parts(value) if _depth(part, len(at) + 1) > MAX_DEPTH}
     try:
-        value = _plain(value)
-        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        flat = _plain(_with(cast("dict[str, Any]", value), deep) if deep else value)
+        _held_finite(_frame(flat))
+        text = json.dumps(flat, ensure_ascii=False, separators=(",", ":"))
+        value = _with(cast("dict[str, Any]", flat), {at: _get(value, at) for at in deep}) if deep else flat
     except NotFinite:
         return Checked((issue(Code.JSON_SYNTAX, (), line=1, column=1, reason=TOO_LARGE),), None, 1, (1, 0, 0))
     except (RecursionError, ValueError):
@@ -203,13 +262,14 @@ def check_value(
         return Checked((found,), None, 1, (1, 0, 0))
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
-    return _check(value, None, children, links)
+    return _check(value, None, children, links, contained)
 
 
 def _plain(value: object) -> object:
-    """`value` with every `Decimal` as the float the text form reads (its depth is bounded before)."""
+    """`value` with every `Decimal` as the float the text form reads, one too large as an infinity (its depth is
+    bounded before)."""
     if isinstance(value, Decimal):
-        return _finite(str(value))
+        return float(value)  # not money: a recipe's settings (S2500's journal)
     if isinstance(value, dict):
         return {k: _plain(v) for k, v in cast("dict[str, object]", value).items()}
     if isinstance(value, list):
@@ -240,6 +300,10 @@ def _whole(text: str) -> int:
     if len(text.lstrip("-")) > MAX_WHOLE_DIGITS:
         raise NotFinite(text[:20])
     return int(text)
+
+
+def _whole_or_infinity(text: str) -> int | float:
+    return math.inf if len(text.lstrip("-")) > MAX_WHOLE_DIGITS else int(text)
 
 
 def _finite(text: str) -> float:
@@ -274,51 +338,206 @@ def _too_large_at(text: str) -> int:
     return 0
 
 
+type Key = tuple[int, tuple[int, ...], int]
+"""An issue's rank in the list."""
+
+
+class _Stages:
+    """The stages' work, part by part (`Each`): a part our own code fails on is `INTERNAL` once, and no later stage
+    reads it (S2524)."""
+
+    def __init__(self, listing: _Listing, contained: Contained) -> None:
+        self.listing = listing
+        self.contained = contained
+        self.failed: set[Parts] = set()
+
+    def __call__(self, at: Parts, work: Callable[[], None]) -> None:
+        if at in self.failed:
+            return
+
+        def failed() -> None:
+            self.failed.add(at)
+            self.listing.settled = False  # the next check asks again
+            self.listing.add(issue(Code.INTERNAL, at))
+
+        self.contained.run("check", at, work, failed)
+
+
 def _check(
-    value: object, text: str | None, children: SqlChildren | None, links: Mapping[str, Target] | None = None
+    value: object,
+    text: str | None,
+    children: SqlChildren | None,
+    links: Mapping[str, Target] | None = None,
+    contained: Contained | None = None,
 ) -> Checked:
     """Stages 1-3 over a parsed value; `text`, when the caller sent text, places the listed issues in it. The depth is
-    judged before anything walks the value (RT-H1), the count limits before the shape (fix round 3)."""
+    judged before anything walks the value (RT-H1), the count limits before the shape (fix round 3); each for the frame,
+    then for each part (S2524)."""
     listing = _Listing(value)
-    if _depth(value) > MAX_DEPTH:
+    frame = _frame(value)
+    if _depth(frame) > MAX_DEPTH:
         listing.add(issue(Code.BAD_VALUE, (), rule=DEPTH_RULE))
-        return _done(listing, None, text, None)
-    bad = _surrogate_at(value)
-    if bad is not None:  # no widget title: it may be the text at fault
+        return _done(listing, None, text)
+    bad = _surrogate_at(frame)
+    if bad is not None:
         listing.add(issue(Code.BAD_VALUE, bad, rule=SURROGATE_RULE))
-        return _done(listing, None, text, None)
+        return _done(listing, None, text)
+    unread: dict[Parts, None] = {}
+    each = _Stages(listing, contained if contained is not None else Contained())
+
+    def legible(at: Parts, part: object) -> None:
+        found = _illegible(at, part)
+        if found is not None:
+            listing.add(found)
+            unread[at] = None
+
+    for at, part in _parts(value):
+        each(at, partial(legible, at, part))
+    unread |= dict.fromkeys(each.failed)
+    known = value
+    if unread:  # an issue names no title or id of these: it may be the text at fault
+        value = _with(cast("dict[str, Any]", value), unread)
     first = _version(value)
     if first is not None:
         listing.add(first)
-        return _done(listing, value, text, None)
+        return _done(listing, value, text)
     doc = cast("dict[str, Any]", value)
-    over = over_limits(doc)
-    if over:
-        for one in over:
-            listing.add(one)
-        return _done(listing, doc, text, None)
-    shaped = _shape(doc, listing.add)
+    over = over_limits(doc, each)
+    for one in over:
+        listing.add(one)
+        unread[one.at[:2]] = None
+    if any(not _is_part(at) for at in unread):
+        return _done(listing, doc, text)
+    unread |= dict.fromkeys(each.failed)
+    seen = _with(doc, {at: _stub(at, known, card=False) for at in unread}) if unread else doc
+    wrong = _shape(seen, listing.add, each, unread)
     cat = catalog()
     theme_tokens = frozenset(e.name for e in cat.section("theme_tokens"))
-    references(doc, listing.add, theme_tokens=theme_tokens, colour_places=COLOUR_PLACES)
-    stage4(doc, listing.add, cat)
+    references(seen, listing.add, theme_tokens=theme_tokens, colour_places=COLOUR_PLACES, each=each)
+    stage4(seen, listing.add, cat, each)
     if links is not None:
-        dashboard_links(doc, listing.add, links)
-    scan(doc, listing.add)
-    gate = stage6(doc, listing.add, children)
-    if not shaped:
-        return _done(listing, doc, text, None)
+        dashboard_links(seen, listing.add, links, each)
+    scan(seen, listing.add, each)
+    gate = stage6(seen, listing.add, children, each)
+    if wrong is None:
+        return _done(listing, doc, text)
     asked = {at: judged.params if isinstance(judged, Passed) else None for at, judged in gate.items()}
-    return replace(_done(listing, doc, text, doc, param_deps(doc, asked)), gate=gate)
+    broken = {*unread, *wrong, *each.failed}
+    deps = param_deps(_view(doc, broken, known), asked, broken, each)
+    broken |= each.failed
+    return _done(listing, doc, text, _view(doc, broken, known), deps, gate, frozenset(broken))
+
+
+# -- the parts of a document (S2524) -----------------------------------------------------------------------------------
+
+PART_LISTS: Final = ("params", "steps", "widgets")
+"""The dashboard's lists whose entries are its parts."""
+
+
+def _is_part(at: Parts) -> bool:
+    return len(at) == 2 and at[0] in PART_LISTS and isinstance(at[1], int)
+
+
+def _parts(value: object) -> Iterator[tuple[Parts, object]]:
+    """Each part of a parsed dashboard with its place, in the document's order."""
+    if isinstance(value, dict):
+        for key, held in cast("dict[str, object]", value).items():
+            if key in PART_LISTS and isinstance(held, list):
+                for i, part in enumerate(cast("list[object]", held)):
+                    yield (key, i), part
+
+
+def _frame(value: object) -> object:
+    """The document without its parts."""
+    if not isinstance(value, dict):
+        return value
+    doc = cast("dict[str, object]", value)
+    none: list[object] = []
+    return {key: none if key in PART_LISTS and isinstance(held, list) else held for key, held in doc.items()}
+
+
+def _with(doc: dict[str, Any], parts: Mapping[Parts, object]) -> dict[str, Any]:
+    """`doc` with other values in the places of `parts`; nothing of `doc` is changed."""
+    out: dict[str, Any] = {key: list(cast("list[object]", v)) if isinstance(v, list) else v for key, v in doc.items()}
+    for (key, i), part in cast("Mapping[tuple[str, int], object]", parts).items():
+        out[key][i] = part
+    return out
+
+
+def _stub(at: Parts, doc: object, *, card: bool = True) -> dict[str, str] | None:
+    """What stays known of a part that is not read: its id, or its name; of a card nothing without `card`, so that no
+    stage has a word on what it lacks."""
+    if at[0] == "widgets" and not card:
+        return None
+    key = "name" if at[0] == "params" else "id"
+    said = _get(doc, [*at, key])
+    if key == "name" and isinstance(said, str) and len(said) > MAX_NAME:
+        return {}  # an answer repeats a name for each card that reads it (S2513 F2)
+    return {key: said} if isinstance(said, str) and _SURROGATE.search(said) is None else {}
+
+
+def _view(doc: dict[str, Any], broken: Iterable[Parts], known: object) -> dict[str, Any]:
+    """`doc` with the id or name alone of each `broken` part, as `known`, the document as it came, has it."""
+    stubs = {at: _stub(at, known) for at in broken}
+    return _with(doc, stubs) if stubs else doc
+
+
+def _illegible(at: Parts, part: object) -> Issue | None:
+    """Why the part at `at` cannot be read at all: nested too deep, not Unicode, or a number too large."""
+    if _depth(part, len(at) + 1) > MAX_DEPTH:
+        return issue(Code.BAD_VALUE, at, rule=DEPTH_RULE)
+    if (bad := _surrogate_at(part)) is not None:
+        return issue(Code.BAD_VALUE, (*at, *bad), rule=SURROGATE_RULE)
+    if (bad := _not_finite_at(part)) is not None:
+        return issue(Code.BAD_VALUE, (*at, *bad), rule=TOO_LARGE)
+    return None
+
+
+def _held_finite(frame: object) -> None:
+    if _not_finite_at(frame) is not None:
+        raise NotFinite
+
+
+def _not_finite_at(value: object) -> Parts | None:
+    """The place of the first number of `value` that no float holds (`_parse`), by one live place, as
+    `app.recipes.core.walk` finds a text's; its depth is bounded before."""
+    if isinstance(value, float):
+        return None if math.isfinite(value) else ()
+    place: list[str | int] = []
+    stack = [_children(value)]
+    while stack:
+        found = next(stack[-1], None)
+        if found is None:
+            stack.pop()
+            if place:
+                place.pop()
+            continue
+        part, child = found
+        if isinstance(child, float):
+            if not math.isfinite(child):
+                return (*place, part)
+        elif isinstance(child, dict | list):
+            place.append(part)
+            stack.append(_children(cast("object", child)))
+    return None
+
+
+def _children(node: object) -> Iterator[tuple[str | int, object]]:
+    if isinstance(node, dict):
+        return iter(cast("dict[str | int, object]", node).items())
+    return iter(enumerate(cast("list[object]", node)) if isinstance(node, list) else ())
 
 
 class _Listing:
     """The issues found, counted, and the first `MAX_ISSUES` of them in the list's order (errors first, then warnings,
-    then notes, each in the document's order, then as found) kept; the rest are counted, never kept (RT2-H2)."""
+    then notes, each in the document's order, then as found) kept; the rest are counted, never kept (RT2-H2). And of
+    each part the first `PART_ISSUES` errors and warnings (S2524)."""
 
     def __init__(self, doc: object) -> None:
         self.order = _Order(doc)
-        self.kept: list[tuple[tuple[int, tuple[int, ...], int], Issue]] = []
+        self.kept: list[tuple[Key, Issue]] = []
+        self.parts: dict[Parts, tuple[list[tuple[Key, Issue]], list[int]]] = {}
+        """Each part's own first issues, and its count of errors and of warnings."""
         self.total = 0
         self.counts = [0, 0, 0]
         self.settled = True
@@ -328,32 +547,51 @@ class _Listing:
         self.counts[SEVERITIES.index(one.severity)] += 1
         if one.code == Code.SQL_UNCHECKED and one.args.get("why") != READS_STEP:
             self.settled = False
-        self.kept.append(((SEVERITIES.index(one.severity), self.order.of(one.at), self.total), one))
+        entry = ((SEVERITIES.index(one.severity), self.order.of(one.at), self.total), one)
+        self.kept.append(entry)
         if len(self.kept) >= 2 * MAX_ISSUES:
-            self._trim()
-
-    def _trim(self) -> None:
-        self.kept.sort(key=lambda entry: entry[0])
-        del self.kept[MAX_ISSUES:]
+            _trim(self.kept, MAX_ISSUES)
+        if one.severity != "note" and _is_part(one.at[:2]):
+            own, counts = self.parts.setdefault(one.at[:2], ([], [0, 0]))
+            counts[SEVERITIES.index(one.severity)] += 1
+            own.append(entry)
+            if len(own) >= 2 * PART_ISSUES:
+                _trim(own, PART_ISSUES)
 
     def first(self) -> list[Issue]:
-        self._trim()
+        _trim(self.kept, MAX_ISSUES)
         return [one for _, one in self.kept]
+
+    def by_part(self) -> dict[Parts, list[Issue]]:
+        """Each part's first issues, the parts in the order of their first."""
+        for own, _ in self.parts.values():
+            _trim(own, PART_ISSUES)
+        order = sorted(self.parts, key=lambda at: self.parts[at][0][0][0])
+        return {at: [one for _, one in self.parts[at][0]] for at in order}
+
+
+def _trim(kept: list[tuple[Key, Issue]], most: int) -> None:
+    kept.sort(key=lambda entry: entry[0])
+    del kept[most:]
 
 
 def _done(
     listing: _Listing,
     doc: object,
     text: str | None,
-    document: dict[str, Any] | None,
+    document: dict[str, Any] | None = None,
     deps: Mapping[str, tuple[str, ...] | None] | None = None,
+    gate: Mapping[Parts, Prepared] | None = None,
+    broken: frozenset[Parts] = frozenset(),
 ) -> Checked:
     """The answer: the first issues within `MAX_ISSUES` and `MAX_ISSUE_BYTES`, each with its widget and step named
-    (cut), and, for text, its line and column, found in one pass for the listed ones only (RT-H1)."""
+    (cut), and, for text, its line and column, found in one pass for the listed and the parts' own only (RT-H1)."""
     listed = [named(one, doc) for one in listing.first()]
+    own = {at: [named(one, doc) for one in found] for at, found in listing.by_part().items()}
     if text is not None:
-        where = places(text, (one.at for one in listed))
+        where = places(text, (one.at for some in (listed, *own.values()) for one in some))
         listed = [_placed_in(one, where) for one in listed]
+        own = {at: [_placed_in(one, where) for one in found] for at, found in own.items()}
     size = 2  # the list's brackets
     for n, one in enumerate(listed):
         size += issue_size(one) + (1 if n else 0)
@@ -361,7 +599,10 @@ def _done(
             listed = listed[:n]
             break
     errors, warnings, notes = listing.counts
-    return Checked(tuple(listed), document, listing.total, (errors, warnings, notes), listing.settled, deps)
+    tally = {at: counted for at, (_, counted) in listing.parts.items()}
+    parts = {at: PartIssues(tuple(found), tally[at][0], sum(tally[at])) for at, found in own.items()}
+    counts = (errors, warnings, notes)
+    return Checked(tuple(listed), document, listing.total, counts, listing.settled, deps, gate or {}, parts, broken)
 
 
 def issue_size(one: Issue) -> int:
@@ -440,9 +681,10 @@ def _surrogate_at(value: object) -> Parts | None:
     return None
 
 
-def _depth(value: object) -> int:
+def _depth(value: object, start: int = 1) -> int:
+    """How deep `value`, itself at the depth `start`, is nested."""
     deepest = 0
-    stack: list[tuple[object, int]] = [(value, 1)]
+    stack: list[tuple[object, int]] = [(value, start)]
     while stack:
         node, depth = stack.pop()
         deepest = max(deepest, depth)
@@ -479,23 +721,42 @@ class _OneStep(BaseModel, extra="forbid", strict=True, frozen=True):
     step: v3.Step
 
 
-def _shape(doc: dict[str, Any], add: Callable[[Issue], None]) -> bool:
-    """Stage 2, a part at a time (the module's docstring): whether the document has the right shape."""
+def _shape(
+    doc: dict[str, Any], add: Callable[[Issue], None], each: Each, unread: Container[Parts]
+) -> set[Parts] | None:
+    """Stage 2, a part at a time (the module's docstring): the parts of the wrong shape, or None when the frame has it;
+    nothing of a part in `unread` is read."""
     reader = Reader(add)
     reader.read(_DashboardPart, doc, ())
-    for i, item in _items(doc.get("params")):
-        reader.read(v3.Param, item, ("params", i))
-    for i, item in _items(doc.get("steps")):
-        reader.read(_OneStep, item, ("steps", i), field="step")
-    for i, widget in _items(doc.get("widgets")):
-        reader.read(_WidgetPart, widget, ("widgets", i))
-        if isinstance(widget, dict):
-            inner = cast("dict[str, object]", widget)
-            for j, item in _items(inner.get("params")):
-                reader.read(v3.WidgetParam, item, ("widgets", i, "params", j))
-            for j, item in _items(inner.get("steps")):
-                reader.read(_OneStep, item, ("widgets", i, "steps", j), field="step")
-    return reader.shaped
+    framed = reader.shaped
+    wrong: set[Parts] = set()
+
+    def part(at: Parts, item: object) -> None:
+        reader.shaped = True
+        match at[0]:
+            case "params":
+                reader.read(v3.Param, item, at)
+            case "steps":
+                reader.read(_OneStep, item, at, field="step")
+            case _:
+                _widget(reader, item, at)
+        if not reader.shaped:
+            wrong.add(at)
+
+    for at, item in _parts(doc):
+        if at not in unread:
+            each(at, partial(part, at, item))
+    return wrong if framed else None
+
+
+def _widget(reader: Reader, widget: object, at: Parts) -> None:
+    reader.read(_WidgetPart, widget, at)
+    if isinstance(widget, dict):
+        inner = cast("dict[str, object]", widget)
+        for j, item in _items(inner.get("params")):
+            reader.read(v3.WidgetParam, item, (*at, "params", j))
+        for j, item in _items(inner.get("steps")):
+            reader.read(_OneStep, item, (*at, "steps", j), field="step")
 
 
 def _items(value: object) -> list[tuple[int, object]]:

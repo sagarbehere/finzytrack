@@ -7341,7 +7341,9 @@
               "STALE",
               "SCHEDULED_INCLUDED",
               "FUTURE_EXCLUDED",
-              "CLOSED_LEFT_OUT"
+              "CLOSED_LEFT_OUT",
+              "RUN_DEADLINE",
+              "INTERNAL"
             ],
             "title": "Code",
             "type": "string"
@@ -7637,7 +7639,8 @@
                       "unreadable",
                       "not_utf8",
                       "bad_name",
-                      "changed"
+                      "changed",
+                      "failed"
                     ],
                     "type": "string"
                   },
@@ -8111,7 +8114,9 @@
               "STALE",
               "SCHEDULED_INCLUDED",
               "FUTURE_EXCLUDED",
-              "CLOSED_LEFT_OUT"
+              "CLOSED_LEFT_OUT",
+              "RUN_DEADLINE",
+              "INTERNAL"
             ],
             "title": "Code",
             "type": "string"
@@ -8304,7 +8309,8 @@
                       "unreadable",
                       "not_utf8",
                       "bad_name",
-                      "changed"
+                      "changed",
+                      "failed"
                     ],
                     "type": "string"
                   },
@@ -8799,7 +8805,8 @@
                       "unreadable",
                       "not_utf8",
                       "bad_name",
-                      "changed"
+                      "changed",
+                      "failed"
                     ],
                     "type": "string"
                   },
@@ -9070,12 +9077,19 @@
             "type": "string"
           },
           "CardOut": {
-            "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`).",
+            "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`). The cards asked for stand in\nthe document's order.",
             "properties": {
               "id": {
-                "title": "Id",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
               },
               "status": {
                 "enum": [
@@ -9174,7 +9188,9 @@
               "STALE",
               "SCHEDULED_INCLUDED",
               "FUTURE_EXCLUDED",
-              "CLOSED_LEFT_OUT"
+              "CLOSED_LEFT_OUT",
+              "RUN_DEADLINE",
+              "INTERNAL"
             ],
             "title": "Code",
             "type": "string"
@@ -9666,7 +9682,6 @@
         "RECIPE_INVALID",
         "RECIPE_TOO_LARGE",
         "RUN_BUSY",
-        "RUN_DEADLINE",
         "TOO_MANY_DASHBOARDS",
         "VALIDATION_FAILED",
         "WIDGET_UNKNOWN",
@@ -9776,7 +9791,9 @@
               "STALE",
               "SCHEDULED_INCLUDED",
               "FUTURE_EXCLUDED",
-              "CLOSED_LEFT_OUT"
+              "CLOSED_LEFT_OUT",
+              "RUN_DEADLINE",
+              "INTERNAL"
             ],
             "title": "Code",
             "type": "string"
@@ -9894,7 +9911,7 @@
             "type": "object"
           }
         },
-        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when its shape is right (`null` when it is not, or did not parse).",
+        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when it is one (`null` when its own frame is wrong, or it did not parse). A card, shared step or\nparameter of a wrong shape stands in it as `null`: `issues` says why, and the others are whole.",
         "properties": {
           "issues": {
             "items": {

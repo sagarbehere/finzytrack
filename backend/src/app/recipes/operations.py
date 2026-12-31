@@ -31,13 +31,15 @@ mark on an object wraps only its values; S2500 V1-F4).
 
 **Bounded answers** (S2500 V1-F2, fix rounds 2 and 3): at most `MAX_ISSUES` issues and `MAX_ISSUE_BYTES` of them as
 this answer writes them, the first in the list's order, and `issues_total`, the count of all of them (the owner's "Cap
-now, page later", 2026-12-26); a recipe over one of the format's count limits gets `TOO_MANY` issues only (B-core B.1).
+now, page later", 2026-12-26); a part of a recipe over one of the format's count limits gets `TOO_MANY`
+issues only (B-core B.1).
 """
 
 from __future__ import annotations
 
 import json
 from decimal import Decimal
+from functools import partial
 from typing import Annotated, Any, Final, Literal, Self, cast
 
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
@@ -62,9 +64,18 @@ from app.recipes.usecases.check import (
     check_text,
     check_value,
 )
-from app.recipes.usecases.store import MAX_ID, NotShipped, NotShown, Store, TooManyFiles, Unknown
+from app.recipes.usecases.contained import Contained
+from app.recipes.usecases.store import MAX_ID, NotShipped, NotShown, Store, TooManyFiles, Unknown, entry_failed
 from app.recipes.usecases.store import Entry as StoreEntry
-from app.recipes.usecases.themes import MAX_THEME_BYTES, MAX_THEME_ISSUES, THEMES, ThemeEntry, fallback, list_themes
+from app.recipes.usecases.themes import (
+    MAX_THEME_BYTES,
+    MAX_THEME_ISSUES,
+    THEMES,
+    ThemeEntry,
+    fallback,
+    list_themes,
+    theme_failed,
+)
 
 __all__ = [
     "CATALOG",
@@ -129,7 +140,8 @@ class RecipeIssue(BaseModel, frozen=True):
 
 class ValidateOutput(BaseModel, frozen=True):
     """The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,
-    as JSON text, when its shape is right (`null` when it is not, or did not parse)."""
+    as JSON text, when it is one (`null` when its own frame is wrong, or it did not parse). A card, shared step or
+    parameter of a wrong shape stands in it as `null`: `issues` says why, and the others are whole."""
 
     issues: list[RecipeIssue]
     issues_total: int
@@ -160,18 +172,20 @@ def store_of(ctx: OpContext, children: SqlChildren | None = None) -> Store:
     folder = NoFolder() if where is None else DashboardsFolder(where, MAX_RECIPE_BYTES)
     try:
         children = children or ctx.app.sql_children.until(ctx.stopped)
-        return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, children)
+        return Store(from_data(manifest(), pack()), folder, ctx.ws.recipe_cache, children, Contained(ctx.app.log))
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_DASHBOARDS) from None
 
 
-def own_target(value: object) -> dict[str, Target]:
+def own_target(value: object, contained: Contained) -> dict[str, Target]:
     """The recipe checked as a link target under its own id (it exists once saved)."""
     if not isinstance(value, dict):
         return {}
     doc = cast("dict[str, object]", value)
     fid = doc.get("id")
-    return {fid: target_of(doc)} if isinstance(fid, str) else {}
+    if not isinstance(fid, str):
+        return {}
+    return {fid: contained.run("check", (), partial(target_of, doc), lambda: Target(None))}
 
 
 def _parsed(text: str) -> object:
@@ -188,6 +202,7 @@ def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
     """The checker over the recipe, with the workspace's dashboards as its links' targets; of the workspace only its
     dashboards are read, never its ledger or mirror (F19)."""
     store = store_of(ctx)
+    contained = store.contained
     targets = store.targets()
     try:
         children = ctx.app.sql_children.until(ctx.stopped)  # at most DEFAULT_CHILDREN at once (RT2-L2)
@@ -196,16 +211,18 @@ def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
                 text = store.served(inp.id).text
             except Unknown:
                 raise error(ErrorCode.DASHBOARD_UNKNOWN) from None
-            checked: Checked = check_text(text, children, targets)
+            checked: Checked = check_text(text, children, targets, contained)
         elif inp.text is not None:
-            checked = check_text(inp.text, children, targets | own_target(_parsed(inp.text)))
+            targets |= own_target(_parsed(inp.text), contained)
+            checked = check_text(inp.text, children, targets, contained)
         else:
-            checked = check_value(inp.document, children, targets | own_target(inp.document))
+            targets |= own_target(inp.document, contained)
+            checked = check_value(inp.document, children, targets, contained)
     except RecipeTooLarge:
         raise error(ErrorCode.RECIPE_TOO_LARGE) from None
     except FormatNewer:
         raise error(ErrorCode.FORMAT_NEWER) from None
-    document = None if checked.document is None else json.dumps(checked.document, ensure_ascii=False)
+    document = None if checked.served is None else json.dumps(checked.served, ensure_ascii=False)
     issues = [issue_out(one) for one in checked.issues]
     return ValidateOutput(issues=issues, issues_total=checked.total, document=document)
 
@@ -398,7 +415,7 @@ class ListItem(BaseModel, frozen=True):
     """A shipped entry's shipped text's sha256."""
     duplicate_of: Untrusted | None
     """The file that opens for this file's id: this one is not shown."""
-    unreadable: Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed"] | None
+    unreadable: Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed", "failed"] | None
     not_shown: NotShownOut | None
 
 
@@ -436,7 +453,13 @@ def _item(entry: StoreEntry) -> ListItem:
 
 def list_dashboards(ctx: OpContext, inp: ListInput) -> ListOutput:
     """The store's entries: every dashboard by id, then the files that are not shown."""
-    return ListOutput(dashboards=[_item(one) for one in store_of(ctx).entries()])
+    store = store_of(ctx)
+
+    def item(one: StoreEntry) -> ListItem:
+        failed = partial(entry_failed, one.path, one.id)
+        return store.contained.run("file", (), partial(_item, one), lambda: _item(failed()))
+
+    return ListOutput(dashboards=[item(one) for one in store.entries()])
 
 
 LIST = Op(
@@ -497,7 +520,8 @@ def get_dashboard(ctx: OpContext, inp: GetInput) -> GetOutput:
     except NotShipped:
         raise error(ErrorCode.NOT_SHIPPED) from None
     checked = served.reading.checked
-    document = None if checked is None or checked.document is None else json.dumps(checked.document, ensure_ascii=False)
+    served_document = None if checked is None else checked.served
+    document = None if served_document is None else json.dumps(served_document, ensure_ascii=False)
     issues = [] if checked is None else [issue_out(one) for one in checked.issues]
     deps = None if checked is None else checked.param_deps
     return GetOutput(
@@ -557,7 +581,7 @@ class ThemeItem(BaseModel, frozen=True):
     """The theme with its colours, written as JSON text; null when it has a mistake (draw with `fallback`)."""
     sha256: str | None
     duplicate_of: Untrusted | None
-    unreadable: Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed"] | None
+    unreadable: Literal["too_large", "not_a_file", "unreadable", "not_utf8", "bad_name", "changed", "failed"] | None
     not_shown: NotShownOut | None
 
 
@@ -593,11 +617,17 @@ def read_themes(ctx: OpContext, inp: ThemesInput) -> ThemesOutput:
     where = ctx.ws.folder()
     folder = NoFolder() if where is None else DashboardsFolder(where, MAX_THEME_BYTES, THEMES)
     shipped = from_data(manifest(), pack())
+    contained = Contained(ctx.app.log)
+
+    def item(one: ThemeEntry) -> ThemeItem:
+        failed = partial(theme_failed, one.path, one.id)
+        return contained.run("file", (), partial(_theme, one), lambda: _theme(failed()))
+
     try:
-        entries = list_themes(shipped, folder)
+        entries = list_themes(shipped, folder, contained)
     except TooManyFiles:
         raise error(ErrorCode.TOO_MANY_THEMES) from None
-    return ThemesOutput(themes=[_theme(one) for one in entries], fallback=_theme(fallback(shipped)))
+    return ThemesOutput(themes=[item(one) for one in entries], fallback=_theme(fallback(shipped)))
 
 
 THEMES_LIST = Op(

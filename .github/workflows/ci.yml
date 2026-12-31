@@ -297,6 +297,8 @@ jobs:
     # large-files (`test_reconcile_status.py`, `test_apply_operation.py`) with mirror 21.1 (17.8), rest 9.5 (8.3).
     # S2523: mcp-recipes split in two, as it took 27.5 minutes on lane/dashboards at 0038bc6a (tests: mcp 9.1, recipes 16.8).
     # S2522: the ledger step's tests add about 4.5 to `recipes` (expected 21.3, by their share of its time on Linux).
+    # S2524: `test_contained.py` and `test_contained_named.py` run some 600 dashboards (about 7 minutes of one Linux
+    # CPU), so they have a shard of their own.
     # `rest` is kept light, as a new folder lands there. A file runs in another shard when its folder is too large
     # for one, and is ignored where its folder runs (the meta-test checks that each test file runs in exactly one
     # shard, and that a file named is a test file). Each runner adds setup before its tests (checkout, uv sync, the
@@ -323,7 +325,9 @@ jobs:
           - shard: mcp
             paths: tests/mcp
           - shard: recipes
-            paths: tests/recipes
+            paths: tests/recipes --ignore=tests/recipes/test_contained.py --ignore=tests/recipes/test_contained_named.py
+          - shard: recipes-contained
+            paths: tests/recipes/test_contained.py tests/recipes/test_contained_named.py
           - shard: transactions-list
             paths: tests/transactions/test_transactions_list.py tests/workspaces tests/metadata
           - shard: api-callers

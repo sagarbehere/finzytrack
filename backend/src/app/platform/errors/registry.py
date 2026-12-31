@@ -191,7 +191,6 @@ class ErrorCode(StrEnum):
     WIDGET_UNKNOWN = "WIDGET_UNKNOWN"
     PARAM_UNKNOWN = "PARAM_UNKNOWN"
     ANSWER_TOO_LARGE = "ANSWER_TOO_LARGE"
-    RUN_DEADLINE = "RUN_DEADLINE"
     RUN_BUSY = "RUN_BUSY"
     INTERNAL = "INTERNAL"
 
@@ -1781,15 +1780,6 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This dashboard's help texts and values are too long for one answer to an AI app.",
             data_safe=True,  # a read: nothing is written
             next_step="Ask for fewer cards at a time: name them in `widgets`.",
-            details=None,
-        ),
-        ErrorSpec(
-            ErrorCode.RUN_DEADLINE,
-            ErrorClass.INVALID,  # as a query past its time (QUERY_REFUSED): the same run would meet it again
-            retryable=False,
-            message="This dashboard took longer than 60 seconds in all and was stopped.",
-            data_safe=True,  # a read: nothing is written
-            next_step="Ask for a shorter period, or show fewer charts.",
             details=None,
         ),
         ErrorSpec(

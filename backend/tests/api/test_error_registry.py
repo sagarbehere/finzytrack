@@ -174,7 +174,6 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "RECIPE_INVALID": ErrorClass.INVALID,
         "WIDGET_UNKNOWN": ErrorClass.NOT_FOUND,
         "PARAM_UNKNOWN": ErrorClass.NOT_FOUND,
-        "RUN_DEADLINE": ErrorClass.INVALID,
         "ANSWER_TOO_LARGE": ErrorClass.INVALID,  # S2520: an AI app's dashboards.run
         "RUN_BUSY": ErrorClass.UNAVAILABLE,
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the

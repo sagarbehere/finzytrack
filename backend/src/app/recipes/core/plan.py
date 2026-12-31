@@ -13,15 +13,17 @@ list. A shared step runs once, with the dashboard's values, whatever a card's ow
 `param_deps` names the dashboard's parameters only: a card's own parameter re-runs that card anyway. A card's own
 parameter hides the dashboard's of its name, unless it `inherits` it.
 
-Read on a document of the right shape; a reference to nothing and a circle (stage 3's errors) end the walk there. Pure.
+Read on a document whose broken parts hold their id or name alone (`app.recipes.usecases.check`, S2524);
+a reference to nothing and a circle (stage 3's errors) end the walk there. Pure.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Container, Iterator, Mapping
+from functools import partial
 from typing import Final, cast
 
-from app.recipes.core.issues import Parts
+from app.recipes.core.issues import Each, Parts, plainly
 from app.recipes.core.tokens import TOKEN, inner, param_name
 from app.recipes.core.walk import texts
 
@@ -130,7 +132,8 @@ def _steps_of(doc: Obj, widget: int | None) -> dict[str, Parts]:
     """The places of the shared steps, or of a card's own, by id."""
     at: Parts = ("steps",) if widget is None else ("widgets", widget, "steps")
     holder = doc if widget is None else _list(doc.get("widgets"))[widget]
-    return {cast("str", step["id"]): (*at, i) for i, step in enumerate(_list(holder.get("steps")))}
+    steps = enumerate(_list(holder.get("steps")))
+    return {cast("str", step["id"]): (*at, i) for i, step in steps if "id" in step}
 
 
 def shared_steps(doc: Obj) -> dict[str, Parts]:
@@ -215,33 +218,43 @@ def _with_period(names: frozenset[str], period: Json) -> frozenset[str]:
     return (names - {_PERIOD}).union(named)
 
 
-def param_deps(doc: Obj, asked: Mapping[Parts, tuple[str, ...] | None]) -> dict[str, tuple[str, ...] | None]:
-    """Each card's id with the dashboard's parameters it depends on, or None when that is not known; `asked` holds the
-    parameter names of each `sql` step's statement by the step's place, None for one the gate did not pass."""
+def param_deps(
+    doc: Obj,
+    asked: Mapping[Parts, tuple[str, ...] | None],
+    broken: Container[Parts] = (),
+    each: Each = plainly,
+) -> dict[str, tuple[str, ...] | None]:
+    """Each card's id with the dashboard's parameters it depends on, or None when that is not known (a card of the
+    parts `broken`, or one that reads such a step); `asked` holds the parameter names of each `sql` step's statement by
+    the step's place, None for one the gate did not pass. A card without an id has no line, and of two with one id the
+    first has it."""
     shared = _steps_of(doc, None)
-    dashboard = {cast("str", p["name"]) for p in _list(doc.get("params"))}
+    dashboard = {cast("str", p["name"]) for p in _list(doc.get("params")) if "name" in p}
     names: dict[Parts, frozenset[str] | None] = {}
     out: dict[str, tuple[str, ...] | None] = {}
-    for i, card in enumerate(_list(doc.get("widgets"))):
+
+    def card_deps(i: int, card: Obj, wid: str) -> None:
         period = card.get("period") or doc.get("period")
         texts_of_card = {key: value for key, value in card.items() if key != "steps"}
         own_names: set[str] = set(_with_period(frozenset(_tokens(texts_of_card)), period))
         shared_names: set[str] = set()
-        known = True
         for place in reads(doc, shared, i):
             if place not in names:  # a shared step is read once, whatever the cards that name it
-                names[place] = _step_names(step_at(doc, place), asked.get(place))
+                names[place] = None if place in broken else _step_names(step_at(doc, place), asked.get(place))
             found = names[place]
             if found is None:
-                known = False
-                break
+                return
             if len(place) == 2:
                 shared_names |= _with_period(found, doc.get("period"))
             else:
                 own_names |= _with_period(found, period)
         hidden = {cast("str", p["name"]) for p in _list(card.get("params")) if p.get("inherits") is not True}
-        wid = cast("str", card["id"])
-        out[wid] = (
-            tuple(sorted(dashboard & (shared_names | (own_names - hidden)))) if known and wid not in out else None
-        )
+        out[wid] = tuple(sorted(dashboard & (shared_names | (own_names - hidden))))
+
+    for i, card in enumerate(_list(doc.get("widgets"))):
+        wid = card.get("id")
+        if isinstance(wid, str) and wid not in out:
+            out[wid] = None
+            if ("widgets", i) not in broken:
+                each(("widgets", i), partial(card_deps, i, card, wid))
     return out

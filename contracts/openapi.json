@@ -5236,7 +5236,7 @@
         "type": "object"
       },
       "CardOut": {
-        "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`).",
+        "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`). The cards asked for stand in\nthe document's order.",
         "properties": {
           "frame": {
             "anyOf": [
@@ -5259,9 +5259,16 @@
             ]
           },
           "id": {
-            "title": "Id",
-            "type": "string",
-            "x-ft-type": "UntrustedText"
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "issues": {
             "items": {
@@ -7437,7 +7444,9 @@
           "STALE",
           "SCHEDULED_INCLUDED",
           "FUTURE_EXCLUDED",
-          "CLOSED_LEFT_OUT"
+          "CLOSED_LEFT_OUT",
+          "RUN_DEADLINE",
+          "INTERNAL"
         ],
         "title": "Code",
         "type": "string"
@@ -12210,7 +12219,6 @@
                 "RULE_SEVERAL_FIT": "#/components/schemas/RuleSeveralFitError",
                 "RULE_UNKNOWN": "#/components/schemas/RuleUnknownError",
                 "RUN_BUSY": "#/components/schemas/RunBusyError",
-                "RUN_DEADLINE": "#/components/schemas/RunDeadlineError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
                 "SESSION_STALE": "#/components/schemas/SessionStaleError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
@@ -12478,9 +12486,6 @@
               },
               {
                 "$ref": "#/components/schemas/AnswerTooLargeError"
-              },
-              {
-                "$ref": "#/components/schemas/RunDeadlineError"
               },
               {
                 "$ref": "#/components/schemas/RunBusyError"
@@ -15425,7 +15430,8 @@
                   "unreadable",
                   "not_utf8",
                   "bad_name",
-                  "changed"
+                  "changed",
+                  "failed"
                 ],
                 "type": "string"
               },
@@ -22959,81 +22965,6 @@
         "title": "RunBusyError",
         "type": "object"
       },
-      "RunDeadlineError": {
-        "properties": {
-          "class": {
-            "const": "invalid",
-            "title": "Class",
-            "type": "string"
-          },
-          "code": {
-            "const": "RUN_DEADLINE",
-            "title": "Code",
-            "type": "string"
-          },
-          "correlation_id": {
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "data_safe": {
-            "title": "Data Safe",
-            "type": "boolean"
-          },
-          "details": {
-            "title": "Details",
-            "type": "null"
-          },
-          "issues": {
-            "items": {
-              "$ref": "#/components/schemas/Issue"
-            },
-            "title": "Issues",
-            "type": "array"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "next_step": {
-            "title": "Next Step",
-            "type": "string"
-          },
-          "outcome": {
-            "title": "Outcome",
-            "type": "null"
-          },
-          "retry_after_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retry After Ms"
-          },
-          "retryable": {
-            "title": "Retryable",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "code",
-          "class",
-          "message",
-          "data_safe",
-          "next_step",
-          "issues",
-          "retryable",
-          "retry_after_ms",
-          "details",
-          "correlation_id",
-          "outcome"
-        ],
-        "title": "RunDeadlineError",
-        "type": "object"
-      },
       "RunInput": {
         "additionalProperties": false,
         "description": "The dashboard, as its `id` or as a `document` (a JSON object, saved or not), exactly one; the cards to run\n(`widgets`, their ids; all without it); values for its parameters (`params`) and for a card's own\n(`widget_params`, by the card's id); `check_only` for the issues alone.",
@@ -26772,7 +26703,8 @@
                   "unreadable",
                   "not_utf8",
                   "bad_name",
-                  "changed"
+                  "changed",
+                  "failed"
                 ],
                 "type": "string"
               },
@@ -28580,7 +28512,7 @@
         "type": "object"
       },
       "ValidateOutput": {
-        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when its shape is right (`null` when it is not, or did not parse).",
+        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when it is one (`null` when its own frame is wrong, or it did not parse). A card, shared step or\nparameter of a wrong shape stands in it as `null`: `issues` says why, and the others are whole.",
         "properties": {
           "document": {
             "anyOf": [

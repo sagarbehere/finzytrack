@@ -10,6 +10,10 @@ once in a workspace (`RUN_BUSY`, refused before anything starts; `app.workspaces
 from its arrival, the wait for a place and the check included. The check and the run both stop when the client leaves
 (S2517, BC6b: a window that wants another run drops this one), the workspace's open ends or the app quits.
 
+**One card never takes down another** (S2524): a card of a wrong shape, over a limit, not done in time or met by a bug
+of ours is answered with `error` and its reason; the others answer as they would without it. The run is refused as a
+whole for the dashboard's own frame alone (`RECIPE_INVALID`), or when it was told to stop or has no mirror to read.
+
 **For an AI app** (S2520, BC6c; T5, T6): the same run, its answer shortened (`app.recipes.agent_answer`) and every text
 of the recipe and the ledger marked by its field; one at a time together with `query.sql` (`Op.agent_heap_group`). It
 has no notice band and no envelope, so the dashboard's issues begin with what a figure cannot say (BL-2521):
@@ -24,8 +28,9 @@ size (INV-06). A card's texts, cells, accounts and options come from the recipe 
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from decimal import Decimal
+from functools import partial
 from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, model_validator
@@ -41,18 +46,18 @@ from app.platform.errors import ErrorCode, MirrorUnavailableDetails, RecipeInval
 from app.recipes.agent_answer import AgentLimits, AnswerTooLarge, shortened
 from app.recipes.core.dashboard_links import dashboard_links
 from app.recipes.core.frames import ColumnType
-from app.recipes.core.issues import Code, Issue, issue
+from app.recipes.core.issues import Code, Issue, Parts, issue
 from app.recipes.core.limits import MAX_NAME, MAX_PARAMS, MAX_WIDGETS
 from app.recipes.core.params import INT64, MAX_SENT, MAX_TEXT, Option, Resolved, written
 from app.recipes.operations import DashboardId, RecipeIssue, issue_out, own_target, store_of
-from app.recipes.usecases.check import Checked, FormatNewer, RecipeTooLarge, check_value
+from app.recipes.usecases.check import Checked, FormatNewer, RecipeTooLarge, check_value, named
+from app.recipes.usecases.contained import Contained
 from app.recipes.usecases.run import (
     Asked,
     CardRun,
     NoMirror,
     Ran,
     RecipeInvalid,
-    RunDeadline,
     RunLimits,
     Stopped,
     run,
@@ -163,9 +168,11 @@ class HelpOut(BaseModel, frozen=True):
 
 class CardOut(BaseModel, frozen=True):
     """One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,
-    `error` has at least one error in `issues` (for an AI app at least in `issues_total`)."""
+    `error` has at least one error in `issues` (for an AI app at least in `issues_total`). The cards asked for stand in
+    the document's order."""
 
-    id: Untrusted
+    id: Untrusted | None
+    """Null for a card without an id: an error."""
     status: Literal["ok", "empty", "error"]
     frame: FrameOut | None
     """Null for an error, and with `check_only`."""
@@ -216,8 +223,6 @@ def run_dashboard(ctx: OpContext, inp: RunInput) -> RunOutput:
         raise error(ErrorCode.RECIPE_INVALID, RecipeInvalidDetails(problems, found.total)) from None
     except AnswerTooLarge:
         raise error(ErrorCode.ANSWER_TOO_LARGE) from None
-    except RunDeadline:
-        raise error(ErrorCode.RUN_DEADLINE) from None
     except NoMirror as found:
         raise unavailable(found.read) from None
     except Stopped:  # the dispatcher asks the gate again, whose answer wins; nobody reads it when the client left
@@ -225,23 +230,26 @@ def run_dashboard(ctx: OpContext, inp: RunInput) -> RunOutput:
 
 
 def _run(ctx: OpContext, inp: RunInput, limits: RunLimits, deadline: float, children: SqlChildren) -> RunOutput:
-    checked, links = _checked(ctx, inp, children)
+    contained = Contained(ctx.app.log)
+    checked, links = _checked(ctx, inp, children, contained)
     asked = Asked(
         None if inp.widgets is None else frozenset(inp.widgets), inp.params, inp.widget_params, inp.check_only
     )
     if checked.document is None:
         raise RecipeInvalid(checked.issues, checked.total)
-    _known(checked.document, asked)
+    _known(checked, checked.document, asked)
     read = ctx.read()
     ledger = read.reader.choices()
     if isinstance(ledger, MirrorUnavailable):
         raise unavailable(ledger)
     today = ctx.ws.civil_today()
-    ran = run(checked, links, asked, ledger, read.runner.path, children, today, limits, deadline, time.monotonic)
+    clock = time.monotonic
+    ran = run(checked, links, asked, ledger, read.runner.path, children, today, limits, deadline, clock, contained)
     kinds = [KindRoots(kind=kind, accounts=list(ledger.roots[kind])) for kind in KINDS]
     if not is_ai_caller(ctx.caller):
-        return _output(ran, today.isoformat(), kinds, ())
-    return shortened(_output(ran, today.isoformat(), kinds, _of_the_ledger(ctx, read)), checked.document, AgentLimits())
+        return _output(ran, today.isoformat(), kinds, (), checked.document, contained)
+    whole = _output(ran, today.isoformat(), kinds, _of_the_ledger(ctx, read), checked.document, contained)
+    return shortened(whole, checked.document, [card.place for card in ran.cards], AgentLimits(), contained)
 
 
 def _of_the_ledger(ctx: OpContext, read: PinnedRead) -> list[Issue]:
@@ -256,7 +264,7 @@ def _of_the_ledger(ctx: OpContext, read: PinnedRead) -> list[Issue]:
     return found
 
 
-def _checked(ctx: OpContext, inp: RunInput, children: SqlChildren) -> tuple[Checked, list[Issue]]:
+def _checked(ctx: OpContext, inp: RunInput, children: SqlChildren, contained: Contained) -> tuple[Checked, list[Issue]]:
     """The dashboard's check, and the warnings of its links to other dashboards (never kept with the check)."""
     store = store_of(ctx, children)
     targets = store.targets()
@@ -267,8 +275,8 @@ def _checked(ctx: OpContext, inp: RunInput, children: SqlChildren) -> tuple[Chec
                 raise error(ErrorCode.FORMAT_NEWER)
             checked = kept
         else:
-            checked = check_value(inp.document, children)
-            targets |= own_target(inp.document)
+            checked = check_value(inp.document, children, contained=contained)
+            targets |= own_target(inp.document, contained)
     except Unknown:
         raise error(ErrorCode.DASHBOARD_UNKNOWN) from None
     except RecipeTooLarge:
@@ -276,25 +284,37 @@ def _checked(ctx: OpContext, inp: RunInput, children: SqlChildren) -> tuple[Chec
     except FormatNewer:
         raise error(ErrorCode.FORMAT_NEWER) from None
     links: list[Issue] = []
+
+    def each(at: Parts, work: Callable[[], None]) -> None:
+        contained.run("check", at, work, lambda: links.append(issue(Code.INTERNAL, at)))
+
     if checked.document is not None:
-        dashboard_links(checked.document, links.append, targets)
+        dashboard_links(checked.document, links.append, targets, each)
     return checked, links
 
 
 def _names(holder: dict[str, Any]) -> set[str]:
     params: list[dict[str, Any]] = holder.get("params") or []
-    return {param["name"] for param in params}
+    return {param["name"] for param in params if "name" in param}
 
 
-def _known(doc: dict[str, Any], asked: Asked) -> None:
-    """Every card and parameter the caller names is the dashboard's (`WIDGET_UNKNOWN`, `PARAM_UNKNOWN`)."""
-    own: dict[str, set[str]] = {card["id"]: _names(card) for card in doc["widgets"]}
+def _known(checked: Checked, doc: dict[str, Any], asked: Asked) -> None:
+    """Every card and parameter the caller names is the dashboard's (`WIDGET_UNKNOWN`, `PARAM_UNKNOWN`). A name that a
+    broken part may have had, a parameter of no name or a parameter of a broken card, is no reason to refuse (S2524)."""
+    own: dict[str, set[str] | None] = {}
+    for i, card in enumerate(doc["widgets"]):
+        if "id" in card:
+            own.setdefault(card["id"], None if ("widgets", i) in checked.broken else _names(card))
     if not (asked.widgets or frozenset()) | asked.widget_params.keys() <= own.keys():
         raise error(ErrorCode.WIDGET_UNKNOWN)
-    if not asked.params.keys() <= _names(doc):
+    params: list[dict[str, Any]] = doc.get("params") or []
+    nameless = any("name" not in param for param in params)
+    if not nameless and not asked.params.keys() <= _names(doc):
         raise error(ErrorCode.PARAM_UNKNOWN)
-    if any(not given.keys() <= own[card] for card, given in asked.widget_params.items()):
-        raise error(ErrorCode.PARAM_UNKNOWN)
+    for card, given in asked.widget_params.items():
+        names = own[card]
+        if names is not None and not given.keys() <= names:
+            raise error(ErrorCode.PARAM_UNKNOWN)
 
 
 # -- the answer --------------------------------------------------------------------------------------------------------
@@ -360,10 +380,21 @@ def _help(template: str, lines: Sequence[tuple[str, str]] | None) -> HelpOut:
     return HelpOut(template=template, lines_negated=turned)
 
 
-def _output(ran: Ran, today: str, kinds: list[KindRoots], ledger: Sequence[Issue]) -> RunOutput:
+def _failed(card: CardRun, doc: dict[str, Any]) -> CardOut:
+    """A card our own code failed on once it had run: nothing of it is sent."""
+    said = issue_out(named(issue(Code.INTERNAL, ("widgets", card.place)), doc))
+    return CardOut(id=card.id, status="error", frame=None, issues=[said], issues_total=1, params=[], help=None)
+
+
+def _output(
+    ran: Ran, today: str, kinds: list[KindRoots], ledger: Sequence[Issue], doc: dict[str, Any], contained: Contained
+) -> RunOutput:
     lists = _Lists()
     params = [_param(one, lists) for one in ran.params]
-    cards = [_card(one, lists) for one in ran.cards]
+    cards = [
+        contained.run("answer", ("widgets", one.place), partial(_card, one, lists), partial(_failed, one, doc))
+        for one in ran.cards
+    ]
     issues = [issue_out(one) for one in (*ledger, *ran.issues)]
     return RunOutput(
         today=today,
@@ -372,7 +403,7 @@ def _output(ran: Ran, today: str, kinds: list[KindRoots], ledger: Sequence[Issue
         params=params,
         widgets=cards,
         issues=issues,
-        issues_total=len(issues),
+        issues_total=len(ledger) + ran.issues_total,
     )
 
 
@@ -412,7 +443,6 @@ RUN: Final = Op(
         ErrorCode.WIDGET_UNKNOWN,
         ErrorCode.PARAM_UNKNOWN,
         ErrorCode.ANSWER_TOO_LARGE,
-        ErrorCode.RUN_DEADLINE,
         ErrorCode.RUN_BUSY,
     ),
     run=run_dashboard,
