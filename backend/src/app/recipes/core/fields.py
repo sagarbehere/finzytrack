@@ -129,7 +129,11 @@ class Amounts:
         return self.added([row[self.at] for row in rows])
 
     def added(self, cells: Iterable[Cell]) -> Cell:
-        known = [cell if isinstance(cell, str) else Decimal(cell) for cell in cells if cell is not None]
+        known = [
+            cell if isinstance(cell, str) else Decimal(cell)  # exact: an int or a Decimal, for no cell is a float
+            for cell in cells
+            if cell is not None
+        ]
         if not known:
             return None
         total = exact_sum(known)

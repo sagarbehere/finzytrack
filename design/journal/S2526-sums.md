@@ -67,3 +67,6 @@
 - **For later slices**: BC3a types every column a summing function adds (M25); BC14 and BB0 mark their own columns; a v0.3 pivot over SQL had its columns' first and last day read off `2026-01`, and now has them only when the query gives `period_from` and `period_to` as dates, so BC3a or BC7 owes the upgraded seeds those columns for their links.
 - **Stated limits**: money typed by a query adds up on its author's word, also when it is a balance; a series whose every account has one month only keeps its totals; each function of a chain counts its own unknown amounts; "1" is said as any count.
 - Not run: CI, any test on Windows or macOS (pyright alone covers their types), an acceptance flow (no screen).
+
+## Retro
+- Build about 65 min, no verifier round yet. Cheaper gate: running `check_money_dates.py` and `test_codes.py` before the first commit would have found what the suites did. Process checks: check_staged 0 catch / 1 false positive and privacy_scan 0 catch / 2 false positives (Decisions), check_generated 1 catch / 0 false positive (`decode.gen.ts`), check_money_dates 1 catch / 0 false positive (an unexplained `Decimal(...)`)
