@@ -107,7 +107,7 @@ Built: `import.add_blank`; in `import.drafts.update`'s `edits`, a line by hand's
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
-| W-1 | Low | a | An edit's own `remove: 1` (not `true`) removes the whole line by hand. The same kind of fault as FR-2, so the owner is asked before a second fix |
+| W-1 | Low | a | An edit's own `remove: 1` (not `true`) removes the whole line by hand. The same kind of fault as FR-2, so the owner was asked. Fixed: `true` alone removes a line (`test_a_line_is_removed_by_true_alone`) |
 | W-2 | Low | b | A read that a call lands in can give one state's revision with the next one's lines; older than the slice but for `sessions.get`. BL-1572 |
 | W-3 | Low | d | A-import said every refusal of one edit of several names its place: worded as it is |
 | W-4 | Low | c | No test held that a refusal not about the call gets no place in it: `test_a_refusal_that_is_not_about_the_call_gets_no_place_in_it` |
@@ -146,3 +146,14 @@ Built: `import.add_blank`; in `import.drafts.update`'s `edits`, a line by hand's
 - **Tests changed because the behaviour did:** none.
 - **Contracts:** the words of four codes and of the tool; no shape.
 - **New regexes:** none. **Population:** none claimed.
+
+## Options note before fix round 2 (2026-12-31)
+Options note: the owner was asked: "I6 P6: an AI app can delete a hand-added import line by a small slip. A hand-added line is removed by sending `remove: true`, but the check also accepts `remove: 1`. An app that means "remove posting 1" but puts it in the wrong place would delete the whole line, for good. A. Accept only `true` (recommended): a tiny change with a test and a short review. B. Leave it: land now, with the slip recorded as a known limit. C. Take out permanent removal: a hand-added line could only be left out, like a statement line. That's simpler and can be undone, but unwanted lines stay in the import, and undoing an added line would need a new design." Answer: "A,A,A", the first for this question.
+- The third "A" answers BL-1570: an import's line may not leave one amount empty for Beancount to work out; it stays reported as missing ("Keep flagging it as missing (recommended): nothing is saved that nobody saw as a number").
+
+## Decisions, fix round 2
+- An edit's `remove` takes the JSON value `true` and nothing else: a check before the type's own, since `Literal[True]` takes what equals it. The contract is unchanged (`const: true`). (owner: "A", 2026-12-31)
+- `scope: {"all": 1}` is taken as `true` too, since S1516 (W-1): it says what it means and removes nothing, so it stays. (agent)
+
+## Hand-off, fix round 2
+- Tests first: `test_a_line_is_removed_by_true_alone` fails for 1 and 1.0 on 50e39f81.

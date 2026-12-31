@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any, Final, Literal, Self, override
 
-from pydantic import AfterValidator, BaseModel, Field, StrictInt, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StrictInt, field_validator, model_validator
 
 from app.domain.money import plain
 from app.ops.fields import AmountInput, CivilDateInput, RequestId, SessionId
@@ -235,6 +235,14 @@ class _Fields(BaseModel, frozen=True, extra="forbid"):
         return self
 
 
+def _true(value: object) -> object:
+    """`true` itself: `Literal[True]` also takes what equals it, and 1 is how a posting is named (S1526, W-1)."""
+    if value is not True:
+        msg = "true, or not given"
+        raise ValueError(msg)
+    return value
+
+
 class DraftEdit(_Fields, frozen=True, extra="forbid"):
     """One line's change."""
 
@@ -250,7 +258,7 @@ class DraftEdit(_Fields, frozen=True, extra="forbid"):
             "each one. Not with a category in set or clear."
         ),
     )
-    remove: Literal[True] | None = Field(
+    remove: Annotated[Literal[True], BeforeValidator(_true)] | None = Field(
         default=None,
         description="Remove a line added by hand, for good. A statement's line is left out instead (decide).",
     )

@@ -258,6 +258,17 @@ def test_a_scope_has_no_place_for_a_lines_own_fields(hand: ByHand) -> None:
         assert hand.refused(scope={"draft_ids": [line], **change})[0] == "VALIDATION_FAILED"
 
 
+@pytest.mark.parametrize("said", [1, 1.0, "true", "1", False, 0])
+def test_a_line_is_removed_by_true_alone(hand: ByHand, said: object) -> None:
+    """W-1: 1 equals `True` in Python, and a call that means the posting 1 would lose the whole line for good."""
+    line = hand.cash("2026-03-04", "-7.25")
+    before = hand.lines()
+    assert hand.refused(edits=[{"draft_id": line, "remove": said}])[0] == "VALIDATION_FAILED"
+    assert hand.lines() == before
+    hand.ok(edits=[{"draft_id": line, "remove": True}])
+    assert line not in [x["draft_id"] for x in hand.lines()]
+
+
 def test_a_refusal_that_is_not_about_the_call_gets_no_place_in_it() -> None:
     with pytest.raises(DomainError) as told, operations._told_at("/edits/0/set"):  # pyright: ignore[reportPrivateUsage]
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
