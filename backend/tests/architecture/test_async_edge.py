@@ -77,8 +77,8 @@ REVIEWED: dict[tuple[str, str], str] = {
     ),
     ("app.api.errors:_internal", "traceback.format_exception"): "formats an exception in memory",
     ("app.api.errors:_issue", "e.get"): "a dict read of pydantic's error",
-    ("app.api.errors:_issue", "str(p).replace"): MEMORY,
-    ("app.api.errors:_issue", "str(p).replace('~', '~0').replace"): MEMORY,
+    ("app.domain.errors:pointer", "part.replace"): MEMORY,
+    ("app.domain.errors:pointer", "part.replace('~', '~0').replace"): MEMORY,
     ("app.api.errors:_response", "JSONResponse"): "Starlette renders the body to bytes in memory",
     ("app.api.errors:error_body", "dataclasses.asdict"): MEMORY,
     ("app.api.errors:error_body", "meta_of(ctx, request_id).model_dump"): MEMORY,
@@ -226,8 +226,6 @@ REVIEWED: dict[tuple[str, str], str] = {
         "gate's 1 MiB cap (S0194)"
     ),
     ("app.ops.dispatcher:_validated", "e.errors"): "pydantic's list of errors, in memory",
-    ("app.ops.dispatcher:_issue", "str(p).replace"): MEMORY,
-    ("app.ops.dispatcher:_issue", "str(p).replace('~', '~0').replace"): MEMORY,
     ("app.workspaces.containers:CheckJoin.check", "cast"): "a typing no-op",
     ("app.api.workspace:admit", "ctx.container.workspaces.access"): (
         "the workspace gate: `WorkspaceAccess.access` must not do I/O or wait (its docstring; `OpenWorkspace` reads "

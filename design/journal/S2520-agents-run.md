@@ -106,5 +106,6 @@
 - Tests first, on 77366bd1's code: 10 failed, 55 passed in `test_run_agents.py` and `test_run_bounds.py`. One case, a row that never fits, first failed for the test's own SQL, and was rewritten after the fix.
 - Checks with their must-not-pass tests: the tables above.
 - Self-mutation, on the changed lines, the unmutated code first: 30 mutants, 27 killed at first. The three survivors (the issues' bytes beside the rows', all the room for the option lists, the issues of a card that was cut) got stronger tests and are killed (run again, 3 of 3).
+- The async-edge review list names `app.domain.errors.pointer` where it named the two copies it replaces.
 - Contracts: the error `ANSWER_TOO_LARGE`; words of `CardOut`. New regexes, population: none.
 - Rows filed: none.
