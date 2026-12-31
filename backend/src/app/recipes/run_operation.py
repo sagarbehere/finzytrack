@@ -276,7 +276,7 @@ def _checked(ctx: OpContext, inp: RunInput, children: SqlChildren, contained: Co
             checked = kept
         else:
             checked = check_value(inp.document, children, contained=contained)
-            targets |= own_target(inp.document, contained)
+            targets = store.targets(own_target(inp.document, contained))
     except Unknown:
         raise error(ErrorCode.DASHBOARD_UNKNOWN) from None
     except RecipeTooLarge:
