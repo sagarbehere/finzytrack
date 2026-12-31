@@ -7336,7 +7336,9 @@
               "LOW_CONTRAST",
               "SHAPE",
               "RUN_TIMEOUT",
-              "ROWS_CAPPED"
+              "ROWS_CAPPED",
+              "LEDGER_ERRORS",
+              "STALE"
             ],
             "title": "Code",
             "type": "string"
@@ -8101,7 +8103,9 @@
               "LOW_CONTRAST",
               "SHAPE",
               "RUN_TIMEOUT",
-              "ROWS_CAPPED"
+              "ROWS_CAPPED",
+              "LEDGER_ERRORS",
+              "STALE"
             ],
             "title": "Code",
             "type": "string"
@@ -8576,7 +8580,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "One dashboard's recipe as Finzytrack serves it, with its mistakes and the parameters each card reads; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.\nUse for: read a dashboard's recipe, or the shipped version of it."
+      "description": "One dashboard's recipe as Finzytrack serves it, with its mistakes and the parameters each card reads; `source: shipped` gives the shipped version of a dashboard that was edited. Reads no ledger.\nUse for: read a dashboard's recipe, or the shipped version of it.\nNot for: see the numbers a dashboard or one of its cards shows (use dashboards_run)."
     },
     {
       "name": "dashboards.list",
@@ -8923,7 +8927,7 @@
       "scope": "ledger",
       "method": "POST",
       "path": "/api/w/{ws}/ops/dashboards.run",
-      "agents": false,
+      "agents": true,
       "hints": {
         "read_only": true,
         "destructive": false,
@@ -9060,7 +9064,7 @@
             "type": "string"
           },
           "CardOut": {
-            "description": "One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.",
+            "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`).",
             "properties": {
               "id": {
                 "title": "Id",
@@ -9159,7 +9163,9 @@
               "LOW_CONTRAST",
               "SHAPE",
               "RUN_TIMEOUT",
-              "ROWS_CAPPED"
+              "ROWS_CAPPED",
+              "LEDGER_ERRORS",
+              "STALE"
             ],
             "title": "Code",
             "type": "string"
@@ -9587,6 +9593,10 @@
             },
             "title": "Issues",
             "type": "array"
+          },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
           }
         },
         "required": [
@@ -9595,12 +9605,14 @@
           "option_lists",
           "params",
           "widgets",
-          "issues"
+          "issues",
+          "issues_total"
         ],
         "title": "RunOutput",
         "type": "object"
       },
       "errors": [
+        "ANSWER_TOO_LARGE",
         "DASHBOARD_UNKNOWN",
         "FORMAT_NEWER",
         "INTERNAL",
@@ -9616,7 +9628,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone."
+      "description": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone. An AI app gets at most 1000 rows in all (`truncated`): name fewer `widgets` for more of each.\nUse for: see the numbers a dashboard or one of its cards shows.\nNot for: answer a question no other tool answers, with one read-only SQL query (use query_sql); see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
       "name": "dashboards.validate",
@@ -9714,7 +9726,9 @@
               "LOW_CONTRAST",
               "SHAPE",
               "RUN_TIMEOUT",
-              "ROWS_CAPPED"
+              "ROWS_CAPPED",
+              "LEDGER_ERRORS",
+              "STALE"
             ],
             "title": "Code",
             "type": "string"
@@ -9877,7 +9891,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Check a dashboard recipe (format 3) for mistakes before it is saved: each issue with its code, its words as a template with values, and its place (a JSON Pointer). Reads no ledger.\nUse for: check a dashboard recipe for mistakes before saving it."
+      "description": "Check a dashboard recipe (format 3) for mistakes before it is saved: each issue with its code, its words as a template with values, and its place (a JSON Pointer). Reads no ledger.\nUse for: check a dashboard recipe for mistakes before saving it.\nNot for: see the numbers a dashboard or one of its cards shows (use dashboards_run)."
     },
     {
       "name": "guide.get",

@@ -70,7 +70,7 @@ from typing import Any, Final, Protocol, cast
 
 from pydantic import BaseModel, ValidationError
 
-from app.domain.errors import DomainError, Issue
+from app.domain.errors import DomainError, Issue, pointer
 from app.ops.context import OpContext, ReadUnavailable
 from app.ops.encoding import chunked_json
 from app.ops.envelope import Envelope, Meta
@@ -430,7 +430,7 @@ def _validated(op: Op[Any, Any], payload: BaseModel | Mapping[str, object]) -> B
 
 def _issue(loc: tuple[int | str, ...], message: str) -> Issue:
     """A located issue: the JSON pointer of the value and pydantic's message (it names the rule, never the value)."""
-    return Issue(path="/" + "/".join(str(p).replace("~", "~0").replace("/", "~1") for p in loc), message=message)
+    return Issue(path=pointer(loc), message=message)
 
 
 def _run(op: Op[Any, Any], ctx: OpContext, inp: BaseModel) -> _Outcome:

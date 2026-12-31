@@ -3897,6 +3897,81 @@
         "title": "AnchorWrongKindError",
         "type": "object"
       },
+      "AnswerTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANSWER_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "null"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id",
+          "outcome"
+        ],
+        "title": "AnswerTooLargeError",
+        "type": "object"
+      },
       "AppBoot": {
         "description": "The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a\nrefused workspace registry; no workspace is assessed then).",
         "properties": {
@@ -5267,7 +5342,7 @@
         "type": "object"
       },
       "CardOut": {
-        "description": "One card: `ok` has rows, `empty` ran to its end and gave none, `error` has at least one error in `issues`.",
+        "description": "One card: `ok` has rows (an AI app may get none of them: `truncated`), `empty` ran to its end and gave none,\n`error` has at least one error in `issues` (for an AI app at least in `issues_total`).",
         "properties": {
           "frame": {
             "anyOf": [
@@ -7495,7 +7570,9 @@
           "LOW_CONTRAST",
           "SHAPE",
           "RUN_TIMEOUT",
-          "ROWS_CAPPED"
+          "ROWS_CAPPED",
+          "LEDGER_ERRORS",
+          "STALE"
         ],
         "title": "Code",
         "type": "string"
@@ -12460,6 +12537,7 @@
                 "ANCHOR_NOT_OPEN": "#/components/schemas/AnchorNotOpenError",
                 "ANCHOR_WRONG_CURRENCY": "#/components/schemas/AnchorWrongCurrencyError",
                 "ANCHOR_WRONG_KIND": "#/components/schemas/AnchorWrongKindError",
+                "ANSWER_TOO_LARGE": "#/components/schemas/AnswerTooLargeError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
                 "BUSY": "#/components/schemas/BusyError",
@@ -12814,6 +12892,9 @@
               },
               {
                 "$ref": "#/components/schemas/ParamUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/AnswerTooLargeError"
               },
               {
                 "$ref": "#/components/schemas/RunDeadlineError"
@@ -24126,6 +24207,10 @@
             "title": "Issues",
             "type": "array"
           },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
           "kinds": {
             "items": {
               "$ref": "#/components/schemas/KindRoots"
@@ -24166,7 +24251,8 @@
           "option_lists",
           "params",
           "widgets",
-          "issues"
+          "issues",
+          "issues_total"
         ],
         "title": "RunOutput",
         "type": "object"
@@ -33009,7 +33095,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone.",
+        "summary": "Run a dashboard's cards on the ledger as it is now: each card's rows, or why it has none. `check_only` gives the mistakes alone. An AI app gets at most 1000 rows in all (`truncated`): name fewer `widgets` for more of each.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

@@ -539,6 +539,26 @@ def test_s0311_a_bound_on_an_operation_not_offered_to_agents_is_refused() -> Non
     assert "only an operation offered to agents" in problems(op(agents_at_once=1, agents=False))
 
 
+# -- S2520 (BL-0631): a named group of operations that share their agent slots -----------------------------------------
+
+
+def test_s2520_operations_of_one_group_state_one_bound() -> None:
+    """Must not pass: a group with two bounds (whose holds?), a group with none (its name would promise a limit nobody
+    counts), or a name that could be an operation's own."""
+    one = op("area.one", agents_at_once=1, agent_heap_group="sql")
+    Registry((one, op("area.two", agents_at_once=1, agent_heap_group="sql")))
+    Registry((one, op("area.two", agents_at_once=2, agent_heap_group="other")))
+    assert "state different bounds" in problems(one, op("area.two", agents_at_once=2, agent_heap_group="sql"))
+    assert "states agents_at_once" in problems(op(agent_heap_group="sql"))
+    for name in ("", "area.one", "SQL"):
+        assert "a group's name" in problems(op(agents_at_once=1, agent_heap_group=name)), name
+
+
+def test_s2520_the_products_one_group_is_the_two_that_run_sql() -> None:
+    grouped = {(one.name, one.agent_heap_group, one.agents_at_once) for one in REGISTRY.ops if one.agent_heap_group}
+    assert grouped == {("query.sql", "sql", 1), ("dashboards.run", "sql", 1)}
+
+
 def test_only_a_window_only_stage_of_its_own_is_kept_out_of_the_answer_book() -> None:
     """S1506 (shared-layer §2.8 "Named exemptions"; T23): `answer_book=False` is for a stage the window alone calls,
     with no answers and no queue of its own (`secrets.set`, `secrets.clear`); it need not declare `REQUEST_ID_REUSED`,

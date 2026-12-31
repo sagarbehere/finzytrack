@@ -49,7 +49,16 @@ from app.importing.operations import (
     SessionList,
 )
 from app.main import REGISTRY
-from app.mcp.encoding import CELLS_MARK, TEXT_PIECE, TRUSTED_DETAILS, Wrapping, error_fields, tool_error, tool_result
+from app.mcp.encoding import (
+    CELLS_MARK,
+    OUR_FIELDS,
+    TEXT_PIECE,
+    TRUSTED_DETAILS,
+    Wrapping,
+    error_fields,
+    tool_error,
+    tool_result,
+)
 from app.ops.encoding import CHUNK, PIECE_BYTES, chunked_json, plain
 from app.ops.envelope import Envelope, Meta
 from app.ops.paging import Page
@@ -164,6 +173,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
     offered = {op.mcp_name for op in REGISTRY.ops if op.agents}
     built = {  # answers built
         "workspace_version",
+        "dashboards_run",  # S2520: live in `test_dashboard_tools.py`, with every other dashboard tool
         "dashboards_get",  # S2505: no dashboard is shipped yet and this rig has no folder
         "transactions_add",
         "changes_apply",
@@ -190,7 +200,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "transactions_propose_edit",
         "transactions_propose_delete",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 44 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 45 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -840,6 +850,10 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
                 assert f'{{"untrusted": "{mark}"}}' not in text, (spec.code, name)
             else:
                 bare = text.replace(f'{{"untrusted": "{mark}"}}', "")
+                for ours in (
+                    inner for of, field, inner in OUR_FIELDS if (of, field) == (spec.code, name)
+                ):  # S2520: an issue's own words, bare by their key
+                    bare = bare.replace(f'"{ours}": "{mark}"', "")
                 assert mark not in bare, (spec.code, name, text)
                 assert mark in text, (spec.code, name)
     # the free-text fields today, over 23 codes (8 of them ours, passed back); S0236: ACCOUNT_UNKNOWN; S0267: four
@@ -930,8 +944,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     # S2500: dashboards_validate; S2502: dashboards_catalog; S2505: dashboards_list, dashboards_get;
     # S2513: dashboard_themes_list; S1500: import_parse_file, import_drafts_list; S1516: import_drafts_update;
     # S1517: import_drafts_totals; S1518: import_stage_rows; S2006: reconcile_propose_check_edit, _delete;
-    # S1526: import_add_blank
-    assert len(listed.tools) == 44
+    # S1526: import_add_blank; S2520: dashboards_run
+    assert len(listed.tools) == 45
 
 
 def test_tool_results_are_mcp_models() -> None:
@@ -959,6 +973,13 @@ def test_a_text_block_over_one_text_piece_holds_the_same_json() -> None:
     text = result["content"][0]["text"]
     assert len(text) > 2 * TEXT_PIECE
     assert json.loads(text) == result["structuredContent"]
+
+
+def test_S2520_the_bare_fields_of_a_record_are_exactly_an_issues_own_words() -> None:
+    """The population test above reads `OUR_FIELDS` itself, so this pins it: `args`, `path`, `widget` and `step`, which
+    repeat the recipe, are never among them."""
+    bare = ("severity", "code", "template", "suggestion")
+    assert frozenset(("RECIPE_INVALID", "issues", field) for field in bare) == OUR_FIELDS
 
 
 def test_the_trusted_details_are_exactly_ids_and_digests_of_ours() -> None:

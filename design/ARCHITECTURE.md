@@ -140,6 +140,7 @@ backend/src/app/
                  get_balance_tolerance; ADR-0024's amendment of 2026-12-14, S0328),
                  the DomainError taxonomy, the shared tagged-union Result types; accounts.KINDS,
                  the five canonical account kinds' one display order (S0251),
+                 balances.py (S2521): the exact figures of `accounts.balances` and `per_commodity`,
                  parse.py (S0282): the one amount and date parser for import (every sign form, digit groups
                  checked, impossible dates refused)
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,
@@ -349,7 +350,7 @@ backend/src/app/
                  BL-0653, BL-0654), `domain/investments` (value, cost, realized and unrealized gain, income
                  amounts with their attribution, a deposit's principal and interest, XIRR for given flows;
                  BL-0652, BL-0655-BL-0658), `domain/institution` (the institution resolver, BL-0659), each
-                 defined by `specs/verticals/I-investments.md` B.2a; the balance functions (BL-0638), the
+                 defined by `specs/verticals/I-investments.md` B.2a; the
                  reconciliation cores (BL-0639) and the budget arithmetic (BL-0640) likewise; compositions
                  (net worth, allocation, what counts as income) are defaults built from them
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step,
@@ -374,11 +375,12 @@ backend/src/app/
                  `dashboards.get` (scope `config`), the checks cached in `workspaces/recipe_cache.py`. Built
                  (S2514, BC6a): `usecases/run.py` (one run: only a statement the gate passed runs, in
                  `mirror/run_apart.py`'s process), `core/frames.py` (a query's typed columns), `core/drawn.py` (stage 5) and
-                 `run_operation.py` (`dashboards.run`, the window's alone until BC6c). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
+                 `run_operation.py` (`dashboards.run`; an AI app's answer shortened by `agent_answer.py`, S2520).
+                 Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
-                 dashboards, Budgets and Investments; `PriceIndex`, the budget resolver and the balance fold
-                 (shared with `accounts.balances`, BL-0630) are pure, in `domain/`; the measures register,
+                 dashboards, Budgets and Investments; `PriceIndex` and the budget resolver are pure, in `domain/`,
+                 as the balance functions are (shared with `accounts.balances`; S2521, BL-0630); the measures register,
                  name and shape the domain modules' atoms and derive none (ADR-0077, EP-32)
   investments/   SLICE (`specs/verticals/I-investments.md`, S0339). Holdings by institution, the event
                  writer `inv.events`, Reconcile holdings (`reconcile.holdings.*`, on the reconcile family's

@@ -13,7 +13,8 @@ import uvicorn
 from fastapi import FastAPI
 
 from app.main import server_config
-from tests.api.support import PORT, TOKEN, TOKEN_HEADER
+from app.mcp.signing import CHALLENGE_HEADER, PROOF_HEADER, call_headers, check_proof, hello_headers, new_nonce
+from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT, TOKEN, TOKEN_HEADER
 
 DEADLINE = 30.0
 
@@ -66,3 +67,25 @@ def _more(connection: socket.socket) -> bytes:
     found = connection.recv(65536)
     assert found, "the server closed the connection"
     return found
+
+
+def ask_as_agent(connection: socket.socket, tool: str, arguments: dict[str, Any]) -> None:
+    """An AI app's `tools/call` sent on `connection` as the bridge sends it: the signed hello, then the call. Its answer
+    is not read: this is for an AI app that leaves."""
+    token, nonce = AGENT_TOKEN.encode(), new_nonce()
+    connection.sendall(_post(b"", hello_headers(token, nonce)))
+    got = b""
+    while b"\r\n\r\n" not in got:
+        got += _more(connection)
+    lines = got.partition(b"\r\n\r\n")[0].decode().split("\r\n")[1:]
+    said = {name.lower(): value.strip() for name, _, value in (line.partition(":") for line in lines)}
+    challenge = check_proof(token, nonce, said.get(CHALLENGE_HEADER.lower()), said.get(PROOF_HEADER.lower()))
+    assert challenge is not None
+    params = {"name": tool, "arguments": arguments}
+    call = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}).encode()
+    connection.sendall(_post(call, call_headers(token, nonce, challenge, call, AGENT_KEY)))
+
+
+def _post(data: bytes, headers: dict[str, str]) -> bytes:
+    said = {"Host": f"127.0.0.1:{PORT}", **headers, "Content-Length": str(len(data))}
+    return "\r\n".join(("POST /mcp HTTP/1.1", *(f"{k}: {v}" for k, v in said.items()), "", "")).encode() + data

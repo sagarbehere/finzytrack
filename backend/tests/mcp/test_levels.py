@@ -42,6 +42,7 @@ QUERIES: frozenset[str] = frozenset(
         "dashboards.catalog",  # S2502
         "dashboards.get",  # S2505
         "dashboards.list",  # S2505
+        "dashboards.run",  # S2520
         "dashboards.validate",  # S2500
         "guide.get",
         "import.drafts.list",  # S1500 (lane/import; placed at its merge of next, S1504)

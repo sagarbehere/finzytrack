@@ -700,7 +700,7 @@ legacy_entry = "`views/AccountsView.vue`, `components/accounts/AccountsTable.vue
 demo = "yes: household"
 backlog = ["L8-27", "L2-03"]
 adrs = []
-code = ["frontend/src/components/app/table/tree.ts", "frontend/src/components/app/table/useTreeRows.ts", "frontend/src/features/accounts/AccountsPage.vue", "frontend/src/features/accounts/tree.ts", "frontend/src/features/accounts/columns.ts", "frontend/src/features/accounts/BalanceCell.vue", "frontend/src/features/accounts/reads.ts", "frontend/src/features/accounts/accountsFilters.ts", "frontend/src/features/accounts/words.ts", "backend/src/app/accounts/operations.py", "backend/src/app/accounts/balances.py", "backend/src/app/mirror/listing.py"]
+code = ["frontend/src/components/app/table/tree.ts", "frontend/src/components/app/table/useTreeRows.ts", "frontend/src/features/accounts/AccountsPage.vue", "frontend/src/features/accounts/tree.ts", "frontend/src/features/accounts/columns.ts", "frontend/src/features/accounts/BalanceCell.vue", "frontend/src/features/accounts/reads.ts", "frontend/src/features/accounts/accountsFilters.ts", "frontend/src/features/accounts/words.ts", "backend/src/app/accounts/operations.py", "backend/src/app/domain/balances.py", "backend/src/app/mirror/listing.py"]
 tests = ["frontend/tests/unit/components/table/tree.test.ts", "frontend/tests/unit/components/table/treeRows.test.ts", "frontend/e2e/gallery/tree.spec.ts", "frontend/tests/unit/features/accounts/tree.test.ts", "frontend/tests/unit/features/accounts/accountsPage.test.ts", "frontend/e2e/gallery/accountsPage.spec.ts", "frontend/e2e/accounts.spec.ts", "backend/tests/accounts/test_accounts_list.py", "backend/tests/accounts/test_account_balances.py", "backend/tests/accounts/test_balances_oracle.py"]
 
 [[capability]]
@@ -2130,7 +2130,7 @@ id = "CAP-DASH-RUN"
 area = "Runtime, authoring and format"
 capability = "Run a dashboard: per-widget steps (query, compute, transform) as a DAG, dashboard-level shared steps, results per widget"
 v04 = "change"
-v04_note = "the interpreter runs on the backend (`dashboards.run`), memoized on the generation plus each step's input-frame hashes and resolved parameters, shared steps once per board; cancellation and a whole-run deadline; agents share one slot with `query.sql`; generators on the backend (review:14 §2; review:10 I7, I8) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.7; BC6a, BC6b, BC6c, BC9, BC21) **S2514 (BC6a part 3):** `dashboards.run` for the window: `sql` steps and the functions that sum nothing, one step at a time, bounded; `check_only`; AI apps, the memo and the other step kinds come with their slices **S2517 (BC6b):** a run ends when its client leaves, which is how the window drops one it no longer wants"
+v04_note = "the interpreter runs on the backend (`dashboards.run`), memoized on the generation plus each step's input-frame hashes and resolved parameters, shared steps once per board; cancellation and a whole-run deadline; agents share one slot with `query.sql`; generators on the backend (review:14 §2; review:10 I7, I8) **B-core design** (`design/specs/verticals/B-dashboards-core.md` B.7; BC6a, BC6b, BC6c, BC9, BC21) **S2514 (BC6a part 3):** `dashboards.run` for the window: `sql` steps and the functions that sum nothing, one step at a time, bounded; `check_only`; the memo and the other step kinds come with their slices **S2517 (BC6b):** a run ends when its client leaves, which is how the window drops one it no longer wants **S2520 (BC6c):** AI apps run dashboards (`dashboards_run`), saved or not: the window's run, one at a time together with `query_sql`, at most 1,000 rows and 1 MiB an answer, every text of the recipe and the ledger marked"
 status = "partial"
 milestone = "L-B"
 release_blocking = "yes"
@@ -2141,7 +2141,7 @@ demo = "yes: every seed dashboard non-empty (review:22 §1.3)"
 backlog = ["L5-02", "L5-06", "I7", "I8", "L2-04", "L2.M-3.3", "L5.M4"]
 adrs = ["ADR-0029"]
 code = []
-tests = ["backend/tests/recipes/test_run.py", "backend/tests/recipes/test_run_operation.py", "backend/tests/recipes/test_run_bounds.py", "backend/tests/recipes/test_frames.py", "backend/tests/recipes/test_run_left.py", "backend/tests/workspaces/test_run_places.py"]
+tests = ["backend/tests/recipes/test_run.py", "backend/tests/recipes/test_run_operation.py", "backend/tests/recipes/test_run_bounds.py", "backend/tests/recipes/test_frames.py", "backend/tests/recipes/test_run_left.py", "backend/tests/workspaces/test_run_places.py", "backend/tests/recipes/test_run_agents.py", "backend/tests/mcp/test_dashboard_tools.py"]
 
 [[capability]]
 id = "CAP-DASH-PARAMS"
@@ -4967,7 +4967,7 @@ demo = "no"
 backlog = ["BL-0384", "BL-0386", "BL-0387", "BL-0392", "BL-0393", "BL-0395", "BL-0625", "BL-0627"]
 adrs = ["ADR-0073", "ADR-0040", "ADR-0018"]
 code = ["backend/src/app/mcp/server.py", "backend/src/app/mcp/bridge.py", "backend/src/app/mcp/signing.py", "backend/src/app/mcp/encoding.py", "backend/src/app/api/mcp_route.py", "backend/src/app/api/callers.py"]
-tests = ["backend/tests/mcp/test_protocol.py", "backend/tests/mcp/test_tools.py", "backend/tests/mcp/test_encoder.py", "backend/tests/api/test_mcp_route.py", "backend/tests/mcp/test_bridge.py", "backend/tests/mcp/test_freshness.py", "backend/tests/mcp/test_agent_applies_real_engine.py"]
+tests = ["backend/tests/mcp/test_protocol.py", "backend/tests/mcp/test_tools.py", "backend/tests/mcp/test_encoder.py", "backend/tests/api/test_mcp_route.py", "backend/tests/mcp/test_bridge.py", "backend/tests/mcp/test_freshness.py", "backend/tests/mcp/test_agent_applies_real_engine.py", "backend/tests/mcp/test_dashboard_tools.py", "backend/tests/recipes/test_run_agents.py"]
 
 [[capability]]
 id = "CAP-MCP-AGENT-SWITCH"
