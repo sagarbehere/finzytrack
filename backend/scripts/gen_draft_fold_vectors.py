@@ -36,7 +36,7 @@ import sys
 import uuid
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from pydantic import ValidationError
 
@@ -384,7 +384,8 @@ def _server_steps(acts: list[dict[str, Any]]) -> list[Step]:
 
 def _names(text: str) -> set[str]:
     value: object = json.loads(text)
-    return {str(v) for v in value} if isinstance(value, list) else set()  # pyright: ignore[reportUnknownVariableType]
+    items: list[object] = cast("list[object]", value) if isinstance(value, list) else []
+    return {str(v) for v in items}
 
 
 def _cost_of(c: dict[str, Any] | None) -> dict[str, Any] | None:
