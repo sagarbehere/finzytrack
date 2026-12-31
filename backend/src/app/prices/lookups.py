@@ -5,10 +5,14 @@ Each look-up stands alone: a symbol its source refuses is that symbol's `Refused
 
 `suggest_schemes` is what `prices.suggest_symbols` will answer with (Find by fund name, [PAR-2.3], [V7UX-6]). It sends
 the text typed, then the code of each scheme it shows; the day `on` is used here only. It looks up at most
-`MAX_SCHEMES` schemes, `AT_ONCE` at a time, and says how many matched. One scheme's failure is that scheme's. Only when
-the first `FAILED_FIRST` requests or more all failed and none was answered is mfapi.in taken to be down: the schemes
-not asked yet are then not asked, and carry the first failure. Stated limit: so do good schemes that happen to stand
-after that many bad ones.
+`MAX_SCHEMES` schemes, `AT_ONCE` at a time, and says how many matched. One scheme's failure is that scheme's, and
+nothing is concluded from it about the others (owner, 2026-12-31: "Drop the guess and use one time limit").
+
+**One deadline over the whole search**, `SEARCH_WAIT` seconds from its start: each request waits for the port's own
+limit or for what is left, whichever is less, and a scheme not asked or not answered by then is refused as "did not
+answer in time". When the request for the names itself fails, or gets no answer within its own limit, the whole search
+is that refusal, since no scheme is known; an answer that comes late leaves the schemes what is left. Every request
+has ended when the search returns. Stated limit: the port's, a name look-up that hangs (`app.platform.adapters.http`).
 
 `today` is the user's own day, from the caller's `Clock`: a price dated past the day after it is the source's mistake
 (`core.answers.last_day`).
@@ -16,9 +20,10 @@ after that many bad ones.
 
 from __future__ import annotations
 
-import threading
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Final
 
@@ -30,8 +35,8 @@ from app.prices.core.sources import AMFI, YAHOO, Source, route
 
 __all__ = [
     "AT_ONCE",
-    "FAILED_FIRST",
     "MAX_SCHEMES",
+    "SEARCH_WAIT",
     "Suggestion",
     "Suggestions",
     "history",
@@ -41,9 +46,8 @@ __all__ = [
 
 MAX_SCHEMES: Final = 20
 AT_ONCE: Final = 4
-FAILED_FIRST: Final = 4
-_NO_ANSWER: Final = frozenset({"unreachable", "timed_out", "down", "refused"})
-"""The refusals that say nothing of the scheme asked for, so may be the service's."""
+SEARCH_WAIT: Final = 30.0
+"""Seconds for a whole search, the request for the names included."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,26 +113,29 @@ def _navs(http: Http, code: str, request: HttpGet, today: date) -> mfapi.Navs | 
     return answer if isinstance(answer, Refused) else mfapi.read_navs(code, today, answer)
 
 
-def suggest_schemes(http: Http, text: str, today: date, on: date | None = None) -> Suggestions | Refused:
+def suggest_schemes(
+    http: Http, text: str, today: date, on: date | None = None, *, monotonic: Callable[[], float] = time.monotonic
+) -> Suggestions | Refused:
     """The Indian mutual funds whose name matches the text typed (the module's docstring)."""
     request = mfapi.search_request(text)
     if isinstance(request, Refused):
         return request
-    answer = _ask(http, AMFI, request)
+    end = monotonic() + SEARCH_WAIT
+
+    def ask(request: HttpGet) -> HttpAnswer | Refused:
+        left = end - monotonic()
+        if left <= 0:
+            return Refused("timed_out", AMFI.label)
+        return _ask(http, AMFI, replace(request, wait=min(request.wait, left)))
+
+    answer = ask(request)
     found = answer if isinstance(answer, Refused) else mfapi.read_search(answer)
     if isinstance(found, Refused):
         return found
-    failed: list[Refused] = []
-    answered = threading.Event()
 
     def look_up(scheme: mfapi.Scheme) -> Suggestion:
-        ask = mfapi.latest_request if on is None else mfapi.history_request
-        down = len(failed) >= FAILED_FIRST and not answered.is_set()
-        navs = failed[0] if down else _navs(http, scheme.code, ask(scheme.code), today)
-        if isinstance(navs, Refused) and navs.why in _NO_ANSWER:
-            failed.append(navs)
-        else:
-            answered.set()
+        answer = ask((mfapi.latest_request if on is None else mfapi.history_request)(scheme.code))
+        navs = answer if isinstance(answer, Refused) else mfapi.read_navs(scheme.code, today, answer)
         if isinstance(navs, Refused):
             return Suggestion(scheme.code, scheme.name, None, None, navs)
         return Suggestion(scheme.code, scheme.name, navs.latest, None if on is None else navs.on(on), None)

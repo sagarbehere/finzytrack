@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 from datetime import date
 from decimal import Decimal
+from typing import override
 
 import pytest
 
 from app.main import REGISTRY
-from app.platform.http import HttpAnswer, HttpWhy
+from app.platform.http import HttpAnswer, HttpFailed, HttpGet, HttpWhy
 from app.prices import lookups
 from app.prices.core.answers import Quote, Refused, SourcePrice, Why
 from app.prices.core.yahoo import History, history_request, latest_request
@@ -161,15 +163,85 @@ def test_T1_schemes_that_fail_leave_the_others(failure: HttpAnswer | HttpWhy) ->
 
 
 @pytest.mark.cap("CAP-INV-AMFI-FINDER")
-@pytest.mark.parametrize("failure", NO_ANSWER, ids=["unreachable", "timed-out", "503", "429", "301"])
-def test_a_service_that_only_fails_is_not_asked_for_every_scheme(failure: HttpAnswer | HttpWhy) -> None:
-    answers: dict[str, HttpAnswer | HttpWhy] = {f"{MF}/{1000 + i}/latest": failure for i in range(20)}
+def test_failures_beside_a_slow_good_answer_stop_nothing() -> None:
+    """Fix round 2, V2-F1: 0, 1, 2 and 4 fail at once while 3, a good one, is still under way."""
+    bad = {0, 1, 2, 4}
+    answers: dict[str, HttpAnswer | HttpWhy] = {
+        f"{MF}/{1000 + i}/latest": raw("", 503) if i in bad else navs(1000 + i, ("11-12-2026", "1.5"))
+        for i in range(20)
+    }
+    last_asked = threading.Event()
+
+    class SlowThird(FakeHttp):
+        @override
+        def get(self, request: HttpGet) -> HttpAnswer:
+            if request.url == f"{MF}/1019/latest":
+                last_asked.set()
+            if request.url == f"{MF}/1003/latest":
+                last_asked.wait(5)  # answers once the last scheme was asked; the five seconds pass only in a failure
+            return super().get(request)
+
+    found = lookups.suggest_schemes(SlowThird({SEARCH: schemes(20), **answers}), "lotus", TODAY)
+    assert isinstance(found, lookups.Suggestions)
+    assert {i for i, scheme in enumerate(found.schemes) if scheme.refused} == bad
+    assert all(scheme.nav for i, scheme in enumerate(found.schemes) if i not in bad)
+
+
+@pytest.mark.cap("CAP-INV-AMFI-FINDER")
+def test_twenty_failures_are_all_asked_and_each_says_its_own_cause() -> None:
+    whys: list[Why] = ["unreachable", "timed_out", "down", "refused", "refused"]
+    answers: dict[str, HttpAnswer | HttpWhy] = {f"{MF}/{1000 + i}/latest": NO_ANSWER[i % 5] for i in range(20)}
     http = FakeHttp({SEARCH: schemes(20), **answers})
     found = lookups.suggest_schemes(http, "lotus", TODAY)
     assert isinstance(found, lookups.Suggestions)
-    assert all(scheme.refused is not None for scheme in found.schemes)
-    # the first four, and at most one more by each of the other three threads before the fourth failure is noted
-    assert lookups.FAILED_FIRST <= len(http.asked) - 1 <= lookups.FAILED_FIRST + lookups.AT_ONCE - 1
+    assert [scheme.refused for scheme in found.schemes] == [Refused(whys[i % 5], "mfapi.in") for i in range(20)]
+    assert len(http.asked) == 21
+
+
+class HangingHttp:
+    """A search that takes `search` seconds, then a service that answers no scheme: requests under way together use up
+    their waits together, on this fake's own clock. No real second passes."""
+
+    def __init__(self, search: float) -> None:
+        self.now = 100.0
+        self.waits: list[float] = []
+        self._search = search
+        self._together = threading.Barrier(lookups.AT_ONCE, action=self._pass)
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def _pass(self) -> None:
+        self.now += self.waits[-1]
+
+    def get(self, request: HttpGet) -> HttpAnswer:
+        self.waits.append(request.wait)
+        if request.url == SEARCH:
+            self.now += self._search
+            return schemes(20)
+        self._together.wait(30)
+        raise HttpFailed("timed_out")
+
+
+@pytest.mark.cap("CAP-INV-AMFI-FINDER")
+@pytest.mark.parametrize(
+    ("search", "waits"),
+    [
+        (0.0, [15.0] * 9),
+        (5.0, [15.0] * 5 + [10.0] * 4),
+        (20.0, [15.0] + [10.0] * 4),
+        (26.0, [15.0] + [4.0] * 4),
+        (30.0, [15.0]),
+    ],
+)
+def test_the_whole_search_ends_at_its_one_deadline(search: float, waits: list[float]) -> None:
+    """Owner, 2026-12-31: "Drop the guess and use one time limit". Each request waits 15 s or what is left of 30."""
+    http = HangingHttp(search)
+    found = lookups.suggest_schemes(http, "lotus", TODAY, monotonic=http.monotonic)
+    assert isinstance(found, lookups.Suggestions)
+    assert (http.waits, http.now) == (waits, 130.0)
+    assert [scheme.refused for scheme in found.schemes] == [Refused("timed_out", "mfapi.in")] * 20
+    assert not [thread for thread in threading.enumerate() if thread.name.startswith("find-scheme")]
 
 
 @pytest.mark.cap("CAP-PRICE-UPDATE")
