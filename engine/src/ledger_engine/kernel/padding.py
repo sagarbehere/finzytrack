@@ -15,13 +15,13 @@ worked out from Beancount's rule (which pad is active, which check fails).
   several that differ (two checks share one place: a user's `lineno:` or `filename:` line, a plugin's checks): it is
   not told, and `check` is None. A reader that needs it refuses (`ledger.core.pads.FillsUnknown`); it is never guessed.
 
-**Beancount's shape** (`Padding.exact`): exactly two postings, first the pad's account, then its source, and a `pad`
-at the transaction's place with its date, account and source. A transaction flagged `P` at a pad's place in any other
-shape (a plugin reordered, added or removed a posting, or changed what the pad states; a user's own `P` transaction
-whose `lineno:` line claims a pad's place) is read too, with every pad at that place and the checks at its first
-posting's place in that posting's commodity, but not as Beancount's statement: the mirror pairs it by place as v0.2.2
-did, and a fill the plan needs from it is unknown (`ledger.core.pads.FillsUnknown`; verifier round 2, V2-3). A
-transaction flagged `P` at no pad's place is no padding.
+**Beancount's shape** (`Padding.exact`): exactly two postings, first the pad's account, then its source, and a `pad` at
+the transaction's place with its date, account and source. A transaction flagged `P` at a pad's place in any other shape
+(a plugin reordered, added or removed a posting, or changed what the pad states; a user's own `P` transaction whose
+`lineno:` line claims a pad's place) is read too, with the pads at that place dated its day (else every pad there) and
+the checks at its first posting's place in that posting's commodity, but not as Beancount's statement: the mirror pairs
+it by place as v0.2.2 did, and a fill the plan needs from it is unknown (`ledger.core.pads.FillsUnknown`; verifier round
+2, V2-3). A transaction flagged `P` at no pad's place is no padding.
 
 Its readers: the mirror's `balance_assertions.pad_date` (`mirror.core.rows.pad_pairing`) and the write contract's
 fills (`ledger.core.pads.plan_fills`). The padding flag is read nowhere else
@@ -101,5 +101,6 @@ def read(entries: Iterable[port.Directive]) -> tuple[Padding, ...]:
         spot = place.key(into.meta)
         currency = None if into.units is None else into.units.currency
         found = () if spot is None or currency is None else tuple(checks.get((spot, currency), ()))
-        out.append(Padding(e, stated or placed, found, bool(stated)))
+        dated = tuple(p for p in placed if p.date == e.date)  # Beancount dates the padding its pad's day
+        out.append(Padding(e, stated or dated or placed, found, bool(stated)))
     return tuple(out)

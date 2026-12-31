@@ -218,6 +218,17 @@
 
 Options note: owner, 2026-12-31, in session, on V2-3 (the orchestrator's options: 1 "Land S1070 without this fix (stated limit + backlog row)", Cheapest, the remove option; 2 "Keep the fix (refuse by name), run one short review on it, then land", Cleanest and the simplify option, Recommended; 3 "Land the fix without the review"). Owner: "2".
 
+- Round 3, head 0632ce3e: FAIL (1 Medium, 3 Low; scratch `s1070-verify3/`).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-1 | Medium | a | Round 2's relevance counted every account of a padding's postings against `watch`, so a pad whose SOURCE is the edited account gave false `EarlierPadFills` advice (and, for a security, an `EARLIER_PAD_FILLS_SECURITY` refusal) on ordinary ledgers. Fix round 3: only the pads' own accounts are watched (S2006's M4, as `listing.padding_of`); `test_pad_fills.py::test_a_pad_whose_source_is_watched_is_not_the_edits_fill`, real engine `test_propose_check_edit_real_engine.py::test_an_edit_gives_no_advice_about_a_pad_whose_source_is_the_edited_account`. |
+| V3-2 | Low | a | Same root: a plugin's leg on a watched account refused an unrelated check edit. The same line; `::test_a_plugin_leg_on_a_watched_account_does_not_refuse_an_unrelated_check_edit`. |
+| V3-3 | Low | b | A reshaped padding at a place two pads share showed the first pad there in the mirror. Now the pads at its place dated the padding's own day (a stated fact) before all of them; `test_padding.py::test_a_reshaped_padding_at_a_place_two_pads_share_names_the_pad_of_its_own_day`. |
+| V3-4 | Low | c | No test told "the pads' accounts" from "the postings' accounts" (mutants Ma, Mb). `::test_a_reshaped_padding_of_a_watched_pad_is_refused_whatever_its_postings_name` kills Mb; Ma is the fix itself. |
+
+Options note: owner, 2026-12-31, in session, for fix round 3 (offered: 1 "Fix it: the one-line fix (count only each Pad's own account against watch), the two pinning tests, and two small extras (the mirror picks the right Pad by the padding's own date; a test for each account rule); then one more short review, then land", Cleanest, Recommended; 2 "Undo round 2's code change; back to round 1's code; the rare plugin-reshaped case as a stated limit", Cheapest, the remove option; 3 "Refuse any balance-check edit on a ledger with an unusually shaped padding anywhere", the simplify option, not recommended). Owner: "1".
+
 ## Decisions, fix round 1
 Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 item 3; S1070's mechanisms had no round before).
 - **V4: Beancount's two postings, plugin's extras ignored** (agent): matching the pad by place and date alone keeps
@@ -255,3 +266,22 @@ Options note: not needed: the first fix round of this slice (PROCESS.md §3.5 it
   (`MF-claims-any-place`, `MI-heads-splitlines`, `V23-shape-ignored`, `V23-reshaped-dropped`,
   `V23-any-two-postings-exact`, and `V23-watch-first-posting-only`, which survived the first run and is killed by the
   watched case added to the reshaped test).
+
+## Decisions, fix round 3
+- **Watched means the pad's own account** (agent, V3-1; owner's pick "1" above): round 2 widened `watch` to every
+  posting's account, which round 2's decision line states; that was wrong. A pad's fill depends on the pad's own
+  account (and those under it), never on its source, so only the pads' accounts meet `watch`, as S2006's M4 and the
+  sidecar's `padding_of` read the generation's padding. A reshaped padding of a watched pad is still refused whatever
+  its postings name.
+- **A reshaped padding's pad is the one of its own day first** (agent, V3-3): Beancount dates the padding its pad's
+  day, a stated fact; the pads at the place with that date are its pads, else (a plugin changed the date too) every
+  pad there, as before.
+
+## Hand-off, fix round 3
+- **Fails on the round's base 0632ce3e:** the two V3-1/V3-2 engine tests and V3-3's reader test (run before the fix
+  in this checkout at 0632ce3e's code), and the real-engine test (`EarlierPadFills` advice on Assets:Bank:Savings,
+  `account='Assets:Bank:Savings'`, before the fix). V3-4's test passes there by design (round 2 also watched the
+  pad's account); its power is mutant Mb.
+- **Self-mutation** (plan `s1070/mut/engine-r3.toml`, a copy with `PYTHONPATH` set to it, through `heavy_gate.py`):
+  4 tried, 4 killed (`Mb-watch-postings-only`, `round2-pads-and-postings`, `Me-into-account-only`,
+  `V33-dated-ignored`). Ma (pads only) is the fix, not a mutant.

@@ -130,8 +130,8 @@ def plan_fills(
         check_places = {_place(c.meta) for c in p.checks}
         new_pad = bool(pad_places & inserted)
         new_check = bool(check_places & inserted)
-        accounts = {q.account for q in p.pads} | {x.account for x in p.transaction.postings}
-        if not (new_pad or new_check or accounts & watch):
+        watched = {q.account for q in p.pads} & watch  # the pads on a watched account (S2006's M4), never a source
+        if not (new_pad or new_check or watched):
             continue
         check = p.check
         if not p.exact or check is None or (pad_places | check_places) & shared:

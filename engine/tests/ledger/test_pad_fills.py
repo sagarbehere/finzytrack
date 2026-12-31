@@ -19,7 +19,7 @@ import pytest
 from beancount import loader
 
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core import pads
+from ledger_engine.ledger.core import balance_edit, pads
 from ledger_engine.ledger.core import source_edit as se
 from tests.ledger.balance_add_support import MAIN, amt, prepare, req, write
 from tests.ledger.contract_support import ok, refused
@@ -431,3 +431,48 @@ def test_a_padding_a_plugin_reshaped_is_refused_where_the_plan_needs_it(
     with pytest.raises(pads.FillsUnknown):  # the pad's account watched, whatever posting comes first
         pads.plan_fills(entries, frozenset(), frozenset({"Assets:Cash"}))
     assert pads.plan_fills(entries, frozenset(), frozenset()) == ()  # not the plan's: not read
+
+
+# ---- S1070 verifier round 3 (V3-1, V3-2, V3-4) --------------------------------------------------------------------
+
+TRANSFER = (
+    "2019-01-01 open Assets:Cash\n2019-01-01 open Assets:Bank:Checking\n2019-01-01 open Assets:Bank:Savings\n"
+    "2020-01-04 pad Assets:Cash Assets:Bank:Checking\n"  # an ordinary pad: cash padded from checking
+    "2020-01-05 balance Assets:Cash  50.00 USD\n"
+    "2020-01-10 balance Assets:Bank:Checking  -50.00 USD\n"
+)
+
+
+def test_a_pad_whose_source_is_watched_is_not_the_edits_fill() -> None:
+    """V3-1: the watched pads are those ON the check's account or above it (S2006's M4; the sidecar's
+    `listing.padding_of` reads the generation's padding the same way). A check edit on Assets:Bank:Checking lists no
+    fill of the Assets:Cash pad, whose source it only is."""
+    entries = _loaded(TRANSFER)
+    assert pads.plan_fills(entries, frozenset(), balance_edit.watched("Assets:Bank:Checking")) == ()
+
+
+def test_a_plugin_leg_on_a_watched_account_does_not_refuse_an_unrelated_check_edit() -> None:
+    """V3-2: a plugin appends a leg on Assets:Bank:Savings to the Assets:Cash padding; a check edit on Savings is not
+    about Cash's pad (its pad's account is not watched), so the reshaped padding is not read and the edit plans."""
+    legged = [
+        e._replace(postings=[*e.postings, e.postings[0]._replace(account="Assets:Bank:Savings")])
+        if isinstance(e, port.Transaction) and e.flag == "P"
+        else e
+        for e in _loaded(TRANSFER)
+    ]
+    assert pads.plan_fills(legged, frozenset(), balance_edit.watched("Assets:Bank:Savings")) == ()
+
+
+def _legs_moved(e: port.Transaction) -> port.Transaction:
+    """A plugin that books both legs of the padding on other accounts: no posting stays on the pad's account."""
+    return e._replace(
+        postings=[e.postings[0]._replace(account="Assets:Bank:Savings"), e.postings[1]._replace(account="Equity:X")]
+    )
+
+
+def test_a_reshaped_padding_of_a_watched_pad_is_refused_whatever_its_postings_name() -> None:
+    """V3-4: only the pad's own account is watched (no posting is on it any more); the pad is the change's, so its
+    reshaped padding is refused, never skipped."""
+    entries = [_legs_moved(e) if isinstance(e, port.Transaction) and e.flag == "P" else e for e in _loaded(TRANSFER)]
+    with pytest.raises(pads.FillsUnknown):
+        pads.plan_fills(entries, frozenset(), balance_edit.watched("Assets:Cash"))

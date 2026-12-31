@@ -254,3 +254,26 @@ def test_a_padding_whose_postings_a_plugin_reordered_is_still_paired_by_place() 
     (p,) = padding.read(swapped)
     assert told(p) == (D(2020, 1, 4), "Assets:Cash", "Equity:Opening", "Assets:Cash", D(2020, 1, 5))
     assert not p.exact
+
+
+def test_a_reshaped_padding_at_a_place_two_pads_share_names_the_pad_of_its_own_day() -> None:
+    """Verifier round 3, V3-3: an older pad of Assets:Bank whose `lineno: 7` claims the Assets:Cash pad's line, and a
+    plugin that reorders both paddings. Each padding is read by place; of the pads there, the one dated the padding's
+    own day is its pad (a stated fact: Beancount dates the padding its pad's day), so the mirror shows the right one."""
+    entries, errors, _ = loader.load_string(
+        OPENS
+        + "2020-01-03 pad Assets:Bank Equity:Other\n  lineno: 8\n"  # lines 6-7, claims line 8
+        + "2020-01-02 pad Assets:Cash Equity:Opening\n"  # line 8
+        + "2020-01-05 balance Assets:Cash  10.00 USD\n"
+        + "2020-01-06 balance Assets:Bank  3.00 USD\n"
+    )
+    assert [e.message for e in errors] == []
+    swapped = [
+        e._replace(postings=list(reversed(e.postings))) if isinstance(e, port.Transaction) and e.flag == "P" else e
+        for e in entries
+    ]
+    got = padding.read(swapped)
+    assert sorted((p.transaction.date, p.exact, [(q.date, q.account) for q in p.pads]) for p in got) == [
+        (D(2020, 1, 2), False, [(D(2020, 1, 2), "Assets:Cash")]),
+        (D(2020, 1, 3), False, [(D(2020, 1, 3), "Assets:Bank")]),
+    ]
