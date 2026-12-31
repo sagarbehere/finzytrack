@@ -403,9 +403,9 @@ backend/src/app/
                  (requests and readers), `core/answers.py` (a price as its source states it, a refusal
                  and its words), `lookups.py` (one look-up over the `Http` port). No operation yet: the
                  consent is I-investments P6's, and until then `prices` is a layer of its own (§2.4)
-  builders/      Planned (I-investments [JR2-T13], [R15-T9]): a layer between the slices and `ops`,
-                 holding the `txn.batch` step encoder and Accounts' `open`, `balance` and `close`
-                 builders, added by the integrator's slice that moves the first of them
+  builders/      The engine write requests several slices share, a layer between the slices and `ops`
+                 (shared-layer §7.1; I-investments [JR2-T13], [R15-T9]): `balance.py` (S2006); planned,
+                 the `txn.batch` step encoder and Accounts' `open` and `close` builders
   budgets/       SLICE. custom "budget" directives (contract inserts/replaces), budget_resolver (ported)
   documents/     SLICE. Document store, orphan scan (never ledger sources, M-2)
   settings/      SLICE. App and workspace settings stores (ConfigStore successor: no path fields, INV-27)

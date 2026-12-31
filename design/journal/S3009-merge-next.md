@@ -24,3 +24,13 @@ None.
 ## Hand-off
 - Run on the merged tree: `check_generated.py --all` (nothing stale), `lint-imports` (20 contracts kept), pyright on three platforms, the architecture and prices tests (1,093 passed), invariants, capabilities. The rest runs at the push.
 - New regexes: none. Population: none claimed.
+
+## Verifier
+- Round 1 (Light), head 98d3f3ba: PASS WITH FINDINGS (0 High, 0 Medium, 1 Low). The merge done again (the same three conflicts, no other difference), 868 backlog rows, 342 backend test files each in one of 14 Windows shards, both sides' test definitions, the import contracts, the prices, http and main tests.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | ARCHITECTURE's module tree called `builders/` planned, though S2006 built it (the same on both sides). Mended. |
+
+## Retro
+- Build 15 min, fix 3 min, 1 verifier round, findings 0H/0M/1L. Cheaper gate: none; three documents conflicted. The merge commit took 42 s of the 30 s pre-commit budget.
