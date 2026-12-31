@@ -97,6 +97,13 @@
 | V12 | Low | b | A hidden column of a tree table counted as shown for the negated lines: `test_a_column_that_is_not_shown_gives_no_lines`. |
 | V13 | Low | c | Three survivors, each with a test: `test_an_entry_on_the_balances_own_day_is_left_out_once`, `test_a_running_sum_that_is_no_amount_is_no_mirror`, `test_postings_out_of_date_order_are_no_mirror`. |
 
+- Round 3, fresh, head `80c09a9d`: PASS WITH FINDINGS (0 High, 0 Medium, 2 Low), both test gaps. 11,000 random steps equal to 2e255ef4 and to an independent model (12.28 million rows). Mutants: 22, 16 killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V14 | Low | c | No test had the stop or the deadline fall inside the one pass: `test_a_stop_or_the_deadline_inside_the_one_pass_ends_the_run`. |
+| V15 | Low | c | No test held the early stop: `test_a_series_stops_reading_once_no_period_is_wanted` (three places), `test_a_balance_series_whose_rows_are_full_is_read_no_further`, `test_a_flow_series_whose_rows_are_full_goes_through_no_more_periods`. |
+
 ## Finance red team
 - Head 7987f583: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low). 22 random ledgers, about 6,430 steps, over a million rows equal to an independent model.
 
@@ -152,3 +159,5 @@
 
 ## Retro
 - A test that failed once and passed on its rerun, first sighting: `tests/api/test_client_left.py::test_a_watch_that_fails_says_nothing_of_the_client_and_is_not_logged`, in the eleven suites at 2e255ef4 (load 5 to 8): asyncio's debug mode warned of a step of 0.546 s, and the test allows no warning. Three passes alone.
+- Fix after round 3, tests only: five mutants of V14 and V15, the unmutated code first, 5 killed.
+- Build 80 min, fix 155 min, 3 verifier rounds, 1 red team, findings 0H/5M/13L. Cheaper gate: feeding a step every wrong value and the calendar's two ends in the slice's own tests would have found V1 and V10. Process checks: check_generated 1 catch / 0 false positive (contracts of a half-staged commit), concept_counters 1 catch / 0 false positive (a list of root names in the catalog)

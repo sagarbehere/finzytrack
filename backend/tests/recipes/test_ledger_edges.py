@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
-from datetime import date
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, override
 
@@ -17,11 +17,12 @@ import pytest
 
 from app.domain.balances import HeldAt
 from app.measures.ledger import Ask, Measure, MeasuredRows, measured
+from app.measures.periods import Every, Period, split
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import FEW_DAYS, LOOK_EVERY, MeasuredAccounts
 from app.mirror.reader import Reader
 from app.recipes import run_operation
-from app.recipes.usecases.run import RunLimits
+from app.recipes.usecases.run import RunDeadline, RunLimits, Stopped
 from tests.recipes.ledger_support import BOOK, KINDS, Book, board, card, rig, step, table, txn
 from tests.recipes.run_support import GEN1, Rig, codes, fn, sql
 
@@ -415,7 +416,7 @@ def long_book(tmp_path: Path) -> Reader:
 
 
 def test_a_series_holds_one_period_and_looks_at_the_stop_while_it_reads(tmp_path: Path) -> None:
-    """V11. Counted, never timed: what each period is given is at most one figure for an account and commodity (12
+    """V11. Counted, never timed: what each period is given is at most one figure for an account and commodity (13
     accounts and roots), and between two looks at the stop at most `LOOK_EVERY` rows are read."""
     reader = long_book(tmp_path)
     names = ["Assets", "Assets:Cash", "Expenses", *(f"Expenses:A{n}" for n in range(10))]
@@ -433,17 +434,121 @@ def test_a_series_holds_one_period_and_looks_at_the_stop_while_it_reads(tmp_path
     assert len(looks) >= rows // LOOK_EVERY > 0
 
 
-def test_a_series_stops_reading_once_no_period_is_wanted(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("first", "count", "wanted"),
+    [(date(2026, 1, 1), 5, 3), (date(2026, 1, 1), 30, 3), (date(2026, 1, 25), 20, 10)],
+    ids=["by the index", "in the one pass", "after the last posting"],
+)
+def test_a_series_stops_reading_once_no_period_is_wanted(tmp_path: Path, first: date, count: int, wanted: int) -> None:
     reader = long_book(tmp_path)
     given: list[int] = []
 
     def each(changed: Mapping[tuple[str, str], HeldAt]) -> bool:
         given.append(len(changed))
-        return len(given) < 3
+        return len(given) < wanted
 
-    days = [f"2026-01-{day:02}" for day in range(1, 31)]
+    days = [(first + timedelta(days=n)).isoformat() for n in range(count)]
     assert reader.held_over(["Assets:Cash"], days, each, lambda: None) is None
-    assert len(given) == 3
+    assert len(given) == wanted
+
+
+class Periods(Reader):
+    """A reader that counts the periods whose balances it gave."""
+
+    __slots__ = ("given",)
+
+    @override
+    def held_over(
+        self,
+        accounts: Sequence[str],
+        days: Sequence[str],
+        each: Callable[[Mapping[tuple[str, str], HeldAt]], bool],
+        look: Callable[[], None],
+    ) -> MirrorUnavailable | None:
+        self.given = 0
+
+        def counted(changed: Mapping[tuple[str, str], HeldAt]) -> bool:
+            self.given += 1
+            return each(changed)
+
+        return super().held_over(accounts, days, counted, look)
+
+
+class Drawn(list[Period]):
+    """Periods that count how many times one was taken."""
+
+    taken = 0
+
+    @override
+    def __iter__(self) -> Iterator[Period]:
+        for one in super().__iter__():
+            self.taken += 1
+            yield one
+
+
+@pytest.mark.parametrize("every", ["week", "day"])
+def test_a_balance_series_whose_rows_are_full_is_read_no_further(tmp_path: Path, every: Every) -> None:
+    """Five weeks by the index and thirty days in one pass: the second period is past the one row there is room for."""
+    long_book(tmp_path)
+    reader = Periods(str(tmp_path / GEN1))
+    accounts = reader.measured_accounts()
+    assert isinstance(accounts, MeasuredAccounts)
+    last = date(2026, 1, 30)
+    ask = Ask(("balance",), as_of=last, end=last, start=date(2026, 1, 1), every=every, under=("Assets:Cash",))
+    got = measured(ask, accounts, reader, ("USD",), date(2026, 12, 14), 1, lambda: None)
+    assert (len(got.rows), got.cut, reader.given) == (1, True, 2)
+
+
+def test_a_flow_series_whose_rows_are_full_goes_through_no_more_periods(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reader = long_book(tmp_path)
+    accounts = reader.measured_accounts()
+    assert isinstance(accounts, MeasuredAccounts)
+    first, last = date(2026, 1, 1), date(2026, 1, 30)
+    periods = Drawn(split(first, last, "day"))
+
+    def drawn(_: object) -> Drawn:
+        return periods
+
+    monkeypatch.setattr("app.measures.ledger._Rows.periods", drawn)
+    ask = Ask(("flow",), as_of=last, end=last, start=first, every="day", under=("Assets:Cash",))
+
+    def taken(limit: int) -> int:
+        periods.taken = 0
+        measured(ask, accounts, reader, ("USD",), date(2026, 12, 14), limit, lambda: None)
+        return periods.taken
+
+    # with room for one row, the 28 days after the second are taken neither for their rows nor for their labels
+    assert taken(30) - taken(1) == 2 * 28
+
+
+@pytest.mark.parametrize(("ends", "code"), [(RunDeadline, "RUN_DEADLINE"), (Stopped, "MIRROR_UNAVAILABLE")])
+def test_a_stop_or_the_deadline_inside_the_one_pass_ends_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends: type[Exception], code: str
+) -> None:
+    """All 300 postings are of the last of 14 days, so past some twenty looks for the steps, the cards and the days,
+    the hundredth can only be the read's own."""
+    legs = [("Assets:Cash", "1.00", "USD")] * 300
+    r = rig(tmp_path, Book(txns=[txn("2026-01-14", *legs)], closed={}))
+    one = step(measure="balance", every="day", start="2026-01-01", as_of="2026-01-14")
+    doc = board(card("c", one))
+    monkeypatch.setattr("app.mirror.listing.LOOK_EVERY", 3)
+    looks: list[int] = []
+    stop_at = [0]
+
+    def tick(_: object) -> None:
+        looks.append(1)
+        if len(looks) == stop_at[0]:
+            raise ends
+
+    monkeypatch.setattr("app.recipes.usecases.run._Steps.tick", tick)
+    [whole] = r.run(doc)["widgets"]
+    assert table(whole, "period_to", "balance") == [("2026-01-14", "300.00")]
+    looks.clear()
+    stop_at[0] = 100
+    assert r.refused(doc)[1]["code"] == code
+    assert len(looks) == 100
 
 
 @pytest.mark.parametrize("day", [1, FEW_DAYS, FEW_DAYS + 1])
