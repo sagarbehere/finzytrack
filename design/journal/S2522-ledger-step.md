@@ -88,6 +88,15 @@
 | V8 | Low | d | The catalog did not say that a run refuses four keys: `test_the_catalog_says_which_keys_of_a_ledger_spec_a_run_refuses`. |
 | V9 | Low | c | Twelve surviving mutants, each with a test in `test_ledger_edges.py`. |
 
+- Round 2, fresh, head `2e255ef4`: PASS WITH FINDINGS (0 High, 1 Medium, 3 Low), no wrong amount in 7.24 million rows of 48 random ledgers against the reviewer's own model.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V10 | Medium | e | An `as_of` of 9999-12-31 with `exclude` and both measures was a 500: a day was added to the last date. No sum passes the end now: `test_the_calendars_two_ends_are_days_as_others`. |
+| V11 | Low | e | A balance series held a row for each account, commodity and date at once. It reads row by row and holds one period's: `test_a_series_holds_one_period_and_looks_at_the_stop_while_it_reads`. |
+| V12 | Low | b | A hidden column of a tree table counted as shown for the negated lines: `test_a_column_that_is_not_shown_gives_no_lines`. |
+| V13 | Low | c | Three survivors, each with a test: `test_an_entry_on_the_balances_own_day_is_left_out_once`, `test_a_running_sum_that_is_no_amount_is_no_mirror`, `test_postings_out_of_date_order_are_no_mirror`. |
+
 ## Finance red team
 - Head 7987f583: PASS WITH FINDINGS (0 High, 1 Medium, 2 Low). 22 random ledgers, about 6,430 steps, over a million rows equal to an independent model.
 
@@ -113,3 +122,23 @@
 - The Windows shards: `tests/recipes` is expected at 21.3 minutes of its 25 (16.8 by S2523, and 4.5 for the ledger step's files: 135 s of 647 s on Linux, `test_bounds.py` left out, which Windows skips); `tests/measures` is under a second, in `rest`.
 - Contracts: the catalog's words on four keys. New regexes: none. Rows filed: none.
 - **Stated limits**: "1 closed accounts" and "1 scheduled lines" for one; a balance series is one read that a stop waits for.
+
+## The owner's choice on V10 and V11
+- Options note: the owner was asked, with a simplify option (2026-12-31). Asked: "A. Read the ledger in small pieces (recommended). The new way stays, but only the latest balance of each period is held in memory. That keeps daily charts fast and should bring memory down to a few MB. The help text is fixed too. It then needs another short review. B. Leave both as known limits. It lands sooner. Everyday ledgers are fine, but a very large one could use over 1 GB for a chart. C. Go back to the old, simpler way. It uses almost no memory, but long daily charts are slow again, and five of them hit the 60-second limit." Answer: "A".
+- On V10, the owner the same day: "one broke dashboard or widget should never take down the rest. see that this is so". The step's own fault is fixed here; that no fault of one card reaches another is S2524's.
+
+## Decisions, fix round 2
+- **The read gives, the measure takes** (agent): `held_over` hands each period's last sums to the measure as it reads, so nothing of an earlier or later period is held. The rows come in the order the build wrote them, the load's, so SQLite sorts nothing; a row out of that order is refused (`not_a_mirror`), never a wrong last.
+- **One rule for the two reads** (agent): up to 12 periods by the index, more by the one pass. A year of months is the longest common series of few periods.
+- **It stops when the rows are full**, unless closed accounts must still be counted.
+- **No date of the step passes the calendar's end** (V10): the days after a day are asked for only when the range goes past it. The periods and the reads had no other such sum; the two ends are tested for each length of period and each measure.
+- Measured by hand, before and after, on invented ledgers in the reviewer's shape (120 accounts and 54,000 transactions; 600 accounts, 30 commodities and 250,000), every account counted in one row; more memory than at the start:
+
+| Series | 54,000, before | after | 250,000, before | after |
+|---|---|---|---|---|
+| by year | 1.6 s, 157 MB | 0.4 s, 1 MB | 13 s, 1,074 MB | 7.9 s, 42 MB |
+| by month | 2.0 s, 183 MB | 1.1 s, 1 MB | 40 s, 1,289 MB | 27 s, 24 MB |
+| by day, 988 days | 3.4 s, 64 MB | 3.1 s, 1 MB | 92 s, 289 MB | 81 s, 22 MB |
+| longest without a look at the stop | 1.6 s | 0.06 s | 11.8 s | 0.9 s |
+
+- **Stated limit**: what is left on the large ledger is the exact sums themselves, 18,000 for each period, so a day series there meets the run's 60 s, as before.

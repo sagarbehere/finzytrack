@@ -57,7 +57,8 @@ def lines(viz: Mapping[str, object], frame: Frame, rows: Sequence[Sequence[Cell]
     if named is not None:
         money = [i for i in money if frame.columns[i].name == named]
     elif viz.get("type") in ("table", "tree-table"):
-        shown = {column.get("key") for column in cast("list[Mapping[str, object]]", viz.get("columns") or [])}
+        columns = cast("list[Mapping[str, object]]", viz.get("columns") or [])
+        shown = {column.get("key") for column in columns if not column.get("hidden")}
         money = [i for i in money if frame.columns[i].name in shown]
     if len(money) != 1:
         return None

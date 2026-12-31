@@ -57,7 +57,7 @@ import bisect
 import json
 import re
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
@@ -71,7 +71,9 @@ from app.mirror.files import NotAMirrorError, require_table
 __all__ = [
     "AMOUNT_KEY_CHARS",
     "BANK_ID_KEYS",
+    "FEW_DAYS",
     "IDENTITY_KEYS",
+    "LOOK_EVERY",
     "NAME_KEY_CHARS",
     "PAYEE_KEY_CHARS",
     "AccountDetail",
@@ -2487,13 +2489,15 @@ _DATED: Final = (
     " FROM m_postings WHERE amount IS NOT NULL AND transaction_date >= ? AND transaction_date <= ?"
     " AND account IN (SELECT value FROM json_each(?))"
 )
-_HELD_OVER: Final = (
-    "SELECT account, commodity, MAX(date, ?) AS day, MAX(posting_id), units, cleared_units FROM m_running_balances"
-    " WHERE date <= ? AND account IN (SELECT value FROM json_each(?)) GROUP BY account, commodity, day"
-    " ORDER BY account, commodity, day"
+FEW_DAYS: Final = 12
+"""The most days `held_over` reads by the index: a year of months; more cost more than the one pass."""
+LOOK_EVERY: Final = 10_000
+_HELD_ROWS: Final = (
+    "SELECT account, commodity, posting_id, units, cleared_units FROM m_running_balances NOT INDEXED"
+    " WHERE posting_id > ? AND posting_id <= ? AND account IN (SELECT value FROM json_each(?)) ORDER BY rowid"
 )
-"""The sums after the last posting of each account and commodity on each date, every date up to the first day asked for
-as one: SQLite takes the bare columns from the row of the one aggregate `MAX` (the other, of two values, is none)."""
+"""The rows as the build wrote them, in the load's order (README "Running balances"), so nothing is sorted; `held_over`
+checks that order as it reads."""
 
 
 def measured_accounts(con: sqlite3.Connection) -> MeasuredAccounts:
@@ -2538,22 +2542,54 @@ def dated_counts(con: sqlite3.Connection, accounts: Sequence[str], start: str, e
 
 
 def held_over(
-    con: sqlite3.Connection, accounts: Sequence[str], days: Sequence[str]
-) -> list[dict[tuple[str, str], HeldAt]]:
-    """The running sums of `accounts` at the end of each of `days` (in order, none twice), as what changed: for each
-    day, by account and commodity, the sums after the last posting since the day before it (for the first day, of any
-    earlier one). One read, whatever the number of days."""
+    con: sqlite3.Connection,
+    accounts: Sequence[str],
+    days: Sequence[str],
+    each: Callable[[Mapping[tuple[str, str], HeldAt]], bool],
+    look: Callable[[], None],
+) -> None:
+    """Gives `each`, for each of `days` (in order, none twice), the running sums of `accounts` at its end, by account
+    and commodity; one that did not change since the day before may be left out. It stops once `each` answers False.
+    Up to `FEW_DAYS` days are read by the index, a few steps an account and day; more in one pass over the table, a
+    row at a time: only the last sums of one day are held, and `look`, which may raise to end it, is called every
+    `LOOK_EVERY` rows."""
     require_table(con, "m_running_balances")
-    if len(days) == 1:  # by the index: a few steps an account, where the one pass reads its whole history
-        cut = _last_by(*_day_cuts(con), days[0], inclusive=True)
-        return [{(name, one.commodity): one for name in accounts for one in _held(con, name, cut, None)}]
-    out: list[dict[tuple[str, str], HeldAt]] = [{} for _ in days]
+    dates, lasts = _day_cuts(con)
+    cuts = [_last_by(dates, lasts, day, inclusive=True) for day in days]
+    for cut in cuts if len(cuts) <= FEW_DAYS else cuts[:1]:
+        if not each({(name, one.commodity): one for name in accounts for one in _held(con, name, cut, None)}):
+            return
+    if len(cuts) <= FEW_DAYS:
+        return
+    changed: dict[tuple[str, str], tuple[object, ...]] = {}
+    before, at = cuts[0], 1
     names = json.dumps(list(accounts), ensure_ascii=False)
-    for account, commodity, date, posting_id, units, cleared in _run(con, _HELD_OVER, (days[0], days[-1], names)):
+    for n, (account, commodity, *sums) in enumerate(con.execute(_HELD_ROWS, (cuts[0], cuts[-1], names)), start=1):
+        if n % LOOK_EVERY == 0:
+            look()
+        posting_id = _int(sums[0])
+        if posting_id < before:
+            msg = "the running balances are not in the load's order: no day of them can be cut"
+            raise NotAMirrorError(msg)
+        before = posting_id
+        while posting_id > cuts[at]:
+            if not each(_last_sums(changed)):
+                return
+            changed.clear()
+            at += 1
+        changed[account, commodity] = tuple(sums)
+    for _ in cuts[at:]:
+        if not each(_last_sums(changed)):
+            return
+        changed.clear()
+
+
+def _last_sums(changed: Mapping[tuple[str, str], tuple[object, ...]]) -> dict[tuple[str, str], HeldAt]:
+    out: dict[tuple[str, str], HeldAt] = {}
+    for (account, commodity), (posting_id, units, cleared) in changed.items():
         for text in (units, cleared):  # as `_sums_at`
             if _AMOUNT.fullmatch(_text(text)) is None:
                 raise _bad(text)
         sums = Sums(_int(posting_id), _text(units), _text(cleared))
-        at = bisect.bisect_left(days, _text(date))
-        out[at][_text(account), _text(commodity)] = HeldAt(_text(commodity), sums, None)  # the last date wins
+        out[_text(account), _text(commodity)] = HeldAt(_text(commodity), sums, None)
     return out

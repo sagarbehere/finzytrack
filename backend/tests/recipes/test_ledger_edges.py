@@ -7,15 +7,18 @@ out by hand from the postings written here or from `ledger_support.BOOK`; today 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+import sqlite3
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any, override
 
 import pytest
 
+from app.domain.balances import HeldAt
 from app.measures.ledger import Ask, Measure, MeasuredRows, measured
-from app.mirror.listing import MeasuredAccounts
+from app.mirror.files import MirrorUnavailable
+from app.mirror.listing import FEW_DAYS, LOOK_EVERY, MeasuredAccounts
 from app.mirror.reader import Reader
 from app.recipes import run_operation
 from app.recipes.usecases.run import RunLimits
@@ -239,6 +242,34 @@ def test_a_series_of_both_needs_its_two_days_also_when_one_is_a_token(r: Rig) ->
     assert [i["code"] for i in checked if i["severity"] == "error"] == ["BAD_VALUE"]
 
 
+@pytest.mark.parametrize("future", ["include", "exclude"])
+@pytest.mark.parametrize("measure", [["balance", "flow"], ["balance"], ["flow"]])
+def test_the_calendars_two_ends_are_days_as_others(r: Rig, measure: list[str], future: str) -> None:
+    """V10. Must not pass: a 500 on 9999-12-31, or on 0001-01-01."""
+    cards: list[dict[str, Any]] = []
+    for every in (None, "day", "week", "month", "quarter", "year"):
+        for start, end in (("9999-12-30", "9999-12-31"), ("0001-01-01", "0001-01-02"), ("0001-01-01", "9999-12-31")):
+            spec: dict[str, Any] = {"measure": measure, "future": future, "as_of": end, "accounts": BANK}
+            spec |= {"every": every} if every else {}
+            spec |= {"start": start} if every or measure != ["balance"] else {}
+            spec |= {"end": end} if measure != ["balance"] else {}
+            cards.append(card(f"c{len(cards)}", step(**spec)))
+    got = r.post("dashboards.run", {"document": board(*cards)})
+    assert got.status_code == 200, got.text[:300]
+    far = r.card(step(measure=measure, future=future, as_of="9999-12-31", accounts=BANK))
+    if "balance" in measure:  # 1,205.00 today, less 910.00 in December and the rent of 2027
+        assert table(far, "balance") == [("-605.00" if future == "include" else "1205.00",)]
+
+
+def test_an_entry_on_the_balances_own_day_is_left_out_once(r: Rig) -> None:
+    """The rent of the 20th is of the balance's day and in the flow's month; the groceries of the 28th in the month."""
+    both = step(
+        measure=["balance", "flow"], accounts=BANK, future="exclude",
+        as_of="2026-12-20", start="2026-12-01", end="2026-12-31",
+    )  # fmt: skip
+    assert [i["args"] for i in r.card(both)["issues"]] == [{"count": 2}]
+
+
 # -- the lines a card draws (V7) ---------------------------------------------------------------------------------------
 
 HELP = "Your ledger has {{lines.negated}}."
@@ -265,6 +296,15 @@ def test_a_tables_lines_are_of_the_money_column_it_draws(r: Rig, kind: str) -> N
     assert lines(r, old, none) is None
     two = {**viz, "columns": columns("balance", "closed_included")}
     assert lines(r, old, two) is None  # one sentence cannot say which is which
+
+
+def test_a_column_that_is_not_shown_gives_no_lines(r: Rig) -> None:
+    old = step(measure="balance", by=["account"], accounts={"under": ["Assets:Bank:Old"]}, as_of="2026-03-31")
+    tree: dict[str, Any] = {"type": "tree-table", "pathField": "account"}
+    balance, closed = columns("balance", "closed_included")
+    assert lines(r, old, {**tree, "columns": [balance, {**closed, "hidden": True}]}) == [("-50.00", "USD")]
+    assert lines(r, old, {**tree, "columns": [{**balance, "hidden": True}]}) is None
+    assert lines(r, old, {**tree, "columns": [{**balance, "hidden": False}]}) == [("-50.00", "USD")]
 
 
 def test_a_chart_has_lines_only_of_a_frame_with_one_money_column(r: Rig) -> None:
@@ -307,6 +347,25 @@ def test_the_columns_say_what_they_hold(r: Rig) -> None:
     ]
 
 
+def test_a_card_that_failed_later_still_says_what_its_step_counted(r: Rig) -> None:
+    main = step("main", measure="balance", accounts=BANK, as_of="2026-12-31")
+    got = r.card(main, fn("f", "sortBy", "main", field="none"))
+    assert (got["status"], codes(got)) == ("error", ["BAD_ARG", "SCHEDULED_INCLUDED"])
+
+
+def test_lines_the_answer_has_no_room_for_are_not_given(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As the answer's room grows, the forty rows fit first and their lines after them, never past the room."""
+    legs = [(f"Expenses:A{n}", "1.00", "USD") for n in range(40)]
+    r = rig(tmp_path, Book(txns=[txn("2026-01-01", *legs)], closed={}))
+    doc = board(card("k", step(measure="flow", by=["account"]), helpText=HELP))
+    seen: list[tuple[bool, bool]] = []
+    for size in range(1000, 4600, 200):
+        monkeypatch.setattr(run_operation, "RunLimits", lambda size=size: RunLimits(answer_bytes=size))
+        [one] = r.run(doc)["widgets"]
+        seen.append((one["frame"]["truncated"], one["help"]["lines_negated"] is not None))
+    assert list(dict.fromkeys(seen)) == [(True, False), (False, False), (False, True)]
+
+
 # -- what a step reads and when it looks at the clock (V3, V9) ---------------------------------------------------------
 
 
@@ -344,31 +403,103 @@ def test_a_balance_series_is_read_once_whatever_its_periods(tmp_path: Path) -> N
     assert counts == {"year": 1, "day": 1}
 
 
-def test_a_series_has_every_posting_of_a_day_its_last_day_too(tmp_path: Path) -> None:
-    cash = [(d, n) for d, n in (("01-05", "1.00"), ("01-05", "2.00"), ("01-07", "4.00"), ("01-07", "8.00"))]
-    r = rig(tmp_path, Book(txns=[txn(f"2026-{d}", ("Assets:Cash", n, "USD")) for d, n in cash], closed={}))
-    got = r.card(step(measure="balance", every="day", start="2026-01-05", as_of="2026-01-07"))
-    assert table(got, "period_to", "balance") == [
-        ("2026-01-05", "3.00"),
-        ("2026-01-06", "3.00"),
-        ("2026-01-07", "15.00"),
+def long_book(tmp_path: Path) -> Reader:
+    """30 days of 100 payments, 6,000 postings of 11 accounts; a row of the running sums for each of their levels."""
+    pays = [
+        txn(f"2026-01-{day:02}", (f"Expenses:A{n % 10}", "1.00", "USD"), ("Assets:Cash", "-1.00", "USD"))
+        for day in range(1, 31)
+        for n in range(100)
     ]
+    Book(txns=pays, closed={}).build(tmp_path / GEN1)
+    return Reader(str(tmp_path / GEN1))
 
 
-def test_rows_that_just_fit_are_not_cut(tmp_path: Path) -> None:
-    Book().build(tmp_path / GEN1)
-    day = date(2026, 3, 31)
-    ask = Ask(("balance",), as_of=day, end=day, by=("account",))
-    reader = Reader(str(tmp_path / GEN1))
-    accounts = reader.measured_accounts()
-    assert isinstance(accounts, MeasuredAccounts)
+def test_a_series_holds_one_period_and_looks_at_the_stop_while_it_reads(tmp_path: Path) -> None:
+    """V11. Counted, never timed: what each period is given is at most one figure for an account and commodity (12
+    accounts and roots), and between two looks at the stop at most `LOOK_EVERY` rows are read."""
+    reader = long_book(tmp_path)
+    names = ["Assets", "Assets:Cash", "Expenses", *(f"Expenses:A{n}" for n in range(10))]
+    days = [f"2026-01-{day:02}" for day in range(1, 31)]
+    sizes: list[int] = []
+    looks: list[int] = []
 
-    def of(limit: int) -> tuple[int, bool]:
-        got = measured(ask, accounts, reader, ("USD",), date(2026, 12, 14), limit, lambda: None)
-        return len(got.rows), got.cut
+    def each(changed: Mapping[tuple[str, str], HeldAt]) -> bool:
+        sizes.append(len(changed))
+        return True
 
-    # Checking, Old, Cash, Card, Opening, Salary, Groceries, Food and Dining
-    assert (of(9), of(8)) == ((9, False), (8, True))
+    assert reader.held_over(names, days, each, lambda: looks.append(1)) is None
+    assert sizes == [13] * 30
+    rows = 4 * 100 * 29  # after the first day: two postings of two levels each
+    assert len(looks) >= rows // LOOK_EVERY > 0
+
+
+def test_a_series_stops_reading_once_no_period_is_wanted(tmp_path: Path) -> None:
+    reader = long_book(tmp_path)
+    given: list[int] = []
+
+    def each(changed: Mapping[tuple[str, str], HeldAt]) -> bool:
+        given.append(len(changed))
+        return len(given) < 3
+
+    days = [f"2026-01-{day:02}" for day in range(1, 31)]
+    assert reader.held_over(["Assets:Cash"], days, each, lambda: None) is None
+    assert len(given) == 3
+
+
+@pytest.mark.parametrize("day", [1, FEW_DAYS, FEW_DAYS + 1])
+def test_the_two_reads_of_a_series_give_the_same_sums(tmp_path: Path, day: int) -> None:
+    """Few days by the index, more by one pass: the figures at the last day are the ledger's either way."""
+    reader = long_book(tmp_path)
+    held: dict[tuple[str, str], str] = {}
+
+    def each(changed: Mapping[tuple[str, str], HeldAt]) -> bool:
+        held.update({key: one.end.units for key, one in changed.items()})
+        return True
+
+    names = ["Assets:Cash", "Expenses", "Expenses:A3"]
+    assert reader.held_over(names, [f"2026-01-{n:02}" for n in range(1, day + 1)], each, lambda: None) is None
+    assert held == {
+        ("Assets:Cash", "USD"): f"-{day * 100}.00",
+        ("Expenses", "USD"): f"{day * 100}.00",
+        ("Expenses:A3", "USD"): f"{day * 10}.00",
+    }
+
+
+def spoiled(tmp_path: Path, sql_: str) -> Reader:
+    reader = long_book(tmp_path)
+    con = sqlite3.connect(tmp_path / GEN1)
+    con.execute(sql_)
+    con.commit()
+    con.close()
+    return reader
+
+
+@pytest.mark.parametrize("days", [1, 30])
+@pytest.mark.parametrize("column", ["units", "cleared_units"])
+def test_a_running_sum_that_is_no_amount_is_no_mirror(tmp_path: Path, column: str, days: int) -> None:
+    last = "(SELECT MAX(posting_id) FROM m_running_balances WHERE date = '2026-01-01')"
+    change = f"UPDATE m_running_balances SET {column} = '1E+3' WHERE posting_id = {last}"  # noqa: S608 (fixed texts)
+    reader = spoiled(tmp_path, change + ("" if days == 1 else " + 4000"))
+    got = reader.held_over(
+        ["Assets:Cash"], [f"2026-01-{n:02}" for n in range(1, days + 1)], lambda _: True, lambda: None
+    )
+    assert isinstance(got, MirrorUnavailable)
+    assert got.reason == "not_a_mirror"
+
+
+def test_running_sums_out_of_the_loads_order_are_no_mirror(tmp_path: Path) -> None:
+    """The one pass takes the last row of a period for its last: rows in another order would give a wrong balance."""
+    swap = "UPDATE m_running_balances SET posting_id = 6001 - posting_id"
+    reader = spoiled(tmp_path, swap)
+    got = reader.held_over(["Assets:Cash"], [f"2026-01-{n:02}" for n in range(1, 31)], lambda _: True, lambda: None)
+    assert isinstance(got, MirrorUnavailable)
+
+
+def test_postings_out_of_date_order_are_no_mirror(tmp_path: Path) -> None:
+    reader = spoiled(tmp_path, "UPDATE m_postings SET transaction_date = '2026-02-01' WHERE posting_id = 1")
+    got = reader.measured_accounts()
+    assert isinstance(got, MirrorUnavailable)
+    assert got.reason == "not_a_mirror"
 
 
 def test_a_series_looks_at_the_clock_before_each_period(tmp_path: Path) -> None:

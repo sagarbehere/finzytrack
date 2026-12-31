@@ -287,10 +287,15 @@ class Reader:
         return self._read(lambda m: listing.dated_counts(m.con, accounts, start, end))
 
     def held_over(
-        self, accounts: Sequence[str], days: Sequence[str]
-    ) -> list[dict[tuple[str, str], HeldAt]] | MirrorUnavailable:
-        """What the running sums of `accounts` changed to up to each of `days` (`listing.held_over`; S2522)."""
-        return self._read(lambda m: listing.held_over(m.con, accounts, days))
+        self,
+        accounts: Sequence[str],
+        days: Sequence[str],
+        each: Callable[[Mapping[tuple[str, str], HeldAt]], bool],
+        look: Callable[[], None],
+    ) -> MirrorUnavailable | None:
+        """Gives `each` the running sums of `accounts` at the end of each of `days` (`listing.held_over`; S2522), on
+        one connection to this one file."""
+        return self._read(lambda m: listing.held_over(m.con, accounts, days, each, look))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)
